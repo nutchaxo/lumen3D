@@ -340,6 +340,18 @@ const types = (w) => w.posted.map((m) => m.type);
   await w3.advance(60000);
   assert.equal(w3.posted.filter((m) => m.type === 'fatal' && m.reason === 'unauthorized').length, 1);
   assert.equal(refusals, 1, 'no further request after the token was confirmed stale');
+
+  // The manager gave up refreshing (failed): a network problem, not an expired session.
+  const w4 = makeWorker({
+    fetchImpl: async (url) => (String(url).includes('action=chunk') ? csrfRefused : ok({})),
+  });
+  w4.send({ type: 'config', endpoint: 'http://h/api/upload.php', csrf: 'old', parallel: 1 });
+  w4.send({ type: 'enqueue', jobs: [job()] });
+  await w4.advance(1000);
+  w4.send({ type: 'csrf', csrf: 'old', failed: true });
+  await w4.advance(1000);
+  assert.equal(w4.posted.filter((m) => m.type === 'fatal' && m.reason === 'network').length, 1);
+  assert.equal(w4.posted.filter((m) => m.type === 'fatal' && m.reason === 'unauthorized').length, 0);
 }
 
 // ── 13. A 413 tells the manager the size that was refused ──────

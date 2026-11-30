@@ -10,15 +10,44 @@
  *   {id, op:'column',  key, col, data} a column the page computed (a lazy function)
  *   {id, op:'compute', key, spec}      one query
  *   {op:'drop', key}                   forget a table (no answer)
+ *   {op:'init', engine}                the URL of the engine script to run (the page's verified
+ *                                      bytes); without it the first message loads index.js
  * The page keeps one query in flight per caller, so queries never queue up here.
  */
-importScripts('index.js');
+let engineLoaded = false;
+let engineError = null;
+
+function loadEngine(url) {
+  if (engineLoaded) return;
+  importScripts(url || 'index.js');
+  engineLoaded = true;
+}
 
 const tables = new Map();
 
 function answer(msg) {
   const id = msg && msg.id;
   try {
+    if (msg && msg.op === 'init') {
+      try {
+        loadEngine(typeof msg.engine === 'string' ? msg.engine : null);
+      } catch (err) {
+        console.error('[graphs] engine script failed to load:', err);
+        engineError = 'WORKER_FAILED';
+      }
+      return null;
+    }
+    // After a failed init, never fall back to the unverified default script.
+    if (engineError) return msg && msg.op === 'drop' ? null : { id, ok: false, code: engineError };
+    if (!engineLoaded) {
+      try {
+        loadEngine(null);
+      } catch (err) {
+        console.error('[graphs] engine script failed to load:', err);
+        engineError = 'WORKER_FAILED';
+        return msg && msg.op === 'drop' ? null : { id, ok: false, code: engineError };
+      }
+    }
     switch (msg && msg.op) {
       case 'load':
         tables.set(msg.key, msg.table);

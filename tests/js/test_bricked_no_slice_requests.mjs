@@ -66,7 +66,7 @@ const SLICED = {
     vm.runInContext(`
       let isLive = true, _isIframe = false, _qualityMode = '512x512';
       let _preloadTimer = null, _preloadIdle = false;
-      let _preloadedTimepoints = new Set(), loadedTimepoints = new Set([0]);
+      let _preloadedTimepoints = new Map(), loadedTimepoints = new Set([0]);
       let datasetMeta = env.meta, _brickManifest = env.manifest;
       const _timeRange = { start: 0, end: (Number(env.meta?.dimensions?.t) || 1) - 1, count: Number(env.meta?.dimensions?.t) || 1, active: false };
       const window = { requestIdleCallback: (cb) => { env.log.idle++; cb(); return 1; } };
@@ -82,6 +82,8 @@ const SLICED = {
       function _tf(k, f) { return f; }
       function _qualityLabel(q) { return q; }
       ${lift(viewerSrc, '_cancelAdjacentPreload')}
+      const _WARM_WINDOW_MS = 30000;
+      ${lift(viewerSrc, '_warmedRecently')}
       ${lift(viewerSrc, '_hasSliceStack')}
       ${lift(viewerSrc, '_scheduleAdjacentPreload')}
       globalThis.schedule = _scheduleAdjacentPreload;
@@ -148,6 +150,7 @@ const SLICED = {
     const ctx = vm.createContext({ console: quiet, env: { log }, VolumeSourceManager });
     vm.runInContext(`
       const PRELOAD_IMAGE_LOADS = 4;
+      const SLICE_FAIL_STREAK_LIMIT = 8;
       const _sliceLoads = new Set();
       let _lastDisplayRequest = null;
       function _resolveQuality() { return { directory: 'preview/slices', maxDepthSamples: 4 }; }

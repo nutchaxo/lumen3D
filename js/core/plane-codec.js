@@ -50,7 +50,7 @@ const PlaneCodec = (() => {
         return out;
     }
 
-    async function _streamThrough(bytes, transform) {
+    async function _streamThrough(bytes, transform, maxOut) {
         const stream = new Blob([bytes]).stream().pipeThrough(transform);
         const reader = stream.getReader();
         const parts = [];
@@ -60,6 +60,10 @@ const PlaneCodec = (() => {
             if (done) break;
             parts.push(value);
             total += value.length;
+            if (maxOut !== undefined && total > maxOut) {
+                try { await reader.cancel(); } catch (e) { /* already closed */ }
+                throw new Error('PlaneCodec: inflated data exceeds the image size');
+            }
         }
         return _concat(parts, total);
     }
@@ -148,10 +152,20 @@ const PlaneCodec = (() => {
         return c;
     }
 
-    async function decodePngGray(bytes) {
+    const MAX_DIM = 65535;
+    const MAX_PIXELS = 1 << 28;
+    const INFLATE_SLACK = 64;
+
+    async function decodePngGray(bytes, expect) {
         bytes = _u8(bytes);
         const h = readPngHeader(bytes);
         if (!h) throw new Error('PlaneCodec.decodePngGray: not a PNG');
+        if (!(h.width > 0 && h.height > 0) || h.width > MAX_DIM || h.height > MAX_DIM || h.width * h.height > MAX_PIXELS) {
+            throw new Error('PlaneCodec.decodePngGray: image size out of range');
+        }
+        if (expect && (h.width !== expect.width || h.height !== expect.height)) {
+            throw new Error('PlaneCodec.decodePngGray: image size differs from the expected size');
+        }
         if (h.bitDepth !== 8 || h.colorType !== 0 || h.compression !== 0 || h.filter !== 0 || h.interlace !== 0) {
             throw new Error('PlaneCodec.decodePngGray: only 8-bit greyscale, non-interlaced PNG is supported');
         }
@@ -174,7 +188,7 @@ const PlaneCodec = (() => {
         }
         if (!sawEnd || !idat.length) throw new Error('PlaneCodec.decodePngGray: missing IDAT/IEND');
         const { width, height } = h;
-        const raw = await _streamThrough(_concat(idat), new DecompressionStream('deflate'));
+        const raw = await _streamThrough(_concat(idat), new DecompressionStream('deflate'), (width + 1) * height + INFLATE_SLACK);
         const stride = width + 1;
         if (raw.length < stride * height) throw new Error('PlaneCodec.decodePngGray: short image data');
         const out = new Uint8Array(width * height);

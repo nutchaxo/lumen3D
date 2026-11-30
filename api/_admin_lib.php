@@ -36,7 +36,7 @@ function data_web(): string { return defined('LUMEN_DATA_WEB') ? (string)LUMEN_D
 function changelog_dir(): string { return admin_root() . '/changelog'; }
 function modules_dir(): string { return admin_root() . '/js/modules'; }
 function uploads_root(): string { return admin_root() . '/uploads'; }
-function config_dir(): string { return admin_root() . '/config'; }
+function config_dir(): string { return defined('LUMEN_CONFIG_DIR') ? (string)LUMEN_CONFIG_DIR : admin_root() . '/config'; }
 
 // ── Dataset types ────────────────────────────────────────────────────────────
 // ONE vocabulary, used simultaneously as: the directory under DATA_WEB/ and
@@ -164,11 +164,19 @@ function admin_is_data_rel(string $rel): bool {
     return false;
 }
 
+/** Private runtime state under api/ (sessions, locks, throttle, telemetry): never widened. */
+function admin_is_private_rel(string $rel): bool {
+    if (strncmp($rel, 'api/.', 5) !== 0) return false;
+    return $rel !== 'api/.htaccess' && $rel !== 'api/.user.ini';
+}
+
 function admin_dir_mode_for(string $path): int {
+    if (admin_is_private_rel(admin_rel_path($path))) return 0700;
     return admin_is_data_rel(admin_rel_path($path)) ? admin_dir_mode() : admin_code_dir_mode();
 }
 
 function admin_file_mode_for(string $path): int {
+    if (admin_is_private_rel(admin_rel_path($path))) return 0600;
     if (admin_is_code_file($path)) return admin_code_file_mode();
     return admin_is_data_rel(admin_rel_path($path)) ? admin_file_mode() : admin_code_file_mode();
 }
@@ -338,13 +346,23 @@ function lumen_write_file_atomic(string $path, string $body, ?int $mode = null):
     $dir = dirname($path);
     if (!is_dir($dir) && !admin_make_dir($dir)) return false;
     $tmp = $dir . '/.tmp-' . bin2hex(random_bytes(6));
-    $fh = @fopen($tmp, 'xb');
+    $want = $mode ?? admin_file_mode_for($path);
+    // A private file must never exist with a wider mode, not even briefly.
+    $old = ($want & 0077) === 0 ? umask(0077) : null;
+    try {
+        $fh = @fopen($tmp, 'xb');
+    } finally {
+        if ($old !== null) umask($old);
+    }
     if ($fh === false) return false;
     $ok = @fwrite($fh, $body) === strlen($body);
     $ok = @fflush($fh) && $ok;
+    // PHP has no directory fsync; the file itself is made durable so a crash cannot leave it empty.
+    if ($ok && function_exists('fsync')) @fsync($fh);
     @fclose($fh);
+    @chmod($tmp, $want);
     if (!$ok || !@rename($tmp, $path)) { @unlink($tmp); return false; }
-    @chmod($path, $mode ?? admin_file_mode_for($path));
+    @chmod($path, $want);
     return true;
 }
 
@@ -663,6 +681,19 @@ function admin_via_trusted_proxy(): bool {
     return $remote !== '' && admin_ip_trusted($remote);
 }
 
+/** A hop a proxy wrote as 'ip:port' or '[v6]:port' → the bare address; anything else unchanged. */
+function admin_ip_hop_normalize(string $h): string {
+    if ($h !== '' && $h[0] === '[') {
+        $end = strpos($h, ']');
+        if ($end !== false && ($end === strlen($h) - 1 || preg_match('/^:\d{1,5}$/D', substr($h, $end + 1)))) {
+            return substr($h, 1, $end - 1);
+        }
+        return $h;
+    }
+    if (substr_count($h, ':') === 1 && preg_match('/^(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}$/D', $h, $m)) return $m[1];
+    return $h;
+}
+
 /** The client's address: REMOTE_ADDR, or — behind a declared proxy — the right-most
  *  X-Forwarded-For hop that is not itself a declared proxy. */
 function admin_client_ip(): string {
@@ -670,7 +701,7 @@ function admin_client_ip(): string {
     if (!admin_via_trusted_proxy()) return $remote !== '' ? $remote : 'unknown';
     $hops = array_map('trim', explode(',', (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '')));
     for ($i = count($hops) - 1; $i >= 0; $i--) {
-        $h = $hops[$i];
+        $h = admin_ip_hop_normalize($hops[$i]);
         if ($h === '' || @inet_pton($h) === false) break;
         if (!admin_ip_trusted($h)) return $h;
     }
@@ -678,8 +709,18 @@ function admin_client_ip(): string {
     return ($real !== '' && @inet_pton($real) !== false) ? $real : $remote;
 }
 
+/** LUMEN_COOKIE_SECURE=1 (twin of dev_server.py _COOKIE_SECURE_FORCED). Apache SetEnv
+ *  reaches CGI/FPM as REDIRECT_LUMEN_COOKIE_SECURE after an internal rewrite. */
+function admin_cookie_secure_forced(): bool {
+    foreach ([getenv('LUMEN_COOKIE_SECURE'), $_SERVER['LUMEN_COOKIE_SECURE'] ?? null, $_SERVER['REDIRECT_LUMEN_COOKIE_SECURE'] ?? null] as $v) {
+        if (is_string($v) && in_array(strtolower(trim($v)), ['1', 'true', 'yes'], true)) return true;
+    }
+    return false;
+}
+
 /** HTTPS as the CLIENT sees it (TLS may end at a declared proxy). */
 function admin_request_is_https(): bool {
+    if (admin_cookie_secure_forced()) return true;
     $https = strtolower((string)($_SERVER['HTTPS'] ?? ''));
     if ($https !== '' && $https !== 'off') return true;
     if (admin_via_trusted_proxy()) {
@@ -939,7 +980,11 @@ function admin_safe_dataset(string $id): ?array {
     if ($folder === '.' || $folder === '..' || !preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]*$/D', $folder)) return null;
     $base = realpath(data_web() . '/' . $type);
     $dir  = $base ? realpath($base . '/' . $folder) : false;
-    if ($base && $dir && strpos($dir, $base) === 0) return [$type, $folder, $dir];
+    if ($base && $dir) {
+        // A folder that resolves outside its type directory (a symlink) is refused.
+        if ($dir === $base || strncmp($dir, $base . DIRECTORY_SEPARATOR, strlen($base) + 1) === 0) return [$type, $folder, $dir];
+        return null;
+    }
     // dir may not exist yet on realpath; fall back to a non-resolved but validated path
     return [$type, $folder, data_web() . '/' . $type . '/' . $folder];
 }
@@ -1117,7 +1162,7 @@ function lumen_migration_journals(): void {
                 error_log("dataset-type migration: SKIPPED " . basename($journal) . " — " . basename($target) . " already exists");
                 continue;
             }
-            $doc = admin_read_json($journal);
+            $doc = lumen_read_json_doc($journal);
             if (is_array($doc)) {
                 $doc['type'] = $canon;
                 // `files` is a MAP keyed by relative path in the shared format; an
@@ -1251,7 +1296,7 @@ function lumen_migration_stats(): void {
     $file = stats_file();
     if (!is_file($file)) return;
     lumen_with_lock($file, function () use ($file) {
-        $d = admin_read_json($file);
+        $d = lumen_read_json_doc($file);
         if (!is_array($d) || !isset($d['datasets']) || !is_array($d['datasets'])) return;
         $rekeyed = []; $changed = false;
         foreach ($d['datasets'] as $key => $value) {
@@ -1282,7 +1327,7 @@ function admin_write_stats(array $d): bool {
 function lumen_migration_instance(): void {
     $file = config_dir() . '/instance.json';
     if (!is_file($file)) return;
-    $doc = admin_read_json($file);
+    $doc = lumen_read_json_doc($file);
     if (!is_array($doc)) return;
     $changed = false;
     if (isset($doc['pageTitles']) && is_array($doc['pageTitles'])) {
@@ -1294,10 +1339,11 @@ function lumen_migration_instance(): void {
             $changed = true;
         }
         if (array_key_exists('tracking', $titles)) { unset($titles['tracking']); $changed = true; }
-        $doc['pageTitles'] = $titles;
+        $doc['pageTitles'] = $titles ?: new stdClass();
     }
     if (isset($doc['nav']) && is_array($doc['nav']) && array_key_exists('showTracking', $doc['nav'])) {
         unset($doc['nav']['showTracking']);
+        if (!$doc['nav']) $doc['nav'] = new stdClass();
         $changed = true;
     }
     if (isset($doc['datasetTypes']) && is_array($doc['datasetTypes']) && array_key_exists('tracking', $doc['datasetTypes'])) {
@@ -1764,6 +1810,10 @@ function lumen_telemetry_allow(string $ip, ?int $nowMs = null, ?string $store = 
     }
 }
 
+function lumen_stat_int($v): int {
+    return is_int($v) ? $v : (is_numeric($v) ? (int)$v : 0);
+}
+
 function admin_record_event(string $kind, ?string $datasetId = null): void {
     $map = ['visit' => 'visits', 'view' => 'views', 'download' => 'downloads'];
     if (!isset($map[$kind])) return;
@@ -1772,14 +1822,28 @@ function admin_record_event(string $kind, ?string $datasetId = null): void {
     // Read-modify-write under a lock; the file is replaced atomically, so a full disk
     // or a killed request can no longer truncate the whole usage history to nothing.
     lumen_with_lock(stats_file(), function () use ($kind, $field, $today, $datasetId) {
-        $d = admin_read_json(stats_file()) ?? [];
+        $d = [];
+        if (is_file(stats_file())) {
+            $rawStats = @file_get_contents(stats_file());
+            if ($rawStats === false) return;                 // unreadable now: drop one count, never rewrite the history
+            $dec = json_decode($rawStats, true);
+            if (is_array($dec)) {
+                $d = $dec;
+            } elseif (trim($rawStats) !== '') {
+                // Keep the damaged bytes (one copy per distinct content) before starting afresh.
+                $bak = dirname(stats_file()) . '/stats.corrupt-' . substr(hash('sha256', $rawStats), 0, 12) . '.json';
+                if (!is_file($bak)) lumen_write_file_atomic($bak, $rawStats, 0600);
+            }
+        }
         $d['global']   = is_array($d['global'] ?? null) ? $d['global'] : ['visits' => 0, 'views' => 0, 'downloads' => 0, 'since' => date('c')];
         $d['daily']    = is_array($d['daily'] ?? null) ? $d['daily'] : [];
         $d['datasets'] = is_array($d['datasets'] ?? null) ? $d['datasets'] : [];
-        $d['global'][$field] = (int)($d['global'][$field] ?? 0) + 1;
-        $d['daily'][$today][$field] = (int)($d['daily'][$today][$field] ?? 0) + 1;
+        if (!is_array($d['daily'][$today] ?? []) ) $d['daily'][$today] = [];
+        if ($datasetId && !is_array($d['datasets'][$datasetId] ?? [])) $d['datasets'][$datasetId] = [];
+        $d['global'][$field] = lumen_stat_int($d['global'][$field] ?? 0) + 1;
+        $d['daily'][$today][$field] = lumen_stat_int($d['daily'][$today][$field] ?? 0) + 1;
         if ($datasetId && in_array($kind, ['view', 'download'], true)) {
-            $d['datasets'][$datasetId][$field] = (int)($d['datasets'][$datasetId][$field] ?? 0) + 1;
+            $d['datasets'][$datasetId][$field] = lumen_stat_int($d['datasets'][$datasetId][$field] ?? 0) + 1;
             if ($kind === 'view') $d['datasets'][$datasetId]['lastViewed'] = date('c');
         }
         admin_write_stats($d);
@@ -1796,6 +1860,7 @@ function admin_record_event(string $kind, ?string $datasetId = null): void {
  */
 function lumen_count_download(string $rel, string $method, bool $hasRange): ?string {
     if (strtoupper($method) !== 'GET' || $hasRange) return null;
+    if (strpos($rel, "\0") !== false) return null;
     $rel = ltrim(str_replace('\\', '/', $rel), '/');
     if (!preg_match('#^DATA_WEB/([^/]+)/([^/]+)/download/(.+)$#iD', $rel, $m)) return null;
     foreach (explode('/', $m[3]) as $seg) {
@@ -1805,8 +1870,10 @@ function lumen_count_download(string $rel, string $method, bool $hasRange): ?str
     // the stats key may not (same key as the telemetry beacon and the Python twin).
     $safe = admin_safe_dataset(strtolower($m[1]) . '/' . $m[2]);
     if ($safe === null || !is_dir($safe[2])) return null;
-    $root = realpath($safe[2] . '/download');
-    $file = $root !== false ? realpath($root . '/' . $m[3]) : false;
+    try {
+        $root = realpath($safe[2] . '/download');
+        $file = $root !== false ? realpath($root . '/' . $m[3]) : false;
+    } catch (\Throwable $e) { return null; }
     if ($root === false || $file === false || strpos($file, $root . DIRECTORY_SEPARATOR) !== 0 || !is_file($file)) return null;
     $id = $safe[0] . '/' . $safe[1];
     // Only the count is throttled: download.php still redirects, router.php still serves.
@@ -2333,6 +2400,8 @@ const DOCS_DIR_REMOTE = 'DOCS';
 // Read from the published branch, not from wherever development happens.
 const DOCS_BRANCH     = 'main';
 const DOCS_CACHE_TTL  = 600;              // GitHub allows 60 unauthenticated calls/hour
+const DOCS_ERROR_TTL  = 60;               // a failed listing is retried soon...
+const DOCS_RATE_LIMIT_TTL = 300;          // ...except a rate limit, which a retry would only deepen
 
 function admin_doc_parse(string $name): ?array {
     if (!preg_match('/^(\d{6})\s*-\s*(.+?)\s*-\s*([A-Za-z]{2,6})\.([A-Za-z0-9]{1,5})$/', $name, $m)) {
@@ -2354,26 +2423,40 @@ function docs_cache_file(): string { return api_dir() . '/docs-cache.json'; }
 
 function admin_docs_list(bool $force = false): array {
     $cf = docs_cache_file();
-    if (!$force && is_file($cf) && (time() - (int)@filemtime($cf)) < DOCS_CACHE_TTL) {
-        $c = json_decode((string)@file_get_contents($cf), true);
-        if (is_array($c)) return $c;
+    if (!$force && is_file($cf)) {
+        $age = time() - (int)@filemtime($cf);
+        $c = $age < DOCS_CACHE_TTL ? json_decode((string)@file_get_contents($cf), true) : null;
+        if (is_array($c)) {
+            $ttl = empty($c['error']) ? DOCS_CACHE_TTL
+                 : (($c['error'] === 'rate_limited') ? DOCS_RATE_LIMIT_TTL : DOCS_ERROR_TTL);
+            if ($age < $ttl) return $c;
+        }
     }
 
     $raw = mkt_fetch_bytes('https://api.github.com/repos/' . GITHUB_REPO
                            . '/contents/' . DOCS_DIR_REMOTE . '?ref=' . DOCS_BRANCH, 1024 * 1024);
+    $GLOBALS['lumen_docs_fetched_live'] = true;
     if ($raw === null) {
         $le = mkt_last_error();
         $payload = ['docs' => [], 'repo' => GITHUB_REPO,
                     'error' => (($le['status'] ?? 0) === 403) ? 'rate_limited'
                              : (!empty($le['ca']) ? 'tls_ca_broken' : 'unreachable'),
                     'detail' => (string)($le['curl'] ?: $le['stream'])];
-        @file_put_contents($cf, json_encode($payload));
+        // A transient failure must not replace a listing that worked: serve it, marked stale.
+        $prev = is_file($cf) ? json_decode((string)@file_get_contents($cf), true) : null;
+        if (is_array($prev) && empty($prev['error']) && isset($prev['docs'])) {
+            $prev['stale'] = true;
+            $errTtl = ($payload['error'] === 'rate_limited') ? DOCS_RATE_LIMIT_TTL : DOCS_ERROR_TTL;
+            if (lumen_write_file_atomic($cf, (string)json_encode($prev), 0644)) @touch($cf, time() - DOCS_CACHE_TTL + $errTtl);
+            return $prev;
+        }
+        if (lumen_write_file_atomic($cf, (string)json_encode($payload), 0644)) @chmod($cf, 0644);
         return $payload;
     }
     $entries = json_decode($raw, true);
     if (!is_array($entries) || !isset($entries[0])) {
         $payload = ['docs' => [], 'repo' => GITHUB_REPO, 'error' => 'no_folder'];
-        @file_put_contents($cf, json_encode($payload));
+        if (lumen_write_file_atomic($cf, (string)json_encode($payload), 0644)) @chmod($cf, 0644);
         return $payload;
     }
 
@@ -2410,8 +2493,7 @@ function admin_docs_list(bool $force = false): array {
 
     $payload = ['docs' => $docs, 'repo' => GITHUB_REPO, 'folder' => DOCS_DIR_REMOTE,
                 'skipped' => array_slice($skipped, 0, 10)];
-    @file_put_contents($cf, json_encode($payload));
-    @chmod($cf, 0644);
+    if (lumen_write_file_atomic($cf, (string)json_encode($payload), 0644)) @chmod($cf, 0644);
     return $payload;
 }
 
@@ -2436,7 +2518,9 @@ function admin_doc_send(string $name, bool $inline): void {
     // Validated against the naming rule AND the live listing: the proxy must never
     // be usable to pull an arbitrary repo path through an admin session.
     $info = admin_doc_parse($name);
+    $GLOBALS['lumen_docs_fetched_live'] = false;
     $listing = admin_docs_list();
+    if (!empty($listing['error']) && $listing['error'] !== 'rate_limited' && empty($GLOBALS['lumen_docs_fetched_live'])) $listing = admin_docs_list(true);   // a cached failure must not decide
     $known = [];
     foreach ($listing['docs'] ?? [] as $d) {
         foreach ($d['versions'] as $v) $known[$v['file']] = true;
@@ -2868,6 +2952,7 @@ function mkt_fetch_bytes(string $url, int $limit): ?string {
             if ($forced !== []) $body = mkt_curl_fetch($url, $limit, $forced, $caError);
         }
         if ($body !== null) return $body;
+        if ((mkt_last_error()['curl'] ?? '') === 'body over limit') return null;   // the stream leg would pull the same oversized body again
     }
     if (filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN)) {
         $ctx = stream_context_create([
@@ -2890,7 +2975,11 @@ function mkt_fetch_bytes(string $url, int $limit): ?string {
                 }
             }
         }
-        if ($d !== false) return substr($d, 0, $limit);
+        if ($d !== false && strlen($d) > $limit) {
+            mkt_last_error(['stream' => 'body over limit']);
+            return null;
+        }
+        if ($d !== false) return $d;
         $prev = mkt_last_error();
         if ($status > 0) {
             mkt_last_error(['status' => $status, 'headers' => $hdrs]);
@@ -3008,7 +3097,7 @@ function mkt_curl_to_file(string $url, string $dest, int $limit, array $caOpts, 
 
 /** One cURL attempt. Sets $caError when the failure is a trust-store problem. */
 function mkt_curl_fetch(string $url, int $limit, array $caOpts, bool &$caError): ?string {
-    $buf = ''; $headers = [];
+    $buf = ''; $headers = []; $over = false;
     $ch = curl_init($url);
     curl_setopt_array($ch, $caOpts + [
         CURLOPT_HEADERFUNCTION  => function ($c, $line) use (&$headers) {
@@ -3027,17 +3116,22 @@ function mkt_curl_fetch(string $url, int $limit, array $caOpts, bool &$caError):
         CURLOPT_SSL_VERIFYPEER  => true,
         CURLOPT_SSL_VERIFYHOST  => 2,
         CURLOPT_USERAGENT       => 'lumen3d-admin',
-        CURLOPT_WRITEFUNCTION   => function ($c, $chunk) use (&$buf, $limit) {
+        CURLOPT_WRITEFUNCTION   => function ($c, $chunk) use (&$buf, &$over, $limit) {
             $buf .= $chunk;
-            return strlen($buf) > $limit + 1 ? 0 : strlen($chunk);   // 0 aborts (over cap)
+            if (strlen($buf) > $limit) { $over = true; return 0; }   // 0 aborts (over cap)
+            return strlen($chunk);
         },
     ]);
     curl_exec($ch);
-    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $err  = (string)curl_error($ch);
+    $code  = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $errno = curl_errno($ch);
+    $err   = (string)curl_error($ch);
     $caError = admin_is_ca_error($err);
     curl_close($ch);
-    if ($buf !== '' && $code >= 200 && $code < 300) return substr($buf, 0, $limit);
+    // A body cut by the cap or by a dropped connection is not the document: refuse it.
+    if (!$over && $errno === 0 && $buf !== '' && $code >= 200 && $code < 300) return $buf;
+    if ($over) $err = 'body over limit';
+    elseif ($err === '' && $errno !== 0) $err = 'transfer failed (' . $errno . ')';
     mkt_last_error(['status' => $code, 'curl' => $err, 'ca' => $caError, 'headers' => $headers]);
     return null;
 }
@@ -3150,9 +3244,21 @@ function mkt_list(): array {
     return $base + ['plugins' => $out];
 }
 
-function mkt_rmrf(string $p): void {
+/** Remove a file or tree; true when nothing is left at $p. */
+function mkt_rmrf(string $p): bool {
     if (is_dir($p) && !is_link($p)) { foreach (scandir($p) as $c) { if ($c !== '.' && $c !== '..') mkt_rmrf("$p/$c"); } @rmdir($p); }
     elseif (is_file($p) || is_link($p)) @unlink($p);
+    clearstatcache(true, $p);
+    return !file_exists($p) && !is_link($p);
+}
+
+/** Delete leftovers of an install or update killed mid-way (fatal, FPM timeout).
+ *  The age guard keeps a concurrent run's directory safe. */
+function admin_sweep_stale_staging(string $dir, string $prefix, int $maxAgeSec = 3600): void {
+    foreach (glob(rtrim($dir, '/') . '/' . $prefix . '*', GLOB_ONLYDIR) ?: [] as $d) {
+        if (is_link($d)) continue;
+        if (time() - (int)@filemtime($d) > $maxAgeSec) mkt_rmrf($d);
+    }
 }
 
 /** A plugin package entry the platform can host: browser assets only, never a
@@ -3171,7 +3277,7 @@ function mkt_extract_zip(string $zipPath, string $dest): ?string {
     if (!class_exists('ZipArchive')) return null;
     $zip = new ZipArchive();
     if ($zip->open($zipPath) !== true) return null;
-    $total = 0;
+    $total = 0; $files = [];
     if ($zip->numFiles > 500) { $zip->close(); return null; }
     for ($i = 0; $i < $zip->numFiles; $i++) {
         $st = $zip->statIndex($i);
@@ -3181,12 +3287,15 @@ function mkt_extract_zip(string $zipPath, string $dest): ?string {
         // js/modules/ is served as static files with no execution ban: a plugin
         // package may only carry what a browser plugin is made of.
         if (substr($name, -1) !== '/' && !mkt_plugin_entry_allowed($name)) { $zip->close(); return null; }
+        if (substr($name, -1) !== '/') $files[] = $name;
         $total += (int)$st['size'];
         if ($total > 24 * 1024 * 1024) { $zip->close(); return null; }
     }
     admin_make_dir($dest);
-    $zip->extractTo($dest);
+    $extracted = $zip->extractTo($dest);
     $zip->close();
+    if ($extracted !== true) return null;
+    foreach ($files as $f) { if (!is_file("$dest/$f")) return null; }   // a full disk can stop after plugin.json
     if (is_file("$dest/plugin.json")) return $dest;
     $subs = array_values(array_filter(glob("$dest/*") ?: [], 'is_dir'));
     if (count($subs) === 1 && is_file($subs[0] . '/plugin.json')) return $subs[0];
@@ -3198,6 +3307,23 @@ function mkt_extract_zip(string $zipPath, string $dest): ?string {
  *  version is restored rather than the operator losing the plugin.
  *  @return array{0:int,1:array} [httpStatus, payload] */
 function mkt_install(string $catalogId, string $password, bool $upgrade = false): array {
+    return mkt_plugin_op(function () use ($catalogId, $password, $upgrade) { return mkt_install_run($catalogId, $password, $upgrade); });
+}
+
+/** Serialise installs and uninstalls: two of them racing would swap folders under each other.
+ *  @return array{0:int,1:array} */
+function mkt_plugin_op(callable $fn): array {
+    $fh = @fopen(api_dir() . '/.plugin-op.lock', 'c');
+    if ($fh === false) return $fn();                       // no lock file possible: every step is still atomic
+    if (!@flock($fh, LOCK_EX | LOCK_NB)) { @fclose($fh); return [409, ['error' => 'plugin_busy']]; }
+    try {
+        return $fn();
+    } finally {
+        @flock($fh, LOCK_UN); @fclose($fh);
+    }
+}
+
+function mkt_install_run(string $catalogId, string $password, bool $upgrade): array {
     if (($stale = mkt_stale_guard()) !== null) return $stale;
     if (MARKETPLACE_CATALOG_URL === '') return [400, ['error' => 'marketplace_not_configured']];
     if (!admin_reauth($password)) return [401, ['error' => 'bad_password']];
@@ -3224,6 +3350,7 @@ function mkt_install(string $catalogId, string $password, bool $upgrade = false)
     // makes the rename same-filesystem (matches the Python twin's tempfile.mkdtemp(dir=MODULES_DIR)).
     $modBase = modules_dir();
     if (!admin_make_dir($modBase)) return [500, ['error' => 'install_failed', 'detail' => 'modules_dir']];
+    admin_sweep_stale_staging($modBase, '.mkt-');
     $tmp = $modBase . '/.mkt-' . bin2hex(random_bytes(6));
     admin_make_dir($tmp);
     $zipData = mkt_fetch_bytes($assetUrl, MARKETPLACE_MAX_ZIP);
@@ -3267,21 +3394,53 @@ function mkt_install(string $catalogId, string $password, bool $upgrade = false)
         return [502, ['error' => 'install_failed', 'detail' => 'move']];
     }
     mkt_modes_recursive($targetDir);                       // zip extraction ignores our modes
-    mkt_rmrf($tmp);                                        // takes the parked previous version with it
-    $serverHash = admin_plugin_hash(admin_plugin_file_hashes($targetDir));
+    $fileHashes = admin_plugin_file_hashes($targetDir);
+    $rollback = function () use ($backup, $targetDir) {
+        // Keep the parked copy when the restore itself fails.
+        $restored = true;
+        if ($backup !== null) {
+            $restored = false;
+            if (mkt_rmrf($targetDir) || !file_exists($targetDir)) $restored = @rename($backup, $targetDir);
+        } else {
+            mkt_rmrf($targetDir);
+        }
+        return $restored;
+    };
+    foreach ($fileHashes as $fh) {
+        if ($fh === false || $fh === 'unreadable') {
+            if ($rollback()) mkt_rmrf($tmp);
+            return [502, ['error' => 'install_failed', 'detail' => 'unreadable_file']];
+        }
+    }
+    $serverHash = admin_plugin_hash($fileHashes);
     $declared = admin_plugin_declared_caps($targetDir);
     // A studio plugin draws its own full-page UI inside the page: in-page trust only.
     $wantsSandbox = $placement !== 'studio' && ((($meta['sandbox'] ?? null) === true) || ($placement === 'tools' && !empty($declared)));
     $mode = $wantsSandbox ? 'sandboxed' : 'trusted';
-    $approvals = array_values(array_filter(admin_load_trust(), fn($a) => ($a['path'] ?? '') !== $path));
-    $approvals[] = ['path' => $path, 'sha256' => $serverHash, 'mode' => $mode, 'caps' => array_values($declared), 'at' => date('c'), 'by' => $rec['username'] ?? 'admin'];
-    admin_save_trust($approvals);
+    $entryRow = ['path' => $path, 'sha256' => $serverHash, 'mode' => $mode, 'caps' => array_values($declared), 'at' => date('c'), 'by' => $rec['username'] ?? 'admin'];
+    try {
+        $saved = lumen_with_lock(trust_file(), function () use ($path, $entryRow) {
+            $approvals = array_values(array_filter(admin_load_trust(), fn($a) => ($a['path'] ?? '') !== $path));
+            $approvals[] = $entryRow;
+            return admin_save_trust($approvals);
+        });
+    } catch (\Throwable $e) { $saved = false; }
+    if (!$saved) {
+        // The approval still pins the previous hash: put the working version back.
+        if ($rollback()) mkt_rmrf($tmp);
+        return [500, ['error' => 'install_failed', 'detail' => 'trust_write', 'stage' => 'approve']];
+    }
+    mkt_rmrf($tmp);                                        // takes the parked previous version with it
     return [200, ['ok' => true, 'path' => $path, 'mode' => $mode,
                   'version' => $meta['version'] ?? null, 'upgraded' => $upgrade]];
 }
 
 /** @return array{0:int,1:array} */
 function mkt_uninstall(string $path): array {
+    return mkt_plugin_op(function () use ($path) { return mkt_uninstall_run($path); });
+}
+
+function mkt_uninstall_run(string $path): array {
     if (!preg_match('#^(tools|channels|shaders|studio)/[A-Za-z0-9_][A-Za-z0-9._-]*$#D', $path)) return [400, ['error' => 'bad_path']];
     $target = modules_dir() . '/' . $path;
     if (!is_dir($target)) return [404, ['error' => 'not_installed']];
@@ -3291,9 +3450,22 @@ function mkt_uninstall(string $path): array {
         $paths = array_map(fn($p) => $p['path'], $enabled);
         if (count($paths) <= 1 && in_array($path, $paths, true)) return [409, ['error' => 'last_shader']];
     }
-    mkt_rmrf($target);
-    $approvals = array_values(array_filter(admin_load_trust(), fn($a) => ($a['path'] ?? '') !== $path));
-    admin_save_trust($approvals);
+    // Move the folder aside first: a rename either happens or not, so the approval is
+    // only dropped once the plugin is really out of the served tree.
+    $aside = modules_dir() . '/.mkt-trash-' . bin2hex(random_bytes(6));
+    if (!@rename($target, $aside)) return [500, ['error' => 'uninstall_incomplete']];
+    try {
+        $saved = lumen_with_lock(trust_file(), function () use ($path) {
+            $approvals = array_values(array_filter(admin_load_trust(), fn($a) => ($a['path'] ?? '') !== $path));
+            return admin_save_trust($approvals);
+        });
+    } catch (\Throwable $e) { $saved = false; }
+    if (!$saved) {
+        // The approval still describes the plugin: put the folder back.
+        @rename($aside, $target);
+        return [500, ['error' => 'uninstall_failed', 'detail' => 'trust_write']];
+    }
+    mkt_rmrf($aside);
     return [200, ['ok' => true]];
 }
 
@@ -3428,6 +3600,25 @@ function admin_update_target_verdict(string $latest, string $current, bool $rein
     return '';
 }
 
+/** Plugin compatibility report for an update to `$target` (twin of dev_server.py
+ *  _update_preflight_report). `blocking` lists the states that must refuse the update. */
+function admin_update_blocking(string $target): array {
+    $disabled = admin_load_disabled();
+    $current = admin_max_version(changelog_dir());
+    $shadersSurviving = 0;
+    $shadersNow = 0;
+    foreach (admin_list_plugins() as $p) {
+        $isShader = ($p['placement'] ?? '') === 'shaders' && !in_array($p['path'], $disabled, true);
+        if ($isShader && admin_compat_satisfies($current, $p['platformCompat'] ?? null)[0]) $shadersNow++;
+        [$okT] = admin_compat_satisfies($target, $p['platformCompat'] ?? null);
+        if ($okT && $isShader) $shadersSurviving++;
+    }
+    // Only an update that would LOSE a working render mode is refused.
+    return ($target !== '' && $shadersNow > 0 && $shadersSurviving === 0)
+        ? [['reason' => 'no_render_mode', 'detail' => 'Aucun mode de rendu (shader) ne resterait compatible.']]
+        : [];
+}
+
 function admin_update_apply_php(bool $reinstall = false, $requested = ''): array {
     $lock = @fopen(admin_private_dir() . '/.update.lock', 'c');
     if ($lock === false) return [500, ['error' => 'update_lock_failed']];
@@ -3495,6 +3686,21 @@ function admin_update_fail(string $code, string $relPath, int $updated): array {
     return [500, ['error' => $code, 'path' => $relPath, 'filesUpdated' => $updated]];
 }
 
+/** A staged release must carry the version it was tagged with (twin of
+ *  dev_server.py:_validate_staging). null = fine, else the error payload. */
+function admin_update_check_staged(string $exDir, string $latest): ?array {
+    $staged = admin_max_version($exDir . '/changelog');
+    if ($staged !== $latest) return ['error' => 'staging_failed', 'reason' => 'version_mismatch', 'staged' => $staged, 'latest' => $latest];
+    $vj = $exDir . '/version.json';
+    if (is_file($vj)) {
+        $m = json_decode((string)@file_get_contents($vj), true);
+        if (!is_array($m) || (string)($m['web'] ?? '') !== $latest) {
+            return ['error' => 'staging_failed', 'reason' => 'version_mismatch', 'staged' => is_array($m) ? ($m['web'] ?? null) : null, 'latest' => $latest];
+        }
+    }
+    return null;
+}
+
 function admin_update_apply_locked(bool $reinstall = false, string $requested = ''): array {
     if (!class_exists('ZipArchive')) return [500, ['error' => 'zip_unavailable']];
     @set_time_limit(600);
@@ -3516,6 +3722,10 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     $assets = admin_release_assets($rel, $latest);
     if ($assets['error'] !== null) {
         return [400, ['error' => 'unverifiable_release', 'reason' => $assets['error'], 'latest' => $latest]];
+    }
+    if (!$reinstall) {
+        $blocking = admin_update_blocking($latest);
+        if ($blocking) return [409, ['error' => 'preflight_blocked', 'blocking' => $blocking]];
     }
     [$zipUrl, $sumsUrl, $sigUrl] = [$assets['zipUrl'], $assets['sumsUrl'], $assets['sigUrl']];
 
@@ -3545,6 +3755,7 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     // 3. Staged download + extract under the web root (same filesystem → rename is
     //    cheap and same-volume; extracting under /tmp broke on shared hosts — EXDEV).
     //    The zip streams to disk: a release held in memory could exceed memory_limit.
+    admin_sweep_stale_staging($root, '.update-staging-');
     $staging = $root . '/.update-staging-' . bin2hex(random_bytes(4));
     if (!admin_make_dir($staging)) return [500, ['error' => 'staging_mkdir_failed']];
     $zipPath = $staging . '/release.zip';
@@ -3578,6 +3789,7 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     admin_make_dir($exDir);
     if (!$zip->extractTo($exDir)) { $zip->close(); mkt_rmrf($staging); return [500, ['error' => 'zip_extract_failed']]; }
     $zip->close();
+    if (($mismatch = admin_update_check_staged($exDir, $latest)) !== null) { mkt_rmrf($staging); return [500, $mismatch]; }
 
     // 4. Move files into place, skipping protected paths. Overwriting the very
     //    scripts serving this request is safe under PHP (already compiled). On
@@ -3663,11 +3875,17 @@ function admin_touch_now(string $path): bool {
  *  stamp it with the current time (admin_touch_now) and fix its mode.
  *  False when the name stayed blocked and nothing was installed. */
 function admin_update_place_file(string $srcF, string $dstF): bool {
+    $parked = false;
     if (file_exists($dstF)) {
         @unlink($dstF . '.lumen-old');
-        if (!@rename($dstF, $dstF . '.lumen-old')) @unlink($dstF);
+        if (@rename($dstF, $dstF . '.lumen-old')) $parked = true;
+        else @unlink($dstF);
     }
-    if (!@rename($srcF, $dstF) && !@copy($srcF, $dstF)) return false;
+    if (!@rename($srcF, $dstF) && !@copy($srcF, $dstF)) {
+        // Never leave the live name empty: put the file we parked back.
+        if ($parked && !@rename($dstF . '.lumen-old', $dstF)) @copy($dstF . '.lumen-old', $dstF);
+        return false;
+    }
     admin_touch_now($dstF);
     admin_fix_file_mode($dstF);
     return true;

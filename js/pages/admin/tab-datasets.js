@@ -65,6 +65,9 @@ let _previewTimer = null;
 let _capture = null;   // { id, timer } of the preview capture awaiting its SCREENSHOT_RESPONSE
 let _captureSeq = 0;
 let _selectGen = 0;
+let _selectLoading = false;   // _current already names the dataset being opened, _draft still the previous one
+let _draftId = null;          // id the draft was loaded for
+let _deletingId = null;       // dataset whose move to the trash is in flight
 let _isCalibratingOrientation = false;
 let _loaded = false;
 let _pendingSelect = null;
@@ -214,6 +217,13 @@ function clearDirty() { _dirty = false; setUnsaved(false, 'datasets'); }
  * DOM → draft for the fields the form owns. Called before every comparison AND on
  * save, so what is compared is exactly what would be written.
  */
+/** A voxel edge is a finite number above zero; anything else keeps the previous value. */
+function positiveVoxel(raw, prev) {
+  const v = Number(raw);
+  if (String(raw).trim() !== '' && Number.isFinite(v) && v > 0) return v;
+  return Number.isFinite(prev) && prev > 0 ? prev : 1;
+}
+
 function collectForm() {
   if (!_formBound || !_draft) return;
   _draft.name = (DOM.fName.value || '').trim() || _draft.name;
@@ -222,14 +232,13 @@ function collectForm() {
   _draft.description = (DOM.fDescription.value || '').trim() || null;
   if (_draft.type !== '2d') {   // a photograph is calibrated by pixelSizeUm, not voxels
     _draft.voxel_size = {
-      x: parseFloat(DOM.fVoxX.value) || _draft.voxel_size?.x || 1,
-      y: parseFloat(DOM.fVoxY.value) || _draft.voxel_size?.y || 1,
-      z: parseFloat(DOM.fVoxZ.value) || _draft.voxel_size?.z || 1,
+      x: positiveVoxel(DOM.fVoxX.value, _draft.voxel_size?.x),
+      y: positiveVoxel(DOM.fVoxY.value, _draft.voxel_size?.y),
+      z: positiveVoxel(DOM.fVoxZ.value, _draft.voxel_size?.z),
     };
     if (DOM.fExposure) _draft.exposure = parseFloat(DOM.fExposure.value) / 100;
   }
-  const sn = parseStageNumeric(_draft.stage);
-  if (sn !== null) _draft.stageNumeric = sn;
+  if (_draft.stage !== (_original?.stage ?? '')) _draft.stageNumeric = parseStageNumeric(_draft.stage);
 }
 
 /**
@@ -265,11 +274,27 @@ function discardChanges({ repaint = true } = {}) {
 // ── List ───────────────────────────────────────────────────────
 let _listSeq = 0;
 let _firstLoadPending = false;
+const LIST_TIMEOUT_MS = 45000;
+
+// The server refuses a write to a dataset that vanished (404) or whose metadata.json
+// cannot be read (409); both are reported without any server wording.
+function datasetWriteRefusal(status, data) {
+  if (status === 404 || data?.code === 'dataset_not_found' || data?.error === 'dataset_not_found' || data?.error === 'Dataset not found') {
+    toast(t('admin.toastDatasetGone', 'This dataset no longer exists. The list has been refreshed.'), 'error');
+    loadDatasets();
+    return true;
+  }
+  if (data?.code === 'metadata_unreadable' || data?.error === 'metadata_unreadable') {
+    toast(t('admin.metadataUnreadable', 'The metadata file of this dataset is damaged and cannot be changed from here.'), 'error');
+    return true;
+  }
+  return false;
+}
 async function loadDatasets() {
   // Answers can arrive out of order (tab activation + an import state change):
   // only the newest request may paint.
   const seq = ++_listSeq;
-  const data = await apiFetch(`${API_DATASETS}?action=list`);
+  const data = await apiFetch(`${API_DATASETS}?action=list`, { timeoutMs: LIST_TIMEOUT_MS });
   if (seq !== _listSeq) return;
   if (!data?.datasets) {
     if (DOM.listLoading) {
@@ -394,6 +419,8 @@ function renderList() {
     const hiddenBadge = (ds.hidden && !ds.staging)
       ? `<span class="item-hidden-badge" title="${escHtml(t('admin.hidden', 'Masqué'))}">${escHtml(t('admin.hiddenShort', 'masqué'))}</span>` : '';
     const stagingBadge = ds.staging ? stagingChip(ds.stagingState) : '';
+    const damagedBadge = ds.metadataError
+      ? `<span class="item-hidden-badge" title="${escHtml(t('admin.datasets.metadataUnreadable', 'Metadata unreadable'))}">⚠ ${escHtml(t('admin.datasets.metadataUnreadable', 'Metadata unreadable'))}</span>` : '';
     const statusClass = ds.configured ? 'configured' : 'unconfigured';
     // Per-item visibility toggle. Icon reflects current state (eye = visible,
     // eye-off = hidden); the title spells out the action. The trash control sends
@@ -411,7 +438,7 @@ function renderList() {
       ${thumbHtml}
       <div class="item-info">
         <div class="item-name">${escHtml(ds.name)}</div>
-        <div class="item-meta">${stageBadge}${embryoText}${hiddenBadge}${stagingBadge}</div>
+        <div class="item-meta">${stageBadge}${embryoText}${hiddenBadge}${stagingBadge}${damagedBadge}</div>
       </div>
       ${visBtn}${delBtn}
       <span class="item-status ${statusClass}" title="${escHtml(ds.configured ? t('admin.configured', 'Configuré') : t('admin.unconfigured', 'Non configuré'))}"></span>`;
@@ -452,6 +479,8 @@ function closeEditor() {
   cancelCapture();
   // A selection or a gallery upload still in flight belongs to the dataset that left.
   ++_selectGen;
+  _selectLoading = false;
+  _draftId = null;
   _isCalibratingOrientation = false;
   _formBound = false;
   _current = null; _draft = null; _original = null;
@@ -469,15 +498,18 @@ async function deleteDataset(id, btn) {
   // Unsaved edits of the dataset about to leave are moot, but say so before dropping them.
   if (isOpen && _dirty && !confirm(t('admin.confirmDiscard', 'Modifications non sauvegardées. Continuer sans sauvegarder ?'))) return;
   if (btn) btn.disabled = true;
-  const ok = await moveToTrash(ds);
+  if (isOpen) _deletingId = id;
+  let ok;
+  try { ok = await moveToTrash(ds); } finally { if (_deletingId === id) _deletingId = null; }
   if (!ok) { if (btn) btn.disabled = false; return; }
-  if (isOpen) closeEditor();
+  // The operator may have opened another dataset while the folder moved.
+  if (_current?.id === id) closeEditor();
   await loadDatasets();
   refreshTrashCount();
 }
 
 function deleteCurrent() {
-  if (_current && !_current.staging) deleteDataset(_current.id, DOM.btnDelete);
+  if (_current && !_current.staging && !_selectLoading) deleteDataset(_current.id, DOM.btnDelete);
 }
 
 // ── Datasets still being imported ──────────────────────────────
@@ -657,30 +689,48 @@ function validate2dMeta(meta) {
 }
 
 async function selectDataset(id) {
+  let discarded = false;
   if (_dirty) {
     if (!confirm(t('admin.confirmDiscard', 'Modifications non sauvegardées. Continuer sans sauvegarder ?'))) return;
     discardChanges({ repaint: false });
+    discarded = true;
   }
   // The form still shows the dataset being left: stop reading it into the draft
   // until populateForm has repainted it for the one being opened.
   _formBound = false;
   const myGen = ++_selectGen;   // RACE-006
-  const previous = _current;
+  cancelCapture();
+  _selectLoading = true;
+  // A still-loading _current is not what the form shows: the draft's own dataset is.
+  const previous = (_draftId && _current?.id !== _draftId)
+    ? (_datasets.find((d) => d.id === _draftId) || null) : _current;
   _current = _datasets.find((ds) => ds.id === id) || null;
-  if (!_current) { _current = previous; _formBound = !!_draft; return; }
+  if (!_current) { _selectLoading = false; abortSelection(previous, discarded); return; }
   highlightSelected(id);
 
-  const meta = await apiFetch(`${API_DATASETS}?action=get&id=${encodeURIComponent(id)}`);
+  if (_current.metadataError) {
+    _selectLoading = false;
+    toast(t('admin.metadataUnreadable', 'The metadata file of this dataset is damaged and cannot be changed from here.'), 'error');
+    abortSelection(previous, discarded);
+    return;
+  }
+  const meta = await apiFetch(`${API_DATASETS}?action=get&id=${encodeURIComponent(id)}`, { timeoutMs: LIST_TIMEOUT_MS });
   if (myGen !== _selectGen) return;
+  _selectLoading = false;
   if (!meta) {
     toast(t('admin.loadDatasetFailed', 'Impossible de charger le dataset.'), 'error');
-    abortSelection(previous);
+    abortSelection(previous, discarded);
+    return;
+  }
+  if (meta.error) {
+    toast(t('admin.loadDatasetFailed', 'Impossible de charger le dataset.'), 'error');
+    abortSelection(previous, discarded);
     return;
   }
   const invalid = validateDatasetMeta(meta);
   if (invalid) {
     toast(t('admin.malformedRejected', `Dataset malformé, montage refusé (${invalid}).`, { reason: invalid }), 'error');
-    abortSelection(previous);
+    abortSelection(previous, discarded);
     return;
   }
 
@@ -696,6 +746,7 @@ async function selectDataset(id) {
   if (meta.type === 'live') meta.timeRange = timeRangeOf(meta);
   _draft = deepClone(meta);
   _original = deepClone(meta);
+  _draftId = _current.id;
   clearDirty();
   // A dataset whose coarse LOD has not landed yet cannot be mounted: pointing the
   // preview iframe at it would only produce a failed manifest fetch and an error
@@ -712,10 +763,19 @@ async function selectDataset(id) {
  * Nothing was mounted: fall back to the dataset still on screen rather than leaving
  * the editor — and therefore a save — pointed at one that could not be opened.
  */
-function abortSelection(previous) {
+function abortSelection(previous, discarded = false) {
   _current = previous;
   if (!previous) return;
   highlightSelected(previous.id);
+  if (discarded && _draft) {
+    // The discard left the form showing the abandoned edits: repaint it from the
+    // restored draft before it can be read back.
+    populateForm();
+    schedulePreviewUpdate();
+    pushOrientationAxes();
+    pushOrientationBase();
+    return;
+  }
   _formBound = !!_draft;
 }
 
@@ -809,7 +869,7 @@ function pushPreviewUpdate() {
         channels: _draft.channels.map((ch) => ({ active: ch.active, color: ch.color, min: ch.min, max: ch.max, gamma: ch.gamma })),
         exposure: _draft.exposure ?? 1.0,
       },
-    }, '*');
+    }, window.location.origin);
   } catch (_) { /* cross-origin guard */ }
 }
 
@@ -824,6 +884,8 @@ function populateForm() {
   DOM.fStage.value = m.stage || '';
   DOM.fEmbryo.value = m.embryo || '';
   DOM.fDescription.value = m.description || '';
+  [DOM.fName, DOM.fStage, DOM.fEmbryo, DOM.fDescription, DOM.fVoxX, DOM.fVoxY, DOM.fVoxZ]
+    .forEach((el) => { if (el && el.getAttribute('aria-invalid') === 'true') el.setAttribute('aria-invalid', 'false'); });
   DOM.fFolder.textContent = ds.folderName || ds.id;
   const d = m.dimensions || {};
   DOM.fDims.textContent = dimsLabel(m);
@@ -1448,6 +1510,7 @@ async function uploadGalleryFiles(files) {
     if (data?.ok) {
       commitGallery(data.gallery);
     } else {
+      if (datasetWriteRefusal(res.status, data)) break;
       const reason = data?.error || (res.status ? `HTTP ${res.status}` : t('admin.unknownError', 'Inconnue'));
       toast(t('admin.galleryUploadError', `Envoi de « ${file.name} » impossible : ${reason}`, { name: file.name, reason }), 'error');
     }
@@ -1465,14 +1528,15 @@ async function deleteGalleryImage(fileName) {
   const id = _current.id;
   const gen = _selectGen;
   if (!confirm(t('admin.galleryConfirmDelete', 'Supprimer cette image ? Le fichier est effacé du dossier du dataset.'))) return;
-  const data = await apiFetch(`${API_DATASETS}?action=gallery_delete&id=${encodeURIComponent(id)}`,
+  const res = await apiFetchStatus(`${API_DATASETS}?action=gallery_delete&id=${encodeURIComponent(id)}`,
     { method: 'POST', body: JSON.stringify({ file: fileName }) });
+  const data = res?.data;
   if (data?.ok) {
     // The file is gone from the dataset it was deleted from; the editor only takes
     // the answer if that dataset is still the one open.
     if (_selectGen === gen && _current?.id === id && _draft) commitGallery(data.gallery);
     toast(t('admin.galleryDeleted', 'Image supprimée ✓'));
-  } else {
+  } else if (!datasetWriteRefusal(res?.status || 0, data)) {
     toast(t('admin.galleryDeleteError', 'Suppression impossible.'), 'error');
   }
 }
@@ -1530,26 +1594,45 @@ function wireGallery() {
 
 // ── Save / Reset ───────────────────────────────────────────────
 let _saving = false;
+/** The editor shows one dataset and its draft belongs to that same dataset, nothing in flight on it. */
+function editorIsSettled() {
+  return !!_current && !!_draft && !_selectLoading && _draftId === _current.id && _deletingId !== _current.id;
+}
+
 async function saveDataset() {
   if (!_current || !_draft || _saving) return;
+  if (!editorIsSettled()) {
+    toast(t('admin.toastSaveStale', 'The dataset is still loading, save again in a moment.'), 'error');
+    return;
+  }
   _saving = true;
   try { await saveDatasetNow(); } finally { _saving = false; }
 }
 
 async function saveDatasetNow() {
   const savedId = _current.id;
+  if (_draft.type !== '2d' && DOM.fVoxX && ![DOM.fVoxX, DOM.fVoxY, DOM.fVoxZ].every((el) => {
+    const raw = String(el.value).trim();
+    const ok = raw === '' || (Number.isFinite(Number(raw)) && Number(raw) > 0);
+    el.setAttribute('aria-invalid', ok ? 'false' : 'true');
+    return ok;
+  })) {
+    toast(t('admin.voxelInvalid', 'Voxel size must be a positive number.'), 'error');
+    return;
+  }
   DOM.btnSave.disabled = true;
   DOM.btnSave.innerHTML = `<span class="spinner spinner-sm"></span> ${escHtml(t('admin.saving', 'Sauvegarde…'))}`;
 
   if (_isCalibratingOrientation && DOM.previewFrame.contentWindow) {
+    const draftAtStart = _draft;
     DOM.previewFrame.contentWindow.postMessage({ type: 'GET_ORIENTATION' }, window.location.origin);
-    await new Promise((resolve) => {
+    const reply = await new Promise((resolve) => {
       const handler = (e) => {
         if (e.source !== DOM.previewFrame.contentWindow) return;
         if (e.data?.type === 'ORIENTATION_RESULT') {
           if (e.data.orientation2d && typeof e.data.orientation2d === 'object') {
             const o = e.data.orientation2d;
-            _draft.orientation2d = { rotationDeg: Number(o.rotationDeg) || 0, flipH: Boolean(o.flipH) };
+            draftAtStart.orientation2d = { rotationDeg: Number(o.rotationDeg) || 0, flipH: Boolean(o.flipH) };
           }
           const q = e.data.quaternion;
           const a = Array.isArray(q) ? q.slice() : (q && typeof q === 'object' ? [q.x, q.y, q.z, q.w] : null);
@@ -1557,16 +1640,29 @@ async function saveDatasetNow() {
             const len = Math.hypot(a[0], a[1], a[2], a[3]);
             if (len > 1e-6) {
               const n = a.map((v) => v / len);
-              _draft.orientation = Array.isArray(q) ? n : { x: n[0], y: n[1], z: n[2], w: n[3] };
+              draftAtStart.orientation = Array.isArray(q) ? n : { x: n[0], y: n[1], z: n[2], w: n[3] };
             }
           }
           window.removeEventListener('message', handler);
-          resolve();
+          resolve({ ok: !e.data.error });
         }
       };
       window.addEventListener('message', handler);
-      setTimeout(() => { window.removeEventListener('message', handler); resolve(); }, 1500);
+      setTimeout(() => { window.removeEventListener('message', handler); resolve({ ok: false }); }, 4000);
     });
+    if (!reply.ok) {
+      // Calibration stays on: the drag is still in the preview and a save without it would drop it.
+      DOM.btnSave.disabled = false;
+      DOM.btnSave.innerHTML = t('admin.save', '💾 Sauvegarder');
+      toast(t('admin.orientationNoReply', 'The preview did not return the orientation. Wait until the volume is shown, then save again.'), 'error');
+      return;
+    }
+    if (_current?.id !== savedId || _draft !== draftAtStart || !editorIsSettled()) {
+      DOM.btnSave.disabled = false;
+      DOM.btnSave.innerHTML = t('admin.save', '💾 Sauvegarder');
+      toast(t('admin.toastSaveStale', 'The dataset is still loading, save again in a moment.'), 'error');
+      return;
+    }
     _isCalibratingOrientation = false;
     paintOrientationControls(false);
     pushOrientationBase();
@@ -1601,7 +1697,7 @@ async function saveDatasetNow() {
     if (idx !== -1) _datasets[idx] = { ..._datasets[idx], name: snapshot.name, stage: snapshot.stage, embryo: snapshot.embryo, configured: true };
     renderList();
     // No catalog rebuild: it is derived from metadata.json on every request.
-  } else {
+  } else if (!datasetWriteRefusal(0, data)) {
     toast(t('admin.toastSaveError', 'Erreur lors de la sauvegarde.'), 'error');
   }
 }
@@ -1622,7 +1718,7 @@ function paintCaptureButton(busy) {
 /** Ask the preview page for a thumbnail; the answer (or its absence) gives the button back. */
 function requestCapture() {
   const win = DOM.previewFrame?.contentWindow;
-  if (!_current || !win || _capture) return;
+  if (!_current || !win || _capture || !editorIsSettled()) return;
   const id = `capture-${++_captureSeq}`;
   const timer = setTimeout(() => {
     if (_capture?.id !== id) return;
@@ -1630,7 +1726,7 @@ function requestCapture() {
     paintCaptureButton(false);
     toast(t('admin.captureUnavailable', 'The preview did not answer. Wait until it has finished loading, then try again.'), 'error');
   }, CAPTURE_REPLY_TIMEOUT);
-  _capture = { id, timer };
+  _capture = { id, timer, datasetId: _current.id };
   paintCaptureButton(true);
   win.postMessage({ type: 'REQUEST_SCREENSHOT', requestId: id }, window.location.origin);
 }
@@ -1647,10 +1743,11 @@ function cancelCapture() {
 function onCaptureResponse(data) {
   if (!_capture || data.requestId !== _capture.id) return;
   clearTimeout(_capture.timer);
+  const captureOf = _capture.datasetId;
   _capture = null;
   paintCaptureButton(false);
   if (data.success && typeof data.dataUrl === 'string' && data.dataUrl) {
-    saveThumbnail(data.dataUrl);
+    if (captureOf === _current?.id) saveThumbnail(data.dataUrl, captureOf);
     return;
   }
   // A code from the page, logged; the operator reads a sentence.
@@ -1660,15 +1757,15 @@ function onCaptureResponse(data) {
     : t('admin.captureFailed', 'The preview could not be captured. Try again; if it keeps failing, reload the preview.'), 'error');
 }
 
-async function saveThumbnail(dataUrl) {
-  if (!_current) return;
+async function saveThumbnail(dataUrl, datasetId) {
+  if (!_current || _current.id !== datasetId) return;
   if (DOM.btnSetPreview) {
     DOM.btnSetPreview.disabled = true;
     DOM.btnSetPreview.innerHTML = `<span class="spinner spinner-sm"></span> ${escHtml(t('admin.savingPreview', 'Enregistrement…'))}`;
   }
-  const data = await apiFetch(`${API_DATASETS}?action=save_thumbnail&id=${encodeURIComponent(_current.id)}`,
+  const data = await apiFetch(`${API_DATASETS}?action=save_thumbnail&id=${encodeURIComponent(datasetId)}`,
     { method: 'POST', body: JSON.stringify({ image: dataUrl }) });
-  if (DOM.btnSetPreview) {
+  if (DOM.btnSetPreview && _current?.id === datasetId) {
     DOM.btnSetPreview.disabled = false;
     DOM.btnSetPreview.innerHTML = t('admin.setPreview', '📸 Redéfinir la preview');
   }
@@ -1678,8 +1775,8 @@ async function saveThumbnail(dataUrl) {
     // a query string, so the cache-buster must extend it, not start a new one.
     const sep = String(data.path).includes('?') ? '&' : '?';
     const newThumbUrl = `${data.path}${sep}v=${Date.now()}`;
-    _current.thumbnail = newThumbUrl;
-    const idx = _datasets.findIndex((d) => d.id === _current.id);
+    if (_current?.id === datasetId) _current.thumbnail = newThumbUrl;
+    const idx = _datasets.findIndex((d) => d.id === datasetId);
     if (idx !== -1) _datasets[idx].thumbnail = newThumbUrl;
     renderList();
     // No catalog rebuild: it is derived from metadata.json on every request.
@@ -1689,9 +1786,19 @@ async function saveThumbnail(dataUrl) {
   }
 }
 
+// Same reading as the pipeline's stage parser: E8.5, E8,5, E8-5 (dash fractions 25/5/75)
+// and the compact E85 / E105 (a leading 1 keeps two day digits); 0 for an unknown stage.
 function parseStageNumeric(stage) {
-  const m = (stage || '').match(/E(\d+(?:\.\d+)?)/i);
-  return m ? parseFloat(m[1]) : null;
+  const m = String(stage || '').match(/E(\d+)(?:[.,](\d+)|-(25|5|75)(?!\d))?/i);
+  if (!m) return 0;
+  let day = m[1];
+  let frac = m[2] || m[3] || '';
+  if (!frac && day.length > 1) {
+    const dayLen = day[0] === '1' ? 2 : 1;
+    frac = day.slice(dayLen);
+    day = day.slice(0, dayLen);
+  }
+  return parseFloat(frac ? `${day}.${frac}` : day);
 }
 
 // ── Wiring ─────────────────────────────────────────────────────
@@ -1728,7 +1835,10 @@ function wire() {
   });
 
   [DOM.fName, DOM.fStage, DOM.fEmbryo, DOM.fDescription, DOM.fVoxX, DOM.fVoxY, DOM.fVoxZ]
-    .forEach((e) => e && e.addEventListener('input', () => syncDirty()));
+    .forEach((e) => e && e.addEventListener('input', () => {
+      if (e.getAttribute('aria-invalid') === 'true') e.setAttribute('aria-invalid', 'false');
+      syncDirty();
+    }));
 
   if (DOM.fVisible) DOM.fVisible.addEventListener('change', toggleVisibility);
 
@@ -1784,8 +1894,10 @@ function wire() {
     if (!_current || previewHidden()) return;
     _isCalibratingOrientation = !_isCalibratingOrientation;
     paintOrientationControls(_isCalibratingOrientation);
-    DOM.previewFrame.contentWindow?.postMessage(
-      { type: _isCalibratingOrientation ? 'CALIBRATE_ORIENTATION_START' : 'CALIBRATE_ORIENTATION_STOP' }, '*');
+    try {
+      DOM.previewFrame.contentWindow?.postMessage(
+        { type: _isCalibratingOrientation ? 'CALIBRATE_ORIENTATION_START' : 'CALIBRATE_ORIENTATION_STOP' }, window.location.origin);
+    } catch (_) { /* preview unloaded */ }
     syncDirty();
   });
 

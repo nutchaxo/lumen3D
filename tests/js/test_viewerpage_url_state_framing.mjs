@@ -124,6 +124,8 @@ console.log('initial framing after a #state= link or a pending view: OK');
 // ── VolumeViewer.setCameraState answers whether it applied a camera ───────────────
 {
   const body = `
+    const CAMERA_Z_MIN = 0.2;
+    const CAMERA_Z_MAX = 100;
     let _hasLoadedVolume = false;
     let _poseAnim = null;
     const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);

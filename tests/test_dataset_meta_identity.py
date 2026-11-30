@@ -63,7 +63,7 @@ class DatasetMetaIdentity(unittest.TestCase):
         posted = {k: v for k, v in self.pipeline.items() if k != "type"}
         posted["name"] = "Demo (oriented)"
         posted["orientation"] = {"x": 0, "y": 0.7071, "z": 0, "w": 0.7071}
-        self.assertTrue(dev_server._save_dataset("3d/demo", posted))
+        self.assertEqual(dev_server._save_dataset("3d/demo", posted)[0], 200)
         m = self._stored()
         self.assertEqual(m["type"], "3d")
         self.assertEqual(m["id"], "3d/demo")
@@ -74,7 +74,7 @@ class DatasetMetaIdentity(unittest.TestCase):
 
     def test_save_posted_type_never_wins(self):
         self._write(self.pipeline)
-        self.assertTrue(dev_server._save_dataset("3d/demo", {"type": "volume"}))
+        self.assertEqual(dev_server._save_dataset("3d/demo", {"type": "volume"})[0], 200)
         self.assertEqual(self._stored()["type"], "3d")
 
     # ── Files already damaged are repaired on disk at boot, nobody re-saves them ──

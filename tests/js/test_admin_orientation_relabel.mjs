@@ -80,6 +80,7 @@ src += `
     _current = { id: meta.id, path: meta.path, folderName: 'E85' };
     _draft = JSON.parse(JSON.stringify(meta));
     _original = JSON.parse(JSON.stringify(meta));
+    _draftId = meta.id;
     populateForm();
     clearDirty();
   },

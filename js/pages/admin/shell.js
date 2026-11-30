@@ -118,6 +118,7 @@ const WIZ_PRESETS = [
 ];
 
 let _wizStep = 1;
+let _wizBusy = false;
 let _wizUsername = 'admin';
 let _wizPassword = '';
 let _wizPreset = null;
@@ -231,6 +232,7 @@ function renderWizStep() {
 }
 
 async function wizNext() {
+  if (_wizBusy) return;
   if (_wizStep === 1) {
     const username = (el('setup-username').value || 'admin').trim() || 'admin';
     const p1 = el('setup-password').value || '';
@@ -238,7 +240,11 @@ async function wizNext() {
     if (p1.length < MIN_PASSWORD) { setupError(t('wizard.weak', `Mot de passe trop court (${MIN_PASSWORD} caractères minimum).`, { n: MIN_PASSWORD })); return; }
     if (p1 !== p2) { setupError(t('admin.setupMismatch', 'Les mots de passe ne correspondent pas.')); return; }
     const btn = el('setup-next'); btn.disabled = true; btn.innerHTML = `<span class="spinner spinner-sm"></span> ${t('admin.creating', 'Création…')}`;
-    const r = await apiFetchStatus(`${API_AUTH}?action=setup`, { method: 'POST', body: JSON.stringify({ username, password: p1 }) });
+    _wizBusy = true;
+    let r;
+    try {
+      r = await apiFetchStatus(`${API_AUTH}?action=setup`, { method: 'POST', body: JSON.stringify({ username, password: p1 }) });
+    } finally { _wizBusy = false; }
     btn.disabled = false; btn.textContent = t('wizard.next', 'Suivant');
     if (r.ok && r.data?.ok) { setCsrf(r.data.csrf || null); _wizUsername = r.data.username || username; _wizPassword = p1; _wizStep = 2; renderWizStep(); }
     else if (r.status === 409) setupError(t('admin.setupExists', 'Un mot de passe existe déjà. Rechargez la page pour vous connecter.'));
@@ -257,7 +263,10 @@ async function wizNext() {
 
 function wizBack() { if (_wizStep > 2) { _wizStep--; renderWizStep(); } }
 
-async function finishWizard() {
+async function finishWizard({ skipPlugins = false } = {}) {
+  if (_wizBusy) return;
+  _wizBusy = true;
+  for (const id of ['setup-skip', 'setup-back']) { const b = el(id); if (b) b.disabled = true; }
   const btn = el('setup-next'); btn.disabled = true; btn.innerHTML = `<span class="spinner spinner-sm"></span> ${t('wizard.finishing', 'Finalisation…')}`;
   try {
     const inst = (await apiFetch(`${API_SITE}?action=get&doc=instance`)) || {};
@@ -280,10 +289,12 @@ async function finishWizard() {
     }
     try { if (typeof InstanceConfig !== 'undefined') { await InstanceConfig.load(); InstanceConfig.applyHead(); InstanceConfig.applyDom(); } } catch (_) {}
   } catch (_) { /* seeding is best-effort; the account is already created */ }
-  await _installWizardPlugins();
-  _wizPassword = '';
-  toast(t('wizard.done', 'Installation terminée ✓'));
-  enterApp(_wizUsername);
+  try {
+    if (!skipPlugins) await _installWizardPlugins();
+    _wizPassword = '';
+    toast(t('wizard.done', 'Installation terminée ✓'));
+    enterApp(_wizUsername);
+  } finally { _wizBusy = false; }
 }
 
 // ── First-run plugin picker (installs the selected first-party plugins) ─────────
@@ -426,13 +437,16 @@ function clearTabFailure(id) {
 
 function switchTab(id, force = false) {
   if (!_tabs.has(id)) id = 'datasets';
-  if (!force && id === _activeTab) { closeMobileSidebar(); return; }
+  if (!force && id === _activeTab) { closeMobileSidebar(); return true; }
 
   // Guard: leaving a tab that holds unsaved edits (each editing tab registers its
   // own guard on the bus, so the question is about the tab being left).
   if (!force && _activeTab !== null && _activeTab !== id && isDirty(_activeTab)) {
     const ok = confirm(t('admin.confirmDiscard', 'Modifications non sauvegardées. Continuer sans sauvegarder ?'));
-    if (!ok) return;
+    if (!ok) {
+      if (location.hash !== `#${_activeTab}`) history.replaceState(null, '', `#${_activeTab}`);
+      return false;
+    }
     // Answering yes THROWS the edits away — asking again on the next tab click
     // would mean the answer was never honoured.
     discardDirty(_activeTab);
@@ -473,6 +487,7 @@ function switchTab(id, force = false) {
   }
   closeMobileSidebar();
   refreshIcons();
+  return true;
 }
 
 /** Topbar breadcrumb: the sidebar group holding the tab (none for a page without an entry), then its title. */
@@ -694,7 +709,7 @@ function bindChrome() {
   el('login-form')?.addEventListener('submit', (e) => { e.preventDefault(); doLogin(); });
   el('setup-next')?.addEventListener('click', wizNext);
   el('setup-back')?.addEventListener('click', wizBack);
-  el('setup-skip')?.addEventListener('click', finishWizard);
+  el('setup-skip')?.addEventListener('click', () => finishWizard({ skipPlugins: _wizStep === 5 }));
   el('setup-password2')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') wizNext(); });
 
   // Nav

@@ -200,7 +200,7 @@ const shared = await import(pathToFileURL(path.join(ROOT, 'js/pages/admin/shared
   assert.match(shell, /addEventListener\('click', \(\) => closeMobileSidebar\(\{ restoreFocus: true \}\)\)/, 'backdrop dismisses');
   assert.match(shell, /if \(!e\.defaultPrevented && el\('adm-sidebar'\)\?\.classList\.contains\('open'\)\) closeMobileSidebar\(\{ restoreFocus: true \}\);/, 'Escape dismisses');
   // switchTab still closes without moving focus off the tab just opened.
-  assert.match(shell, /if \(!force && id === _activeTab\) \{ closeMobileSidebar\(\); return; \}/);
+  assert.match(shell, /if \(!force && id === _activeTab\) \{ closeMobileSidebar\(\); return true; \}/);
 }
 
 // ── 5. Datasets tab with the preview column hidden ───────────────────────────

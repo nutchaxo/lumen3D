@@ -33,6 +33,7 @@ Sessions:    in-memory dict (lost on server restart — that's fine for dev).
 import argparse
 import atexit
 import email.utils
+import errno
 import gzip
 import hashlib
 import hmac
@@ -138,6 +139,7 @@ _INSTANCE_CACHE: dict = {"sig": None, "data": {}}
 _SITE_PLACEHOLDER_RE = re.compile(r"\{\{SITE:([^}|]+)(?:\|([^}]*))?\}\}")
 # A site-config doc slug for pages/<slug> (lowercase, url-safe).
 _SITE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_SITE_PAGES_BULK_MAX = 500
 
 # ── Default credentials ───────────────────────────────────────────────────────
 # No hardcoded password: a random one is generated on first run (printed once)
@@ -147,7 +149,7 @@ DEFAULT_USERNAME = "admin"
 # ── Session store (in-memory) ──────────────────────────────────────────────────
 # { token: { "username": ..., "expires": time.time() + TTL } }
 _SESSIONS: dict[str, dict] = {}
-_SESSIONS_LOCK = threading.Lock()
+_SESSIONS_LOCK = threading.RLock()   # re-entrant: a password change holds it across write + revoke
 SESSION_TTL = 28800  # 8 hours
 # A single admin account needs a handful of live sessions; the ceiling only stops
 # a flood of successful logins from growing the dict without bound.
@@ -444,6 +446,12 @@ def _is_secret_rel(rel: str) -> bool:
     return rel.startswith("api/") and rel.endswith(".json")
 
 
+def _is_private_rel(rel: str) -> bool:
+    """Private runtime state under api/ (sessions, locks, throttle, telemetry): its
+    modes are never widened. Twin of api/_admin_lib.php admin_is_private_rel."""
+    return rel.startswith("api/.") and rel not in ("api/.htaccess", "api/.user.ini")
+
+
 def _permissions_report() -> dict:
     def uname(uid):
         if uid is None:
@@ -503,9 +511,12 @@ def _apply_tree_modes(max_entries: int = 200_000) -> dict:
             if p.is_symlink():
                 continue
             rel = p.relative_to(ROOT).as_posix()
-            if _is_secret_rel(rel):
+            if _is_secret_rel(rel) or rel == "secrets" or rel.startswith("secrets/"):
                 continue
-            want = dir_mode if is_dir else file_mode
+            if _is_private_rel(rel):
+                want = 0o700 if is_dir else 0o600
+            else:
+                want = dir_mode if is_dir else file_mode
             try:
                 if (p.stat().st_mode & 0o777) == want:
                     continue
@@ -551,7 +562,22 @@ def _replace_retry(src, dst, attempts: int = 10, delay: float = 0.04) -> None:
             time.sleep(delay * (i + 1))
 
 
-def _atomic_write(path: Path, data, *, binary: bool = False, mode: int | None = None) -> None:
+def _serve_args_from(args) -> list:
+    """argv a respawned server needs to behave like this one: the listen address and
+    the CLI-only trust flags. Env- and file-derived proxies are inherited, and the
+    internal modes (--pivot, --check, --set-password...) are never carried over."""
+    out = ["--host", str(args.host), "--port", str(args.port)]
+    if getattr(args, "verbose", False):
+        out.append("--verbose")
+    if getattr(args, "dev_trust_local", False):
+        out.append("--dev-trust-local")
+    for item in (getattr(args, "trusted_proxy", None) or []):
+        out += ["--trusted-proxy", str(item)]
+    return out
+
+
+def _atomic_write(path: Path, data, *, binary: bool = False, mode: int | None = None,
+                  durable: bool = True) -> None:
     """RACE-020: write to a temp sibling then os.replace (atomic rename on the same
     filesystem), guarded by a process-wide lock — so two concurrent admin POSTs (or a
     save racing a rebuild) can never interleave/truncate a half-written JSON file.
@@ -559,7 +585,10 @@ def _atomic_write(path: Path, data, *, binary: bool = False, mode: int | None = 
     ``mode`` (POSIX): when set, chmod the final file. mkstemp creates 0600 temp files,
     which is right for api/ secrets but would make a PUBLIC config/ file unreadable by
     a separate static server (e.g. Apache serving a php-fpm-written file) — pass
-    mode=0o644 for public config so any host can serve it."""
+    mode=0o644 for public config so any host can serve it.
+
+    ``durable`` (default): fsync the data before the rename and the directory after
+    it, so a power loss cannot leave a zero-length file under the final name."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with _WRITE_LOCK:
         fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-", suffix=path.suffix or ".tmp")
@@ -567,15 +596,30 @@ def _atomic_write(path: Path, data, *, binary: bool = False, mode: int | None = 
             if binary:
                 with os.fdopen(fd, "wb") as f:
                     f.write(data)
+                    if durable:
+                        f.flush()
+                        os.fsync(f.fileno())
             else:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(data)
+                    if durable:
+                        f.flush()
+                        os.fsync(f.fileno())
             if mode is not None:
                 try:
                     os.chmod(tmp, mode)
                 except OSError:
                     pass
             _replace_retry(tmp, str(path))
+            if durable and os.name != "nt":
+                try:
+                    dfd = os.open(str(path.parent), os.O_RDONLY)
+                    try:
+                        os.fsync(dfd)
+                    finally:
+                        os.close(dfd)
+                except OSError:
+                    pass
         except BaseException:
             try:
                 os.unlink(tmp)
@@ -744,6 +788,26 @@ def _load_site_public(doc: str):
     return data
 
 
+def _load_all_site_pages() -> dict:
+    """Every page document as the operator sees it ({slug: doc}, draft included): the
+    union of the published pages and the shipped defaults, one read for the admin tabs
+    that would otherwise fetch each page on its own. Twin: api/site.php site_load_all_pages."""
+    slugs = set()
+    for d in (CONFIG_DIR / "pages", CONFIG_DEFAULTS_DIR / "pages"):
+        try:
+            for f in d.glob("*.json"):
+                if _SITE_SLUG_RE.match(f.stem):
+                    slugs.add(f.stem)
+        except OSError:
+            pass
+    out = {}
+    for slug in sorted(slugs)[:_SITE_PAGES_BULK_MAX]:
+        doc = _load_site_admin(f"pages/{slug}")
+        if isinstance(doc, dict):
+            out[slug] = doc
+    return out
+
+
 def _load_site_admin(doc: str):
     """The doc as the operator sees it: published content + the private draft."""
     data = _load_site_doc(doc)
@@ -769,7 +833,10 @@ def _load_site_admin(doc: str):
     return data
 
 
-def _save_site_doc(doc: str, data) -> bool:
+_THEME_CSS_FAILED = "theme_css_failed"
+
+
+def _save_site_doc(doc: str, data):
     """Persist a site-config doc atomically (public, world-readable 0644). instance.json
     also drops the mtime cache so the next served page picks up the head change."""
     res = _site_doc_path(doc)
@@ -798,8 +865,9 @@ def _save_site_doc(doc: str, data) -> bool:
     elif doc == "theme":
         try:
             _regenerate_theme_css(data)
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"  [site] theme.css not regenerated: {exc}", file=sys.stderr)
+            return _THEME_CSS_FAILED
     return True
 
 
@@ -811,8 +879,15 @@ def _scrub_css_value(v) -> str:
     s = str(v)
     for ch in ("{", "}", ";", "<", ">", "\\", "@"):
         s = s.replace(ch, "")
-    return s.replace("\n", " ").replace("\r", " ").strip()[:200]
-
+    s = s.replace("\n", " ").replace("\r", " ")
+    # A comment opener would swallow the rest of the sheet; an unbalanced quote
+    # would swallow the closing brace. Loop so removing one pair cannot form another.
+    while "/*" in s or "*/" in s:
+        s = s.replace("/*", "").replace("*/", "")
+    s = s.strip()[:200]
+    if s.count('"') % 2 or s.count("'") % 2:
+        return ""
+    return s
 
 def _theme_css_block(selector: str, tokens) -> str:
     if not isinstance(tokens, dict):
@@ -981,6 +1056,21 @@ def _delete_site_doc(doc: str) -> bool:
         return False
 
 
+_TITLE_KEY_RE = re.compile(r"[A-Za-z0-9_-]{1,16}")
+
+
+def _site_valid_title(t) -> bool:
+    """A page title: null, a string, or a {locale: string} map (twin of site_valid_title)."""
+    if t is None:
+        return True
+    if isinstance(t, str):
+        return len(t) <= 4000
+    if not isinstance(t, dict) or len(t) > 64:
+        return False
+    return all(isinstance(k, str) and _TITLE_KEY_RE.fullmatch(k)
+               and isinstance(v, str) and len(v) <= 4000 for k, v in t.items())
+
+
 _PAGE_MAX_BYTES = 2 * 1024 * 1024   # 2 MB per page doc
 _PAGE_SCHEMA_VERSION = 2
 
@@ -1001,6 +1091,8 @@ def _validate_page_doc(data):
         return False, "Page document too large"
     if not isinstance(data, dict):
         return False, "Page document must be an object"
+    if "title" in data and not _site_valid_title(data["title"]):
+        return False, "Invalid 'title'"
     data["schemaVersion"] = _PAGE_SCHEMA_VERSION
     for key in ("published", "draft"):
         src = data.get(key)
@@ -1141,7 +1233,7 @@ def _site_doc_shape_error(doc: str, data, merge=None):
     return None
 
 
-def _site_save_checked(doc: str, data, rev=None, merge=None):
+def _site_save_checked(doc: str, data, rev=None, merge=None, create=False):
     """Save under _SITE_LOCK with an optional stale-revision check (``rev``) and an
     optional field merge (``merge``: dotted paths). Returns (status, payload)."""
     shape_err = _site_doc_shape_error(doc, data, merge)
@@ -1153,14 +1245,19 @@ def _site_save_checked(doc: str, data, rev=None, merge=None):
         current = _site_rev(doc)
         if rev and rev != current:
             return 409, {"error": "stale", "rev": current}
+        if create and _site_doc_exists(doc):
+            return 409, {"error": "exists"}
         if merge is not None:
             if doc.strip().startswith("pages/"):
                 return 400, {"error": "merge_not_supported"}
             base = _load_site_doc(doc)
             data = _merge_paths(base if isinstance(base, dict) else {},
                                 data if isinstance(data, dict) else {}, merge)
-        if not _save_site_doc(doc, data if isinstance(data, (dict, list)) else {}):
+        saved = _save_site_doc(doc, data if isinstance(data, (dict, list)) else {})
+        if not saved:
             return 400, {"error": "Invalid doc"}
+        if saved == _THEME_CSS_FAILED:
+            return 500, {"error": _THEME_CSS_FAILED, "rev": _site_rev(doc)}
         return 200, {"ok": True, "rev": _site_rev(doc)}
 
 
@@ -1180,10 +1277,17 @@ def _site_save_draft(doc: str, body, rev=None):
     ok, err = _validate_page_doc(probe)
     if not ok:
         return 400, {"error": err or "Invalid page"}
+    if "title" in body and not _site_valid_title(body["title"]):
+        return 400, {"error": "Invalid 'title'"}
     with _SITE_LOCK:
         current = _site_rev(doc)
         if rev and rev != current:
             return 409, {"error": "stale", "rev": current}
+        try:
+            draft_path.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(draft_path, json.dumps(probe["draft"], indent=2, ensure_ascii=False), mode=0o600)
+        except OSError:
+            return 500, {"error": "write_failed"}
         if "title" in body:
             public = _load_site_public(doc)
             public = public if isinstance(public, dict) else {}
@@ -1197,11 +1301,6 @@ def _site_save_draft(doc: str, body, rev=None):
                                   json.dumps(public, indent=2, ensure_ascii=False), mode=_file_mode())
                 except OSError:
                     return 500, {"error": "write_failed"}
-        try:
-            draft_path.parent.mkdir(parents=True, exist_ok=True)
-            _atomic_write(draft_path, json.dumps(probe["draft"], indent=2, ensure_ascii=False), mode=0o600)
-        except OSError:
-            return 500, {"error": "write_failed"}
         return 200, {"ok": True, "rev": _site_rev(doc)}
 
 
@@ -2002,6 +2101,18 @@ def _media_safe_name(name: str):
     return f"{stem}.{ext}"
 
 
+def _media_exact_name(name):
+    """A stored image name exactly as listed (twin of media_delete's check): no
+    normalisation, so 'Mixed Case.PNG' addresses that file and nothing else."""
+    name = (name or "").strip()
+    if (not name or len(name.encode("utf-8")) > 255 or name[0] == "." or "." not in name
+            or any(c in "/\\" or ord(c) < 0x20 or ord(c) == 0x7f for c in name)):
+        return None
+    if name.rsplit(".", 1)[1].lower() not in _MEDIA_EXT:
+        return None
+    return name
+
+
 def _media_list():
     out = []
     try:
@@ -2050,6 +2161,55 @@ def _media_b64_strict(data: str):
         return None
 
 
+def _media_claim(directory: Path, stem: str, ext: str, raw: bytes) -> str:
+    """Store ``raw`` under the first free ``stem[-i].ext`` and return that name. The
+    name is claimed atomically (hard link, else O_EXCL), so two concurrent uploads of
+    the same file name can never overwrite each other."""
+    fd, tmp = tempfile.mkstemp(dir=str(directory), prefix=".tmp-", suffix=".part")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.chmod(tmp, _file_mode())
+        except OSError:
+            pass
+        can_link = True
+        for i in range(0, 1000):
+            name = f"{stem}.{ext}" if i == 0 else f"{stem}-{i}.{ext}"
+            target = directory / name
+            if can_link:
+                try:
+                    os.link(tmp, target)
+                    return name
+                except FileExistsError:
+                    continue
+                except OSError:
+                    can_link = False
+            try:
+                efd = os.open(str(target), os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0),
+                              _file_mode())
+            except FileExistsError:
+                continue
+            try:
+                with os.fdopen(efd, "wb") as f:
+                    f.write(raw)
+            except BaseException:
+                try:
+                    target.unlink()
+                except OSError:
+                    pass
+                raise
+            return name
+        raise OSError("no free media name")
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
 def _media_upload(body):
     body = body if isinstance(body, dict) else {}
     # Same precedence as the PHP twin (lumen_str(filename) ?? lumen_str(name) ?? ''):
@@ -2082,14 +2242,7 @@ def _media_upload(body):
         # Images only, never a script — the same guard api/media.php writes.
         upload_staging.write_guard(MEDIA_DIR / ".htaccess", upload_staging.MEDIA_GUARD)
         stem = name.rsplit(".", 1)[0]
-        name = f"{stem}.{magic}"
-        target = MEDIA_DIR / name
-        i = 1
-        while target.exists():
-            name = f"{stem}-{i}.{magic}"
-            target = MEDIA_DIR / name
-            i += 1
-        _atomic_write(target, raw, binary=True, mode=_file_mode())
+        name = _media_claim(MEDIA_DIR, stem, magic, raw)
         return {"ok": True, "url": f"config/uploads/{name}", "name": name}
     except Exception:
         return {"ok": False, "error": "Écriture impossible"}
@@ -2097,13 +2250,15 @@ def _media_upload(body):
 
 def _media_delete(name: str):
     """'ok' | 'invalid' (not an image name) | 'missing' (nothing by that name) | 'failed'."""
-    name = _media_safe_name(name if isinstance(name, str) else "")
+    name = _media_exact_name(name if isinstance(name, str) else "")
     if not name:
         return "invalid"
     try:
         p = MEDIA_DIR / name
         if not p.is_file():
             return "missing"
+        if p.parent.resolve() != MEDIA_DIR.resolve():
+            return "invalid"
         p.unlink()
         return "ok"
     except Exception:
@@ -2118,6 +2273,21 @@ def _is_ip(value: str) -> bool:
         return False
 
 
+def _normalize_hop(h: str) -> str:
+    """'[v6]', '[v6]:port' and 'v4:port' give the bare address (twin of
+    admin_ip_hop_normalize)."""
+    if h.startswith("["):
+        end = h.find("]")
+        if end != -1 and (end == len(h) - 1 or re.fullmatch(r":\d{1,5}", h[end + 1:])):
+            return h[1:end]
+        return h
+    if h.count(":") == 1:
+        m = re.fullmatch(r"(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}", h)
+        if m:
+            return m.group(1)
+    return h
+
+
 def _client_ip(handler) -> str:
     """The client's address, the key of the login throttle. The TCP peer, or —
     behind a declared proxy (--trusted-proxy, LUMEN_TRUSTED_PROXIES,
@@ -2129,7 +2299,7 @@ def _client_ip(handler) -> str:
     peer = handler.client_address[0] if getattr(handler, "client_address", None) else handler.address_string()
     if not _is_trusted_proxy(peer):
         return peer or "unknown"
-    hops = [h.strip() for h in (handler.headers.get("X-Forwarded-For") or "").split(",")]
+    hops = [_normalize_hop(h.strip()) for h in (handler.headers.get("X-Forwarded-For") or "").split(",")]
     for hop in reversed(hops):
         if not hop or not _is_ip(hop):
             break
@@ -2341,14 +2511,18 @@ def _setup_credential(username: str, password: str):
         except OSError:
             pass
     _harden_perms(CRED_FILE)
+    _credential_stamp_reset()
     return True, 200, {"ok": True, "username": rec["username"]}
 
 
-def _change_credential(current: str, new: str):
+def _change_credential(current: str, new: str, keep_token: str | None = None):
     """Rotate the password — requires the CURRENT password. Returns (ok, status, payload).
 
     This is the only path that overwrites an existing credential, and it is gated on
     knowing the live password (the caller is additionally session-authenticated).
+    With keep_token the write, the revocation of every other session and the refresh
+    of that session's stamp happen under _SESSIONS_LOCK, so no request of the caller
+    can see the new stamp before its session carries it.
     """
     rec = _load_credential()
     if not rec:
@@ -2359,9 +2533,19 @@ def _change_credential(current: str, new: str):
         return False, 400, {"error": "weak_password"}
     newrec = _credential_record(rec.get("username") or DEFAULT_USERNAME, new)
     newrec["created"] = rec.get("created", newrec["created"])
-    _atomic_write(CRED_FILE, json.dumps(newrec, indent=2, ensure_ascii=False))  # RACE-020
+    # The stamp comes from the record just written, never from a re-read of the
+    # file: a transient read failure there would refuse the caller's next request.
+    # The (slow, icacls on Windows) permission hardening runs after the lock.
+    with _SESSIONS_LOCK:
+        _atomic_write(CRED_FILE, json.dumps(newrec, indent=2, ensure_ascii=False))  # RACE-020
+        stamp = _stamp_of(newrec)
+        _credential_stamp_prime(stamp)
+        if keep_token is None:
+            result = {"ok": True}
+        else:
+            result = {"ok": True, "revokedSessions": _revoke_other_sessions(keep_token, stamp)}
     _harden_perms(CRED_FILE)
-    return True, 200, {"ok": True}
+    return True, 200, result
 
 
 def _write_credential_force(username: str, password: str) -> None:
@@ -2374,9 +2558,55 @@ def _write_credential_force(username: str, password: str) -> None:
         rec["created"] = existing.get("created", rec["created"])
     _atomic_write(CRED_FILE, json.dumps(rec, indent=2, ensure_ascii=False))  # RACE-020
     _harden_perms(CRED_FILE)
+    _credential_stamp_reset()
 
 
 _CRED_LOCK = threading.Lock()
+_CRED_STAMP_CACHE: dict = {"key": None, "stamp": ""}
+
+
+def _credential_stamp_reset() -> None:
+    """Forget the cached stamp: every in-process credential writer calls this so the
+    next read cannot be served from an mtime/size key the write did not move."""
+    _CRED_STAMP_CACHE["key"] = None
+
+
+def _stamp_of(rec: dict) -> str:
+    return hashlib.sha256(
+        (str(rec.get("password_pbkdf2") or "") + "|" + str(rec.get("rotated") or "")).encode("utf-8")
+    ).hexdigest()[:32]
+
+
+def _credential_stamp_prime(stamp: str) -> None:
+    """Cache `stamp` for the file as it is now (no read of its content)."""
+    try:
+        st = CRED_FILE.stat()
+    except OSError:
+        _CRED_STAMP_CACHE["key"] = None
+        return
+    _CRED_STAMP_CACHE["key"] = (str(CRED_FILE), st.st_mtime_ns, st.st_size)
+    _CRED_STAMP_CACHE["stamp"] = stamp
+
+
+def _credential_stamp() -> str:
+    """Fingerprint of the live credential (hash + rotation time), '' without one.
+    A session carries the stamp it was opened under, so a credential rewritten out
+    of band (--set-password, a deleted file) signs every session out, as on PHP."""
+    try:
+        st = CRED_FILE.stat()
+    except OSError:
+        _CRED_STAMP_CACHE["key"] = None
+        return ""
+    key = (str(CRED_FILE), st.st_mtime_ns, st.st_size)
+    cached = _CRED_STAMP_CACHE
+    if cached["key"] == key:
+        return cached["stamp"]
+    rec = _load_credential()
+    if not rec:
+        return ""
+    stamp = _stamp_of(rec)
+    cached["key"], cached["stamp"] = key, stamp
+    return stamp
 
 
 def _check_credentials(username: str, password: str) -> bool:
@@ -2413,9 +2643,11 @@ def _upgrade_credential_hash(old_stored: str, password: str) -> None:
         rec["version"] = 1
         try:
             _atomic_write(CRED_FILE, json.dumps(rec, indent=2, ensure_ascii=False))
-            _harden_perms(CRED_FILE)
+            _credential_stamp_reset()
         except OSError as exc:
             print(f"  [auth] credential re-hash failed: {exc}")
+            return
+    _harden_perms(CRED_FILE)
 
 
 def _brute_prune(now: float) -> None:
@@ -2494,6 +2726,7 @@ def _new_session(username: str) -> str:
             "username": username,
             "expires": now + SESSION_TTL,
             "csrf": secrets.token_hex(32),
+            "cred": _credential_stamp(),
         }
     return token
 
@@ -2508,6 +2741,17 @@ def _get_session(token: str | None) -> dict | None:
         if s["expires"] < time.time():
             _SESSIONS.pop(token, None)
             return None
+        stamp = _credential_stamp()
+        if not stamp:
+            try:
+                CRED_FILE.stat()
+            except OSError:
+                _SESSIONS.pop(token, None)   # the credential is truly gone
+            return None                      # present but unreadable right now: refuse, keep the session
+        if not hmac.compare_digest(
+                str(s.get("cred") or "").encode("ascii", "replace"), stamp.encode("ascii")):
+            _SESSIONS.pop(token, None)
+            return None
         return s
 
 
@@ -2517,13 +2761,16 @@ def _drop_session(token: str | None) -> None:
             _SESSIONS.pop(token, None)
 
 
-def _revoke_other_sessions(keep_token: str | None) -> int:
+def _revoke_other_sessions(keep_token: str | None, stamp: str | None = None) -> int:
     """Log out every session but the caller's (password rotation: a stolen cookie
     must not outlive the change meant to evict it)."""
     with _SESSIONS_LOCK:
         doomed = [t for t in _SESSIONS if t != keep_token]
         for t in doomed:
             _SESSIONS.pop(t, None)
+        kept = _SESSIONS.get(keep_token) if keep_token else None
+        if kept is not None:
+            kept["cred"] = stamp if stamp is not None else _credential_stamp()
     return len(doomed)
 
 
@@ -2609,19 +2856,57 @@ _STATS_LAST_FLUSH = [0.0]
 _STATS_FLUSH_S = 5.0
 
 
-def _read_stats_file() -> dict:
+def _read_stats_file(for_write: bool = False) -> dict:
+    """for_write: a file that cannot be read raises (the caller keeps its increments
+    and writes nothing); invalid content is saved once under a name of its own hash
+    before an empty document replaces it."""
     if STATS_FILE.exists():
+        raw = None
         try:
-            d = json.loads(STATS_FILE.read_text(encoding="utf-8"))
-            if isinstance(d, dict):
-                d.setdefault("global", {})
-                d.setdefault("daily", {})
-                d.setdefault("datasets", {})
-                return d
-        except Exception:
-            pass
+            raw = STATS_FILE.read_bytes()
+        except OSError:
+            if for_write:
+                raise
+        if raw is not None:
+            try:
+                d = json.loads(raw.decode("utf-8"))
+                if isinstance(d, dict):
+                    for k in ("global", "daily", "datasets"):
+                        if not isinstance(d.get(k), dict):
+                            d[k] = {}
+                    return d
+            except ValueError:
+                pass
+            if for_write:
+                keep = STATS_FILE.with_name(STATS_FILE.name + ".corrupt-" + hashlib.sha256(raw).hexdigest()[:12])
+                if not keep.exists():
+                    keep.write_bytes(raw)
     return {"global": {"visits": 0, "views": 0, "downloads": 0, "since": datetime.now().isoformat()},
             "daily": {}, "datasets": {}}
+
+
+def _stats_int(v) -> int:
+    if isinstance(v, bool):
+        return 0
+    if isinstance(v, (int, float)):
+        try:
+            return int(v)
+        except (ValueError, OverflowError):
+            return 0
+    if isinstance(v, str):
+        try:
+            return int(float(v.strip()))
+        except (ValueError, OverflowError):
+            return 0
+    return 0
+
+
+def _stats_dict(parent: dict, key: str) -> dict:
+    d = parent.get(key)
+    if not isinstance(d, dict):
+        d = {}
+        parent[key] = d
+    return d
 
 
 def _flush_stats_locked() -> None:
@@ -2631,24 +2916,31 @@ def _flush_stats_locked() -> None:
         return
     pending = dict(_STATS_PENDING)
     _STATS_PENDING.clear()
-    stats = _read_stats_file()
-    g = stats["global"]
-    g.setdefault("since", datetime.now().isoformat())
-    for (scope, key, field), value in pending.items():
-        if scope == "global":
-            g[field] = int(g.get(field, 0)) + value
-        elif scope == "daily":
-            day = stats["daily"].setdefault(key, {})
-            day[field] = int(day.get(field, 0)) + value
-        elif scope == "dataset":
-            ds = stats["datasets"].setdefault(key, {})
-            if field == "lastViewed":
-                ds["lastViewed"] = value
-            else:
-                ds[field] = int(ds.get(field, 0)) + value
     try:
-        _atomic_write(STATS_FILE, json.dumps(stats, ensure_ascii=False, separators=(",", ":")))
-    except OSError as exc:
+        stats = _read_stats_file(for_write=True)
+        g = _stats_dict(stats, "global")
+        g.setdefault("since", datetime.now().isoformat())
+        for (scope, key, field), value in pending.items():
+            if scope == "global":
+                g[field] = _stats_int(g.get(field, 0)) + value
+            elif scope == "daily":
+                day = _stats_dict(_stats_dict(stats, "daily"), key)
+                day[field] = _stats_int(day.get(field, 0)) + value
+            elif scope == "dataset":
+                ds = _stats_dict(_stats_dict(stats, "datasets"), key)
+                if field == "lastViewed":
+                    ds["lastViewed"] = value
+                else:
+                    ds[field] = _stats_int(ds.get(field, 0)) + value
+        _atomic_write(STATS_FILE, json.dumps(stats, ensure_ascii=False, separators=(",", ":")),
+                      durable=False)
+    except Exception as exc:
+        for k, value in pending.items():
+            if k[2] == "lastViewed":
+                if value > _STATS_PENDING.get(k, ""):
+                    _STATS_PENDING[k] = value
+            else:
+                _STATS_PENDING[k] = _STATS_PENDING.get(k, 0) + value
         print(f"  [stats] write failed: {exc}")
 
 
@@ -2950,6 +3242,11 @@ def _admin_plugins() -> list:
     return out
 
 
+# Serialises every read-modify-write of disabled-plugins.json / plugin-trust.json
+# (handlers run on threads). Re-entrant: install/uninstall call approve/revoke.
+_PLUGIN_STATE_LOCK = threading.RLock()
+
+
 def _approve_plugin(path: str, sha256: str, mode: str, caps, current_pw: str):
     """Record an operator approval PINNED to the exact on-disk content hash.
     Returns (ok, status, payload). Hardened per INV-4: re-auth with the current
@@ -2977,22 +3274,26 @@ def _approve_plugin(path: str, sha256: str, mode: str, caps, current_pw: str):
     # The approval must cover at least what the plugin declares it needs.
     if not declared.issubset(req_caps):
         req_caps |= declared
-    approvals = [a for a in _load_trust_store() if a.get("path") != path]
-    approvals.append({
-        "path": path, "sha256": server_hash, "mode": mode,
-        "caps": sorted(req_caps), "at": datetime.now().isoformat(),
-        "by": (_load_credential() or {}).get("username", DEFAULT_USERNAME),
-    })
-    _save_trust_store(approvals)
+    with _PLUGIN_STATE_LOCK:
+        approvals = [a for a in _load_trust_store() if a.get("path") != path]
+        approvals.append({
+            "path": path, "sha256": server_hash, "mode": mode,
+            "caps": sorted(req_caps), "at": datetime.now().isoformat(),
+            "by": (_load_credential() or {}).get("username", DEFAULT_USERNAME),
+        })
+        if not _save_trust_store(approvals):
+            return False, 500, {"error": "trust_write_failed"}
     return True, 200, {"ok": True, "hash": server_hash, "mode": mode, "caps": sorted(req_caps)}
 
 
 def _revoke_plugin(path: str):
-    approvals = _load_trust_store()
-    remaining = [a for a in approvals if a.get("path") != path]
-    if len(remaining) == len(approvals):
-        return False, 404, {"error": "not_approved"}
-    _save_trust_store(remaining)
+    with _PLUGIN_STATE_LOCK:
+        approvals = _load_trust_store()
+        remaining = [a for a in approvals if a.get("path") != path]
+        if len(remaining) == len(approvals):
+            return False, 404, {"error": "not_approved"}
+        if not _save_trust_store(remaining):
+            return False, 500, {"error": "trust_write_failed"}
     return True, 200, {"ok": True}
 
 
@@ -3016,17 +3317,18 @@ def _set_plugin_enabled(plugin_path: str, enabled: bool):
     known = {p["path"] for p in _list_plugins()}
     if plugin_path not in known:
         return False, 404, {"error": "unknown_plugin"}
-    disabled = _load_disabled_plugins()
-    if not enabled:
-        if plugin_path.startswith("shaders/"):
-            enabled_shaders = [p for p in _list_plugins()
-                               if p.get("placement") == "shaders" and p["path"] not in disabled]
-            if len(enabled_shaders) <= 1 and plugin_path in {p["path"] for p in enabled_shaders}:
-                return False, 409, {"error": "last_shader"}
-        disabled.add(plugin_path)
-    else:
-        disabled.discard(plugin_path)
-    _save_disabled_plugins(disabled)
+    with _PLUGIN_STATE_LOCK:
+        disabled = _load_disabled_plugins()
+        if not enabled:
+            if plugin_path.startswith("shaders/"):
+                enabled_shaders = [p for p in _list_plugins()
+                                   if p.get("placement") == "shaders" and p["path"] not in disabled]
+                if len(enabled_shaders) <= 1 and plugin_path in {p["path"] for p in enabled_shaders}:
+                    return False, 409, {"error": "last_shader"}
+            disabled.add(plugin_path)
+        else:
+            disabled.discard(plugin_path)
+        _save_disabled_plugins(disabled)
     return True, 200, {"ok": True, "enabled": enabled}
 
 
@@ -3250,12 +3552,17 @@ def _load_trust_store() -> list:
     return []
 
 
-def _save_trust_store(approvals: list) -> None:
+def _save_trust_store(approvals: list) -> bool:
+    """True once the store is on disk; False on a write failure (epoch untouched)."""
     global _TRUST_EPOCH
-    _atomic_write(TRUST_FILE, json.dumps({"version": 1, "approvals": approvals},
-                                         indent=2, ensure_ascii=False))
-    _harden_perms(TRUST_FILE)
+    try:
+        _atomic_write(TRUST_FILE, json.dumps({"version": 1, "approvals": approvals},
+                                             indent=2, ensure_ascii=False))
+        _harden_perms(TRUST_FILE)
+    except OSError:
+        return False
     _TRUST_EPOCH += 1  # signal viewers to re-evaluate / tear down revoked sandboxes
+    return True
 
 
 # Capabilities a sandboxed plugin may hold. The operator's approval pins a subset;
@@ -3498,6 +3805,7 @@ DOCS_BRANCH = "main"
 _DOC_RE = re.compile(r"^(\d{6})\s*-\s*(.+?)\s*-\s*([A-Za-z]{2,6})\.([A-Za-z0-9]{1,5})$")
 _DOCS_CACHE: dict = {"at": 0.0, "payload": None}
 _DOCS_TTL = 600.0          # GitHub's unauthenticated API allows 60 calls/hour
+_DOCS_ERR_TTL = 60.0       # a timeout is retried soon; a 403 keeps the long TTL to protect the budget
 
 
 def _doc_parse(name: str) -> dict | None:
@@ -3513,30 +3821,48 @@ def _doc_parse(name: str) -> dict | None:
     return {"file": name, "date": date, "stamp": yymmdd, "id": doc_id, "lang": lang, "ext": ext}
 
 
+# Per thread: requests are served on several threads, and one request must never
+# read the marker another request set.
+_DOCS_LIVE = threading.local()
+
+
 def _docs_list(force: bool = False) -> dict:
-    """Group DOCS/ into one entry per document, newest version first."""
+    """Group DOCS/ into one entry per document, newest version first.
+
+    `_DOCS_LIVE.fetched` is set once this call went to the network (the twin
+    of PHP's $GLOBALS['lumen_docs_fetched_live']).
+    """
     now = time.time()
-    if not force and _DOCS_CACHE["payload"] and now - _DOCS_CACHE["at"] < _DOCS_TTL:
+    if (not force and _DOCS_CACHE["payload"]
+            and now - _DOCS_CACHE["at"] < _DOCS_CACHE.get("ttl", _DOCS_TTL)):
         return _DOCS_CACHE["payload"]
+
+    def fail(payload, ttl):
+        prev = _DOCS_CACHE.get("good")
+        if prev:
+            # Keep serving the last good listing rather than replacing it by an error.
+            stale = dict(prev, stale=True)
+            _DOCS_CACHE.update(at=now, payload=stale, ttl=ttl)
+            return stale
+        _DOCS_CACHE.update(at=now, payload=payload, ttl=ttl)
+        return payload
 
     url = (f"https://api.github.com/repos/{GITHUB_REPO}/contents/{DOCS_DIR_REMOTE}"
            f"?ref={DOCS_BRANCH}")
+    _DOCS_LIVE.fetched = True
     try:
         entries = _http_get_json(url, timeout=12)
     except urllib.error.HTTPError as e:
         payload = {"docs": [], "error": "rate_limited" if e.code == 403 else "unreachable",
                    "detail": f"HTTP {e.code}", "repo": GITHUB_REPO}
-        _DOCS_CACHE.update(at=now, payload=payload)
-        return payload
+        return fail(payload, 300.0 if e.code == 403 else _DOCS_ERR_TTL)
     except Exception as e:
         payload = {"docs": [], "error": "unreachable", "detail": str(e)[:160], "repo": GITHUB_REPO}
-        _DOCS_CACHE.update(at=now, payload=payload)
-        return payload
+        return fail(payload, _DOCS_ERR_TTL)
 
     if not isinstance(entries, list):
         payload = {"docs": [], "error": "no_folder", "repo": GITHUB_REPO}
-        _DOCS_CACHE.update(at=now, payload=payload)
-        return payload
+        return fail(payload, _DOCS_TTL)
 
     groups: dict[str, dict] = {}
     skipped = []
@@ -3567,7 +3893,7 @@ def _docs_list(force: bool = False) -> dict:
 
     payload = {"docs": docs, "repo": GITHUB_REPO, "folder": DOCS_DIR_REMOTE,
                "skipped": skipped[:10]}
-    _DOCS_CACHE.update(at=now, payload=payload)
+    _DOCS_CACHE.update(at=now, payload=payload, ttl=_DOCS_TTL, good=payload)
     return payload
 
 
@@ -3595,7 +3921,11 @@ def _doc_fetch(name: str) -> tuple[bytes, str] | None:
     info = _doc_parse(name)
     if not info:
         return None
+    _DOCS_LIVE.fetched = False
     listing = _docs_list()
+    if (listing.get("error") and listing.get("error") != "rate_limited"
+            and not getattr(_DOCS_LIVE, "fetched", False)):
+        listing = _docs_list(force=True)  # a cached failure must not hide a document that exists
     known = {v["file"] for d in listing.get("docs", []) for v in d["versions"]}
     if name not in known:
         return None
@@ -4174,6 +4504,10 @@ def _start_update():
             return False, 400, {"error": "unverifiable_release",
                                 "reason": info.get("assetError") or "no_release_asset",
                                 "info": info}
+        blocking = _update_preflight_report(info.get("latest")).get("blocking") or []
+        if blocking:
+            _UPDATE_STATE["running"] = False
+            return False, 409, {"error": "preflight_blocked", "blocking": blocking}
         _UPDATE_STATE.update({"phase": "starting", "pct": 0, "message": "Préparation…",
                               "error": None, "target": info.get("latest"),
                               "done": None, "total": None})
@@ -4280,7 +4614,10 @@ def _fetch_url_bytes(url: str, *, limit: int = 1 << 20) -> bytes:
     """Fetch a small release asset (SHA256SUMS / .sig) fully into memory, capped."""
     req = urllib.request.Request(url, headers={"User-Agent": "lumen3d-admin"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read(limit + 1)[:limit]
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise OSError("body over limit")
+    return data
 
 
 def _parse_sha256sums(raw: bytes) -> dict:
@@ -4584,7 +4921,55 @@ def _extract_plugin_zip(zip_path: Path, dest: Path) -> Path:
     raise OSError("archive plugin invalide: plugin.json introuvable")
 
 
+_PLUGIN_OP_LOCK = threading.Lock()
+
+
+def _sweep_stale_staging(folder: Path, prefix: str, max_age: float = 3600.0) -> None:
+    """A killed or fatal request leaves its staging folder behind (up to ~200 MB):
+    remove real directories (never symlinks) of this prefix older than max_age."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    now = time.time()
+    for name in names:
+        if not name.startswith(prefix):
+            continue
+        p = Path(folder) / name
+        try:
+            if p.is_symlink() or not p.is_dir() or now - p.stat().st_mtime < max_age:
+                continue
+        except OSError:
+            continue
+        prev = p / "previous"
+        if prefix == ".mkt-" and prev.is_dir() and not prev.is_symlink() and (prev / "plugin.json").is_file():
+            # An upgrade killed after parking the working copy: that is the only copy.
+            try:
+                pm = json.loads((prev / "plugin.json").read_text(encoding="utf-8"))
+                placement, pid = str(pm.get("placement") or ""), str(pm.get("id") or "")
+                ok_names = all(re.fullmatch(r"[A-Za-z0-9_.-]+", x) and x not in (".", "..")
+                               for x in (placement, pid))
+                dest = Path(folder) / placement / pid
+                if ok_names and not dest.exists():
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    _rename_retry(prev, dest)
+                elif not ok_names:
+                    continue
+            except (OSError, ValueError):
+                continue   # never delete the only copy of a plugin we could not restore
+        shutil.rmtree(p, ignore_errors=True)
+
+
 def _install_marketplace_plugin(catalog_id: str, password: str, upgrade: bool = False):
+    if not _PLUGIN_OP_LOCK.acquire(blocking=False):
+        return False, 409, {"error": "plugin_busy"}
+    try:
+        return _install_marketplace_plugin_locked(catalog_id, password, upgrade)
+    finally:
+        _PLUGIN_OP_LOCK.release()
+
+
+def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: bool = False):
     """Install — or with upgrade=True, replace in place — a first-party plugin from
     the signed catalog. Operator-initiated, re-auth'd, verified fail-closed; on ANY
     failure js/modules is left untouched, which for an upgrade means the working
@@ -4624,6 +5009,7 @@ def _install_marketplace_plugin(catalog_id: str, password: str, upgrade: bool = 
     if not asset_url:
         return False, 400, {"error": "no_asset"}
     MODULES_DIR.mkdir(parents=True, exist_ok=True)   # fresh (un-bundled) install: js/modules may not exist yet
+    _sweep_stale_staging(MODULES_DIR, ".mkt-")
     tmp_root = Path(tempfile.mkdtemp(prefix=".mkt-", dir=str(MODULES_DIR)))
     backup = None    # upgrade only: the working copy, parked until the new one is approved
     moved = False
@@ -4683,12 +5069,19 @@ def _install_marketplace_plugin(catalog_id: str, password: str, upgrade: bool = 
     except Exception as e:
         return _abort(502, {"error": "install_failed", "detail": str(e)})
     # Operator approval PINNED to the on-disk bytes (server recomputes the hash — INV-4).
-    server_hash = _plugin_hash(_plugin_file_hashes(target_dir))
-    declared = sorted(_plugin_declared_caps(target_dir))
-    # A studio plugin mounts its own full-page UI in the page: in-page trust only.
-    wants_sandbox = placement != "studio" and (bool(meta.get("sandbox")) or (placement == "tools" and bool(declared)))
-    mode = "sandboxed" if wants_sandbox else "trusted"
-    ok_a, st_a, pl_a = _approve_plugin(path, server_hash, mode, declared, password)
+    try:
+        file_hashes = _plugin_file_hashes(target_dir)
+        if "unreadable" in file_hashes.values():
+            # Never pin a sentinel: the browser would compute another hash and refuse the plugin.
+            return _abort(502, {"error": "install_failed", "detail": "unreadable_file", "stage": "approve"})
+        server_hash = _plugin_hash(file_hashes)
+        declared = sorted(_plugin_declared_caps(target_dir))
+        # A studio plugin mounts its own full-page UI in the page: in-page trust only.
+        wants_sandbox = placement != "studio" and (bool(meta.get("sandbox")) or (placement == "tools" and bool(declared)))
+        mode = "sandboxed" if wants_sandbox else "trusted"
+        ok_a, st_a, pl_a = _approve_plugin(path, server_hash, mode, declared, password)
+    except Exception as e:
+        return _abort(500, {"error": "install_failed", "detail": str(e), "stage": "approve"})
     if not ok_a:
         return _abort(st_a, {**pl_a, "stage": "approve"})
     shutil.rmtree(tmp_root, ignore_errors=True)   # takes the parked previous version with it
@@ -4699,6 +5092,15 @@ def _install_marketplace_plugin(catalog_id: str, password: str, upgrade: bool = 
 
 
 def _uninstall_marketplace_plugin(path: str):
+    if not _PLUGIN_OP_LOCK.acquire(blocking=False):
+        return False, 409, {"error": "plugin_busy"}
+    try:
+        return _uninstall_marketplace_plugin_locked(path)
+    finally:
+        _PLUGIN_OP_LOCK.release()
+
+
+def _uninstall_marketplace_plugin_locked(path: str):
     """Remove an installed plugin folder + its approval. Idempotent; folder-driven
     (next discovery simply omits it). Refuses to remove the last enabled shader."""
     safe = _safe_plugin_path(path)
@@ -4708,14 +5110,24 @@ def _uninstall_marketplace_plugin(path: str):
     target = MODULES_DIR / placement / folder
     if not target.exists():
         return False, 404, {"error": "not_installed"}
-    if placement == "shaders":
-        disabled = _load_disabled_plugins()
-        enabled_shaders = [p for p in _list_plugins()
-                           if p.get("placement") == "shaders" and p["path"] not in disabled]
-        if len(enabled_shaders) <= 1 and path in {p["path"] for p in enabled_shaders}:
-            return False, 409, {"error": "last_shader"}
-    shutil.rmtree(target, ignore_errors=True)
-    _revoke_plugin(path)  # drop approval (tolerate not_approved)
+    with _PLUGIN_STATE_LOCK:
+        if placement == "shaders":
+            disabled = _load_disabled_plugins()
+            enabled_shaders = [p for p in _list_plugins()
+                               if p.get("placement") == "shaders" and p["path"] not in disabled]
+            if len(enabled_shaders) <= 1 and path in {p["path"] for p in enabled_shaders}:
+                return False, 409, {"error": "last_shader"}
+        # Move the folder aside first: a rename is all-or-nothing, a delete of a
+        # locked tree is not, and a half-deleted plugin blocks reinstalling.
+        aside = MODULES_DIR / f".mkt-trash-{secrets.token_hex(6)}"
+        try:
+            _rename_retry(target, aside)
+        except OSError:
+            return False, 500, {"error": "uninstall_incomplete"}
+        ok_r, st_r, _pl_r = _revoke_plugin(path)  # 404 not_approved is fine
+        shutil.rmtree(aside, ignore_errors=True)
+        if not ok_r and st_r == 500:
+            return False, 500, {"error": "trust_write_failed"}
     global _TRUST_EPOCH
     _TRUST_EPOCH += 1
     return True, 200, {"ok": True}
@@ -4816,8 +5228,12 @@ def _update_preflight_report(target: str | None) -> dict:
     disabled = _load_disabled_plugins()
     ok, will_quarantine, blocking = [], [], []
     shaders_surviving = 0
+    shaders_now = 0
     for p in _list_plugins():
         path = p.get("path")
+        if (p.get("placement") == "shaders" and path not in disabled
+                and _compat_satisfies(current, p.get("platformCompat"))[0]):
+            shaders_now += 1
         ok_target = _compat_satisfies(target, p.get("platformCompat"))[0]
         entry = {"path": path, "name": p.get("name") or p.get("id"),
                  "platformCompat": p.get("platformCompat")}
@@ -4828,7 +5244,9 @@ def _update_preflight_report(target: str | None) -> dict:
         else:
             entry["okNow"] = _compat_satisfies(current, p.get("platformCompat"))[0]
             will_quarantine.append(entry)
-    if target and shaders_surviving == 0:
+    # Only an update that would LOSE a working render mode is refused; a host with no
+    # usable shader today loses nothing.
+    if target and shaders_now > 0 and shaders_surviving == 0:
         blocking.append({"reason": "no_render_mode",
                          "detail": "Aucun mode de rendu (shader) ne resterait compatible — le viewer serait inutilisable."})
     return {"target": target, "current": current, "ok": ok,
@@ -4843,8 +5261,28 @@ def _preflight_update(info: dict) -> None:
     # The swap is rename-only → staging and ROOT must share a filesystem. backups/
     # lives under ROOT so this holds by construction; assert anyway (a symlinked
     # backups/ would silently break atomicity).
-    if Path(BACKUPS_DIR).resolve().drive != Path(ROOT).resolve().drive:
-        raise OSError("backups/ doit être sur le même volume que la plateforme")
+    try:
+        cross = os.stat(str(BACKUPS_DIR)).st_dev != os.stat(str(ROOT)).st_dev
+    except OSError:
+        cross = False
+    if not cross:
+        # st_dev can agree across a bind mount; a rename probe is the real test.
+        xdev = ROOT / f".lumen-xdev-{os.getpid()}"
+        xprobe = BACKUPS_DIR / f".xdev-{os.getpid()}"
+        try:
+            xprobe.write_text("x")
+            os.replace(str(xprobe), str(xdev))
+        except OSError as e:
+            if e.errno == errno.EXDEV:
+                cross = True
+        finally:
+            for p in (xprobe, xdev):
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+    if cross:
+        raise _UpdateError("backups_cross_device", "backups/ doit être sur le même volume que la plateforme")
     free = shutil.disk_usage(str(ROOT)).free
     need = max(int(info.get("assetSize") or 0) * 3, 300 * 1024 * 1024)
     if free < need:
@@ -4881,10 +5319,17 @@ def _spawn_pivot() -> None:
     # pre-planted (symlink) by another local user and then executed by us.
     pivot_dir = Path(tempfile.mkdtemp(prefix="lumen3d-pivot-"))
     pivot_script = pivot_dir / "lumen3d-pivot.py"
-    shutil.copyfile(Path(__file__).resolve(), pivot_script)
-    LOGS_DIR.mkdir(exist_ok=True)
-    log_f = open(LOGS_DIR / f"update-pivot-{datetime.now():%Y%m%d-%H%M%S}.log",
-                 "a", encoding="utf-8")
+    log_f = None
+    try:
+        shutil.copyfile(Path(__file__).resolve(), pivot_script)
+        LOGS_DIR.mkdir(exist_ok=True)
+        log_f = open(LOGS_DIR / f"update-pivot-{datetime.now():%Y%m%d-%H%M%S}.log",
+                     "a", encoding="utf-8")
+    except Exception:
+        if log_f:
+            log_f.close()
+        shutil.rmtree(pivot_dir, ignore_errors=True)
+        raise
     kwargs = {"cwd": tempfile.gettempdir(), "stdin": subprocess.DEVNULL,
               "stdout": log_f, "stderr": subprocess.STDOUT}
     if os.name == "nt":
@@ -4892,7 +5337,13 @@ def _spawn_pivot() -> None:
         kwargs["creationflags"] = 0x00000008 | 0x00000200
     else:
         kwargs["start_new_session"] = True
-    subprocess.Popen([sys.executable, str(pivot_script), "--pivot", str(JOURNAL_FILE)], **kwargs)
+    try:
+        subprocess.Popen([sys.executable, str(pivot_script), "--pivot", str(JOURNAL_FILE)], **kwargs)
+    except Exception:
+        shutil.rmtree(pivot_dir, ignore_errors=True)
+        raise
+    finally:
+        log_f.close()
 
 
 def _run_update(info: dict) -> None:
@@ -5131,6 +5582,11 @@ def _write_result(root: Path, data: dict) -> None:
         pass
 
 
+# Files the running server rewrites itself, so their bytes legitimately differ from
+# the release manifest after a completed update.
+_RUNTIME_REWRITTEN = frozenset({"lang/manifest.json", "js/modules/manifest.json"})
+
+
 def _verify_tree_manifest(root: Path, expected_version) -> bool:
     """True only if the live tree fully matches its own version.json (web ==
     expected + every listed file's sha256 matches). Proves a swap COMPLETED,
@@ -5146,6 +5602,10 @@ def _verify_tree_manifest(root: Path, expected_version) -> bool:
     if manifest.get("web") != expected_version:
         return False
     for rel, digest in (manifest.get("files") or {}).items():
+        # Operator-owned paths are never promoted by an update: the live copy keeps
+        # the operator's bytes and cannot be compared to the release digest.
+        if _is_protected_rel(rel) or rel in _RUNTIME_REWRITTEN:
+            continue
         p = root / rel
         if not p.is_file() or _sha256_file(p) != str(digest).lower():
             return False
@@ -5164,7 +5624,92 @@ def _finalize_success(journal_file: Path, j: dict, root: Path) -> None:
         shutil.rmtree(Path(staging).parent, ignore_errors=True)
 
 
+_PIVOT_LOCK_MAX_AGE = 600.0
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            h = k32.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return False
+            code = ctypes.c_ulong(0)
+            ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+            k32.CloseHandle(h)
+            return bool(ok) and code.value == 259          # STILL_ACTIVE
+        except Exception:
+            return False
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _pivot_lock_held(lock_file: Path) -> bool:
+    """True when a live supervisor owns the pivot journal. A lock whose process is
+    gone, or older than _PIVOT_LOCK_MAX_AGE, is stale and counts as absent."""
+    try:
+        d = json.loads(lock_file.read_text(encoding="utf-8"))
+        pid = int(d.get("pid"))
+        started = float(d.get("startedAt"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+    if time.time() - started > _PIVOT_LOCK_MAX_AGE:
+        return False
+    return _pid_alive(pid)
+
+
+def _pivot_lock_take(lock_file: Path) -> bool:
+    body = json.dumps({"pid": os.getpid(), "startedAt": time.time()})
+    for _ in range(2):
+        try:
+            fd = os.open(str(lock_file), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            if _pivot_lock_held(lock_file):
+                return False
+            try:
+                lock_file.unlink()
+            except OSError:
+                return False
+            continue
+        except OSError:
+            return False
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(body)
+        return True
+    return False
+
+
 def _pivot_main(journal_path: str) -> int:
+    lock_file = Path(journal_path).parent / "pivot.lock"
+    have_lock = _pivot_lock_take(lock_file)
+    try:
+        if not have_lock and _pivot_lock_held(lock_file):
+            _log_pivot("another live pivot supervisor owns pivot.lock — not applying the journal twice")
+            return 0
+        return _pivot_run(journal_path)
+    finally:
+        if have_lock:
+            try:
+                lock_file.unlink()
+            except OSError:
+                pass
+        # Only ever a throwaway copy made by _spawn_pivot, never the live script.
+        me = Path(__file__).resolve()
+        if me.name == "lumen3d-pivot.py" and me.parent.name.startswith("lumen3d-pivot-"):
+            shutil.rmtree(me.parent, ignore_errors=True)
+
+
+def _pivot_run(journal_path: str) -> int:
     """Supervisor entry (`--pivot <journal>`), executed as a detached temp copy.
 
     Owns the only phase that mutates the live tree. Every mutation is a journaled
@@ -5244,6 +5789,10 @@ def _reconcile_pivot() -> None:
     j = _read_journal()
     if not j:
         return
+    if _pivot_lock_held(JOURNAL_FILE.parent / "pivot.lock"):
+        print("  [update] une mise à jour est en cours d'application par le superviseur — "
+              "démarrage refusé, réessayez dans un instant.")
+        sys.exit(1)
     root = Path(j.get("root") or ROOT)
     target = j.get("target")
     forward = (j.get("phase") in ("applied", "done")
@@ -5459,7 +6008,8 @@ def _list_download_entries(download_root: Path, target: Path, dataset_id: str, r
                 "ext": ext,
                 "sizeBytes": size,
                 "path": child_rel,
-                "href": f"DATA_WEB/{dataset_id}/download/{child_rel}",
+                "href": f"DATA_WEB/{dataset_id}/download/"
+                        + "/".join(urllib.parse.quote(seg, safe="") for seg in child_rel.split("/")),
             })
     entries.sort(key=lambda e: (e["kind"] != "dir", e["name"].lower()))
     return entries
@@ -5684,6 +6234,9 @@ def _tiff_parse(path):
                 raise _TiffError("too_many_pages")
             po = ints(tags, tag_o, _TIFF_MAX_STRIPS)
             pc = ints(tags, tag_c, _TIFF_MAX_STRIPS)
+            for o, c in zip(po, pc):
+                if o < 0 or c < 0 or c > 0xFFFFFFFF or o + c > size:
+                    raise _TiffError("malformed")
             offsets.extend(po)
             counts.extend(pc)
             pages.append({
@@ -5871,10 +6424,22 @@ def _list_datasets() -> list[dict]:
                 })
                 continue
             try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
             except Exception:
-                continue
+                meta = None
             if not isinstance(meta, dict):
+                # Unreadable metadata keeps its row, so the operator can still
+                # open, repair or trash the dataset (the PHP twin lists it too).
+                datasets.append({
+                    "id": f"{type_dir}/{ds_dir.name}",
+                    "path": f"{type_dir}/{ds_dir.name}",
+                    "name": ds_dir.name,
+                    "folderName": ds_dir.name,
+                    "type": type_dir,
+                    "stage": None, "stageNumeric": None, "embryo": None,
+                    "configured": False, "thumbnail": None,
+                    "metadataError": "unreadable",
+                })
                 continue
             thumb = ds_dir / "thumbnail.webp"
             thumb_url = f"DATA_WEB/{type_dir}/{ds_dir.name}/thumbnail.webp" if thumb.exists() else None
@@ -5922,8 +6487,10 @@ def _get_dataset(dataset_id: str) -> dict | None:
     if not meta_path.exists():
         return None
     try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        meta["id"]         = dataset_id
+        meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+        if not isinstance(meta, dict):
+            return None
+        meta["id"]         = f"{type_dir}/{folder}"
         meta["type"]       = type_dir      # the folder is the authority, as in the catalog
         meta["folderName"] = folder
         return meta
@@ -6041,6 +6608,7 @@ def _save_staged_thumbnail(dataset_id: str, image_data: str):
 # visibility flip, gallery add/delete): _atomic_write only makes each WRITE whole,
 # two interleaved RMWs would still lose one of the edits.
 _META_LOCK = threading.RLock()
+upload_staging.META_LOCK = _META_LOCK   # publish_dataset swaps folders under the same lock as the editor
 
 
 def _migrations_bind() -> None:
@@ -6067,6 +6635,13 @@ def _dataset_meta_field_error(body):
     for key in ("dimensions", "voxel_size"):
         if key in body and not isinstance(body[key], dict):
             return key
+    if isinstance(body.get("voxel_size"), dict):
+        vs = body["voxel_size"]
+        for axis in ("x", "y", "z"):
+            n = vs.get(axis)
+            if (isinstance(n, bool) or not isinstance(n, (int, float))
+                    or not math.isfinite(n) or n <= 0):
+                return "voxel_size"
     for key in ("channels", "volumeSources"):
         if key in body:
             v = body[key]
@@ -6075,33 +6650,74 @@ def _dataset_meta_field_error(body):
     return None
 
 
-def _save_dataset(dataset_id: str, body: dict) -> bool:
+_THUMB_LOCKS: dict = {}
+_THUMB_LOCKS_GUARD = threading.Lock()
+
+
+def _gallery_sync_thumbs_unlocked(dataset_id: str) -> None:
+    """Decode and write the missing thumbnails WITHOUT the metadata lock (a decode
+    of several large images would stall every metadata write), one run per dataset
+    at a time. A problem here never blocks a save: the grid falls back to the image."""
+    try:
+        safe = _safe_dataset_dir(dataset_id)
+        if safe is None:
+            return
+        ds_dir = safe[2]
+        with _THUMB_LOCKS_GUARD:
+            lock = _THUMB_LOCKS.setdefault(str(ds_dir), threading.Lock())
+        with lock:
+            _gallery_sync_thumbs(ds_dir)
+    except Exception:
+        pass
+
+
+def _save_dataset(dataset_id: str, body: dict):
+    _gallery_sync_thumbs_unlocked(dataset_id)
     with _META_LOCK:
         return _save_dataset_locked(dataset_id, body)
 
 
-def _save_dataset_locked(dataset_id: str, body: dict) -> bool:
+def _body_id_mismatch(dataset_id, body) -> bool:
+    """True when a posted metadata body names another dataset than the one addressed
+    (a draft of dataset A saved onto B). An absent or empty id is accepted, and a
+    `staging:` prefix on either side is ignored."""
+    if not isinstance(body, dict):
+        return False
+    posted = body.get("id")
+    if not isinstance(posted, str) or not posted.strip():
+        return False
+    strip = lambda v: v.strip()[len(_STAGING_PREFIX):] if v.strip().startswith(_STAGING_PREFIX) else v.strip()
+    return strip(posted) != strip(dataset_id if isinstance(dataset_id, str) else "")
+
+
+def _save_dataset_locked(dataset_id: str, body: dict):
+    """Returns (http_status, payload). Never creates a dataset: the folder must exist
+    with a readable metadata.json (a deleted or swapped-out dataset answers 404)."""
+    if _body_id_mismatch(dataset_id, body):
+        return 409, {"error": "id_mismatch"}
     safe = _safe_dataset_dir(dataset_id)
     if safe is None:
-        return False
+        return 400, {"error": "Invalid dataset ID"}
     type_dir, folder, ds_dir = safe
-    _make_dir(ds_dir)
     meta_path = ds_dir / "metadata.json"
+    if not ds_dir.is_dir() or not meta_path.is_file():
+        return 404, {"error": "dataset_not_found"}
 
     # Merge: keep existing fields, override with posted fields
-    existing = {}
-    if meta_path.exists():
-        try:
-            existing = json.loads(meta_path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+    try:
+        existing = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        existing = None
     if not isinstance(existing, dict):
-        existing = {}
+        return 409, {"error": "Unreadable metadata", "code": "metadata_unreadable"}
     if not isinstance(body, dict):
         body = {}
 
     stored_gallery = existing.get("gallery")
-    _gallery_sync_thumbs(ds_dir)
+    try:
+        _gallery_sync_thumbs(ds_dir, generate=False)
+    except Exception:
+        pass
     existing.update(body)
     existing["id"]          = f"{type_dir}/{folder}"   # one id shape everywhere: '<type>/<folder>'
     existing["type"]        = type_dir
@@ -6119,7 +6735,7 @@ def _save_dataset_locked(dataset_id: str, body: dict) -> bool:
 
     _atomic_write(meta_path, json.dumps(existing, indent=2, ensure_ascii=False), mode=_file_mode())  # RACE-020
     _CATALOG_CACHE["sig"] = None  # PERF-035: force a recompute on the next catalog read
-    return True
+    return 200, {"ok": True}
 
 
 def _set_dataset_hidden(dataset_id: str, hidden: bool) -> bool:
@@ -6138,7 +6754,7 @@ def _set_dataset_hidden_locked(dataset_id: str, hidden: bool) -> bool:
     if not meta_path.exists():
         return False
     try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
     except Exception:
         return False
     if not isinstance(meta, dict):
@@ -6174,7 +6790,8 @@ def _save_thumbnail_bytes(dataset_id: str, image_data: str):
         return 400, {"error": "Thumbnail too large"}
     if not _is_supported_image(img_bytes):
         return 400, {"error": "Not a valid image (expected WebP/PNG/JPEG/GIF)"}
-    _make_dir(ds_dir)
+    if not ds_dir.is_dir():
+        return 404, {"error": "Dataset directory does not exist"}
     _atomic_write(ds_dir / "thumbnail.webp", img_bytes, binary=True, mode=_file_mode())  # RACE-020
     _CATALOG_CACHE["sig"] = None  # PERF-035
     return 200, {"ok": True, "path": f"DATA_WEB/{type_dir}/{folder}/thumbnail.webp"}
@@ -6261,7 +6878,10 @@ def _gallery_make_thumb(gdir: Path, name: str):
                 stale = tdir / f"{name}.webp"
     except Exception:
         return None
-    _atomic_write(gdir / rel, buf.getvalue(), binary=True, mode=_file_mode())
+    try:
+        _atomic_write(gdir / rel, buf.getvalue(), binary=True, mode=_file_mode())
+    except OSError:
+        return None
     try:
         stale.unlink()
     except OSError:
@@ -6269,9 +6889,10 @@ def _gallery_make_thumb(gdir: Path, name: str):
     return rel
 
 
-def _gallery_sync_thumbs(ds_dir: Path) -> None:
+def _gallery_sync_thumbs(ds_dir: Path, generate: bool = True) -> None:
     """Every gallery image gets a current thumbnail; a thumbnail whose image is gone
-    is removed. Run on add, delete, save and the lazy `gallery_thumbs` action."""
+    is removed. Run on add, delete, save and the lazy `gallery_thumbs` action.
+    `generate=False` only sweeps orphans (no decode: safe under the metadata lock)."""
     gdir = ds_dir / GALLERY_DIRNAME
     if not gdir.is_dir():
         return
@@ -6280,7 +6901,7 @@ def _gallery_sync_thumbs(ds_dir: Path) -> None:
     except OSError:
         return
     for name in names:
-        if _gallery_thumb_existing(gdir, name) is None:
+        if generate and _gallery_thumb_existing(gdir, name) is None:
             _gallery_make_thumb(gdir, name)
     tdir = gdir / GALLERY_THUMB_DIRNAME
     if tdir.is_dir():
@@ -6404,13 +7025,27 @@ def _gallery_add(dataset_id: str, body: dict):
         return _gallery_add_locked(dataset_id, body if isinstance(body, dict) else {})
 
 
+def _gallery_read_meta(meta_path: Path):
+    """(meta, None) when metadata.json is a readable object, else (None, (status, payload)):
+    the gallery writers must never replace a missing or damaged document by a stub."""
+    if not meta_path.is_file():
+        return None, (404, {"error": "Dataset not found", "code": "dataset_not_found"})
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        meta = None
+    if not isinstance(meta, dict):
+        return None, (409, {"error": "Unreadable metadata", "code": "metadata_unreadable"})
+    return meta, None
+
+
 def _gallery_add_locked(dataset_id: str, body: dict):
     safe = _safe_dataset_dir(dataset_id)
     if safe is None:
         return 400, {"error": "Invalid dataset ID"}
     type_dir, folder, ds_dir = safe
     if not ds_dir.is_dir():
-        return 404, {"error": "Dataset not found"}
+        return 404, {"error": "Dataset not found", "code": "dataset_not_found"}
 
     raw = (body or {}).get("raw")
     if not isinstance(raw, (bytes, bytearray)):
@@ -6433,14 +7068,9 @@ def _gallery_add_locked(dataset_id: str, body: dict):
         return 400, {"error": "Not a valid image (expected WebP/PNG/JPEG/GIF)"}
 
     meta_path = ds_dir / "metadata.json"
-    meta = {}
-    if meta_path.exists():
-        try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except Exception:
-            meta = {}
-    if not isinstance(meta, dict):
-        meta = {}
+    meta, problem = _gallery_read_meta(meta_path)
+    if problem:
+        return problem
     current = _gallery_reconcile(meta, ds_dir)
     if len(current) >= MAX_GALLERY_ITEMS:
         return 409, {"error": f"Gallery full (max {MAX_GALLERY_ITEMS} images)"}
@@ -6477,6 +7107,7 @@ def _gallery_add_locked(dataset_id: str, body: dict):
 def _gallery_thumbs(dataset_id: str):
     """Lazy thumbnails for a gallery that predates them (the admin asks when it shows
     a gallery with entries lacking `thumb`). Returns (status, payload)."""
+    _gallery_sync_thumbs_unlocked(dataset_id)
     with _META_LOCK:
         safe = _safe_dataset_dir(dataset_id)
         if safe is None:
@@ -6486,12 +7117,12 @@ def _gallery_thumbs(dataset_id: str):
         if not meta_path.is_file():
             return 404, {"error": "Dataset not found"}
         try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
         except Exception:
             return 500, {"error": "Unreadable metadata"}
         if not isinstance(meta, dict):
             return 500, {"error": "Unreadable metadata"}
-        _gallery_sync_thumbs(ds_dir)
+        _gallery_sync_thumbs(ds_dir, generate=False)
         gallery = _gallery_reconcile(meta, ds_dir)
         if gallery != (meta.get("gallery") or []):
             if gallery:
@@ -6516,6 +7147,10 @@ def _gallery_delete_locked(dataset_id: str, file_name: str):
     name = _gallery_rel(file_name)
     if not name:
         return 400, {"error": "Invalid file"}
+    meta_path = ds_dir / "metadata.json"
+    meta, problem = _gallery_read_meta(meta_path)
+    if problem:
+        return problem
     target = ds_dir / GALLERY_DIRNAME / name
     try:
         if target.is_file():
@@ -6528,15 +7163,6 @@ def _gallery_delete_locked(dataset_id: str, file_name: str):
         except OSError:
             pass
 
-    meta_path = ds_dir / "metadata.json"
-    meta = {}
-    if meta_path.exists():
-        try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except Exception:
-            meta = {}
-    if not isinstance(meta, dict):
-        meta = {}
     meta["gallery"] = _gallery_reconcile(meta, ds_dir)
     meta["lastModified"] = datetime.now().isoformat()
     _atomic_write(meta_path, json.dumps(meta, indent=2, ensure_ascii=False), mode=_file_mode())
@@ -6610,6 +7236,19 @@ def _catalog_body() -> tuple[bytes, str]:
     return body, etag
 
 
+_CATALOG_GZ: dict = {"etag": None, "gz": None}
+_CATALOG_GZ_LOCK = threading.Lock()
+
+
+def _catalog_gzip(body: bytes, etag: str) -> bytes:
+    """The gzip of the catalog body, compressed once per ETag instead of per request."""
+    with _CATALOG_GZ_LOCK:
+        if _CATALOG_GZ["etag"] != etag or _CATALOG_GZ["gz"] is None:
+            _CATALOG_GZ["gz"] = gzip.compress(body, compresslevel=6, mtime=0)
+            _CATALOG_GZ["etag"] = etag
+        return _CATALOG_GZ["gz"]
+
+
 def _build_catalog() -> list[dict]:
     """BUG-062: single filter + sort shared by the static rebuild and the dynamic GET
     handler, so the two outputs are byte-identical (removes the dev-vs-fast divergence)."""
@@ -6642,6 +7281,7 @@ def _build_catalog() -> list[dict]:
 
 
 def _rebuild_catalog() -> int:
+    _CATALOG_CACHE["sig"] = None
     catalog = _build_catalog()
     catalog_path = DATA_WEB / "catalog.json"  # global (== ROOT/DATA_WEB in prod; lets tests redirect)
     _atomic_write(catalog_path, json.dumps(catalog, indent=2, ensure_ascii=False), mode=_file_mode())  # RACE-020
@@ -7337,21 +7977,29 @@ def _parse_byte_ranges(header, size: int, max_ranges: int = MAX_BYTE_RANGES):
 
 
 def _accepts_gzip(header) -> bool:
+    # An explicitly listed coding outranks the wildcard (RFC 9110 12.5.3).
+    explicit = None
+    wildcard = False
     for part in (header or "").split(","):
         token, _, params = part.strip().partition(";")
-        if token.strip().lower() not in ("gzip", "x-gzip", "*"):
+        token = token.strip().lower()
+        if token not in ("gzip", "x-gzip", "*"):
             continue
         q = 1.0
         for p in params.split(";"):
             k, _, v = p.strip().partition("=")
             if k.strip().lower() == "q":
                 try:
-                    q = float(v)
+                    q = min(1.0, max(0.0, float(v)))
                 except ValueError:
                     q = 0.0
-        if q > 0:
-            return True
-    return False
+        if token == "*":
+            wildcard = wildcard or q > 0
+        else:
+            explicit = q if explicit is None else max(explicit, q)
+    if explicit is not None:
+        return explicit > 0
+    return wildcard
 
 
 def _gzip_cached(path: str, st) -> bytes:
@@ -7864,7 +8512,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
             return
         encoding = None
         if len(body) >= _GZIP_MIN_BYTES and _accepts_gzip(self.headers.get("Accept-Encoding")):
-            body = gzip.compress(body, compresslevel=6, mtime=0)
+            body = _catalog_gzip(body, etag)
             encoding = "gzip"
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -8015,7 +8663,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         try:
             st = target.stat()
             etag = f'"{st.st_size}-{int(st.st_mtime)}-v{_TIFF_VERSION}"'
-            if self.headers.get("If-None-Match") == etag:
+            if _etag_matches(self.headers.get("If-None-Match"), etag):
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", "no-cache")
@@ -8024,6 +8672,9 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
             doc = _tiff_index(str(target), f"{type_dir}/{folder}", name)
         except _TiffError as exc:
             self._json_nostore(422, {"error": exc.code})
+            return
+        except (struct.error, ValueError):
+            self._json_nostore(422, {"error": "malformed"})
             return
         except OSError:
             self._json_nostore(404, {"error": "not_found"})
@@ -8687,7 +9338,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         # PUBLISHED docs are also fetchable directly as static config/*.json — the
         # GET action exists so the admin editor can read a doc uniformly. Twin: api/site.php.
         if path == "/api/site.php":
-            doc_name = params.get("doc", "")
+            doc_name = params.get("doc", "").strip()
             if action == "get":
                 # Only the operator gets the draft back. An anonymous read of a PAGE
                 # is refused outright: the public pages read the static published
@@ -8711,6 +9362,9 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
             if not session:
                 self._json(401, {"error": "Not authenticated"})
                 return
+            if action == "get_pages":
+                self._json(200, {"pages": _load_all_site_pages()}, headers={"Cache-Control": "no-store"})
+                return
             if self._is_endpoint_write(path, action):
                 ok, status, payload = _authorize_write(
                     self.command, session, self.headers.get("X-CSRF-Token"))
@@ -8733,7 +9387,8 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                     if not _vok:
                         self._json(400, {"error": _verr or "Invalid page"})
                         return
-                st, pl = _site_save_checked(doc_name, body, rev=rev, merge=merge)
+                st, pl = _site_save_checked(doc_name, body, rev=rev, merge=merge,
+                                            create=params.get("create") == "1")
                 self._json(st, pl)
             elif action == "save_draft":
                 st, pl = _site_save_draft(doc_name, body or {}, rev=rev)
@@ -8741,8 +9396,11 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
             elif action == "reset":
                 with _SITE_LOCK:
                     ok = _reset_site_doc(doc_name)
-                self._json(200 if ok else 400,
-                           {"ok": True, "rev": _site_rev(doc_name)} if ok else {"error": "Invalid doc"})
+                if ok == _THEME_CSS_FAILED:
+                    self._json(500, {"error": _THEME_CSS_FAILED, "rev": _site_rev(doc_name)})
+                else:
+                    self._json(200 if ok else 400,
+                               {"ok": True, "rev": _site_rev(doc_name)} if ok else {"error": "Invalid doc"})
             elif action == "delete":
                 with _SITE_LOCK:
                     ok = _delete_site_doc(doc_name)
@@ -8904,13 +9562,11 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                 ip = self._bf_gate()
                 if ip is None:
                     return
-                ok2, st2, pl2 = _change_credential(cur, new)
+                # Every other session dies with the old password; the caller keeps the
+                # one that just proved knowledge of it (revoked inside the same lock).
+                ok2, st2, pl2 = _change_credential(cur, new, keep_token=self._token())
                 if st2 != 401:          # only a wrong current password counts
                     _brute_clear(ip)
-                if ok2:
-                    # Every other session dies with the old password; the caller
-                    # keeps the one that just proved knowledge of it.
-                    pl2 = {**pl2, "revokedSessions": _revoke_other_sessions(self._token())}
                 self._json(st2, pl2)
 
             else:
@@ -8938,7 +9594,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                 # coarse LOD lands, long before it is published (Rule 1.3 — the
                 # operator should never have to watch a progress bar to start work).
                 try:
-                    dataset_trash.purge_expired(UPLOADS_DIR)   # 60 days, then gone
+                    dataset_trash.purge_expired(UPLOADS_DIR, None, DATA_WEB)   # 60 days, then gone
                 except OSError:
                     pass
                 self._json(200, {"datasets": _list_datasets() + _staged_dataset_rows(),
@@ -8956,7 +9612,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                     self._json(status, payload)
 
             elif action == "trash_list":
-                self._json(200, dataset_trash.list_entries(UPLOADS_DIR))
+                self._json(200, dataset_trash.list_entries(UPLOADS_DIR, None, DATA_WEB))
 
             elif action == "trash_restore":
                 status, payload = dataset_trash.restore(
@@ -8987,14 +9643,14 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                     self._json(400, {"error": "Invalid JSON body"})
                 elif bad_field:
                     self._json(400, {"error": "Invalid field", "field": bad_field})
+                elif _body_id_mismatch(ds_id, body):
+                    self._json(409, {"error": "id_mismatch"})
                 elif _is_staged_id(ds_id):
                     t, f = _split_staged_id(ds_id)
                     status, payload = upload_staging.write_staged_metadata(t, f, body)
                     self._json(status, payload)
-                elif _save_dataset(ds_id, body):
-                    self._json(200, {"ok": True})
                 else:
-                    self._json(400, {"error": "Invalid dataset ID"})
+                    self._json(*_save_dataset(ds_id, body))
 
             elif action == "save_thumbnail":
                 ds_id = params.get("id", "")
@@ -9132,7 +9788,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                                                             upgrade=(action == "update_plugin"))
                 # The throttle is reset only by an answer that checked the password: a
                 # refusal that comes before the check proves nothing about the caller.
-                if st2 != 401 and pl2.get("error") not in ("stale_server_code", "marketplace_not_configured"):
+                if st2 != 401 and pl2.get("error") not in ("stale_server_code", "marketplace_not_configured", "plugin_busy"):
                     _brute_clear(ip)
                 self._json(st2, pl2)
             elif action == "uninstall_plugin":
@@ -9271,8 +9927,14 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         if cookie:
             self.send_header("Set-Cookie", cookie)
-        for k, v in (headers or {}).items():
+        extra = headers or {}
+        for k, v in extra.items():
             self.send_header(k, v)
+        # Twin of admin_json_out: an admin answer (CSRF token, hidden datasets)
+        # must never be stored by an intermediary cache.
+        if (urllib.parse.urlsplit(self.path).path.startswith("/api/")
+                and not any(str(k).lower() == "cache-control" for k in extra)):
+            self.send_header("Cache-Control", "no-store, no-cache")
         self.end_headers()
         self.wfile.write(body)
 
@@ -9431,8 +10093,7 @@ def main():
     # with the same arguments, and lets the update thread stop it cleanly.
     global _HTTPD, _SERVE_HOST, _SERVE_PORT, _SERVE_ARGS
     _SERVE_HOST, _SERVE_PORT = args.host, args.port
-    _SERVE_ARGS = ["--host", args.host, "--port", str(args.port)] \
-        + (["--verbose"] if args.verbose else [])
+    _SERVE_ARGS = _serve_args_from(args)
 
     if TRUSTED_PROXIES:
         print(f"  Proxies : {', '.join(sorted(TRUSTED_PROXIES))}")

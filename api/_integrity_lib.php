@@ -105,7 +105,7 @@ function lumen_int_unexpected(string $dir, string $type): array {
             $parts = explode('/', $rel);
             $hidden = false;
             foreach (array_slice($parts, 0, -1) as $seg) if ($seg !== '' && $seg[0] === '.') $hidden = true;
-            if ($hidden || strncmp($file->getFilename(), '.lumen-tmp-', 11) === 0) continue;
+            if ($hidden || lumen_up_is_tmp_name($file->getFilename())) continue;
             if (lumen_up_classify($type, $rel) === null) {
                 $stray[] = $rel;
                 if (count($stray) >= LUMEN_INT_MAX_LISTED) return $stray;

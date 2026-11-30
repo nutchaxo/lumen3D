@@ -292,6 +292,8 @@ PluginRegistry.implement('orientation-axes', {
       if (cube) {
         const q = cube.quaternion;
         e.source.postMessage({ type: 'ORIENTATION_RESULT', quaternion: { x: q.x, y: q.y, z: q.z, w: q.w } }, e.origin);
+      } else {
+        e.source.postMessage({ type: 'ORIENTATION_RESULT', error: 'not_ready' }, e.origin);
       }
     } else if (e.data?.type === 'SET_ORIENTATION_BASE') {
       // The admin's calibration changed under the open preview (saved, or a draft
@@ -376,11 +378,7 @@ PluginRegistry.implement('orientation-axes', {
     if (this._calibrationMode) {
       // In calibration mode, axes are fixed at world identity
       this._group.quaternion.identity();
-      if (this._customPos) {
-        this._group.position.copy(this._localPos);
-      } else {
-        this._group.position.copy(this._localPos).applyQuaternion(cube.quaternion).add(cube.position);
-      }
+      this._group.position.copy(this._localPos).applyQuaternion(cube.quaternion).add(cube.position);
     } else {
       // Normal mode: axes follow the embryo but are offset by the calibration base
       // The embryo is at cube.quaternion.
@@ -415,9 +413,12 @@ PluginRegistry.implement('orientation-axes', {
       const intersects = raycaster.intersectObject(this._group, true);
       if (intersects.length > 0 && intersects[0].object.userData.isOrientationSphere) {
         this._isDragging = true;
-        this._ctx.viewer.setRotationLocked(true);
-        // Force the mouse event to not rotate the scene if possible
-        e.stopPropagation();
+        // Capture listener on the target: stopping here keeps the viewer's own
+        // pointerdown (pan / rotate / measure) from seeing the press.
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        this._capturedPointer = e.pointerId;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* synthetic or released pointer */ }
       }
     };
 
@@ -482,38 +483,43 @@ PluginRegistry.implement('orientation-axes', {
       const target = new THREE.Vector3();
       if (raycaster.ray.intersectPlane(plane, target)) {
         this._customPos = true;
-        if (this._calibrationMode) {
-          this._localPos.copy(target);
-        } else {
-          const cube = this._getCube();
-          if (cube) {
-            this._localPos = target.clone().sub(cube.position).applyQuaternion(cube.quaternion.clone().invert());
-          }
+        const cube = this._getCube();
+        if (cube) {
+          const inv = this._tmpDragInv || (this._tmpDragInv = new THREE.Quaternion());
+          inv.copy(cube.quaternion).invert();
+          this._localPos.copy(target).sub(cube.position).applyQuaternion(inv);
         }
         VolumeViewer.triggerRender();
       }
     };
 
-    this._onPointerUp = () => {
-      if (this._isDragging) {
-        this._isDragging = false;
-        this._ctx.viewer.setRotationLocked(false);
-        // Reset sphere style
-        this._group.children.forEach(c => {
-          if (c.userData.isOrientationSphere) {
-            c.material.opacity = 0.0;
-            c.scale.setScalar(1.0);
-          }
-        });
-        canvas.style.cursor = '';
-        VolumeViewer.triggerRender();
-      }
-    };
+    this._onPointerUp = () => this._endDrag();
 
     // Use capturing phase to intercept before viewer.js if possible
     canvas.addEventListener('pointerdown', this._onPointerDown, true);
     window.addEventListener('pointermove', this._onPointerMove, true);
     window.addEventListener('pointerup', this._onPointerUp, true);
+    window.addEventListener('pointercancel', this._onPointerUp, true);
+  },
+
+  _endDrag() {
+    if (!this._isDragging) return;
+    this._isDragging = false;
+    const canvas = this._ctx?.viewer?.getRenderer?.()?.domElement;
+    if (canvas && this._capturedPointer != null) {
+      try { canvas.releasePointerCapture(this._capturedPointer); } catch (_) { /* already released */ }
+    }
+    this._capturedPointer = null;
+    if (this._group) {
+      this._group.children.forEach(c => {
+        if (c.userData.isOrientationSphere) {
+          c.material.opacity = 0.0;
+          c.scale.setScalar(1.0);
+        }
+      });
+    }
+    if (canvas) canvas.style.cursor = '';
+    if (typeof VolumeViewer !== 'undefined') VolumeViewer.triggerRender();
   },
 
   _unbindDragEvents() {
@@ -524,6 +530,7 @@ PluginRegistry.implement('orientation-axes', {
     if (this._onPointerMove) {
       window.removeEventListener('pointermove', this._onPointerMove, true);
       window.removeEventListener('pointerup', this._onPointerUp, true);
+      window.removeEventListener('pointercancel', this._onPointerUp, true);
     }
   },
 
@@ -576,13 +583,14 @@ PluginRegistry.implement('orientation-axes', {
    */
   reset() {
     this._calibrationMode = false;
-    this._isDragging = false;
+    this._endDrag();
     this._customPos = false;
     if (this._visible) this.activate();
     PluginRegistry.syncToolbarButton('orientation-axes', { active: this._visible });
   },
 
   dispose() {
+    this._endDrag();
     if (this._visible) {
       const scene = this._ctx.viewer.getScene();
       if (scene) scene.remove(this._group);

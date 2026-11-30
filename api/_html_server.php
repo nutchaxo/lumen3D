@@ -87,10 +87,13 @@ function lumen_apply_site(string $html): string {
  * its own root, so it has no prefix to strip.
  */
 function lumen_request_rel(array $server, string $appDir): string {
-    $reqPath = parse_url((string)($server['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
-    if ($reqPath === null || $reqPath === false || $reqPath === '') $reqPath = '/';
+    // Not parse_url(): '//x.html' would read 'x.html' as an authority. Decode once, here,
+    // so the mount base (decoded by the server) compares like with like.
+    $reqPath = explode('?', (string)($server['REQUEST_URI'] ?? '/'), 2)[0];
+    $reqPath = preg_replace('#/+#', '/', rawurldecode($reqPath));
+    if ($reqPath === '' || $reqPath[0] !== '/') $reqPath = '/' . $reqPath;
 
-    $base = lumen_mount_base($server, $appDir);
+    $base = preg_replace('#/+#', '/', lumen_mount_base($server, $appDir));
 
     if ($base !== '' && $base !== '/') {
         if (strncmp($reqPath, $base . '/', strlen($base) + 1) === 0) {
@@ -100,7 +103,7 @@ function lumen_request_rel(array $server, string $appDir): string {
         }
     }
     if ($reqPath === '' || $reqPath === '/') return 'index.html';
-    return ltrim(urldecode($reqPath), '/');
+    return ltrim($reqPath, '/');
 }
 
 /**

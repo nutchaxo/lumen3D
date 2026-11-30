@@ -83,6 +83,9 @@ def main() -> int:
     if not version:
         print("No changelog/changelog_X.Y.Z.md found - nothing to release.", file=sys.stderr)
         return 1
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        print(f"Malformed version {version!r} (expected X.Y.Z).", file=sys.stderr)
+        return 1
     tag = f"v{version}"
     changelog = CHANGELOG_DIR / f"changelog_{version}.md"
     if not changelog.exists() or not changelog.read_text(encoding="utf-8").strip():
@@ -93,7 +96,7 @@ def main() -> int:
     print(f"Tag              : {tag}")
     print(f"Release notes    : {changelog.relative_to(ROOT)}")
 
-    guard = subprocess.run([sys.executable, str(ROOT / "tools" / "check_version.py"), "--no-tag"], cwd=ROOT)
+    guard = subprocess.run([sys.executable, str(ROOT / "tools" / "check_version.py"), "--tag", tag], cwd=ROOT)
     if guard.returncode != 0:
         print("Changelog structure check failed.", file=sys.stderr)
         return 1
@@ -106,6 +109,11 @@ def main() -> int:
     if git_out("status", "--porcelain") and not args.allow_dirty:
         print("\nThe working tree has uncommitted changes; commit or stash them "
               "(or pass --allow-dirty).", file=sys.stderr)
+        return 1
+
+    if tag_exists(tag) and git_out("rev-parse", tag + "^{commit}") != git_out("rev-parse", "HEAD"):
+        print(f"\nTag {tag} already exists locally on another commit than HEAD; "
+              "delete or move it before releasing.", file=sys.stderr)
         return 1
 
     if not args.yes and not args.dry_run:

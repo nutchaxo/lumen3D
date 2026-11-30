@@ -453,7 +453,8 @@
     "tierQ30": "Q30",
     "bootSlowTitle": "Esta página tarda demasiado en cargar",
     "bootSlow": "Un script o la información del conjunto de datos no respondió. Recargar la página suele solucionarlo.",
-    "bootReload": "Recargar"
+    "bootReload": "Recargar",
+    "qSlicesUnavailable": "Cortes {quality} no disponibles"
   },
   "compare": {
     "title": "Modo de comparación",
@@ -480,6 +481,7 @@
     "chooseBtn": "Elegir Conjunto de Datos",
     "modalTitle": "Seleccionar Conjunto de Datos",
     "studioTitle": "Slice Studio (Modo Comparación)",
+    "studioFailed": "No se pudo componer la figura en este dispositivo.",
     "studioSubtitle": "Editar y Anotar",
     "scaleVisual": "Tamaño Visual",
     "scalePhysical": "Escala Física",
@@ -784,7 +786,8 @@
     "cmdGuideX": "Mostrar / ocultar la guía vertical",
     "cmdGuideY": "Mostrar / ocultar la guía horizontal",
     "cmdExportJson": "Exportar en JSON",
-    "cmdExportPng": "Exportar en PNG"
+    "cmdExportPng": "Exportar en PNG",
+    "openFailed": "El Studio no pudo abrir este corte."
   },
   "admin": {
     "loginTitle": "{brand} Admin",
@@ -797,7 +800,9 @@
     "unsavedChanges": "Cambios sin guardar",
     "backToExplorer": "← Explorador",
     "logout": "Cerrar sesión",
-    "datasets": "Datasets",
+    "datasets": {
+      "metadataUnreadable": "Metadatos ilegibles"
+    },
     "search": "Buscar…",
     "filterAll": "Todos",
     "noDatasetSelected": "Ningún dataset seleccionado",
@@ -1359,7 +1364,29 @@
     "enablePlugin": "Activar {name}",
     "clearSearch": "Borrar la búsqueda",
     "sitePreviewFrame": "Vista previa del sitio",
-    "pageEditorFrame": "Editor de página"
+    "pageEditorFrame": "Editor de página",
+    "updateErr_version_mismatch": "La versión descargada no coincide con su número de versión. No se ha modificado nada.",
+    "migrations": {
+      "err": {
+        "lock_unavailable": "El servidor no pudo bloquear esta actualización. Se reintentará en breve; si persiste, revise los permisos de escritura de la carpeta uploads/migrations."
+      }
+    },
+    "trashNoDisk": "espacio en disco insuficiente",
+    "toastDatasetGone": "Este conjunto de datos ya no existe. Se ha actualizado la lista.",
+    "metadataUnreadable": "El archivo de descripción del conjunto de datos está dañado o se está subiendo. No se ha modificado nada; inténtelo de nuevo en un momento.",
+    "updateErr_backups_cross_device": "La carpeta de copias de seguridad debe estar en el mismo volumen que la plataforma.",
+    "toastSaveStale": "El dataset aún se está cargando, vuelve a guardar en un momento.",
+    "orientationNoReply": "La vista previa no devolvió la orientación. Espera a que se muestre el volumen y vuelve a guardar.",
+    "voxelInvalid": "El tamaño del vóxel debe ser un número positivo.",
+    "appearance": {
+      "cssWriteFailed": "El tema se guardó, pero no se pudo actualizar la hoja de estilos. Las páginas públicas conservan el aspecto anterior hasta que se vuelva a guardar."
+    },
+    "pluginBusy": "Ya hay una operación de plugins en curso.",
+    "updateStatusUnknown": "Estado de la actualización desconocido: recargue la página en unos minutos.",
+    "updateErr_preflight_blocked": "Actualización rechazada: dejaría la plataforma sin ningún modo de renderizado utilizable.",
+    "err": {
+      "trustWriteFailed": "No se pudo guardar la aprobación del plugin. Compruebe que el servidor puede escribir en su carpeta de datos e inténtelo de nuevo."
+    }
   },
   "upl": {
     "title": "Importar datasets",
@@ -1461,7 +1488,8 @@
     "errNoType": "No se encontró el tipo de dataset de «{folder}»: su metadata.json debe declarar \"type\" ({types}), o la carpeta debe soltarse dentro de la carpeta de su tipo.",
     "rjUnknownType": "tipo de dataset desconocido — metadata.json debe declarar \"type\" ({types})",
     "srProgress": "Importación: {pct} % enviado",
-    "srRowError": "{name}: {error}"
+    "srRowError": "{name}: {error}",
+    "rjWrite": "el servidor no pudo registrar el plan de importación (error de escritura)"
   },
   "appearance": {
     "title": "Apariencia",
@@ -2181,10 +2209,19 @@
         "size": "Demasiado grande ({detail}).",
         "media": "Imagen no válida o demasiado pesada en el archivo: {detail}.",
         "variables": "Variable no válida en el archivo: {detail}."
-      }
+      },
+      "varsUnread": "No se pudieron leer las variables de página; no se importó ninguna."
     },
     "missing": "Esta página no existe.",
-    "backHome": "Volver al inicio"
+    "backHome": "Volver al inicio",
+    "navSaveError": "Página guardada, pero no se pudo actualizar el menú.",
+    "exitSaveFailed": "No se pudieron guardar los cambios. ¿Salir de todos modos?",
+    "conflictRemote": "Modificada en otro lugar: haga clic para elegir",
+    "conflictOverwriteConfirm": "Esta página se modificó en otro lugar. Guardar aquí sobrescribirá esos cambios (se conserva una copia en el historial). ¿Continuar?",
+    "conflictReloadConfirm": "¿Recargar la versión del servidor? Se perderán los cambios de esta pestaña.",
+    "conflictSnapshotLabel": "Antes de sobrescribir",
+    "navDeleteError": "Página eliminada, pero no se pudo actualizar el menú.",
+    "publishOtherFailed": "La página que acaba de abandonar no se publicó."
   },
   "pagesIo": {
     "chip": {
@@ -2369,7 +2406,8 @@
       "replace": "Estas páginas se reemplazarán: {list}. Lo que muestran ahora se conserva en su historial.",
       "existing": "Estas páginas ya existen: {list}. El archivo se añade a su historial; las páginas en vivo no se tocan.",
       "noConflict": "No existe en este sitio ninguna página con el mismo nombre.",
-      "replaceDraft": "El borrador de estas páginas se reemplazará: {list}. Lo que ven los visitantes no cambia y el estado actual se conserva en su historial."
+      "replaceDraft": "El borrador de estas páginas se reemplazará: {list}. Lo que ven los visitantes no cambia y el estado actual se conserva en su historial.",
+      "titleString": "Un título de página era texto simple: solo se conserva para el idioma de este panel."
     },
     "level": {
       "ok": "Correcto",
@@ -2496,7 +2534,13 @@
     "uninstalled": "Plugin desinstalado.",
     "lastShader": "No se puede: último modo de render.",
     "uninstallFailed": "Error al desinstalar.",
-    "rollback": "Catálogo rechazado: es más antiguo (n.º {offered}) que uno ya aceptado por este servidor (n.º {seen}). Podría reinstalar versiones de plugins corregidas desde entonces."
+    "rollback": "Catálogo rechazado: es más antiguo (n.º {offered}) que uno ya aceptado por este servidor (n.º {seen}). Podría reinstalar versiones de plugins corregidas desde entonces.",
+    "uninstallFailedPerms": "No se pudieron eliminar algunos archivos (permisos). Elimine la carpeta por SFTP.",
+    "err": {
+      "trust_write": "Los archivos del plugin se instalaron, pero no se pudo guardar la aprobación. Apruebe el plugin desde la pestaña Plugins."
+    },
+    "loading": "Cargando el catálogo…",
+    "loadFailed": "No se pudo cargar el catálogo. Inténtelo de nuevo."
   },
   "docs": {
     "title": "Documentación",
@@ -2723,7 +2767,12 @@
     "toastElsewhere": "{name} ya se está actualizando en otra pestaña de este navegador.",
     "stElsewhere": "En otra pestaña",
     "elsewhereHint": "Otra pestaña de este navegador está actualizando este dataset; sígalo allí.",
-    "sharedTabs": "{n} pestañas de este navegador actualizan datasets: comparten una sola cuota de peticiones."
+    "sharedTabs": "{n} pestañas de este navegador actualizan datasets: comparten una sola cuota de peticiones.",
+    "err": {
+      "lock_unavailable": "El servidor no pudo bloquear esta actualización, por lo que no se inició. Compruebe que la carpeta uploads admite escritura y vuelva a intentarlo."
+    },
+    "errLockUnavailable": "El servidor no puede bloquear el archivo de registro de esta actualización. Compruebe los permisos de la carpeta uploads/migrations.",
+    "errUnitOverMemory": "una unidad convertida es mayor de lo que permite la memoria del servidor; aumente memory_limit en la configuración de PHP"
   },
   "exportQuality": {
     "title": "Calidad de la exportación",
@@ -2835,5 +2884,10 @@
     "errEmpty": "HTTP {status}: respuesta vacía del servidor (tiempo agotado en la pasarela o en PHP, o PHP sin memoria).",
     "errNetwork": "Error de red: no se pudo contactar con el servidor.",
     "listFailed": "No se pudo cargar la lista de datasets. Revisa el registro del servidor y vuelve a ejecutar la comprobación."
+  },
+  "dataUpdates": {
+    "err": {
+      "lockUnavailable": "No se pudo obtener el bloqueo de actualización. Inténtalo de nuevo en un momento."
+    }
   }
 }

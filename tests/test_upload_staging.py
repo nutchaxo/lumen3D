@@ -369,6 +369,15 @@ class TestTimelapsePacks(StagingCase):
         self.assertEqual(us._cross_check_packs(Path(self.tmp), man),
                          ["manifest_unsafe_pack_url"])
 
+    def test_percent_encoded_dot_or_separator_is_refused(self):
+        for bad in ("%2e%2e/x.bin", ".%2E/x.bin", "a%2fb.bin", "a%5Cb.bin"):
+            self.assertIsNone(us._safe_rel(bad), bad)
+            man = copy.deepcopy(self.LIVE_MANIFEST)
+            man["timepoints"]["t000"]["path"] = bad
+            self.assertEqual(us._cross_check_packs(Path(self.tmp), man),
+                             ["manifest_unsafe_pack_url"], bad)
+
+
     def test_a_frame_that_indexes_nothing_invents_no_error(self):
         """The root index is the FIRST frame's; reusing it for another frame would
         report truncations that do not exist, since each frame has its own offsets."""

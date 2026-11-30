@@ -41,8 +41,11 @@ if (!in_array($action, ['list', 'get', 'add', 'update', 'activate', 'delete', 'p
 $body = null;
 if (in_array($action, ['add', 'update', 'activate', 'delete', 'purge'], true)) {
     admin_require_write();   // POST + CSRF; exits on failure
-    $raw = (string)file_get_contents('php://input');
-    if (strlen($raw) > PV_MAX_BODY) admin_json_out(['error' => 'version_too_large'], 413);
+    // Same ceiling as the Python twin: a version is at most 4 MiB of content plus short fields.
+    $maxBody = min(PV_MAX_BODY, 8388608);
+    if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $maxBody) admin_json_out(['error' => 'version_too_large'], 413);
+    $raw = (string)file_get_contents('php://input', false, null, 0, $maxBody + 1);
+    if (strlen($raw) > $maxBody) admin_json_out(['error' => 'version_too_large'], 413);
     if (trim($raw) !== '') {
         $body = lumen_json_decode_doc($raw);
         // Anything that is not JSON is a malformed request, whatever the action (a literal `null` is "no body").

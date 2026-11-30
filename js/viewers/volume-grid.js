@@ -77,7 +77,8 @@ const VolumeGrid = (() => {
   // ─── Public API ───
 
   function setGridMode(mode) {
-    _gridMode = mode % 3;
+    const m = Number(mode);
+    _gridMode = Number.isInteger(m) && m >= 0 ? m % 3 : 0;
     rebuild();
   }
 

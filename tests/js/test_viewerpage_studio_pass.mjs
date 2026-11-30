@@ -250,6 +250,7 @@ function makeEnv({ dims = { x: 70, y: 52, z: 41, brickSize: BS, channels: 4 }, l
   };
   const body = `
     let _nativeSliceAbort = null;
+    let _gpuLossCount = 0;
     let _nativePassSeq = 0;
     let _currentTimepoint = env.live ? 12 : 0;
     let _timepointGeneration = 0;
@@ -316,6 +317,7 @@ function makeEnv({ dims = { x: 70, y: 52, z: 41, brickSize: BS, channels: 4 }, l
     const datasetMeta = { dimensions: { c: 4 } };
     // Format 1 (no planes/): the bricks, as before.
     const _planeTrees = new Map();
+    let _studioProgressClearTimer = null;
     let _basePath = 'DATA_WEB/3d/demo';
     let _qualityMode = '1024x1024';
     function _qualityLabel(q) { return q; }
@@ -338,7 +340,7 @@ function makeEnv({ dims = { x: 70, y: 52, z: 41, brickSize: BS, channels: 4 }, l
       '_needsCoverageMask', '_withCoverageMask', '_nativeSliceChannels', '_nativePassPlan', '_atlasNativeBackend', '_planeNativeBackend',
       '_renderNativeSliceForStudio', '_studioGeometry', '_studioCalibrated', '_planeWorkerInstance', '_planeJob', '_studioCoverageMask',
       '_reducePlaneTile', '_nativeLabel', '_scaleCropRect', '_tf', '_nativePassEstimate', '_confirmLargeNativePass',
-      '_upgradeStudioSliceToNative', '_renderStudioPreviewSlice', '_planesBaseOnScreen', '_planesTreeOnScreen', '_planesServePass', '_cutTreeOnScreen', '_cutDepthOf',
+      '_upgradeStudioSliceToNative', '_renderStudioPreviewSlice', '_planesBaseOnScreen', '_planesTreeOnScreen', '_cancelStudioProgressClear', '_clearStudioProgressLater', '_planesServePass', '_cutTreeOnScreen', '_cutDepthOf',
       '_planesPassEstimate', '_nativeBrickFrame', '_nativeLoaderRegion', '_nativeInteriorRegion', '_mipsTreeOnScreen', '_mipsSlabOf', '_mipsSlabEstimate',
       '_frameLabel', '_displayedTimepoint', '_whenTimepointIdle', '_returnToStudioFrame', '_reportStudioFrameLost', '_mountTreeOnScreen',
       '_shownTimepoint', '_dropOtherFrameLoad', '_hasMountedVolume', '_holdStudioFrame', '_requestTimepoint', 'openStudio',

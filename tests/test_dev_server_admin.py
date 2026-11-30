@@ -155,11 +155,11 @@ class TestHiddenCatalog(unittest.TestCase):
         # The editor always posts the boolean: false must survive the merge as an
         # explicit false, so a dataset switched back to "right side up" stays so.
         meta_path = dev_server.DATA_WEB / "3d" / "Demo" / "metadata.json"
-        self.assertTrue(dev_server._save_dataset("3d/Demo", {"upsideDown": True}))
+        self.assertEqual(dev_server._save_dataset("3d/Demo", {"upsideDown": True})[0], 200)
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         self.assertIs(meta.get("upsideDown"), True)
         self.assertEqual(meta.get("type"), "3d")
-        self.assertTrue(dev_server._save_dataset("3d/Demo", {"upsideDown": False}))
+        self.assertEqual(dev_server._save_dataset("3d/Demo", {"upsideDown": False})[0], 200)
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         self.assertIn("upsideDown", meta)
         self.assertIs(meta["upsideDown"], False)

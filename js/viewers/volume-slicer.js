@@ -1478,7 +1478,8 @@ const VolumeSlicer = (() => {
    * layers × 4 bytes (one 5735² plane: 132 MB) instead of a 64³ atlas slot per brick.
    *   desc = { axis: 'x' | 'y' | 'z', dims: {x, y, z} (voxels of the level), layers,
    *            layerBase (voxel index along the normal of layer 0), reduced (one layer
-   *            holding a slab's maximum), brickSize }
+   *            holding a slab's maximum), brickSize, budgetBytes (optional: GPU bytes this
+   *            texture may take; above it PLANE_ALLOC_FAILED) }
    * Returns { texture, presence, width, height, layers, bytes, upload(u0, v0, w, h,
    * layer, data) → bool, setPresent(bu, bv, layer, on), flushErrors() → [{bu, bv,
    * layer}], dispose() }. Throws err.code 'PLANE_UNSUPPORTED' (no WebGL2, a side above
@@ -1502,6 +1503,10 @@ const VolumeSlicer = (() => {
     const maxLayers = Number(gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS)) || 0;
     if (!(W > 0 && H > 0) || W > maxTex || H > maxTex || L > maxLayers) {
       throw _planeError('PLANE_UNSUPPORTED', `A ${W} × ${H} × ${L} plane exceeds this GPU's texture limits (${maxTex} px, ${maxLayers} layers)`);
+    }
+    const budgetBytes = desc.budgetBytes == null ? NaN : Number(desc.budgetBytes);
+    if (Number.isFinite(budgetBytes) && budgetBytes >= 0 && W * H * L * 4 > budgetBytes) {
+      throw _planeError('PLANE_ALLOC_FAILED', `A ${W} × ${H} × ${L} plane texture (${W * H * L * 4} bytes) exceeds the ${budgetBytes} bytes left in the GPU budget`);
     }
     for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) { /* drain stale errors */ }
     const texture = new THREE.DataArrayTexture(null, W, H, L);

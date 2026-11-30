@@ -35,9 +35,23 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
   // BUG-070
   assert.ok(!/_container\.innerHTML = '';/.test(src), 'BUG-070: redundant innerHTML="" removed');
 
-  // BUG-044
-  assert.ok(/Math\.min\(_clamp01\(item\.min[^\n]*\), 0\.99\)/.test(src), 'BUG-044: min capped at 0.99');
-  assert.ok(/_clamp01\(Math\.max\(_clamp01\(item\.max/.test(src), 'BUG-044: max re-clamped into [0,1]');
+  // BUG-044 (CMP-1 / VV2-2): lift the sanitiser and check the invariant by behaviour.
+  const norm = src.replace(/\r\n/g, '\n');
+  const lifted = ['_clamp', '_clamp01', '_midtoneToGamma', '_sanitizeWindow'].map((n) => {
+    const m = norm.match(new RegExp('\\n  function ' + n + '\\([^\\n]*\\) \\{\\n[\\s\\S]*?\\n  \\}\\n'));
+    assert.ok(m, `${n} defined in channel-panel.js`);
+    return m[0];
+  }).join('\n');
+  const sanitize = new Function(`${lifted}
+return _sanitizeWindow;`)();
+  const fb = { min: 0, max: 1, gamma: 1, opacity: 0.7, denoise_sigma: 0 };
+  for (const [min, max] of [[1, 1], [1, 0], [2, 5], [0.99, 0.5], [-3, 7], [0.4, 0.9], ['x', null], [0.995, 1.01]]) {
+    const w = sanitize({ min, max }, fb);
+    assert.ok(w.min >= 0 && w.min <= 0.99, `BUG-044: min capped at 0.99 (${min},${max} -> ${w.min})`);
+    assert.ok(w.max <= 1 && w.max >= 0, `BUG-044: max inside [0,1] (${min},${max} -> ${w.max})`);
+    assert.ok(w.max > w.min, `BUG-044: max above min (${min},${max} -> ${w.min},${w.max})`);
+  }
+  assert.equal(sanitize({ min: 1, max: 1 }, fb).min, 0.99, 'BUG-044: min 1.0 is pulled back to 0.99');
 
   // LEAK-016
   assert.ok(/const _onDocClick =/.test(src), 'LEAK-016: doc click handler is a named const');

@@ -183,6 +183,7 @@ function makeEnv({
     }
     let _brickManifest = null;
     const _planeTrees = new Map();
+    let _studioProgressClearTimer = null;
     const _cutTrees = new Map();
     let _basePath = 'DATA_WEB/3d/demo';
     let _qualityMode = '1024x1024';
@@ -196,7 +197,7 @@ function makeEnv({
       '_linkSignals', '_studioBrickBytes', '_studioRegionToBlock', '_studioSourceOpen', '_makeStudioReader', '_studioFacade',
       '_planesBaseOnScreen', '_planesTreeOnScreen', '_cutTreeOnScreen', '_brickTreeBaseOnScreen',
       '_frameLabel', '_tf', '_displayedTimepoint', '_shownTimepoint', '_hasMountedVolume', '_whenTimepointIdle',
-      '_dropOtherFrameLoad', '_holdStudioFrame', '_returnToStudioFrame', '_mountTreeOnScreen'].map(lift).join('\n')}
+      '_dropOtherFrameLoad', '_holdStudioFrame', '_returnToStudioFrame', '_cancelStudioProgressClear', '_mountTreeOnScreen'].map(lift).join('\n')}
     return {
       describe: _studioSourceDescribe,
       open: _studioSourceOpen,

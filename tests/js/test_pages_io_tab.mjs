@@ -377,6 +377,7 @@ async function boot(seed) {
   globalThis.URL.createObjectURL = globalThis.URL.createObjectURL || (() => 'blob:x');
   const mod = await import(`${pathToFileURL(path.join(ROOT, 'js/pages/admin/tab-pages-io.js')).href}?n=${++moduleSeq}`);
   mod.hooks.loadNormalizer = async () => realNormalizer;
+  mod.hooks.paceMs = 0;
   env.mod = mod;
   env.tab = mod.PagesIoTab;
   env.root = root;
@@ -768,6 +769,50 @@ const OK_PLATFORM = '1.85.0';
   assert.equal(kept.label, 'Before import');
   assert.equal(kept.content.published.sections[0].id, 's-LIVE', 'and it holds what was live');
   assert.match(textOf(env.q('#pio-result')), /is now live on about; the previous state was kept in its history/);
+}
+
+{
+  // A legacy page file with a plain-string title: kept under the admin's language, announced, and stored in the version.
+  const env = await boot({ instance: { nav: { customPages: [] }, variables: {} }, pages: { about: { title: { en: 'About' }, published: sec('LIVE'), draft: sec('LIVE'), schemaVersion: 2 } } });
+  const s = env.server;
+  await env.start();
+  dropFile(env, mkFile('about.json', { title: 'About us', published: sec('NEW'), schemaVersion: 2 }));
+  await env.idle();
+  assert.ok(env.qa('.pio-check').some((li) => li.classList.contains('is-warn') && /plain text/.test(li.textContent)), 'the string title is announced');
+  const select = env.qa('select', env.q('#pio-import'))[0];
+  select.value = 'replace';
+  select.dispatch('change');
+  await env.idle();
+  env.q('#pio-go').click();
+  await env.idle();
+  const added = s.hist.get('about').versions.find((v) => v.origin === 'import');
+  assert.deepEqual(added.content.title, { en: 'About us' }, 'the title reached the stored version');
+}
+
+{
+  // Per-page reads are paced: never more than 2 in flight, and one start per pace interval.
+  const pages = {};
+  for (let i = 0; i < 12; i++) pages[`p${i}`] = { title: { en: `P${i}` }, published: sec(`P${i}`), schemaVersion: 2 };
+  const env = await boot({ instance: { nav: { customPages: Object.keys(pages).map((slug) => ({ slug, label: { en: slug }, show: true })) }, variables: {} }, pages });
+  env.mod.hooks.paceMs = 25;
+  const starts = [];
+  let peak = 0;
+  const inner = globalThis.fetch;
+  let live = 0;
+  globalThis.fetch = async (url, init) => {
+    if (/doc=pages%2F|doc=pages\//.test(String(url))) { starts.push(Date.now()); live++; peak = Math.max(peak, live); }
+    try { return await inner(url, init); } finally { if (/doc=pages%2F|doc=pages\//.test(String(url))) live--; }
+  };
+  const keep = setInterval(() => {}, 20);
+  env.tab.mount(); env.tab.activate();
+  for (let i = 0; i < 200 && starts.length < 12; i++) await new Promise((r) => setTimeout(r, 10));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(starts.length >= 12, 'every page was read');
+  assert.ok(peak <= 2, `at most 2 reads in flight (saw ${peak})`);
+  const gaps = starts.slice(1).map((t, i) => t - starts[i]);
+  assert.ok(starts[11] - starts[0] >= 11 * 20, 'starts are spread over the pace interval: ' + gaps.join());
+  clearInterval(keep);
+  globalThis.fetch = inner;
 }
 
 {

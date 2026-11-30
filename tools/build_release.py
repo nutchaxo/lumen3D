@@ -549,6 +549,11 @@ def main():
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # A reused output directory must not keep the checksums or signature of an
+    # earlier build: an unsigned run would otherwise leave a signature that no
+    # longer matches the new SHA256SUMS.
+    for leftover in ("SHA256SUMS", "SHA256SUMS.sig"):
+        (out_dir / leftover).unlink(missing_ok=True)
     zip_name = f"lumen3d-web-{args.version}.zip"
     zip_path = out_dir / zip_name
     write_zip(zip_path, entries)
@@ -560,9 +565,23 @@ def main():
     # SHA256SUMS the signature protects — an asset nobody can verify is one nobody
     # should download. The light pack is copied out of the release tree; a complete
     # pack, built beforehand, is picked up wherever it already sits in out_dir.
-    for built in sorted((REPO_ROOT / "assets" / "pipeline").glob("lumen3d-pipeline-leger-*.zip")):
+    light_packs = sorted((REPO_ROOT / "assets" / "pipeline").glob("lumen3d-pipeline-leger-*.zip"))
+    light_names = {built.name for built in light_packs}
+    for stale in out_dir.glob("lumen3d-pipeline-leger-*.zip"):
+        if stale.name not in light_names:
+            stale.unlink()
+    for built in light_packs:
         shutil.copy2(built, out_dir / built.name)
-    packs = sorted(out_dir.glob("lumen3d-pipeline-*.zip"), key=lambda p: p.name)
+    # Packs are named after the pipeline version; only those of the version being
+    # shipped are summed, so a pack left by an earlier build is never published.
+    pack_versions = {built.stem.split("lumen3d-pipeline-leger-", 1)[1] for built in light_packs}
+    packs = []
+    for candidate in sorted(out_dir.glob("lumen3d-pipeline-*.zip"), key=lambda p: p.name):
+        if any(candidate.stem.endswith("-" + v) for v in pack_versions):
+            packs.append(candidate)
+        else:
+            print(f"WARNING: skipping {candidate.name}: not built for pipeline "
+                  f"{', '.join(sorted(pack_versions))}")
 
     # The release notes ride beside the packs and are covered by the same signed
     # SHA256SUMS: display-only, but nothing an updater fetches goes unverified.

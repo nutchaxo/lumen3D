@@ -83,7 +83,7 @@ export function setUnauthorizedHandler(fn) { _onUnauthorized = fn; }
 // The CSRF header and JSON content type are the base; a caller's own headers are
 // layered on top instead of replacing the whole object.
 function _requestInit(options) {
-  const { headers, ...rest } = options || {};
+  const { headers, timeoutMs, ...rest } = options || {};
   return {
     ...rest,
     headers: {
@@ -147,8 +147,32 @@ function _parseJson(text) {
 }
 
 async function _request(url, options) {
-  let res = await fetch(url, _requestInit(options));
-  let text = await res.text();
+  const ms = Number(options && options.timeoutMs);
+  let timer = null;
+  const timed = (opts) => {
+    const init = _requestInit(opts);
+    if (!(ms > 0)) return init;
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      && (!init.signal || typeof AbortSignal.any === 'function')) {
+      const t = AbortSignal.timeout(ms);
+      const any = init.signal && typeof AbortSignal.any === 'function';
+      return { ...init, signal: any ? AbortSignal.any([init.signal, t]) : t };
+    }
+    // No AbortSignal.timeout: one controller fed by the timer and by the caller's own signal.
+    const c = new AbortController();
+    clearTimeout(timer);
+    timer = setTimeout(() => c.abort(), ms);
+    if (init.signal) {
+      if (init.signal.aborted) c.abort();
+      else init.signal.addEventListener('abort', () => c.abort(), { once: true });
+    }
+    return { ...init, signal: c.signal };
+  };
+  let res, text;
+  try {
+    res = await fetch(url, timed(options));
+    text = await res.text();
+  } finally { clearTimeout(timer); }
   if (_isCsrfRefusal(res.status, text)) {
     if (_replayable(options)) {
       const before = _csrf;
@@ -158,8 +182,10 @@ async function _request(url, options) {
         return { res, text };
       }
       if (state === 'renewed' && _csrf !== before) {
-        res = await fetch(url, _requestInit(options));
-        text = await res.text();
+        try {
+          res = await fetch(url, timed(options));
+          text = await res.text();
+        } finally { clearTimeout(timer); }
       }
     }
     if (_isCsrfRefusal(res.status, text)) _csrfLostNotice();
@@ -331,10 +357,35 @@ export function toast(msg, type = 'success') {
 }
 
 // Re-render Lucide icons inside a freshly built subtree (or the whole document).
+// lucide.createIcons ignores its `nodes` option and rebuilds every [data-lucide]
+// of the document, rendered icons included, so a scoped call renders only the
+// placeholders (and renamed icons) found under `root` itself.
 export function refreshIcons(root) {
   try {
-    if (window.lucide && typeof window.lucide.createIcons === 'function') {
-      window.lucide.createIcons(root ? { nodes: [root] } : undefined);
+    const L = window.lucide;
+    if (!L || typeof L.createIcons !== 'function') return;
+    if (!root) { L.createIcons(); return; }
+    if (typeof L.createElement !== 'function' || !L.icons || typeof root.querySelectorAll !== 'function') {
+      L.createIcons({ nodes: [root] });
+      return;
+    }
+    const found = Array.from(root.querySelectorAll('[data-lucide]'));
+    if (typeof root.getAttribute === 'function' && root.getAttribute('data-lucide') != null) found.unshift(root);
+    for (const node of found) {
+      const name = node.getAttribute('data-lucide');
+      const isSvg = String(node.tagName).toLowerCase() === 'svg';
+      const cls = String(node.getAttribute('class') || '').split(/\s+/).filter(Boolean);
+      if (isSvg && cls.includes('lucide-' + name)) continue;
+      const icon = L.icons[String(name).replace(/(\w)(\w*)(_|-|\s*)/g, (m, a, b) => a.toUpperCase() + b.toLowerCase())];
+      if (!icon || !node.parentNode) continue;
+      const svg = L.createElement(icon);
+      for (const attr of Array.from(node.attributes)) {
+        if (attr.name !== 'class') svg.setAttribute(attr.name, attr.value);
+      }
+      svg.setAttribute('data-lucide', name);
+      const kept = cls.filter((c) => c !== 'lucide' && !c.startsWith('lucide-'));
+      svg.setAttribute('class', ['lucide', 'lucide-' + name, ...kept].join(' '));
+      node.parentNode.replaceChild(svg, node);
     }
   } catch (_) { /* lucide optional */ }
 }

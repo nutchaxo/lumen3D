@@ -44,7 +44,7 @@ const Dialog = (() => {
     // closing this dialog does not lift the lock under that one.
     _wasModalOpen = document.body.classList.contains('modal-open');
     document.body.classList.add('modal-open');
-    if (window.lucide) lucide.createIcons({ nodes: [_overlay] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([_overlay]);
 
     document.addEventListener('keydown', _onKeydown, true);
 

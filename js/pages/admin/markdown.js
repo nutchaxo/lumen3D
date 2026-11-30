@@ -29,6 +29,14 @@
 // A release body is a few KiB; the cap bounds the emphasis scan, which is
 // quadratic in the length of ONE paragraph for adversarial input.
 const MAX_CHARS = 64 * 1024;
+
+// Nesting (quotes, lists, links inside links) is cut here: deeper levels are shown as
+// escaped text, so no input can exhaust the call stack.
+const MAX_DEPTH = 16;
+
+// A link is looked for within this many characters; an unmatched '[' would otherwise
+// scan to the end of the paragraph, quadratic over a long one.
+const LINK_MAX_SCAN = 2048;
 const SAFE_URL = /^(?:https?:\/\/|mailto:)/i;
 // Inline placeholder: NUL + slot index + NUL. NUL never survives the input
 // normalisation, so it cannot collide with content.
@@ -74,12 +82,14 @@ function anchor(url, innerHtml, title, cls) {
 function parseLink(s, start) {
   let depth = 0;
   let j = start;
-  for (; j < s.length; j++) {
+  const limit = Math.min(s.length, start + LINK_MAX_SCAN);
+  for (; j < limit; j++) {
     const ch = s[j];
-    if (ch === '[') depth++;
+    if (ch === '[') { if (++depth > 32) return null; }
     else if (ch === ']' && --depth === 0) break;
   }
-  if (j >= s.length || s[j + 1] !== '(') return null;
+  if (j >= limit || s[j + 1] !== '(') return null;
+  const end = Math.min(s.length, j + LINK_MAX_SCAN);
   const text = s.slice(start + 1, j);
   let k = j + 2;
   let dest = '';
@@ -87,17 +97,17 @@ function parseLink(s, start) {
   while (k < s.length && /\s/.test(s[k])) k++;
   if (s[k] === '<') {
     const e = s.indexOf('>', k);
-    if (e < 0) return null;
+    if (e < 0 || e >= end) return null;
     dest = s.slice(k + 1, e);
     k = e + 1;
   } else {
     let pd = 0;
     const st = k;
-    while (k < s.length) {
+    while (k < end) {
       const ch = s[k];
       if (ch === '(') pd++;
       else if (ch === ')') { if (pd === 0) break; pd--; }
-      else if (/\s/.test(ch)) break;
+      else if (ch === ' ' || (ch >= '\t' && ch <= '\r') || (ch > '\x7f' && /\s/.test(ch))) break;
       k++;
     }
     dest = s.slice(st, k);
@@ -106,7 +116,7 @@ function parseLink(s, start) {
   if (s[k] === '"' || s[k] === "'") {
     const q = s[k];
     const e = s.indexOf(q, k + 1);
-    if (e < 0) return null;
+    if (e < 0 || e >= end) return null;
     title = s.slice(k + 1, e);
     k = e + 1;
     while (k < s.length && /\s/.test(s[k])) k++;
@@ -115,7 +125,7 @@ function parseLink(s, start) {
   return { text, url: dest.trim(), title, end: k + 1 };
 }
 
-function scanLinks(s, slots, hold) {
+function scanLinks(s, slots, hold, depth) {
   let out = '';
   let i = 0;
   while (i < s.length) {
@@ -128,7 +138,7 @@ function scanLinks(s, slots, hold) {
           const alt = escapeHtml(link.text || link.url);
           out += hold(SAFE_URL.test(link.url) ? anchor(link.url, alt, link.title, 'adm-md-img') : alt);
         } else {
-          const inner = inline(link.text, slots);
+          const inner = inline(link.text, slots, depth + 1);
           out += hold(SAFE_URL.test(link.url) ? anchor(link.url, inner, link.title) : inner);
         }
         i = link.end;
@@ -182,8 +192,9 @@ function emphasis(s) {
   return s;
 }
 
-function inline(src, slots) {
+function inline(src, slots, depth = 0) {
   const hold = (html) => { slots.push(html); return PH + (slots.length - 1) + PH; };
+  if (depth >= MAX_DEPTH) return hold(escapeHtml(src));
   let s = src;
   // Backslash escapes (a NUL-delimited slot, so the char is never re-parsed).
   s = s.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, (m, c) => hold(escapeHtml(c)));
@@ -196,7 +207,7 @@ function inline(src, slots) {
   // The only raw tags let through, attribute-less; any other '<' is escaped below.
   s = s.replace(/<(\/?)(br|kbd|sub|sup)[ \t]*\/?>/gi, (m, sl, tag) => hold(`<${sl}${tag.toLowerCase()}>`));
   s = s.replace(/<((?:https?:\/\/|mailto:)[^\s<>\u0000]+)>/gi, (m, url) => hold(anchor(url, escapeHtml(url))));
-  s = scanLinks(s, slots, hold);
+  s = scanLinks(s, slots, hold, depth);
   // GFM: a bare URL starts a line or follows whitespace, '(' or an emphasis delimiter.
   s = s.replace(/(^|[\s(*_~])(https?:\/\/[^\s<>\u0000]+)/g, (m, pre, raw) => {
     const { url, trail } = trimBareUrl(raw);
@@ -210,7 +221,7 @@ function inline(src, slots) {
 }
 
 function resolve(s, slots) {
-  return s.replace(/\u0000(\d+)\u0000/g, (m, k) => resolve(slots[+k], slots));
+  return s.replace(/\u0000(\d+)\u0000/g, (m, k) => (slots[+k] === undefined ? '' : resolve(slots[+k], slots)));
 }
 
 export function renderInline(src) {
@@ -279,7 +290,7 @@ function renderTable(lines, i) {
 // belongs to the item (lenient about the exact content indent, the way authors
 // actually nest); a blank line keeps the item open only if what follows is
 // indented too, and a blank line between two items makes the list loose.
-function renderList(lines, i, shift) {
+function renderList(lines, i, shift, depth) {
   const { items, next, ordered, start, tight } = collectListItems(lines, i);
   const lis = items.map((itemLines) => {
     let prefix = '';
@@ -288,7 +299,7 @@ function renderList(lines, i, shift) {
       prefix = `<span class="adm-md-task" aria-hidden="true">${task[1] === ' ' ? '☐' : '☑'}</span>`;
       itemLines[0] = itemLines[0].slice(task[0].length);
     }
-    return `<li>${prefix}${parseBlocks(itemLines, shift, tight)}</li>`;
+    return `<li>${prefix}${parseBlocks(itemLines, shift, tight, depth + 1)}</li>`;
   }).join('');
   const tag = ordered ? 'ol' : 'ul';
   const startAttr = ordered && start !== 1 ? ` start="${start}"` : '';
@@ -341,7 +352,8 @@ function collectListItems(lines, i) {
 }
 
 // `tight` = paragraphs of a tight list item are emitted without <p>.
-function parseBlocks(lines, shift, tight = false) {
+function parseBlocks(lines, shift, tight = false, depth = 0) {
+  if (depth >= MAX_DEPTH) return `<p>${escapeHtml(lines.join('\n'))}</p>`;
   const out = [];
   let para = [];
   const flush = () => {
@@ -396,13 +408,13 @@ function parseBlocks(lines, shift, tight = false) {
         if (!isBlank(l) && buf.length && !isBlank(buf[buf.length - 1]) && !startsBlock(l)) { buf.push(l); i++; continue; }
         break;
       }
-      out.push(`<blockquote class="adm-md-quote">${parseBlocks(buf, shift)}</blockquote>`);
+      out.push(`<blockquote class="adm-md-quote">${parseBlocks(buf, shift, false, depth + 1)}</blockquote>`);
       continue;
     }
 
     if (LIST_RE.test(line)) {
       flush();
-      const r = renderList(lines, i, shift);
+      const r = renderList(lines, i, shift, depth);
       out.push(r.html);
       i = r.next;
       continue;
@@ -420,6 +432,11 @@ function parseBlocks(lines, shift, tight = false) {
   return out.join('');
 }
 
+// NUL delimits the inline placeholders, so a NUL in the source must never survive.
+function normaliseSource(src) {
+  return src.slice(0, MAX_CHARS).replace(/\u0000/g, '\uFFFD').replace(/\r\n?/g, '\n').replace(/\t/g, '    ');
+}
+
 /**
  * @param {string} text  Markdown source (a GitHub release body).
  * @param {{headingShift?: number, dropLeadingH1?: boolean}} [opts]
@@ -433,7 +450,7 @@ export function renderMarkdown(text, opts = {}) {
   const shift = Number.isInteger(opts.headingShift) ? opts.headingShift : 2;
   let src = String(text == null ? '' : text);
   if (!src.trim()) return '';
-  src = src.slice(0, MAX_CHARS).replace(/\u0000/g, '\uFFFD').replace(/\r\n?/g, '\n').replace(/\t/g, '    ');
+  src = normaliseSource(src);
   const lines = src.split('\n');
   if (opts.dropLeadingH1) {
     let k = 0;
@@ -495,7 +512,7 @@ export function renderReleaseNotesTree(text, opts = {}) {
   const shift = Number.isInteger(opts.headingShift) ? opts.headingShift : 2;
   let src = String(text == null ? '' : text);
   if (!src.trim()) return '';
-  src = src.slice(0, MAX_CHARS).replace(/ /g, '�').replace(/\r\n?/g, '\n').replace(/\t/g, '    ');
+  src = normaliseSource(src);
   const lines = src.split('\n');
   let k = 0;
   while (k < lines.length && isBlank(lines[k])) k++;

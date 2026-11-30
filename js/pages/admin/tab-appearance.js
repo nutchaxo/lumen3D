@@ -107,8 +107,10 @@ let _dirty = false;
 let _previewDoc = null;
 let _loading = null;
 let _loaded = false;
+let _previewStale = false;     // unsaved edits were pushed into the preview frame: it no longer shows the saved theme
+let _previewStarted = false;   // the preview iframe has a src: until the theme is read it stays blank
 
-function _mark(on) { _dirty = on; setUnsaved(on, 'appearance'); const s = el('appearance-save'); if (s) s.disabled = !on; }
+function _mark(on) { if (on) _previewStale = true; _dirty = on; setUnsaved(on, 'appearance'); const s = el('appearance-save'); if (s) s.disabled = !on; }
 
 function _computed(name, fallback) {
   if (_overrides[name] != null) return _overrides[name];
@@ -214,7 +216,7 @@ function render() {
 
       <div class="adm-card" style="padding:0;overflow:hidden">
         <div class="adm-card-head" style="padding:12px 16px"><i data-lucide="eye"></i><span>${escHtml(t('appearance.preview', 'Aperçu en direct'))}</span></div>
-        <iframe id="appearance-preview" src="index.html" title="${escHtml(t('admin.sitePreviewFrame', 'Site preview'))}"style="width:100%;height:560px;border:none;border-top:1px solid var(--adm-border, #2a2a3a);background:#0d0d1a"></iframe>
+        <iframe id="appearance-preview"${_previewStarted ? ' src="index.html"' : ''} title="${escHtml(t('admin.sitePreviewFrame', 'Site preview'))}" style="width:100%;height:560px;border:none;border-top:1px solid var(--adm-border, #2a2a3a);background:#0d0d1a"></iframe>
       </div>
     </div>`;
 
@@ -267,19 +269,34 @@ function _onPreviewReady() {
   }
 }
 
+// First call gives the iframe its src; later ones reload only the iframe, and only
+// when the saved theme changed, so a revisit does not refetch the landing page.
+function _startPreview(reload) {
+  const frame = el('appearance-preview');
+  if (!frame) return;
+  if (!_previewStarted) { _previewStarted = true; _previewStale = false; frame.src = 'index.html'; return; }
+  if (!reload && !_previewStale) { _onPreviewReady(); return; }
+  _previewStale = false;
+  try { frame.contentWindow.location.reload(); } catch (_) { _onPreviewReady(); }
+}
+
 function load() {
   if (_loading) return _loading;
   _loading = (async () => {
+    let changed = false;
     try {
       const data = await apiFetch(`${API_SITE}?action=get&doc=theme`);
       if (_dirty && _loaded) return;
       if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+      changed = !_loaded || JSON.stringify(data) !== JSON.stringify(_theme);
       _theme = data;
       _loaded = true;
       _overrides = Object.assign({}, _theme.tokens || {});
       _mark(false);
-      render();
-    } finally { _loading = null; }
+    } finally {
+      _loading = null;
+      _startPreview(changed);
+    }
   })();
   return _loading;
 }
@@ -293,6 +310,8 @@ function relabel() {
   _mark(_dirty);
 }
 
+function _cssFailed(r) { return !!(r && r.data && r.data.error === 'theme_css_failed'); }
+
 async function save() {
   if (!_loaded) { toast(t('appearance.saveError', "Échec de l'enregistrement du thème."), 'error'); load(); return; }
   const body = { tokens: _overrides, dark: _theme.dark || {}, light: _theme.light || {} };
@@ -302,7 +321,13 @@ async function save() {
     _mark(false);
     toast(t('appearance.saved', 'Thème enregistré.'), 'success');
     const frame = el('appearance-preview');
+    _previewStale = false;
     if (frame) frame.contentWindow.location.reload();   // confirm persisted look (re-fetches theme.css)
+  } else if (_cssFailed(r)) {
+    // theme.json was written; only the compiled stylesheet is stale.
+    _theme.tokens = Object.assign({}, _overrides);
+    _mark(false);
+    toast(t('admin.appearance.cssWriteFailed', 'Theme saved, but the stylesheet could not be regenerated.'), 'error');
   } else {
     toast(t('appearance.saveError', "Échec de l'enregistrement du thème."), 'error');
   }
@@ -317,8 +342,14 @@ async function reset() {
     _mark(false);
     toast(t('appearance.resetDone', 'Thème réinitialisé.'), 'success');
     const frame = el('appearance-preview');
+    _previewStale = false;
     if (frame) frame.contentWindow.location.reload();
     // Re-render so pickers pull the restored defaults after the iframe reloads.
+  } else if (_cssFailed(r)) {
+    _overrides = {};
+    _theme = { tokens: {}, dark: {}, light: {} };
+    _mark(false);
+    toast(t('admin.appearance.cssWriteFailed', 'Theme saved, but the stylesheet could not be regenerated.'), 'error');
   } else {
     toast(t('appearance.saveError', "Échec de l'enregistrement du thème."), 'error');
   }

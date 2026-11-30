@@ -33,6 +33,7 @@ import re
 import secrets
 import shutil
 import struct
+import sys
 import tempfile
 import threading
 import time
@@ -1177,15 +1178,54 @@ def _replace_retry(src, dst, attempts: int = 10, delay: float = 0.04) -> None:
             time.sleep(delay * (i + 1))
 
 
-def _atomic_write(path: Path, data: bytes, public: bool = False) -> None:
+def _replace_in_or_restore(incoming, live, old) -> None:
+    """Second rename of a swap; when it fails the old tree goes back so the dataset is not left
+    without it (the next call redoes both renames)."""
+    try:
+        _replace_retry(incoming, live)
+    except BaseException:
+        if not live.exists() and old.is_dir():
+            try:
+                _replace_retry(old, live)
+            except Exception:
+                pass
+        raise
+
+
+def _fsync_dir(directory: Path) -> None:
+    if os.name != "posix":
+        return
+    try:
+        dfd = os.open(str(directory), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dfd)
+    except OSError:
+        pass
+    finally:
+        os.close(dfd)
+
+
+def _atomic_write(path: Path, data: bytes, public: bool = False, durable: bool = True) -> None:
+    """`durable` flushes the data (and the directory entry on POSIX) before the rename
+    publishes it: the journal, manifests, indexes and metadata that finalize trusts. The many
+    small per-unit store files pass False — the journal never lists a unit before its files
+    are written. A per-unit file lost in a power loss is NOT redone: the unit stays credited
+    in the journal (accepted residual risk)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=_TMP_PREFIX)
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
+            if durable:
+                fh.flush()
+                os.fsync(fh.fileno())
         if public and os.name == "posix":
             os.chmod(tmp, _PUBLIC_FILE_MODE)
         _replace_retry(tmp, path)
+        if durable:
+            _fsync_dir(path.parent)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -1228,7 +1268,11 @@ class _JobLock:
         self._thread.acquire()
         try:
             MIGRATIONS_DIR.mkdir(parents=True, exist_ok=True)
-            self._fh = open(self._path, "a+b")
+            try:
+                self._fh = open(self._path, "a+b")
+            except OSError:
+                # A lock file owned by another user (PHP beside Python): a read handle still locks.
+                self._fh = open(self._path, "rb")
             if _fcntl is not None:
                 _fcntl.flock(self._fh.fileno(), _fcntl.LOCK_EX)
             elif _msvcrt is not None:
@@ -1239,10 +1283,13 @@ class _JobLock:
                         break
                     except OSError:
                         time.sleep(0.05)
-        except Exception:
+        except Exception as e:
             if self._fh is not None:
                 self._fh.close()
                 self._fh = None
+            self._thread.release()
+            print(f"[migrations] lock unavailable: {e}", file=sys.stderr)
+            raise MigrationError("lock_unavailable", 503, self._path.name)
         return self
 
     def __exit__(self, *exc):
@@ -1292,7 +1339,7 @@ def _read_metadata(ds_dir: Path) -> dict:
 
 def format_version(meta: dict) -> int:
     v = meta.get("formatVersion") if isinstance(meta, dict) else None
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
         return 1
     v = int(v)
     return v if v >= 1 else 1
@@ -1345,9 +1392,15 @@ def _int_dim(v) -> int:
 def _safe_rel_file(base: Path, rel) -> Path:
     s = str(rel or "").replace("\\", "/").lstrip("/")
     parts = s.split("/")
-    if not s or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", s) or any(p in ("", ".", "..") for p in parts):
+    if (not s or "\x00" in s or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", s)
+            or any(p in ("", ".", "..") or ":" in p or p.startswith(".") for p in parts)):
         raise ValueError("unsafe pack url %r" % rel)
-    return base.joinpath(*parts)
+    out = base.joinpath(*parts)
+    try:
+        out.resolve(strict=False).relative_to(base.resolve(strict=False))
+    except ValueError:
+        raise ValueError("unsafe pack url %r" % rel)
+    return out
 
 
 def _build_tree(t: int, rel: str, bricks_dir: Path, levels, channels, transport, packing) -> Tree:
@@ -1865,13 +1918,32 @@ class UnitSet:
     level_geometry() of the trees, `group_size[(t, c, k)]` = non-empty units."""
 
     __slots__ = ("mid", "units", "unit_bytes", "total", "empty", "exact", "levels", "refs",
-                 "group_size", "inputs")
+                 "group_size", "inputs", "level_keys", "_key_bytes", "_bytes_total")
 
     def __init__(self, mid):
+        self.level_keys = None
+        self._key_bytes = None
+        self._bytes_total = 0
         self.mid = mid
         self.units, self.unit_bytes, self.total, self.empty = [], {}, 0, 0
         self.exact, self.levels, self.refs, self.group_size, self.inputs = True, None, None, None, {}
 
+
+
+def _remaining(us: "UnitSet", done) -> tuple:
+    """(units left, bytes left) of a unit set given the journal's done keys. The key table
+    is built once per cached unit set; a done key the set does not know (stale journal) is ignored."""
+    if us._key_bytes is None:
+        table = {unit_key_for(us.mid, u): us.unit_bytes[u] for u in us.units}
+        us._bytes_total = sum(table.values())
+        us._key_bytes = table
+    units, left = len(us.units), us._bytes_total
+    for key in set(done or ()):
+        b = us._key_bytes.get(key)
+        if b is not None:
+            units -= 1
+            left -= b
+    return units, left
 
 
 def unit_key_for(mid: str, unit) -> str:
@@ -2323,6 +2395,12 @@ def tile_store_dir(type_dir: str, folder: str, mid: str) -> Path:
     return MIGRATIONS_DIR / f"{type_dir}__{folder}__{mid}"
 
 
+def _require_job(store: Path) -> None:
+    """A unit write that outlives a cancel must not recreate the deleted tile store."""
+    if not (store.parent / (store.name + ".json")).exists():
+        raise MigrationError("no_job", 404)
+
+
 def tile_path(store: Path, unit: tuple, z: int) -> Path:
     t, _bz, c, ty, tx = unit
     return store / f"t{t}" / f"z{z}" / f"c{c}.y{ty}.x{tx}.png"
@@ -2360,9 +2438,7 @@ def _summary(j: dict, us: "UnitSet | None" = None) -> dict:
     if j.get("assembly"):
         out["assembly"] = j["assembly"]
     if us is not None:
-        done_set = set(j.get("done") or [])
-        out["bytesRemaining"] = sum(b for u, b in us.unit_bytes.items()
-                                    if unit_key_for(us.mid, u) not in done_set)
+        out["bytesRemaining"] = _remaining(us, j.get("done"))[1]
     return out
 
 
@@ -2542,6 +2618,8 @@ def plan_job(dataset_id, mid, offset: int = 0, limit: int = 10000) -> dict:
                 return _swapped_only_summary(j)
             us = _unitset(plan, m["id"])
             _rmtree(plan.ds_dir / incoming)
+            # No journal: whatever the store holds is a leftover of a cancelled job.
+            _rmtree(tile_store_dir(plan.type, plan.folder, m["id"]))
             _check_disk(plan, m["id"], us)
             j = {
                 "migration": m["id"], "dataset": plan.dataset, "createdAt": _utc_iso(),
@@ -2582,10 +2660,11 @@ def _write_unit_tiles(plan: Plan, mid: str, unit: tuple, tiles: dict) -> None:
     store = tile_store_dir(plan.type, plan.folder, mid)
     _tree, _w, _h, z0, depth = _unit_geometry(plan, unit)
     with _thread_lock("unit:%s:%s" % (store, unit_key(*unit))):
+        _require_job(store)
         for z in range(z0, z0 + depth):
             p = tile_path(store, unit, z)
             if z in tiles:
-                _atomic_write(p, tiles[z])
+                _atomic_write(p, tiles[z], durable=False)
             else:
                 try:
                     p.unlink()
@@ -2609,34 +2688,38 @@ def _mark_done(plan: Plan, m: dict, path: Path, keys, executor: str, job=None) -
     """`job` (_job_identity of the journal the units were computed for) refuses to credit
     units to another job: cancel deletes the tile store without waiting for a running
     unit_run, so a later job of the same dataset never holds those units' files."""
-    base = _job_base(plan, mid=m["id"])
-    with _JobLock(base):
-        j = _load_journal(path)
-        if j is None:
-            raise MigrationError("no_job", 404)
-        if job is not None and _job_identity(j) != job:
-            raise MigrationError("no_job", 404)
-        _check_source(plan, j, path)
-        if j.get("state") != "running":
-            raise MigrationError("job_not_running", 409)
-        done = j.get("done") or []
-        have = set(done)
-        added = 0
-        for k in keys:
-            if k not in have:
-                have.add(k)
-                done.append(k)
-                added += 1
-            # A done unit drops the PHP server executor's step bookkeeping (octants
-            # stored so far, steps started: lumen_mig_mark_done).
-            for book in ("partial", "attempts"):
-                if isinstance(j.get(book), dict):
-                    j[book].pop(k, None)
-        j["done"] = done
-        ex = j.setdefault("executors", {"browser": 0, "server": 0})
-        ex[executor] = int(ex.get(executor) or 0) + added
-        _save_journal(path, j)
-        return j
+    with _JobLock(_job_base(plan, mid=m["id"])):
+        return _mark_done_locked(plan, m, path, keys, executor, job)
+
+
+def _mark_done_locked(plan: Plan, m: dict, path: Path, keys, executor: str, job=None) -> dict:
+    """_mark_done for a caller already holding the job lock (the lock is not re-entrant)."""
+    j = _load_journal(path)
+    if j is None:
+        raise MigrationError("no_job", 404)
+    if job is not None and _job_identity(j) != job:
+        raise MigrationError("no_job", 404)
+    _check_source(plan, j, path)
+    if j.get("state") != "running":
+        raise MigrationError("job_not_running", 409)
+    done = j.get("done") or []
+    have = set(done)
+    added = 0
+    for k in keys:
+        if k not in have:
+            have.add(k)
+            done.append(k)
+            added += 1
+        # A done unit drops the PHP server executor's step bookkeeping (octants
+        # stored so far, steps started: lumen_mig_mark_done).
+        for book in ("partial", "attempts"):
+            if isinstance(j.get(book), dict):
+                j[book].pop(k, None)
+    j["done"] = done
+    ex = j.setdefault("executors", {"browser": 0, "server": 0})
+    ex[executor] = int(ex.get(executor) or 0) + added
+    _save_journal(path, j)
+    return j
 
 
 def parse_unit_blob(body: bytes):
@@ -2699,52 +2782,54 @@ def _unit_put_any(plan: Plan, m: dict, path: Path, key, body: bytes) -> dict:
         _m004_check_unit(us, plan, unit)
     if unit not in us.unit_bytes:
         raise MigrationError("empty_unit", 409)
-    j = _load_journal(path)
-    if j is None:
-        raise MigrationError("no_job", 404)
-    _check_source(plan, j, path, persist=False)
-    if j.get("state") != "running":
-        raise MigrationError("job_not_running", 409)
-    if mid == M002:
-        tiles = {}
-        for z, png in parse_unit_blob(body):
-            if not (z0 <= z < z0 + depth) or z in tiles:
-                raise MigrationError("bad_blob", 400, f"plane {z} outside the unit's layer")
-            try:
-                is_zero = validate_png_gray8(png, w, h)
-            except ValueError as exc:
-                raise MigrationError("bad_png", 400, f"z{z}: {exc}")
-            tiles[z] = None if is_zero else png
-        _write_unit_tiles(plan, mid, unit, {z: p for z, p in tiles.items() if p is not None})
-    elif mid == M003:
-        entries = parse_unit_blob(body)
-        if len(entries) > 1:
-            raise MigrationError("bad_blob", 400, "an m003 unit holds one tile")
-        png = None
-        for layer, data in entries:
-            if layer != unit[1]:
-                raise MigrationError("bad_blob", 400, f"layer {layer}, unit is layer {unit[1]}")
-            try:
-                png = None if validate_png_gray8(data, w, h) else data
-            except ValueError as exc:
-                raise MigrationError("bad_png", 400, f"l{layer}: {exc}")
-        _write_mip_tile(store, unit, png)
-    else:
-        if not _m004_level_ready(us, set(j.get("done") or []), unit):
-            raise MigrationError("unit_blocked", 409, "a lower level of this tree/channel is not complete")
-        allowed = set(_m004_unit_bricks(us, unit))
-        bricks = {}
-        for bz, by, bx, data in parse_v3_unit_blob(body):
-            b = (bz, by, bx)
-            if b not in allowed or b in bricks:
-                raise MigrationError("bad_blob", 400, f"brick z{bz} y{by} x{bx} outside the unit")
-            try:
-                keep = validate_v3_brick(data)
-            except ValueError as exc:
-                raise MigrationError("bad_webp", 400, f"z{bz} y{by} x{bx}: {exc}")
-            bricks[b] = data if keep else None
-        _write_unit_m004(us, store, unit, {b: d for b, d in bricks.items() if d})
-    j = _mark_done(plan, m, path, [unit_key_for(mid, unit)], "browser")
+    with _JobLock(_job_base(plan, mid=mid)):
+        j = _load_journal(path)
+        if j is None:
+            raise MigrationError("no_job", 404)
+        _check_source(plan, j, path, persist=False)
+        job = _job_identity(j)
+        if j.get("state") != "running":
+            raise MigrationError("job_not_running", 409)
+        if mid == M002:
+            tiles = {}
+            for z, png in parse_unit_blob(body):
+                if not (z0 <= z < z0 + depth) or z in tiles:
+                    raise MigrationError("bad_blob", 400, f"plane {z} outside the unit's layer")
+                try:
+                    is_zero = validate_png_gray8(png, w, h)
+                except ValueError as exc:
+                    raise MigrationError("bad_png", 400, f"z{z}: {exc}")
+                tiles[z] = None if is_zero else png
+            _write_unit_tiles(plan, mid, unit, {z: p for z, p in tiles.items() if p is not None})
+        elif mid == M003:
+            entries = parse_unit_blob(body)
+            if len(entries) > 1:
+                raise MigrationError("bad_blob", 400, "an m003 unit holds one tile")
+            png = None
+            for layer, data in entries:
+                if layer != unit[1]:
+                    raise MigrationError("bad_blob", 400, f"layer {layer}, unit is layer {unit[1]}")
+                try:
+                    png = None if validate_png_gray8(data, w, h) else data
+                except ValueError as exc:
+                    raise MigrationError("bad_png", 400, f"l{layer}: {exc}")
+            _write_mip_tile(store, unit, png)
+        else:
+            if not _m004_level_ready(us, set(j.get("done") or []), unit):
+                raise MigrationError("unit_blocked", 409, "a lower level of this tree/channel is not complete")
+            allowed = set(_m004_unit_bricks(us, unit))
+            bricks = {}
+            for bz, by, bx, data in parse_v3_unit_blob(body):
+                b = (bz, by, bx)
+                if b not in allowed or b in bricks:
+                    raise MigrationError("bad_blob", 400, f"brick z{bz} y{by} x{bx} outside the unit")
+                try:
+                    keep = validate_v3_brick(data)
+                except ValueError as exc:
+                    raise MigrationError("bad_webp", 400, f"z{bz} y{by} x{bx}: {exc}")
+                bricks[b] = data if keep else None
+            _write_unit_m004(us, store, unit, {b: d for b, d in bricks.items() if d})
+        j = _mark_done_locked(plan, m, path, [unit_key_for(mid, unit)], "browser", job=job)
     s = _summary(j)
     return {"ok": True, "done": s["done"], "total": s["total"]}
 
@@ -2889,6 +2974,14 @@ class _RunQueue:
             return False
         self.taken.add(key)
         return True
+
+    def unclaim(self, base: str, key: str) -> None:
+        """Gives back a unit this run claimed and did not start."""
+        i = self.index.get(key)
+        self.taken.discard(key)
+        if i is not None and key not in self.done:
+            heapq.heappush(self.heap, i)
+        _release(base, key)
 
     def claim(self, base: str):
         """The first open unit not done, not taken by this run and not claimed by another
@@ -3043,7 +3136,8 @@ def bench(dataset_id, n=4, mid=None, require_server: bool = False) -> dict:
     units, _pending = _pending_units(us, set())
     if not units:
         return {"ok": True, "migration": m["id"], "seconds": 0.0, "units": 0, "bytesRead": 0, "bytesWritten": 0}
-    picks = sorted({units[(k * len(units)) // n] for k in range(min(n, len(units)))},
+    m_n = min(n, len(units))
+    picks = sorted({units[(k * len(units)) // m_n] for k in range(m_n)},
                    key=lambda u: units.index(u))
     store = tile_store_dir(plan.type, plan.folder, m["id"])
     t0 = time.monotonic()
@@ -3185,8 +3279,9 @@ def _m004_check_unit(us: UnitSet, plan: Plan, unit) -> None:
 def _write_mip_tile(store: Path, unit, png) -> None:
     p = mip_tile_path(store, unit)
     with _thread_lock("unit:%s:%s" % (store, unit_key_for(M003, unit))):
+        _require_job(store)
         if png:
-            _atomic_write(p, png)
+            _atomic_write(p, png, durable=False)
         else:
             try:
                 p.unlink()
@@ -3200,11 +3295,12 @@ def _write_unit_m004(us: UnitSet, store: Path, unit, bricks: dict, part=None) ->
     brick of its super-block (or octant `part`) is removed (an absent brick has no file)."""
     t, k, c = unit[0], unit[1], unit[2]
     with _thread_lock("unit:%s:%s" % (store, unit_key_for(M004, unit))):
+        _require_job(store)
         for b in _m004_unit_bricks(us, unit, part):
             p = _v3_store_brick(store, t, k, c, *b)
             data = bricks.get(b)
             if data:
-                _atomic_write(p, data)
+                _atomic_write(p, data, durable=False)
             else:
                 try:
                     p.unlink()
@@ -3266,9 +3362,15 @@ def validate_v3_brick(data: bytes) -> bool:
 
 def _m004_level_ready(us: UnitSet, done, unit) -> bool:
     t, k, c = unit[0], unit[1], unit[2]
-    for u in us.units:
-        if u[0] == t and u[2] == c and u[1] < k and unit_key_for(M004, u) not in done:
-            return False
+    if us.level_keys is None:
+        lk = {}
+        for u in us.units:
+            lk.setdefault((u[0], u[2], u[1]), []).append(unit_key_for(M004, u))
+        us.level_keys = lk
+    for kk in range(k):
+        for key in us.level_keys.get((t, c, kk), ()):
+            if key not in done:
+                return False
     return True
 
 
@@ -3478,19 +3580,29 @@ def read_ranges(dataset_id, ranges) -> bytes:
         if total > READ_RANGES_MAX_BYTES:
             raise MigrationError("bad_range", 413, "more than %d bytes" % READ_RANGES_MAX_BYTES)
         plan.append((path, start, end))
-    parts, handles = [], {}
+    # One open file at a time (runs grouped by file, answered in request order): a batch can
+    # name hundreds of distinct plane files.
+    parts = [None] * len(plan)
+    cur, fh = None, None
     try:
-        for path, start, end in plan:
-            fh = handles.get(path)
-            if fh is None:
-                fh = handles[path] = open(path, "rb")
+        for i in sorted(range(len(plan)), key=lambda i: (str(plan[i][0]), plan[i][1])):
+            path, start, end = plan[i]
+            if path != cur:
+                if fh is not None:
+                    fh.close()
+                    fh = None
+                cur = path
+                try:
+                    fh = open(path, "rb")
+                except OSError:
+                    raise MigrationError("range_missing", 404, ranges[i][0])
             fh.seek(start)
             data = fh.read(end - start)
             if len(data) != end - start:
                 raise MigrationError("range_missing", 404, "short read")
-            parts.append(data)
+            parts[i] = data
     finally:
-        for fh in handles.values():
+        if fh is not None:
             fh.close()
     return struct.pack("<%dI" % (len(parts) + 1), len(parts), *(len(x) for x in parts)) + b"".join(parts)
 
@@ -3516,11 +3628,12 @@ def _assemble_tree(plan: Plan, tree: Tree, store: Path, incoming: Path, producer
     out_dir.mkdir(parents=True, exist_ok=True)
     X, Y, Z = tree.dims
     present = set(os.listdir(out_dir))
+    wrote = False
     for z in range(Z):
         name = pack_name(z)
         if name in present:
             continue
-        if deadline is not None and time.monotonic() > deadline:
+        if wrote and deadline is not None and time.monotonic() > deadline:
             return False
         if not out_dir.is_dir():
             raise MigrationError("no_dataset", 404)
@@ -3549,8 +3662,10 @@ def _assemble_tree(plan: Plan, tree: Tree, store: Path, incoming: Path, producer
                     tiles.append(payload)
         _atomic_write(out_dir / name, build_plane_pack(z, tree.channels, tree.tiles_x, tree.tiles_y, tiles),
                       public=True)
-    doc = planes_manifest({"x": X, "y": Y, "z": Z}, tree.channels, plan.sha, producer, created_at)
-    _atomic_write(out_dir / "manifest.json", planes_manifest_bytes(doc), public=True)
+        wrote = True
+    if wrote or not (out_dir / "manifest.json").is_file():
+        doc = planes_manifest({"x": X, "y": Y, "z": Z}, tree.channels, plan.sha, producer, created_at)
+        _atomic_write(out_dir / "manifest.json", planes_manifest_bytes(doc), public=True)
     return True
 
 
@@ -3585,7 +3700,7 @@ def _swap_planes(ds_dir: Path) -> None:
         if live.exists():
             _rmtree(old)
             _replace_retry(live, old)
-        _replace_retry(incoming, live)
+        _replace_in_or_restore(incoming, live, old)
     _rmtree(old)
 
 
@@ -3673,6 +3788,15 @@ def cancel(dataset_id, mid) -> dict:
         if j is not None and j.get("state") == "swapped":
             # The new structure is live already: finishing is the only consistent exit.
             raise MigrationError("finalize_in_progress", 409)
+        if (j is not None and j.get("state") == "assembling" and m["id"] in (M004, M005)
+                and _bricks_dir_schema(ds_dir / live_name) == (V5_SCHEMA if m["id"] == M005 else V3_SCHEMA)):
+            # The swap ran but its "swapped" save was lost: the new tree is live.
+            raise MigrationError("finalize_in_progress", 409)
+        if m["id"] in (M002, M003) and not (ds_dir / live_name).exists():
+            if j is not None and (ds_dir / inc_name).is_dir():
+                raise MigrationError("finalize_in_progress", 409)
+            if (ds_dir / old_name).is_dir():
+                _replace_retry(ds_dir / old_name, ds_dir / live_name)
         if m["id"] in (M004, M005) and not (ds_dir / live_name).exists():
             if (ds_dir / inc_name).is_dir():
                 raise MigrationError("finalize_in_progress", 409)
@@ -3695,10 +3819,6 @@ def cancel(dataset_id, mid) -> dict:
             path.unlink()
         except FileNotFoundError:
             pass
-    try:
-        (MIGRATIONS_DIR / (base + ".lock")).unlink()
-    except OSError:
-        pass
     return {"ok": True}
 
 
@@ -3711,7 +3831,7 @@ def _swap_dirs(ds_dir: Path, mid: str) -> None:
         if live.exists():
             _rmtree(old)
             _replace_retry(live, old)
-        _replace_retry(incoming, live)
+        _replace_in_or_restore(incoming, live, old)
     _rmtree(old)
 
 
@@ -3901,7 +4021,7 @@ def _swap_bricks(ds_dir: Path, mid: str = None) -> None:
             return
         _rmtree(old)   # a stale leftover: the live v2 tree is the one to keep aside
         _replace_retry(live, old)
-    _replace_retry(incoming, live)
+    _replace_in_or_restore(incoming, live, old)
 
 
 
@@ -3930,33 +4050,24 @@ def _restamp_derived(plan: Plan, old_sha) -> int:
 
 
 
-def _v3_layout(us: UnitSet, plan: Plan, store: Path):
-    """Pack layout of every (tree, level, channel) from the tile store's file sizes:
-    {(t, k, c): (bricks in brick order [(b, path, length)], layout, npacks, write order)}."""
-    out = {}
-    for t in sorted(plan.trees):
-        tree = plan.trees[t]
-        for k, L in enumerate(us.levels):
-            gx, gy, gz = L["gridSize"]
-            for c in range(tree.channels):
-                d = store / ("t%d" % t) / ("k%d" % k) / ("c%d" % c)
-                sizes = {}
-                try:
-                    with os.scandir(d) as it:
-                        for e in it:
-                            if e.name.endswith(".webp") and e.is_file():
-                                sizes[e.name] = e.stat().st_size
-                except FileNotFoundError:
-                    pass
-                rows = []
-                for bz in range(gz):
-                    for by in range(gy):
-                        for bx in range(gx):
-                            name = "z%d.y%d.x%d.webp" % (bz, by, bx)
-                            rows.append(((bz, by, bx), d / name, sizes.get(name, 0)))
-                layout, npacks, order = pack_layout([r[2] for r in rows], (gx, gy, gz))
-                out[(t, k, c)] = (rows, layout, npacks, order)
-    return out
+def _v3_layout(us: UnitSet, store: Path, t: int, k: int, c: int):
+    """Pack layout of one (tree, level, channel) from the tile store's file sizes:
+    (sizes in brick order, layout, npacks, write order). One channel at a time, so a large
+    live dataset never holds every grid position at once."""
+    gx, gy, gz = us.levels[k]["gridSize"]
+    d = store / ("t%d" % t) / ("k%d" % k) / ("c%d" % c)
+    sizes = {}
+    try:
+        with os.scandir(d) as it:
+            for e in it:
+                if e.name.endswith(".webp") and e.is_file():
+                    sizes[e.name] = e.stat().st_size
+    except FileNotFoundError:
+        pass
+    lengths = [sizes.get("z%d.y%d.x%d.webp" % (bz, by, bx), 0)
+               for bz in range(gz) for by in range(gy) for bx in range(gx)]
+    layout, npacks, order = pack_layout(lengths, (gx, gy, gz))
+    return lengths, layout, npacks, order
 
 
 
@@ -3966,8 +4077,14 @@ def _assemble_v3(plan: Plan, us: UnitSet, store: Path, incoming: Path, j: dict, 
     deadline only pauses it. Returns (complete, packsWritten, packsTotal)."""
     if not plan.ds_dir.is_dir():
         raise MigrationError("no_dataset", 404)
-    layouts = _v3_layout(us, plan, store)
-    total = sum(v[2] for v in layouts.values())
+    prior = j.get("assembly") if isinstance(j.get("assembly"), dict) else {}
+    total = prior.get("packs")
+    if not isinstance(total, int):
+        total = 0
+        for t in sorted(plan.trees):
+            for k in range(len(us.levels)):
+                for c in range(plan.trees[t].channels):
+                    total += _v3_layout(us, store, t, k, c)[2]
     written, wrote_now = 0, False
     index_refs, channels = {}, plan.trees[min(plan.trees)].channels
     stored = [0 for _ in us.levels]
@@ -3978,11 +4095,15 @@ def _assemble_v3(plan: Plan, us: UnitSet, store: Path, incoming: Path, j: dict, 
         for k in range(len(us.levels)):
             per_c = []
             for c in range(channels):
-                rows, layout, npacks, order = layouts[(t, k, c)]
+                lengths, layout, npacks, order = _v3_layout(us, store, t, k, c)
+                gx, gy, _gz = us.levels[k]["gridSize"]
+                tile_dir = store / ("t%d" % t) / ("k%d" % k) / ("c%d" % c)
                 stored[k] += len(order)
                 members = [[] for _ in range(npacks)]
                 for i in order:
-                    members[layout[i][0]].append((rows[i][1], rows[i][2]))
+                    bz, rem = divmod(i, gy * gx)
+                    by, bx = divmod(rem, gx)
+                    members[layout[i][0]].append((tile_dir / ("z%d.y%d.x%d.webp" % (bz, by, bx)), lengths[i]))
                 for pk in range(npacks):
                     dest = out_dir / v3_pack_rel(k, c, pk)
                     expected = sum(ln for _p, ln in members[pk])
@@ -4504,9 +4625,21 @@ def _m005_brick_blob(bricks: dict, columns) -> bytes:
     return b"".join(parts)
 
 
+def _m005_stored_brick_blob(data: bytes, columns) -> dict:
+    """The blob of a stored unit read back at finalize: a corrupt store is a finalize error."""
+    try:
+        return _m005_parse_brick_blob(data, columns)
+    except (ValueError, struct.error) as exc:
+        raise MigrationError("bad_tile", 500, "stored stage-B blob: %s" % exc)
+
+
 def _m005_parse_brick_blob(data: bytes, columns) -> dict:
     """{(bz, by, bx): {cid: bytes}} of a stage-B blob."""
+    if len(data) < 4:
+        raise ValueError("truncated")
     n = struct.unpack_from("<I", data, 0)[0]
+    if len(data) < 4 + 12 * n + 4 * n * len(columns):
+        raise ValueError("truncated")
     pos = 4
     keys = [struct.unpack_from("<III", data, pos + 12 * i) for i in range(n)]
     pos += 12 * n
@@ -4515,12 +4648,16 @@ def _m005_parse_brick_blob(data: bytes, columns) -> dict:
         lens[cid] = struct.unpack_from("<%dI" % n, data, pos)
         pos += 4 * n
     out = {tuple(b): {} for b in keys}
+    if len(out) != n:
+        raise ValueError("a brick twice")
     for cid in columns:
         for b, ln in zip(keys, lens[cid]):
+            if pos + ln > len(data):
+                raise ValueError("truncated")
             out[tuple(b)][cid] = data[pos:pos + ln]
             pos += ln
     if pos != len(data):
-        raise MigrationError("bad_tile", 500, "stage-B blob size")
+        raise ValueError("stage-B blob size")
     return out
 
 
@@ -4640,8 +4777,8 @@ def process_orth_group_m005(plan: Plan, us: UnitSet, units, store: Path):
 # Stage-C units whose bands lie in one row (xz) / column (yz) of plane tiles run as one task
 # that decodes those tiles once (alone, each unit decoded all of them for 64 of their 512
 # rows). A band is Z x 64 x A bytes: a group holds at most M005_ORTH_GROUP_BYTES of them and
-# the bands of every running stage-C task stay within M005_ORTH_RUN_BYTES; a single unit is
-# always admitted.
+# the bands of every running stage-C task stay within M005_ORTH_RUN_BYTES; a unit is admitted
+# on its own when no stage-C task runs (a band above the cap still makes progress).
 M005_ORTH_GROUP_BYTES = 256 * 1024 * 1024
 M005_ORTH_RUN_BYTES = 512 * 1024 * 1024
 
@@ -4662,11 +4799,12 @@ def _m005_orth_siblings(unit) -> list:
 def _store_m005(store: Path, unit, result) -> None:
     s, t, k, c, a, _b, _d = unit
     with _thread_lock("unit:%s:%s" % (store, _m005_key(unit))):
+        _require_job(store)
         if s == 0:
             for kk, data in result.items():
                 p = _m005_store_a(store, t, kk, c, a)
                 if data:
-                    _atomic_write(p, data)
+                    _atomic_write(p, data, durable=False)
                 else:
                     try:
                         p.unlink()
@@ -4675,7 +4813,7 @@ def _store_m005(store: Path, unit, result) -> None:
             return
         p = _m005_store_path(store, unit)
         if result:
-            _atomic_write(p, result)
+            _atomic_write(p, result, durable=False)
         else:
             try:
                 p.unlink()
@@ -4728,6 +4866,9 @@ def _unit_run_m005(dataset_id, m: dict, plan: Plan, path: Path, budget: float, d
                     return
                 unit = _m005_parse(key)
                 if unit[0] == 2:
+                    if band_bytes and sum(band_bytes.values()) + _m005_orth_band_bytes(us, unit) > M005_ORTH_RUN_BYTES:
+                        queue.unclaim(base, key)
+                        return
                     units, nbytes = orth_group(unit)
                     fut = ex.submit(_m005_orth_timed, plan, us, units, store)
                     running[fut] = [_m005_key(u) for u in units]
@@ -4821,7 +4962,12 @@ def _m005_plane_tiles(plan: Plan, store: Path, t: int, k: int, c: int, z: int, y
         if k == 0:
             raise MigrationError("plane_unreadable", 500, pack_name(z))
         return []
-    _zz, _cc, _tx, _ty, entries = parse_plane_pack(head, header_only=True)
+    try:
+        zz, cc, ttx, tty, entries = parse_plane_pack(head, header_only=True)
+    except ValueError as exc:
+        raise MigrationError("plane_unreadable", 500, f"{path.name}: {exc}")
+    if (zz, cc, ttx, tty) != (z, channels, txn, tyn):
+        raise MigrationError("plane_unreadable", 500, f"{path.name}: header")
     out = []
     for ty in range(y0 // TILE_SIZE, -(-y1 // TILE_SIZE)):
         for tx in range(x0 // TILE_SIZE, -(-x1 // TILE_SIZE)):
@@ -5004,8 +5150,8 @@ def _m005_validate_put(us: UnitSet, unit, body: bytes):
                         if l2:
                             ty, tx = divmod(i_, ttx)
                             w, h = min(TILE_SIZE, dk["x"] - tx * TILE_SIZE), min(TILE_SIZE, dk["y"] - ty * TILE_SIZE)
-                            if png_ihdr(data[off:off + l2])[:2] != (w, h):
-                                raise ValueError("tile size")
+                            if png_ihdr(data[off:off + l2]) != (w, h, 8, 0, 0, 0, 0):
+                                raise ValueError("tile format")
                 out[kk] = data or None
             if pos != len(body):
                 raise ValueError("trailing bytes")
@@ -5062,13 +5208,14 @@ def _unit_put_m005(plan: Plan, m: dict, path: Path, key, body: bytes) -> dict:
     if j is None:
         raise MigrationError("no_job", 404)
     _check_source(plan, j, path, persist=False)
+    job = _job_identity(j)
     if j.get("state") != "running":
         raise MigrationError("job_not_running", 409)
     if s and k and _m005_a_left(us, set(j.get("done") or [])).get((t, c)):
         raise MigrationError("unit_blocked", 409, "stage A of this tree/channel is not complete")
     result = _m005_validate_put(us, unit, body)
     _store_m005(tile_store_dir(plan.type, plan.folder, M005), unit, result)
-    j = _mark_done(plan, m, path, [_m005_key(unit)], "browser")
+    j = _mark_done(plan, m, path, [_m005_key(unit)], "browser", job=job)
     sm = _summary(j)
     return {"ok": True, "done": sm["done"], "total": sm["total"]}
 
@@ -5169,6 +5316,7 @@ def unit_put_many(dataset_id, mid, body: bytes) -> dict:
     if j is None:
         raise MigrationError("no_job", 404)
     _check_source(plan, j, path, persist=False)
+    job = _job_identity(j)
     if j.get("state") != "running":
         raise MigrationError("job_not_running", 409)
     done = set(j.get("done") or [])
@@ -5208,7 +5356,7 @@ def unit_put_many(dataset_id, mid, body: bytes) -> dict:
         except MigrationError as exc:
             results.append(_unit_error(key, exc))
     if accepted:
-        j = _mark_done(plan, m, path, accepted, "browser")
+        j = _mark_done(plan, m, path, accepted, "browser", job=job)
     sm = _summary(j)
     return {"ok": True, "results": results, "done": sm["done"], "total": sm["total"]}
 
@@ -5370,7 +5518,7 @@ def _m005_assemble(plan: Plan, us: UnitSet, store: Path, incoming: Path, j: dict
                                 blob = p.read_bytes()
                             except FileNotFoundError:
                                 continue
-                            bricks = _m005_parse_brick_blob(blob, cols)
+                            bricks = _m005_stored_brick_blob(blob, cols)
                             keys = sorted(bricks)
                             for cid in cols:
                                 for (bz, by, bx), e in zip(keys, writers[cid].add_group([bricks[b][cid] for b in keys])):
@@ -5741,7 +5889,8 @@ def _m006_timed(plan, us, unit, store):
 
 def _store_m006(store: Path, unit, result) -> None:
     with _thread_lock("unit:%s:%s" % (store, _m006_key(unit))):
-        _atomic_write(_m006_store_path(store, unit), result)
+        _require_job(store)
+        _atomic_write(_m006_store_path(store, unit), result, durable=False)
 
 
 def _m006_check_q30(data: bytes) -> None:
@@ -5801,10 +5950,11 @@ def _unit_put_m006(plan: Plan, m: dict, path: Path, key, body: bytes) -> dict:
     if j is None:
         raise MigrationError("no_job", 404)
     _check_source(plan, j, path, persist=False)
+    job = _job_identity(j)
     if j.get("state") != "running":
         raise MigrationError("job_not_running", 409)
     _store_m006(tile_store_dir(plan.type, plan.folder, M006), unit, _m006_validate_put(plan, us, unit, body))
-    j = _mark_done(plan, m, path, [_m006_key(unit)], "browser")
+    j = _mark_done(plan, m, path, [_m006_key(unit)], "browser", job=job)
     sm = _summary(j)
     return {"ok": True, "done": sm["done"], "total": sm["total"]}
 
@@ -5991,7 +6141,7 @@ def _finalize_m006(dataset_id, m: dict, max_seconds) -> dict:
                                 u = (t, k, c, BZ, BY, BX)
                                 if u not in us.unit_bytes:
                                     continue
-                                bricks = _m005_parse_brick_blob(_m006_store_path(store, u).read_bytes(), ("q30",))
+                                bricks = _m005_stored_brick_blob(_m006_store_path(store, u).read_bytes(), ("q30",))
                                 keys = sorted(bricks)
                                 for (bz, by, bx), e in zip(keys, writer.add_group([bricks[b]["q30"] for b in keys])):
                                     ents[(bz * gy + by) * gx + bx] = e
@@ -6014,7 +6164,7 @@ def _finalize_m006(dataset_id, m: dict, max_seconds) -> dict:
                         raw = _m006_entries_path(store, t, k, c).read_bytes()
                         npacks += struct.unpack_from("<I", raw, 0)[0]
                         per[c] = _np.frombuffer(raw[4:], dtype=_f5.INDEX_ENTRY)
-                    nbytes[t][k] = [int(per[c]["length"].sum()) for c in range(tree.channels)]
+                    nbytes[t][k] = [int(per[c]["length"].astype(_np.int64).sum()) for c in range(tree.channels)]
                     levels_rows.append((gx, gy, gz, npacks))
                     entries.append(per)
                 blob = _f5.index_bin_bytes(levels_rows, tree.channels, entries)
@@ -6342,9 +6492,8 @@ def _estimate_for(plan: Plan, m: dict, j) -> dict:
         if m["id"] == M003 and exc.code == "planes_missing":
             return _m003_estimate(plan)
         return {"units": 0, "bytes": 0, "unitsTotal": 0, "bytesTotal": 0, "exact": False, "error": exc.code}
-    done = set((j or {}).get("done") or [])
-    rest = [u for u in us.units if unit_key_for(m["id"], u) not in done]
-    return {"units": len(rest), "bytes": sum(us.unit_bytes[u] for u in rest),
+    left_units, left_bytes = _remaining(us, (j or {}).get("done"))
+    return {"units": left_units, "bytes": left_bytes,
             "unitsTotal": len(us.units), "bytesTotal": sum(us.unit_bytes.values()), "exact": True}
 
 

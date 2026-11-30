@@ -44,6 +44,7 @@ const U = new Function('THREE', `
   function _clearTransitionVolume() {}
   function _syncCutPlaneToOrbit() {}
   function _scheduleFrame() {}
+  ${lift('_umBox')}
   ${lift('_objectFromUm')}
   ${lift('setStabilizationSpace')}
   ${lift('_rebuildCubeGeometry')}

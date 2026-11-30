@@ -208,6 +208,9 @@ class Pure(unittest.TestCase):
         self.assertEqual(f5.cut_depth((0.43, 0.43, 2.06)), 8)
         self.assertEqual(f5.cut_depth((1, 1, 1)), 32)
         self.assertEqual(f5.cut_depth((1, 1, 100)), 1)
+        self.assertEqual(f5.cut_depth((1e307, 1, 1)), 32)
+        self.assertEqual(f5.cut_depth((1, 1, 1e-320)), 32)
+        self.assertEqual(f5.cut_depth((1, 1, 1e300)), 1)
 
     def test_pack_writer_matches_layout(self):
         rng = np.random.default_rng(6)

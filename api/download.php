@@ -25,7 +25,7 @@ if (is_file(__DIR__ . '/_bootstrap.php')) require_once __DIR__ . '/_bootstrap.ph
 require_once __DIR__ . '/_admin_lib.php';
 
 $rel = lumen_str($_GET['lumen_path'] ?? null) ?? '';
-if (!preg_match('#^DATA_WEB/[^/]+/[^/]+/download/(?:[^/]+/)*([^/]+)$#D', $rel, $m)) {
+if (strpos($rel, "\0") !== false || !preg_match('#^DATA_WEB/[^/]+/[^/]+/download/(?:[^/]+/)*([^/]+)$#D', $rel, $m)) {
     http_response_code(404);
     header('Content-Type: text/plain');
     echo 'Not found';

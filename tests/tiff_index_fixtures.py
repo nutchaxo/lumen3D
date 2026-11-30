@@ -206,7 +206,23 @@ def fixtures():
     out["bigtiff-huge-meta-count.tif"] = (_with_meta_count(build([page(8, 8, 8, rows_per_strip=4) for _ in range(2)], big=True,
                                                                  description=IJ_DESC, meta=imagej_meta("<"))),
                                           {"pages": 2, "strips": 2, "bigtiff": True})
+    one = build([page(8, 8, 8, rows_per_strip=8, strips=[b"" * 64])])
+    out["negative-strip-offset.tif"] = (_patched_strip_entry(one, 273, 8, 0xFFFF), {"error": "malformed"})
+    out["oversized-strip-count.tif"] = (_patched_strip_entry(one, 279, 4, 0xFFFFFFFF), {"error": "malformed"})
     return out
+
+
+def _patched_strip_entry(data, want_tag, typ, value):
+    """Rewrite one single-value entry of a single-page classic LE file: type `typ`, inline `value`."""
+    b = bytearray(data)
+    ifd = struct.unpack_from("<I", b, 4)[0]
+    count = struct.unpack_from("<H", b, ifd)[0]
+    for i in range(count):
+        at = ifd + 2 + 12 * i
+        if struct.unpack_from("<H", b, at)[0] == want_tag:
+            struct.pack_into("<HHI", b, at + 2, typ, 1, 0)
+            struct.pack_into("<I", b, at + 8, value)
+    return bytes(b)
 
 
 def _with_strip_count(data, n):

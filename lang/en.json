@@ -453,7 +453,8 @@
     "tierQ30": "Q30",
     "bootSlowTitle": "This page is taking too long to load",
     "bootSlow": "A script or the dataset information did not answer. Reloading the page usually fixes it.",
-    "bootReload": "Reload"
+    "bootReload": "Reload",
+    "qSlicesUnavailable": "{quality} slices unavailable"
   },
   "compare": {
     "title": "Comparison Mode",
@@ -480,6 +481,7 @@
     "chooseBtn": "Choose Dataset",
     "modalTitle": "Select Dataset to Add",
     "studioTitle": "Slice Studio (Compare Mode)",
+    "studioFailed": "The figure could not be composed on this device.",
     "studioSubtitle": "Edit and Annotate",
     "scaleVisual": "Visual Size",
     "scalePhysical": "Physical Scale",
@@ -784,7 +786,8 @@
     "cmdGuideX": "Toggle vertical guide",
     "cmdGuideY": "Toggle horizontal guide",
     "cmdExportJson": "Export JSON",
-    "cmdExportPng": "Export PNG"
+    "cmdExportPng": "Export PNG",
+    "openFailed": "The Studio could not open this slice."
   },
   "admin": {
     "loginTitle": "{brand} Admin",
@@ -797,7 +800,9 @@
     "unsavedChanges": "Unsaved changes",
     "backToExplorer": "← Explorer",
     "logout": "Log out",
-    "datasets": "Datasets",
+    "datasets": {
+      "metadataUnreadable": "Metadata unreadable"
+    },
     "search": "Search…",
     "filterAll": "All",
     "noDatasetSelected": "No dataset selected",
@@ -1359,7 +1364,29 @@
     "enablePlugin": "Enable {name}",
     "clearSearch": "Clear the search",
     "sitePreviewFrame": "Site preview",
-    "pageEditorFrame": "Page editor"
+    "pageEditorFrame": "Page editor",
+    "updateErr_version_mismatch": "The downloaded release does not match its version number. Nothing was changed.",
+    "migrations": {
+      "err": {
+        "lock_unavailable": "The server could not lock this update job. It will retry shortly; if it keeps failing, check the write permissions of the uploads/migrations folder."
+      }
+    },
+    "trashNoDisk": "not enough disk space",
+    "toastDatasetGone": "This dataset no longer exists. The list has been refreshed.",
+    "metadataUnreadable": "The dataset description file is damaged or being uploaded. Nothing was changed; try again in a moment.",
+    "updateErr_backups_cross_device": "The backups folder must be on the same volume as the platform.",
+    "toastSaveStale": "The dataset is still loading, save again in a moment.",
+    "orientationNoReply": "The preview did not return the orientation. Wait until the volume is shown, then save again.",
+    "voxelInvalid": "Voxel size must be a positive number.",
+    "appearance": {
+      "cssWriteFailed": "The theme was saved, but the stylesheet could not be updated. Public pages keep the previous look until it is saved again."
+    },
+    "pluginBusy": "A plugin operation is already in progress.",
+    "updateStatusUnknown": "Update status unknown. Reload the page in a few minutes.",
+    "updateErr_preflight_blocked": "The update was refused: it would leave the platform without a usable render mode.",
+    "err": {
+      "trustWriteFailed": "The plugin approval could not be saved. Check that the server can write to its data folder, then try again."
+    }
   },
   "upl": {
     "title": "Import datasets",
@@ -1461,7 +1488,8 @@
     "errNoType": "Dataset type not found for “{folder}”: its metadata.json must declare \"type\" ({types}), or the folder must be dropped inside its type folder.",
     "rjUnknownType": "unknown dataset type — metadata.json must declare \"type\" ({types})",
     "srProgress": "Import: {pct} % sent",
-    "srRowError": "{name}: {error}"
+    "srRowError": "{name}: {error}",
+    "rjWrite": "the server could not record the import plan (write error)"
   },
   "appearance": {
     "title": "Appearance",
@@ -2181,10 +2209,19 @@
         "size": "Too large ({detail}).",
         "media": "Invalid or oversized image in the file: {detail}.",
         "variables": "Invalid variable in the file: {detail}."
-      }
+      },
+      "varsUnread": "The page variables could not be read; none were imported."
     },
     "missing": "This page does not exist.",
-    "backHome": "Back to the home page"
+    "backHome": "Back to the home page",
+    "navSaveError": "Page saved, but the menu could not be updated.",
+    "exitSaveFailed": "The changes could not be saved. Quit anyway?",
+    "conflictRemote": "Modified elsewhere - click to choose",
+    "conflictOverwriteConfirm": "This page was modified elsewhere. Saving here will overwrite those changes (a copy is kept in the history). Continue?",
+    "conflictReloadConfirm": "Reload the server version? Changes made in this tab will be lost.",
+    "conflictSnapshotLabel": "Before overwrite",
+    "navDeleteError": "Page deleted, but the menu could not be updated.",
+    "publishOtherFailed": "The page you just left was not published."
   },
   "pagesIo": {
     "chip": {
@@ -2369,7 +2406,8 @@
       "replace": "These pages will be replaced: {list}. What they show now is kept in their history.",
       "existing": "These pages already exist: {list}. The file is added to their history; the live pages are not touched.",
       "noConflict": "No page with the same name exists on this site.",
-      "replaceDraft": "The draft of these pages will be replaced: {list}. What visitors see does not change, and the current state is kept in their history."
+      "replaceDraft": "The draft of these pages will be replaced: {list}. What visitors see does not change, and the current state is kept in their history.",
+      "titleString": "A page title was plain text: it is kept for the language of this panel only."
     },
     "level": {
       "ok": "OK",
@@ -2496,7 +2534,13 @@
     "uninstalled": "Plugin uninstalled.",
     "lastShader": "Cannot: last render mode.",
     "uninstallFailed": "Uninstall failed.",
-    "rollback": "Catalog refused: it is older (no. {offered}) than a catalog this server already accepted (no. {seen}). It could reinstall plugin versions fixed since."
+    "rollback": "Catalog refused: it is older (no. {offered}) than a catalog this server already accepted (no. {seen}). It could reinstall plugin versions fixed since.",
+    "uninstallFailedPerms": "Some files could not be deleted (file permissions). Remove the folder over SFTP.",
+    "err": {
+      "trust_write": "The plugin files were installed but the approval could not be saved. Approve the plugin from the Plugins tab."
+    },
+    "loading": "Loading the catalog…",
+    "loadFailed": "The catalog could not be loaded. Try again."
   },
   "docs": {
     "title": "Documentation",
@@ -2723,7 +2767,12 @@
     "toastElsewhere": "{name} is already being updated in another tab of this browser.",
     "stElsewhere": "In another tab",
     "elsewhereHint": "Another tab of this browser is updating this dataset; follow it there.",
-    "sharedTabs": "{n} tabs of this browser are updating datasets: they share one request quota."
+    "sharedTabs": "{n} tabs of this browser are updating datasets: they share one request quota.",
+    "err": {
+      "lock_unavailable": "The server could not lock this update job, so it was not started. Check that the uploads folder is writable, then try again."
+    },
+    "errLockUnavailable": "The server cannot lock this update's journal file. Check the permissions of the uploads/migrations folder.",
+    "errUnitOverMemory": "a converted unit is larger than this server's memory allows; raise memory_limit in the PHP settings"
   },
   "exportQuality": {
     "title": "Export quality",
@@ -2835,5 +2884,10 @@
     "errEmpty": "HTTP {status}: empty answer from the server (a gateway or PHP timeout, or PHP ran out of memory).",
     "errNetwork": "Network error: the server could not be reached.",
     "listFailed": "The list of datasets could not be loaded. Check the server log, then run the check-up again."
+  },
+  "dataUpdates": {
+    "err": {
+      "lockUnavailable": "The update lock could not be taken. Try again in a moment."
+    }
   }
 }

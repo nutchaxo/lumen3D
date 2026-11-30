@@ -142,8 +142,10 @@ function packTracks(doc, post = () => {}) {
   // alive in one frame) and the overlay would then draw and pick the wrong cells.
   // A malformed spot (missing or non-finite coordinate) is skipped and counted, never
   // allowed to drop the whole layer: one bad row in an export must not hide every cell.
-  const isPosition = (v) => !!v && v.length >= 3
-    && Number.isFinite(+v[0]) && Number.isFinite(+v[1]) && Number.isFinite(+v[2]);
+  // null, '' and [] coerce to 0 through unary plus: only numbers and numeric strings count.
+  const num = (x) => (typeof x === 'number' && Number.isFinite(x))
+    || (typeof x === 'string' && x.trim() !== '' && Number.isFinite(Number(x)));
+  const isPosition = (v) => Array.isArray(v) && v.length >= 3 && num(v[0]) && num(v[1]) && num(v[2]);
   const counts = new Uint32Array(frameCount);
   let unmapped = 0;
   let malformed = 0;

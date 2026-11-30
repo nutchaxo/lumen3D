@@ -38,11 +38,14 @@ let _queue = [];
 // path key -> { ds, path, file, size, chunkSize, total, remaining, digests, failed }
 const _files = new Map();
 let _active = 0;
+// Bumped on every cancel-all: a slot of a cancelled run must not release the next run's count.
+let _gen = 0;
 // Jobs sleeping between retry attempts. They are in neither _queue nor _active,
 // so without counting them the pump would see an empty board and announce `idle`
 // mid-backoff — reporting a transfer as finished while a chunk is still pending.
 let _retrying = 0;
 const _timers = new Set();          // backoff timers, cleared on abort
+const _sleepers = new Set();        // resolvers of sleeps in progress, woken on abort
 const _inflight = new Set();        // AbortControllers of requests on the wire
 
 // Retries. A transient network blip or a 5xx must not lose a whole multi-hour
@@ -107,6 +110,14 @@ function backoffMs(attempt) {
   const base = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** Math.max(0, attempt - 1));
   return Math.round(base * (0.75 + Math.random() * 0.5));
 }
+// A sleep cancelAll wakes up (resolving false) instead of leaving its caller pending forever.
+function sleep(ms) {
+  return new Promise((resolve) => {
+    const wake = () => { _sleepers.delete(wake); resolve(true); };
+    _sleepers.add(wake);
+    later(wake, ms);
+  });
+}
 function later(fn, ms) {
   const id = setTimeout(() => { _timers.delete(id); fn(); }, ms);
   _timers.add(id);
@@ -142,11 +153,13 @@ self.onmessage = (e) => {
       // The manager's answer to `csrf-stale`, after asking the server.
       _csrf = msg.csrf ?? _csrf;
       if (_csrfWait) {
-        if (_csrf !== _csrfWait.token) settleCsrfWait(true);
+        if (msg.failed) failAll('network');
+        else if (_csrf !== _csrfWait.token) settleCsrfWait(true);
         else failAll('unauthorized');
       }
       break;
     case 'enqueue':
+      if (typeof msg.paused === 'boolean') _paused = msg.paused;
       enqueue(msg.jobs || []);
       break;
     case 'pause':
@@ -187,6 +200,10 @@ function cancelPending() {
   _inflight.clear();
   for (const id of _timers) clearTimeout(id);
   _timers.clear();
+  for (const wake of [..._sleepers]) wake();
+  _sleepers.clear();
+  _gen++;
+  _active = 0;
   _retrying = 0;
   clearTimeout(_probeTimer); _probeTimer = null;
   _netDown = false;
@@ -250,9 +267,10 @@ function pump() {
     const entry = _files.get(job.key);
     if (!entry || entry.failed) continue;
     _active++;
+    const gen = _gen;
     sendChunk(job, entry)
       .catch(() => { /* handled inside */ })
-      .finally(() => { _active--; pump(); });
+      .finally(() => { if (gen === _gen) _active--; pump(); });
   }
   if (!_active && !_queue.length && !_retrying && !_netDown && !_csrfWait) {
     flushProgress();
@@ -279,7 +297,7 @@ async function sendChunk(job, entry) {
         failFile(job.key, 'file_unreadable', String(err && err.message || err));
         return;
       }
-      await new Promise((r) => later(r, 500 * 3 ** attempt));
+      await sleep(500 * 3 ** attempt);
       if (_stopped || entry.failed) return;
     }
   }
@@ -466,6 +484,7 @@ function failFile(key, reason, detail) {
 
 function failAll(reason, detail) {
   _stopped = true;
+  _paused = false;
   _queue = [];
   // Clear the registry too: after re-authenticating, the operator re-drops the
   // folder and every file must be eligible again (see the guard in enqueue).
@@ -476,7 +495,7 @@ function failAll(reason, detail) {
 }
 
 /** Close a file server-side: proves every chunk is present and the size matches. */
-async function finishFile(key) {
+async function finishFile(key, httpAttempts = 0) {
   const entry = _files.get(key);
   if (!entry) return;
   const root = entry.digests.every(Boolean) ? await digestRoot(entry.digests) : null;
@@ -501,7 +520,7 @@ async function finishFile(key) {
       if (_stopped || !_files.get(key)) return;
       // Closing a file is idempotent: ride out a short outage before giving up.
       if (attempt >= MAX_ATTEMPTS - 1) { failFile(key, 'network', String(err && err.message || err)); return; }
-      await new Promise((r) => later(r, backoffMs(attempt + 1)));
+      await sleep(backoffMs(attempt + 1));
       if (_stopped || !_files.get(key)) return;
     } finally {
       clearTimeout(timeout);
@@ -515,6 +534,19 @@ async function finishFile(key) {
   if (isCsrfRefusal(res.status, payload)) {
     if (await waitForCsrf(sentToken) && _files.get(key) === entry && !entry.failed && !_stopped) {
       await finishFile(key);
+    }
+    return;
+  }
+  if (!res.ok && (res.status >= 500 || RETRYABLE_STATUS.has(res.status)) && httpAttempts < MAX_ATTEMPTS - 1) {
+    // Closing a file is idempotent: a throttled or crashed answer is ridden out like a chunk's.
+    const gen = _gen;
+    _retrying++;
+    try {
+      await sleep(backoffMs(httpAttempts + 1));
+      if (_stopped || _files.get(key) !== entry || entry.failed) return;
+      await finishFile(key, httpAttempts + 1);
+    } finally {
+      if (gen === _gen) { _retrying--; pump(); }
     }
     return;
   }

@@ -43,6 +43,43 @@ const PluginSandbox = (() => {
     'text/csv': ['csv'], 'text/plain': ['txt', 'log']
   };
   const MAX_STATE_JSON = 256 * 1024;   // a workspace-state push; it ends up in the URL hash and localStorage
+
+  /**
+   * Approximate JSON length of a structured-clone value, walked iteratively and
+   * abandoned (Infinity) as soon as it passes `limit`, nests deeper than 64, or
+   * meets anything that is not plain data, so an oversized payload is refused
+   * without a second full serialisation.
+   */
+  function _boundedJsonSize(value, limit) {
+    const stack = [[value, 0]];
+    let n = 0;
+    while (stack.length) {
+      const [v, depth] = stack.pop();
+      if (v === null || v === undefined) { n += 4; }
+      else if (typeof v === 'string') { n += v.length + 2; }
+      else if (typeof v === 'number' || typeof v === 'boolean') { n += String(v).length; }
+      else if (typeof v === 'object') {
+        if (depth >= 64) return Infinity;
+        const proto = Object.getPrototypeOf(v);
+        if (Array.isArray(v)) {
+          n += 2 + v.length;
+          if (n > limit) return Infinity;
+          for (let i = 0; i < v.length; i++) stack.push([v[i], depth + 1]);
+        } else if (proto === Object.prototype || proto === null) {
+          for (const k in v) {
+            if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
+            n += k.length + 4;
+            if (n > limit) return Infinity;
+            stack.push([v[k], depth + 1]);
+          }
+        } else if (typeof v.toJSON === 'function' && (v instanceof Date)) {
+          n += 26;   // a Date serialises through toJSON as a bounded ISO string
+        } else return Infinity;
+      } else return Infinity;
+      if (n > limit) return Infinity;
+    }
+    return n;
+  }
   const EVENT_TOPICS = new Set(['render', 'channels-updated', 'camera']);
 
   // Per-page CSP nonce (L9): sourced from THIS script tag's own .nonce, captured
@@ -152,12 +189,12 @@ const PluginSandbox = (() => {
           if (env.type === 'ping') { post('sys', 'pong', undefined, env.id); return; }
           if (env.type === 'init') {
             dict = (env.payload && env.payload.i18n) || {};
-            Promise.resolve(impl && impl.init && impl.init()).then(function () {
+            new Promise(function (r) { r(impl && impl.init && impl.init()); }).then(function () {
               post('sys', 'init-done'); }).catch(function () { post('sys', 'init-done'); });
             return;
           }
           if (env.type === 'activate') {
-            Promise.resolve(impl && impl.activate && impl.activate()).then(function (r) {
+            new Promise(function (r) { r(impl && impl.activate && impl.activate()); }).then(function (r) {
               post('sys', 'button-state', r || {}); }).catch(function () {});  // sys → host _handleSys
             return;
           }
@@ -259,8 +296,10 @@ const PluginSandbox = (() => {
         // a structured-clone with no functions) for getWorkspaceState() to read.
         // The rate limiter bounds the NUMBER of messages, not their size: cap what is kept.
         {
-          let size = Infinity;
-          try { size = JSON.stringify(env.payload === undefined ? null : env.payload).length; } catch (_) { /* not serialisable */ }
+          let size = _boundedJsonSize(env.payload === undefined ? null : env.payload, MAX_STATE_JSON);
+          if (size <= MAX_STATE_JSON) {
+            try { size = JSON.stringify(env.payload === undefined ? null : env.payload).length; } catch (_) { size = Infinity; /* not serialisable */ }
+          }
           if (size <= MAX_STATE_JSON) entry.cachedState = env.payload;
         }
         break;

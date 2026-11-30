@@ -66,7 +66,7 @@ function excerptOf(v, editLoc, locales) {
 // Mirrors the widget schemas of tab-pages / page-renderer. `long` fields get
 // a textarea per locale. Optional sub-objects (cta, cta2, link) and array
 // items are only walked when present.
-function widgetEntries(w) {
+export function widgetEntries(w) {
   const p = isLocObj(w.props) ? w.props : {};
   const out = [];
   const add = (parent, key, long) => {
@@ -82,9 +82,9 @@ function widgetEntries(w) {
     case 'richtext':
       add(w, 'text', true); break;
     case 'hero':
-      add(w, 'text'); add(p, 'subtitle'); add(p.cta, 'text'); add(p.cta2, 'text'); break;
+      add(w, 'text'); add(p, 'subtitle'); add(p.cta, 'text'); add(p.cta2, 'text'); add(p.badge, 'text'); break;
     case 'image':
-      add(p, 'alt'); break;
+      add(p, 'alt'); add(p, 'caption'); break;
     case 'gallery':
       each(p.images, (img) => add(img, 'alt')); break;
     case 'stat-grid':
@@ -92,15 +92,33 @@ function widgetEntries(w) {
     case 'feature-card':
       add(w, 'text'); add(p, 'desc', true); add(p.link, 'text'); break;
     case 'quote':
-      add(w, 'text', true); add(p, 'author'); add(p, 'role'); break;
+      add(w, 'text', true); add(p, 'author'); add(p, 'role'); add(p, 'label'); add(p.link, 'text'); break;
     case 'accordion':
       each(p.items, (it) => { add(it, 'q'); add(it, 'a', true); }); break;
     case 'timeline':
       each(p.items, (it) => { add(it, 'date'); add(it, 'title'); add(it, 'text', true); }); break;
     case 'cta-banner':
-      add(w, 'text'); add(p, 'subtitle'); add(p.cta, 'text'); break;
+      add(w, 'text'); add(p, 'subtitle'); add(p.cta, 'text'); add(p.cta2, 'text'); break;
     case 'html':
       add(p, 'html', true); break;
+    case 'badge':
+    case 'icon-list':
+      each(p.items, (it) => add(it, 'text')); break;
+    case 'logo-strip':
+      each(p.items, (it) => add(it, 'label')); break;
+    case 'profile':
+      add(p, 'name'); add(p, 'role'); add(p, 'desc', true); break;
+    case 'cite-block':
+      add(p, 'title'); add(p, 'text', true); add(p, 'extraLabel'); add(p, 'extra', true); break;
+    case 'tabs':
+      each(p.items, (it) => { add(it, 'label'); add(it, 'content', true); }); break;
+    case 'counter':
+    case 'video':
+      add(w, 'text'); break;
+    case 'link-list':
+      each(p.items, (it) => { add(it, 'title'); add(it, 'desc', true); }); break;
+    case 'spec-list':
+      each(p.items, (it) => { add(it, 'label'); add(it, 'value'); }); break;
   }
   return out;
 }

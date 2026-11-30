@@ -43,6 +43,8 @@ def build(web: Path):
     _put(bad / "gallery" / "extra.png")
     _put(bad / "thumbnail.webp.pre-swap")
 
+    _put(good / "bricks" / ".tmp-0123456789ab")
+
     (web / "3d" / "NoMeta").mkdir(parents=True)
     _put(web / "3d" / "Torn" / "metadata.json", "{not json")
 

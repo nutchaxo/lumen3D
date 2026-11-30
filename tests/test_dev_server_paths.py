@@ -77,16 +77,31 @@ class TestWriteGuards(unittest.TestCase):
         dev_server.DATA_WEB = self._orig
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def _seed(self):
+        d = dev_server.DATA_WEB / "3d" / "Demo"
+        d.mkdir(parents=True)
+        (d / "metadata.json").write_text("{}", encoding="utf-8")
+
     def test_save_dataset_valid(self):
-        self.assertTrue(dev_server._save_dataset("3d/Demo", {"name": "Demo"}))
+        self._seed()
+        self.assertEqual(dev_server._save_dataset("3d/Demo", {"name": "Demo"})[0], 200)
         self.assertTrue((dev_server.DATA_WEB / "3d" / "Demo" / "metadata.json").exists())
 
+    def test_save_dataset_missing_folder_is_not_created(self):
+        self.assertEqual(dev_server._save_dataset("3d/Demo", {"name": "Demo"})[0], 404)
+        self.assertFalse((dev_server.DATA_WEB / "3d" / "Demo").exists())
+        png = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
+        status, _ = dev_server._save_thumbnail_bytes("3d/Demo", f"data:image/png;base64,{png}")
+        self.assertEqual(status, 404)
+        self.assertFalse((dev_server.DATA_WEB / "3d" / "Demo").exists())
+
     def test_save_dataset_traversal_blocked(self):
-        self.assertFalse(dev_server._save_dataset("3d/../../evil", {"name": "x"}))
+        self.assertEqual(dev_server._save_dataset("3d/../../evil", {"name": "x"})[0], 400)
         self.assertFalse((Path(self.tmp) / "evil").exists())
         self.assertFalse((Path(self.tmp) / "evil_metadata").exists())
 
     def test_save_thumbnail_valid(self):
+        self._seed()
         png = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
         status, payload = dev_server._save_thumbnail_bytes(
             "3d/Demo", f"data:image/png;base64,{png}"

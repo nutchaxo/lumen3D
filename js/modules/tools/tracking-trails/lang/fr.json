@@ -7,5 +7,6 @@
   "opacity": "Opacité",
   "colorBy": "Couleur selon",
   "colorRegion": "Région",
-  "colorSpeed": "Vitesse"
+  "colorSpeed": "Vitesse",
+  "tooLarge": "Cette séquence contient trop de trajectoires pour être dessinée. Réduisez la longueur des traînées."
 }

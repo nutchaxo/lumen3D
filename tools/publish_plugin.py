@@ -62,20 +62,17 @@ except Exception:
 
 def _seed() -> bytes:
     env = os.environ.get("LUMEN_MARKETPLACE_SIGNING_KEY", "").strip()
-    try:
-        if env:
-            seed = bytes.fromhex(env)
-        elif SEED_FILE.exists():
-            seed = bytes.fromhex(SEED_FILE.read_text(encoding="utf-8").strip())
-        else:
-            sys.exit(f"ERROR: no signing seed. Set LUMEN_MARKETPLACE_SIGNING_KEY or create "
-                     f"{SEED_FILE.relative_to(REPO)}.")
-    except ValueError:
-        sys.exit("ERROR: the marketplace signing seed is not valid hex.")
-    pinned = getattr(dev_server, "_MARKETPLACE_PUBKEY_HEX", "")
-    if len(seed) != 32 or (pinned and ed.publickey(seed).hex() != pinned.lower()):
-        sys.exit("ERROR: this seed is not the one whose public key the platform pins as the "
-                 "marketplace key (dev_server._MARKETPLACE_PUBKEY_HEX): hosts would reject the catalog.")
+    if env:
+        seed_hex = env
+    elif SEED_FILE.exists():
+        seed_hex = SEED_FILE.read_text(encoding="utf-8").strip()
+    else:
+        sys.exit(f"ERROR: no signing seed. Set LUMEN_MARKETPLACE_SIGNING_KEY or create "
+                 f"{SEED_FILE.relative_to(REPO)}.")
+    problem = bpr.seed_problem(seed_hex, getattr(dev_server, "_MARKETPLACE_PUBKEY_HEX", ""))
+    if problem:
+        sys.exit(f"ERROR: {problem}.")
+    seed = bytes.fromhex(seed_hex)
     return seed
 
 
@@ -92,26 +89,52 @@ def _plugin_folder(pid) -> Path:
     return folder
 
 
-def _load_catalog() -> dict:
-    if CATALOG.exists():
+def _read_catalog_file(raw: bytes) -> dict:
+    """Parse the catalog on disk; anything unreadable stops the run rather than being
+    replaced by an empty catalog."""
+    try:
+        d = json.loads(raw.decode("utf-8"))
+    except Exception:
+        d = None
+    serial = d.get("serial", 0) if isinstance(d, dict) else None
+    if (not isinstance(d, dict) or not isinstance(d.get("plugins"), list)
+            or not all(isinstance(e, dict) for e in d["plugins"])
+            or isinstance(serial, bool) or not isinstance(serial, int) or serial < 0):
+        sys.exit(f"ERROR: {CATALOG} is not a valid catalog (merge conflict, truncation?). "
+                 "Restore it from git before publishing.")
+    return d
+
+
+def _load_catalog(seed: bytes | None = None) -> dict:
+    """The catalog on disk; with a seed, its signature must also verify."""
+    if not CATALOG.exists():
+        return {"version": 1, "plugins": []}
+    raw = CATALOG.read_bytes()
+    d = _read_catalog_file(raw)
+    if seed is not None:
+        if not CATALOG_SIG.exists():
+            sys.exit(f"ERROR: {CATALOG_SIG.name} is missing next to {CATALOG.name} "
+                     "(partial write or deletion). Restore it from git, or re-issue it "
+                     "with --resign if the catalog is intended.")
         try:
-            d = json.loads(CATALOG.read_text(encoding="utf-8"))
-            if isinstance(d, dict) and isinstance(d.get("plugins"), list):
-                return d
-        except Exception:
-            pass
-    return {"version": 1, "plugins": []}
+            sig = bytes.fromhex(CATALOG_SIG.read_text(encoding="utf-8").strip())
+            ok = ed.verify(ed.publickey(seed), raw, sig)
+        except ValueError:
+            ok = False
+        if not ok:
+            sys.exit(f"ERROR: the signature of {CATALOG.name} does not match its content "
+                     "(hand edit or partial write). Restore it from git, or re-issue it "
+                     "with --resign if the edit is intended.")
+    return d
 
 
 _FRESHNESS_KEYS = ("serial", "issuedAt")
 
 
 def _published_catalog() -> dict:
-    try:
-        d = json.loads(CATALOG.read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except Exception:
+    if not CATALOG.exists():
         return {}
+    return _read_catalog_file(CATALOG.read_bytes())
 
 
 def _write_signed_catalog(cat: dict, seed: bytes, force: bool = False) -> bool:
@@ -120,7 +143,7 @@ def _write_signed_catalog(cat: dict, seed: bytes, force: bool = False) -> bool:
     they accepted (anti-rollback, dev_server._marketplace_check_serial). Nothing is
     rewritten when the content is unchanged (unless ``force``), so a re-run on an
     unchanged plugin still produces no git change. Returns True when written."""
-    cat["plugins"].sort(key=lambda e: (e.get("placement", ""), e.get("id", "")))
+    cat["plugins"].sort(key=lambda e: (e.get("placement") or "", e.get("id") or ""))
     prev = _published_catalog()
     body = {k: v for k, v in cat.items() if k not in _FRESHNESS_KEYS}
     if not force and prev and {k: v for k, v in prev.items() if k not in _FRESHNESS_KEYS} == body:
@@ -140,10 +163,11 @@ def _write_signed_catalog(cat: dict, seed: bytes, force: bool = False) -> bool:
     return True
 
 
-def _entry(meta: dict, info: dict, recommended: bool) -> dict:
+def _entry(meta: dict, info: dict, recommended: bool, placement=None) -> dict:
     pid = meta["id"]
+    placement = info.get("placement") or placement or meta.get("placement")
     return {
-        "id": pid, "name": meta.get("name", pid), "placement": meta.get("placement"),
+        "id": pid, "name": meta.get("name", pid), "placement": placement,
         "subtype": meta.get("subtype"), "description": meta.get("description", ""),
         "creator": meta.get("creator"), "icon": meta.get("icon"),
         "platformCompat": meta.get("platformCompat"),
@@ -196,7 +220,11 @@ def publish(plugin_dir: Path, recommended_arg, push: bool) -> None:
     problem = bpr.version_problem(meta.get("version") or "0.0.0")
     if problem:
         sys.exit(f"ERROR: {problem}.")
+    placement = meta.get("placement") or src.parent.name
+    if placement not in dev_server.PLUGIN_PLACEMENTS:
+        sys.exit(f"ERROR: placement {placement!r} is not one of {', '.join(dev_server.PLUGIN_PLACEMENTS)}.")
     seed = _seed()
+    cat = _load_catalog(seed)
 
     # Build beside the published folder and swap afterwards: a plugin.json that fails
     # to build must not leave the catalog pointing at a folder that is gone.
@@ -208,10 +236,12 @@ def publish(plugin_dir: Path, recommended_arg, push: bool) -> None:
     except BaseException:
         shutil.rmtree(building, ignore_errors=True)
         raise
+    if info.get("placement", placement) != placement:
+        shutil.rmtree(building, ignore_errors=True)
+        sys.exit("ERROR: the built package disagrees with the placement of the plugin folder.")
     shutil.rmtree(out, ignore_errors=True)
     building.rename(out)
 
-    cat = _load_catalog()
     existing = next((e for e in cat["plugins"] if e.get("id") == pid), None)
     if recommended_arg is not None:
         rec = recommended_arg == "true"
@@ -219,7 +249,7 @@ def publish(plugin_dir: Path, recommended_arg, push: bool) -> None:
         rec = bool(existing.get("recommended", True))
     else:
         rec = True
-    cat["plugins"] = [e for e in cat["plugins"] if e.get("id") != pid] + [_entry(meta, info, rec)]
+    cat["plugins"] = [e for e in cat["plugins"] if e.get("id") != pid] + [_entry(meta, info, rec, placement)]
     if _write_signed_catalog(cat, seed):
         print(f"  catalog serial {cat['serial']} issued {cat['issuedAt']}")
 
@@ -236,7 +266,7 @@ def publish(plugin_dir: Path, recommended_arg, push: bool) -> None:
 def remove(pid: str, push: bool) -> None:
     folder = _plugin_folder(pid)
     seed = _seed()
-    cat = _load_catalog()
+    cat = _load_catalog(seed)
     if not any(e.get("id") == pid for e in cat["plugins"]):
         sys.exit(f"ERROR: '{pid}' is not in the catalog.")
     cat["plugins"] = [e for e in cat["plugins"] if e.get("id") != pid]

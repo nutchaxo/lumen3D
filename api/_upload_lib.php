@@ -102,7 +102,7 @@ const LUMEN_UP_2D_FILES = ['preview.webp' => [LUMEN_UP_TIER_PREVIEW, 'preview'],
 
 /** Twin of upload_staging._safe_rel. Returns the normalised path or null. */
 function lumen_up_safe_rel($rel): ?string {
-    if (!is_string($rel) || strpos($rel, "\0") !== false) return null;
+    if (!is_string($rel) || preg_match('/[\x00-\x1f\x7f]/', $rel)) return null;
     $rel = trim(str_replace('\\', '/', $rel), '/');
     if ($rel === '' || strlen($rel) > 1024) return null;
     $segments = explode('/', $rel);
@@ -110,6 +110,7 @@ function lumen_up_safe_rel($rel): ?string {
     foreach ($segments as $seg) {
         if ($seg === '' || $seg === '.' || $seg === '..') return null;
         if ($seg[0] === '.') return null;
+        if (preg_match('/%(?:2e|2f|5c)/i', $seg)) return null;
         if (strlen($seg) > 200) return null;
     }
     return implode('/', $segments);
@@ -162,7 +163,7 @@ function lumen_up_classify(string $type, $rel): ?array {
     if ($inner === 'manifest.json') return [LUMEN_UP_TIER_CORE, 'manifest'];
 
     $timepoint = null;
-    if (preg_match('#^t(\d{1,6})/(.+)$#', $inner, $m)) {
+    if (preg_match('#^t(\d{1,6})/(.+)\z#', $inner, $m)) {
         if ($type !== 'live') return null;
         $timepoint = (int)$m[1];
         $inner = $m[2];
@@ -189,7 +190,7 @@ function lumen_up_classify(string $type, $rel): ?array {
 function lumen_up_pack_lod(string $rel): ?array {
     $inner = strncmp($rel, 'bricks/', 7) === 0 ? substr($rel, 7) : $rel;
     $tp = 0;
-    if (preg_match('#^t(\d{1,6})/(.+)$#', $inner, $m)) { $tp = (int)$m[1]; $inner = $m[2]; }
+    if (preg_match('#^t(\d{1,6})/(.+)\z#', $inner, $m)) { $tp = (int)$m[1]; $inner = $m[2]; }
     if (!preg_match('#^lod(\d{1,2})/#', $inner, $m) && !preg_match('#^l(\d{1,2})/c\d{1,2}/p\d{5}\.bin$#D', $inner, $m)
         && !preg_match('#^l(\d{1,2})/(?:ll|b2|b4|q80|q50|q30)/c\d{1,2}/p\d{5}\.bin$#D', $inner, $m)) return null;
     return [(int)$m[1], $tp];
@@ -287,7 +288,7 @@ function lumen_up_now(): string { return gmdate('Y-m-d\TH:i:s+00:00'); }
 function lumen_up_new_journal(string $type, string $folder): array {
     return ['version' => 1, 'type' => $type, 'folder' => $folder,
             'createdAt' => lumen_up_now(), 'updatedAt' => lumen_up_now(),
-            'files' => [], 'rejected' => [], 'metaLocked' => false, 'publishedAt' => null,
+            'files' => [], 'rejected' => [], 'metaLocked' => false, 'thumbLocked' => false, 'publishedAt' => null,
             'nextId' => 0];
 }
 
@@ -390,7 +391,10 @@ function lumen_up_fold_log(array &$journal, string $type, string $folder): int {
         $journal['files'][$rel]['bits'] = lumen_up_bitmap_encode($bits);
         // Same rule as the per-chunk journal write it replaces: a file whose every
         // chunk is in reads done; only lumen_up_finalize ever takes that back.
-        if ($nbits > 0 && lumen_up_bit_count($bits) === $nbits) $journal['files'][$rel]['done'] = true;
+        // A file finalize rejected keeps its invalid flag: a late record never revives it.
+        if ($nbits > 0 && lumen_up_bit_count($bits) === $nbits && !array_key_exists('invalid', $journal['files'][$rel])) {
+            $journal['files'][$rel]['done'] = true;
+        }
     }
     if ($applied) {
         $lp = lumen_up_log_path($type, $folder);
@@ -436,9 +440,9 @@ function lumen_up_take_id(array &$journal, array &$entry): void {
     $journal['nextId']++;
 }
 
-function lumen_up_write_table(array $journal): void {
+function lumen_up_write_table(array $journal): bool {
     $tp = lumen_up_table_path($journal['type'] ?? '', $journal['folder'] ?? '');
-    if ($tp === null) return;
+    if ($tp === null) return true;
     $count = (int)($journal['nextId'] ?? 0);
     $records = $count > 0 ? array_fill(0, $count, str_repeat("\0", 32)) : [];
     foreach (($journal['files'] ?? []) as $rel => $e) {
@@ -446,8 +450,8 @@ function lumen_up_write_table(array $journal): void {
         $chunk = (int)($e['chunkSize'] ?? LUMEN_UP_DEFAULT_CHUNK) ?: LUMEN_UP_DEFAULT_CHUNK;
         $records[$e['id']] = pack('PVV', (int)($e['size'] ?? 0), $chunk, 1) . lumen_up_path_tag((string)$rel);
     }
-    admin_make_dir(dirname($tp));
-    lumen_write_file_atomic($tp, LUMEN_UP_TABLE_MAGIC . pack('VVV', 1, $count, 0) . implode('', $records));
+    if (!admin_make_dir(dirname($tp)) && !is_dir(dirname($tp))) return false;
+    return lumen_write_file_atomic($tp, LUMEN_UP_TABLE_MAGIC . pack('VVV', 1, $count, 0) . implode('', $records));
 }
 
 /** [size, chunkSize, tag] of a live file-table record, or null. */
@@ -737,8 +741,8 @@ function lumen_up_plan_one(string $type, string $folder, $files, int $chunkSize,
     }
     lumen_up_assign_tiers($accepted);
 
-    $refusal = null;
-    $result = lumen_up_journal_locked($type, $folder, function ($journal) use ($type, $folder, &$accepted, $rejected, $chunkSize, &$budget, &$refusal) {
+    $refusal = null; $writeError = null; $staleFiles = [];
+    $result = lumen_up_journal_locked($type, $folder, function ($journal) use ($type, $folder, &$accepted, $rejected, $chunkSize, &$budget, &$refusal, &$writeError, &$staleFiles) {
         if ($journal === null) $journal = lumen_up_new_journal($type, $folder);
         if (!isset($journal['files']) || !is_array($journal['files'])) $journal['files'] = [];
         lumen_up_ensure_ids($journal);
@@ -784,6 +788,10 @@ function lumen_up_plan_one(string $type, string $folder, $files, int $chunkSize,
                 $item['skip'] = 'locked'; $item['received'] = $item['size']; $item['done'] = true;
                 continue;
             }
+            if ($rel === 'thumbnail.webp' && !empty($journal['thumbLocked']) && $entry && !empty($entry['done'])) {
+                $item['skip'] = 'locked'; $item['received'] = $item['size']; $item['done'] = true;
+                continue;
+            }
             if ($entry && (int)($entry['size'] ?? -1) === $item['size'] && !empty($entry['done'])) {
                 $item['received'] = $item['size']; $item['done'] = true; $item['skip'] = 'complete';
                 continue;
@@ -808,6 +816,10 @@ function lumen_up_plan_one(string $type, string $folder, $files, int $chunkSize,
                 'tier' => $item['tier'], 'bits' => lumen_up_bitmap_encode(str_repeat("\0", intdiv($nbits + 7, 8))),
                 'done' => $item['size'] === 0, 'sha' => null,
             ];
+            // A new size means a new incarnation: bytes of the old one must not
+            // survive (the file is opened without truncation by every writer).
+            $stale = lumen_up_file_path($type, $folder, $rel);
+            if ($stale !== null) $staleFiles[] = [$stale, $item['size'] === 0];
             lumen_up_take_id($journal, $fresh);
             $journal['files'][$rel] = $fresh;
             $item['fileId'] = $fresh['id'];
@@ -830,10 +842,21 @@ function lumen_up_plan_one(string $type, string $folder, $files, int $chunkSize,
             $orphan = lumen_up_file_path($type, $folder, $rel);
             if ($orphan !== null && is_file($orphan)) @unlink($orphan);
         }
-        lumen_up_save_journal($journal);
-        lumen_up_write_table($journal);
+        if (!lumen_up_save_journal($journal) || !lumen_up_write_table($journal)) {
+            $writeError = lumen_up_disk_full(1) ? 'insufficient_disk' : 'write_failed';
+            return null;
+        }
+        // Only once the journal no longer points at the old bytes.
+        foreach ($staleFiles as [$stale, $empty]) {
+            if (is_file($stale)) @unlink($stale);
+            if ($empty) { admin_make_dir(dirname($stale)); @touch($stale); }
+        }
         return $journal;
     });
+    if ($writeError !== null) {
+        return ['key' => "$type/$folder", 'type' => $type, 'folder' => $folder,
+                'error' => $writeError, 'files' => [], 'rejected' => array_slice($rejected, 0, 200)];
+    }
     if ($refusal !== null) {
         return ['key' => "$type/$folder", 'type' => $type, 'folder' => $folder,
                 'error' => 'insufficient_disk', 'neededBytes' => $refusal['needed'],
@@ -848,6 +871,7 @@ function lumen_up_plan_one(string $type, string $folder, $files, int $chunkSize,
         'published' => is_file(data_web() . "/$type/$folder/metadata.json"),
         'state' => lumen_up_state_of($type, $folder, $journal),
         'metaLocked' => !empty($journal['metaLocked']),
+        'thumbLocked' => !empty($journal['thumbLocked']),
         'files' => $accepted, 'rejected' => array_slice($rejected, 0, 200),
         'totalBytes' => $total, 'receivedBytes' => $done,
     ];
@@ -885,8 +909,8 @@ function lumen_up_write_chunk($type, $folder, $rel, $index, string $data, ?strin
     // 16-byte log append is serialised. metadata.json keeps the journal path: its
     // operator lock lives there.
     $tag = lumen_up_path_tag($rel);
-    if ($fileId === null || $rel === 'metadata.json' || !is_file((string)lumen_up_table_path($type, $folder))) {
-        return lumen_up_write_chunk_journal($type, $folder, $rel, $index, $data, $dest);
+    if ($fileId === null || $rel === 'metadata.json' || $rel === 'thumbnail.webp' || !is_file((string)lumen_up_table_path($type, $folder))) {
+        return lumen_up_write_chunk_journal($type, $folder, $rel, $index, $data, $dest, $fileId);
     }
     $record = lumen_up_read_table_record($type, $folder, $fileId);
     // A retired id (re-planned with another size, reset, dropped) or one naming
@@ -901,20 +925,50 @@ function lumen_up_write_chunk($type, $folder, $rel, $index, string $data, ?strin
     if (strlen($data) !== $expected) {
         return [400, ['error' => 'bad_chunk_length', 'expected' => $expected, 'actual' => strlen($data)]];
     }
+    // Re-validated under the lock before the first byte: a plan, discard or publish
+    // since the table read must not see this write recreate their folder.
+    $stillPlanned = lumen_up_with_lock($type, $folder, function () use ($type, $folder, $fileId, $tag, $record) {
+        $now = lumen_up_read_table_record($type, $folder, $fileId);
+        if (!is_file((string)lumen_up_journal_path($type, $folder)) || $now === null
+            || !hash_equals($now[2], $tag) || $now[0] !== $record[0] || $now[1] !== $record[1]) {
+            return [409, ['error' => 'file_not_planned']];
+        }
+        return null;
+    });
+    if ($stillPlanned !== null) return $stillPlanned;
     $err = lumen_up_write_at($dest, $offset, $data);
     if ($err !== null) return $err;
-    return lumen_up_with_lock($type, $folder, function () use ($type, $folder, $fileId, $index, $tag, $record, $nbits, $data) {
+    return lumen_up_with_lock($type, $folder, function () use ($type, $folder, $fileId, $index, $tag, $record, $nbits, $data, $dest) {
         // Re-read under the lock: a plan or a reset in between may have retired this
         // id, and a record must never name a file it does not belong to.
         $again = lumen_up_read_table_record($type, $folder, $fileId);
         $jp = lumen_up_journal_path($type, $folder);
+        if (!is_file((string)$jp)) {
+            // Discarded while this chunk was in flight: nothing tracks its bytes.
+            lumen_up_remove_orphan($type, $folder, $dest);
+            return [409, ['error' => 'file_not_planned']];
+        }
         if ($again === null || !hash_equals($again[2], $tag) || $again[0] !== $record[0]
-            || $again[1] !== $record[1] || !is_file((string)$jp)) {
+            || $again[1] !== $record[1]) {
             return [409, ['error' => 'file_not_planned']];
         }
         if (!lumen_up_append_log($type, $folder, $fileId, $index)) return lumen_up_write_error(strlen($data));
         return [200, ['ok' => true, 'index' => $index, 'chunks' => $nbits]];
     });
+}
+
+/** Delete a staged file written after its journal was discarded, then the empty
+ *  parent folders up to (and including) the dataset folder. */
+function lumen_up_remove_orphan(string $type, string $folder, string $dest): void {
+    $root = lumen_up_dataset_dir($type, $folder);
+    if ($root === null) return;
+    if (is_file($dest)) @unlink($dest);
+    $dir = dirname($dest);
+    while (strncmp($dir, $root, strlen($root)) === 0) {
+        if (!@rmdir($dir) || $dir === $root) break;
+        $dir = dirname($dir);
+    }
+    @rmdir(lumen_up_staging() . "/$type");
 }
 
 /** Sparse write at the exact offset, then fsync, so a log record only ever
@@ -940,14 +994,19 @@ function lumen_up_write_error(int $wanted): array {
         : [500, ['error' => 'write_failed']];
 }
 
-function lumen_up_write_chunk_journal(string $type, string $folder, string $rel, int $index, string $data, string $dest): array {
-    return lumen_up_journal_locked($type, $folder, function ($journal) use ($type, $folder, $rel, $index, $data, $dest) {
+function lumen_up_write_chunk_journal(string $type, string $folder, string $rel, int $index, string $data, string $dest, ?int $fileId = null): array {
+    return lumen_up_journal_locked($type, $folder, function ($journal) use ($type, $folder, $rel, $index, $data, $dest, $fileId) {
         if ($journal === null) return [409, ['error' => 'no_plan']];
         $entry = $journal['files'][$rel] ?? null;
         if ($entry === null) return [409, ['error' => 'file_not_planned']];
         if ($rel === 'metadata.json' && !empty($journal['metaLocked']) && !empty($entry['done'])) {
             return [200, ['ok' => true, 'skipped' => 'locked', 'received' => (int)($entry['size'] ?? 0)]];
         }
+        if ($rel === 'thumbnail.webp' && !empty($journal['thumbLocked']) && !empty($entry['done'])) {
+            return [200, ['ok' => true, 'skipped' => 'locked', 'received' => (int)($entry['size'] ?? 0)]];
+        }
+        // A chunk of a retired incarnation (re-planned, rejected) belongs to no file.
+        if ($fileId !== null && is_int($entry['id'] ?? null) && $entry['id'] !== $fileId) return [409, ['error' => 'file_not_planned']];
         $size  = (int)($entry['size'] ?? 0);
         $chunk = (int)($entry['chunkSize'] ?? LUMEN_UP_DEFAULT_CHUNK) ?: LUMEN_UP_DEFAULT_CHUNK;
         $nbits = lumen_up_bits_len($size, $chunk);
@@ -960,8 +1019,7 @@ function lumen_up_write_chunk_journal(string $type, string $folder, string $rel,
         if (!is_int($entry['id'] ?? null)) {
             // A journal from before the chunk log: number it once, durably.
             lumen_up_ensure_ids($journal);
-            lumen_up_save_journal($journal);
-            lumen_up_write_table($journal);
+            if (!lumen_up_save_journal($journal) || !lumen_up_write_table($journal)) return lumen_up_write_error(0);
             $entry = $journal['files'][$rel];
         }
         $err = lumen_up_write_at($dest, $offset, $data);
@@ -1004,21 +1062,34 @@ function lumen_up_finalize($type, $folder, $rel, ?string $root): array {
         clearstatcache(true, $dest);
         $onDisk = @filesize($dest);
         if ($onDisk === false) return [409, ['error' => 'missing_on_disk']];
+        if ($onDisk > $size) {
+            // Every chunk of [0, size) is verified; what lies past it is a stale tail
+            // of an earlier, longer incarnation.
+            $th = @fopen($dest, 'r+b');
+            if ($th !== false) {
+                if (@ftruncate($th, $size)) $onDisk = $size;
+                @fclose($th);
+            }
+        }
         if ($onDisk !== $size) {
             $entry['bits'] = lumen_up_bitmap_encode(str_repeat("\0", intdiv($nbits + 7, 8)));
             $entry['done'] = false;
             lumen_up_new_id($journal, $entry);
             $journal['files'][$rel] = $entry;
-            lumen_up_save_journal($journal);
-            lumen_up_write_table($journal);
+            if (!lumen_up_save_journal($journal) || !lumen_up_write_table($journal)) return lumen_up_write_error(0);
+            @unlink($dest);
             return [409, ['error' => 'size_mismatch', 'expected' => $size, 'actual' => $onDisk]];
         }
 
         [$ok, $reason] = lumen_up_validate_file($type, $rel, $dest, $entry['kind'] ?? null);
         if (!$ok) {
+            // A new incarnation: late chunks of the rejected one get file_not_planned, and a
+            // re-drop re-sends the file instead of trusting the full bitmap.
+            $entry['bits'] = lumen_up_bitmap_encode(str_repeat("\0", intdiv($nbits + 7, 8)));
             $entry['done'] = false; $entry['invalid'] = $reason;
+            lumen_up_new_id($journal, $entry);
             $journal['files'][$rel] = $entry;
-            lumen_up_save_journal($journal);
+            if (!lumen_up_save_journal($journal) || !lumen_up_write_table($journal)) return lumen_up_write_error(0);
             return [422, ['error' => 'invalid_content', 'reason' => $reason]];
         }
         unset($entry['invalid']);
@@ -1289,6 +1360,13 @@ function lumen_up_validate_manifest_v5(array $man, int $fmt = 5): array {
             if (!is_array($d)) return [false, "manifest_level_{$i}_bad_{$key}"];
             foreach (['x', 'y', 'z'] as $a) if (!is_int($d[$a] ?? null) || $d[$a] <= 0) return [false, "manifest_level_{$i}_bad_{$key}"];
         }
+        $vs = $level['voxelSize'] ?? null;
+        if ($vs !== null) {
+            if (!is_array($vs)) return [false, "manifest_level_{$i}_bad_voxelSize"];
+            foreach (['x', 'y', 'z'] as $a) {
+                if (!(is_int($vs[$a] ?? null) || is_float($vs[$a] ?? null)) || !is_finite($vs[$a]) || $vs[$a] <= 0) return [false, "manifest_level_{$i}_bad_voxelSize"];
+            }
+        }
     }
     $cols = $man['columns'] ?? null;
     if (!is_array($cols) || array_values(array_map(fn($c) => is_array($c) ? ($c['id'] ?? null) : null, $cols)) !== $columns) return [false, "manifest_v{$fmt}_bad_columns"];
@@ -1403,12 +1481,22 @@ function lumen_up_cross_check_v5(string $dir, array $man): array {
         }
         foreach ($levels as $k => $L) {
             $d = $L['dimensions'];
-            $rels = [];
-            if ($k) for ($z = 0; $z < $d['z']; $z++) $rels[] = sprintf('xy/l%d/z%05d.bin', $k, $z);
-            foreach (['xz' => $d['y'], 'yz' => $d['x']] as $kind => $n) {
-                for ($c = 0; $c < $channels; $c++) for ($b = 0; $b < intdiv($n + 63, 64); $b++) $rels[] = sprintf('%s/l%d/c%d/b%05d.bin', $kind, $k, $c, $b);
+            // Tested one by one: the dimensions are only known to be positive, and a
+            // path list sized by them would exhaust memory before the first miss.
+            if ($k) {
+                for ($z = 0; $z < $d['z']; $z++) {
+                    $rel = sprintf('xy/l%d/z%05d.bin', $k, $z);
+                    if (!is_file("$tree/$rel")) { $errors[] = "missing_store:$label/$rel"; continue 2; }
+                }
             }
-            foreach ($rels as $rel) if (!is_file("$tree/$rel")) { $errors[] = "missing_store:$label/$rel"; break; }
+            foreach (['xz' => $d['y'], 'yz' => $d['x']] as $kind => $n) {
+                for ($c = 0; $c < $channels; $c++) {
+                    for ($b = 0; $b < intdiv($n + 63, 64); $b++) {
+                        $rel = sprintf('%s/l%d/c%d/b%05d.bin', $kind, $k, $c, $b);
+                        if (!is_file("$tree/$rel")) { $errors[] = "missing_store:$label/$rel"; continue 4; }
+                    }
+                }
+            }
         }
         if (count($errors) >= 20) return array_slice($errors, 0, 20);
     }
@@ -1538,7 +1626,7 @@ function lumen_up_validate_dataset($type, $folder): array {
         ? lumen_up_check_bricks($dir) : lumen_up_check_2d_files($dir));
 
     $incomplete = [];
-    foreach (($journal['files'] ?? []) as $rel => $e) if (empty($e['done'])) $incomplete[] = $rel;
+    foreach (($journal['files'] ?? []) as $rel => $e) if (empty($e['done']) || (is_array($e) && array_key_exists('invalid', $e))) $incomplete[] = $rel;
     if ($incomplete) { $errors[] = 'incomplete_files'; sort($incomplete); $warnings = array_merge($warnings, array_slice($incomplete, 0, 20)); }
 
     $stray = lumen_up_find_stray($dir, $type);
@@ -1607,15 +1695,38 @@ function lumen_up_collect_pack_extents($transport, array &$needed, ?string $pref
     return [];
 }
 
+/** A leftover of an atomic write (this lib's '.tmp-<12 hex>', the Python twin's
+ *  '.lumen-tmp-*', a credential writer's '.tmp-cred-*'): never a dataset file. */
+function lumen_up_is_tmp_name(string $name): bool {
+    return strncmp($name, '.lumen-tmp-', 11) === 0
+        || strncmp($name, '.tmp-cred-', 10) === 0
+        || preg_match('/^\.tmp-[0-9a-f]{12}$/', $name) === 1;
+}
+
+/** Iterator over every file under $dir, without descending into dot-directories. */
+function lumen_up_walk_files(string $dir): RecursiveIteratorIterator {
+    return new RecursiveIteratorIterator(new RecursiveCallbackFilterIterator(
+        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+        function ($current) {
+            return !($current->isDir() && !$current->isLink() && strncmp($current->getFilename(), '.', 1) === 0);
+        }), RecursiveIteratorIterator::LEAVES_ONLY);
+}
+
+/** Delete the atomic-write leftovers of a staged dataset. */
+function lumen_up_sweep_tmp_files(string $dir): void {
+    if (!is_dir($dir)) return;
+    foreach (lumen_up_walk_files($dir) as $file) {
+        if ($file->isFile() && lumen_up_is_tmp_name($file->getFilename())) @unlink($file->getPathname());
+    }
+}
+
 /** Every file physically present that the allowlist would refuse. */
 function lumen_up_find_stray(string $dir, string $type): array {
     $stray = [];
     if (!is_dir($dir)) return $stray;
-    $it = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::LEAVES_ONLY);
-    foreach ($it as $file) {
+    foreach (lumen_up_walk_files($dir) as $file) {
         if (!$file->isFile()) continue;
+        if (lumen_up_is_tmp_name($file->getFilename())) continue;
         $rel = str_replace('\\', '/', substr($file->getPathname(), strlen($dir) + 1));
         if (lumen_up_classify($type, $rel) === null) {
             $stray[] = $rel;
@@ -1683,6 +1794,7 @@ function lumen_up_describe($type, $folder): ?array {
         'totalBytes' => $total, 'receivedBytes' => $got,
         'fileCount' => count($files), 'doneCount' => $done,
         'metaLocked' => !empty($journal['metaLocked']),
+        'thumbLocked' => !empty($journal['thumbLocked']),
         'rejected' => $journal['rejected'] ?? [],
         'publishedExists' => is_file(data_web() . "/$type/$folder/metadata.json"),
         'updatedAt' => $journal['updatedAt'] ?? null,
@@ -1737,7 +1849,11 @@ const LUMEN_UP_COMPUTED = ['staging', 'stagingState', 'stagingEditable', 'path',
 
 function lumen_up_read_metadata($type, $folder): ?array {
     $dir = lumen_up_dataset_dir($type, $folder);
-    return $dir === null ? null : lumen_up_read_json("$dir/metadata.json");
+    if ($dir === null) return null;
+    $path = "$dir/metadata.json";
+    $sz = is_file($path) ? @filesize($path) : false;
+    if ($sz === false || $sz > LUMEN_UP_MAX_JSON) return null;
+    return lumen_read_json_doc($path);
 }
 
 function lumen_up_write_metadata($type, $folder, $meta): array {
@@ -1747,23 +1863,23 @@ function lumen_up_write_metadata($type, $folder, $meta): array {
     $dir = lumen_up_dataset_dir($type, $folder);
     if ($dir === null || !is_array($meta)) return [400, ['error' => 'bad_body']];
 
-    $existing = lumen_read_json_doc("$dir/metadata.json") ?: [];
-    $merged = array_merge($existing, array_diff_key($meta, array_flip(LUMEN_UP_COMPUTED)));
-    if (isset($merged['volumeSources'])) {
-        $merged['volumeSources'] = lumen_canonical_volume_sources($merged['volumeSources'], $type, $folder)[0];
-    }
-    $merged['type'] = $type;
-    $merged['folderName'] = $folder;
-    // One id shape everywhere: '<type>/<folder>'. It is what the catalog publishes
-    // once this dataset is, and what every link the platform builds addresses.
-    $merged['id'] = "$type/$folder";
-    $merged['configured'] = true;
-    $merged['lastModified'] = date('c');
-    [$ok, $reason] = lumen_up_validate_metadata($merged, $type);
-    if (!$ok) return [400, ['error' => $reason]];
-
-    return lumen_up_journal_locked($type, $folder, function ($journal) use ($type, $folder, $dir, $merged) {
+    return lumen_up_journal_locked($type, $folder, function ($journal) use ($type, $folder, $dir, $meta) {
         if ($journal === null) return [409, ['error' => 'not_staged']];
+        // Read and merged under the lock: two saves must not merge against one base.
+        $existing = lumen_read_json_doc("$dir/metadata.json") ?: [];
+        $merged = array_merge($existing, array_diff_key($meta, array_flip(LUMEN_UP_COMPUTED)));
+        if (isset($merged['volumeSources'])) {
+            $merged['volumeSources'] = lumen_canonical_volume_sources($merged['volumeSources'], $type, $folder)[0];
+        }
+        $merged['type'] = $type;
+        $merged['folderName'] = $folder;
+        // One id shape everywhere: '<type>/<folder>'. It is what the catalog publishes
+        // once this dataset is, and what every link the platform builds addresses.
+        $merged['id'] = "$type/$folder";
+        $merged['configured'] = true;
+        $merged['lastModified'] = date('c');
+        [$ok, $reason] = lumen_up_validate_metadata($merged, $type);
+        if (!$ok) return [400, ['error' => $reason]];
         admin_make_dir($dir);
         if (!lumen_write_json_doc("$dir/metadata.json", $merged)) return [500, ['error' => 'write_failed']];
         $journal['metaLocked'] = true;
@@ -1790,6 +1906,7 @@ function lumen_up_write_thumbnail($type, $folder, string $bytes): array {
         admin_make_dir($dir);
         if (!lumen_write_file_atomic("$dir/thumbnail.webp", $bytes)) return [500, ['error' => 'write_failed']];
         $entry = $journal['files']['thumbnail.webp'] ?? ['chunkSize' => LUMEN_UP_DEFAULT_CHUNK, 'kind' => 'thumbnail', 'tier' => LUMEN_UP_TIER_CORE];
+        $journal['thumbLocked'] = true;
         $entry['size'] = strlen($bytes);
         $entry['done'] = true;
         $entry['bits'] = lumen_up_bitmap_encode("\1");
@@ -1827,77 +1944,117 @@ function lumen_up_rcopy(string $src, string $dst): bool {
     return true;
 }
 
+/** Host-wide lock serialising publishes with the recovery of their leftovers.
+ *  Returns the open handle, or null when $block is false and it is busy. The
+ *  kernel drops it with the process, so a killed request never wedges it. */
+function lumen_up_publish_lock(bool $block) {
+    lumen_up_ensure_dirs();
+    $fh = @fopen(lumen_up_state() . '/.publish.lock', 'c');
+    if ($fh === false) return null;
+    if (!@flock($fh, $block ? LOCK_EX : (LOCK_EX | LOCK_NB))) { @fclose($fh); return null; }
+    return $fh;
+}
+
 function lumen_up_publish($type, $folder, bool $overwrite, bool $hidden): array {
+    $lock = lumen_up_publish_lock(true);
+    if ($lock === null) return [500, ['error' => 'lock_failed']];
+    try {
+        return lumen_up_publish_locked($type, $folder, $overwrite, $hidden);
+    } finally {
+        @flock($lock, LOCK_UN);
+        @fclose($lock);
+    }
+}
+
+function lumen_up_publish_locked($type, $folder, bool $overwrite, bool $hidden): array {
     $safe = lumen_up_safe_dataset($type, $folder);
     if ($safe === null) return [400, ['error' => 'invalid_dataset']];
     [$type, $folder] = $safe;
     $src = lumen_up_dataset_dir($type, $folder);
-    if ($src === null || !is_dir($src)) return [404, ['error' => 'not_staged']];
+    if ($src === null || !is_dir($src)) return [409, ['error' => 'not_staged']];
 
-    lumen_up_recover_publish_leftovers();
+    lumen_up_recover_publish_leftovers_unlocked();
     $destBase = data_web() . "/$type";
     $dest = "$destBase/$folder";
     if (is_dir($dest) && !$overwrite) return [409, ['error' => 'already_exists']];
 
-    return lumen_up_journal_locked($type, $folder, function ($journal) use ($type, $folder, $src, $dest, $destBase, $hidden): array {
+    return lumen_up_journal_locked($type, $folder, function ($journal) use ($type, $folder, $src, $dest, $destBase, $hidden, $overwrite): array {
+        // Everything is decided again under the lock: a concurrent publish of the same
+        // dataset may have finished while this one waited, and its staging folder is gone.
+        if ($journal === null || !is_dir($src)) return [409, ['error' => 'not_staged']];
+        if (is_dir($dest) && !$overwrite) return [409, ['error' => 'already_exists']];
         // Validated INSIDE the journal lock: a chunk acknowledged between a check
         // made outside it and the move would be published unvalidated.
         $verdict = lumen_up_validate_dataset($type, $folder);
         if (empty($verdict['ok'])) return [409, array_merge(['error' => 'validation_failed'], $verdict)];
-        $carried = ['carriedKeys' => [], 'carriedGallery' => false];
-        $meta = lumen_read_json_doc("$src/metadata.json") ?: [];
-        $changed = false;
-        if (is_dir($dest)) {
-            // Re-publishing over a live dataset replaces what the pipeline measures,
-            // not what the operator curated: those keys are carried over unless the
-            // new upload states them itself (twin of upload_staging.publish_dataset).
-            $old = lumen_read_json_doc("$dest/metadata.json") ?: [];
-            foreach (LUMEN_UP_CURATED_KEYS as $k) {
-                if (array_key_exists($k, $old) && !array_key_exists($k, $meta)) {
-                    $meta[$k] = $old[$k];
-                    $carried['carriedKeys'][] = $k;
-                    $changed = true;
+        lumen_up_sweep_tmp_files($src);
+        // The published metadata.json is the editor's lock too (datasets.php): an edit
+        // made while the swap runs either lands before it is read or waits for it.
+        $safeDest = admin_safe_dataset("$type/$folder");
+        $metaLock = ($safeDest !== null ? $safeDest[2] : $dest) . DIRECTORY_SEPARATOR . 'metadata.json';
+        return lumen_with_lock($metaLock, function () use ($type, $folder, $src, $dest, $destBase, $hidden): array {
+            $carried = ['carriedKeys' => [], 'carriedGallery' => false];
+            $meta = lumen_read_json_doc("$src/metadata.json") ?: [];
+            $changed = false;
+            if (is_dir($dest)) {
+                // Re-publishing over a live dataset replaces what the pipeline measures,
+                // not what the operator curated: those keys are carried over unless the
+                // new upload states them itself (twin of upload_staging.publish_dataset).
+                $old = lumen_read_json_doc("$dest/metadata.json") ?: [];
+                foreach (LUMEN_UP_CURATED_KEYS as $k) {
+                    if (array_key_exists($k, $old) && !array_key_exists($k, $meta)) {
+                        $meta[$k] = $old[$k];
+                        $carried['carriedKeys'][] = $k;
+                        $changed = true;
+                    }
                 }
             }
-        }
-        if ($hidden) { $meta['hidden'] = true; $changed = true; }
-        if ($changed && !lumen_write_json_doc("$src/metadata.json", $meta)) return [500, ['error' => 'publish_failed']];
-        admin_make_dir($destBase);
-        $replaced = null;
-        if (is_dir($dest)) {
-            $replaced = "$destBase/.replaced-$folder-" . time();
-            if (!@rename($dest, $replaced)) return [500, ['error' => 'publish_failed']];
-        }
-        if (!@rename($src, $dest)) {
-            // Cross-device staging: copy into a sibling temp, then rename into
-            // place so $dest is never partially populated.
-            $tmp = "$destBase/.incoming-$folder-" . time();
-            lumen_up_rrmdir($tmp);
-            if (!lumen_up_rcopy($src, $tmp)) {
-                lumen_up_rrmdir($tmp);
-                if ($replaced !== null) @rename($replaced, $dest);
-                return lumen_up_disk_full(1 << 20) ? [507, ['error' => 'insufficient_disk', 'freeBytes' => lumen_up_free_bytes()]] : [500, ['error' => 'publish_failed']];
+            if ($hidden) { $meta['hidden'] = true; $changed = true; }
+            if ($changed && !lumen_write_json_doc("$src/metadata.json", $meta)) return [500, ['error' => 'publish_failed']];
+            admin_make_dir($destBase);
+            $replaced = null;
+            if (is_dir($dest)) {
+                $replaced = "$destBase/.replaced-$folder-" . time();
+                if (!@rename($dest, $replaced)) return [500, ['error' => 'publish_failed']];
             }
-            if (!@rename($tmp, $dest)) {
+            if (!@rename($src, $dest)) {
+                // Cross-device staging: copy into a sibling temp, then rename into
+                // place so $dest is never partially populated.
+                $tmp = "$destBase/.incoming-$folder-" . time();
                 lumen_up_rrmdir($tmp);
-                if ($replaced !== null) @rename($replaced, $dest);
-                return [500, ['error' => 'publish_failed']];
+                if (!lumen_up_rcopy($src, $tmp)) {
+                    lumen_up_rrmdir($tmp);
+                    if ($replaced !== null) @rename($replaced, $dest);
+                    return lumen_up_disk_full(1 << 20) ? [507, ['error' => 'insufficient_disk', 'freeBytes' => lumen_up_free_bytes()]] : [500, ['error' => 'publish_failed']];
+                }
+                if (!@rename($tmp, $dest)) {
+                    lumen_up_rrmdir($tmp);
+                    if ($replaced !== null) @rename($replaced, $dest);
+                    return [500, ['error' => 'publish_failed']];
+                }
+                lumen_up_rrmdir($src);
             }
-            lumen_up_rrmdir($src);
-        }
-        if ($replaced !== null) {
-            $carried['carriedGallery'] = lumen_up_carry_gallery($replaced, $dest);
-            lumen_up_rrmdir($replaced);
-        }
-        lumen_catalog_invalidate();
-        lumen_up_remove_state_files($type, $folder);
-        @rmdir(lumen_up_staging() . "/$type");
-        return [200, array_merge(['ok' => true, 'id' => "$type/$folder", 'hidden' => $hidden], $carried)];
+            if ($replaced !== null) {
+                $carried['carriedGallery'] = lumen_up_carry_gallery($replaced, $dest);
+                // The swap is complete: say so before deleting, so a husk left by a file still
+                // held open is never mistaken for the live dataset by the recovery.
+                $discard = "$destBase/.discard-$folder-" . time();
+                if (@rename($replaced, $discard)) $replaced = $discard;
+                else @touch("$replaced/" . LUMEN_UP_DISCARD_MARKER);
+                lumen_up_rrmdir($replaced);
+            }
+            lumen_catalog_invalidate();
+            lumen_up_remove_state_files($type, $folder);
+            @rmdir(lumen_up_staging() . "/$type");
+            return [200, array_merge(['ok' => true, 'id' => "$type/$folder", 'hidden' => $hidden], $carried)];
+        });
     });
 }
 
 // Twin of upload_staging.CURATED_KEYS (itself the copy of preprocess/run_preprocess.py
 // CURATED_KEYS). `formatVersion` is pipeline-owned and never carried over.
+const LUMEN_UP_DISCARD_MARKER = '.lumen-discard';
+
 const LUMEN_UP_CURATED_KEYS = [
     'name', 'description', 'stage', 'stageNumeric', 'embryo', 'line', 'staining',
     'reporter', 'hidden', 'gallery', 'tags', 'notes', 'created',
@@ -1951,6 +2108,19 @@ function lumen_up_gallery_file_present(string $gdir, $name): bool {
  * one scandir per type. Returns one line per action.
  */
 function lumen_up_recover_publish_leftovers(): array {
+    // A publish in progress owns these folders: never touch them, never wait.
+    $lock = lumen_up_publish_lock(false);
+    if ($lock === null) return [];
+    try {
+        return lumen_up_recover_publish_leftovers_unlocked();
+    } finally {
+        @flock($lock, LOCK_UN);
+        @fclose($lock);
+    }
+}
+
+/** The recovery itself; the caller holds the publish lock. */
+function lumen_up_recover_publish_leftovers_unlocked(): array {
     $log = [];
     foreach (LUMEN_UP_TYPES as $type) {
         $base = data_web() . "/$type";
@@ -1961,7 +2131,8 @@ function lumen_up_recover_publish_leftovers(): array {
             if (preg_match('/^\.replaced-(.+)-(\d+)\z/', $name, $m)) {
                 $folder = $m[1];
                 $live = "$base/$folder";
-                if (lumen_up_safe_dataset($type, $folder) !== null && !file_exists($live)) {
+                if (lumen_up_safe_dataset($type, $folder) !== null && !file_exists($live)
+                    && !file_exists("$base/$name/" . LUMEN_UP_DISCARD_MARKER)) {
                     $log[] = @rename("$base/$name", $live)
                         ? "restored $type/$folder from an interrupted publish"
                         : "FAILED restoring $type/$folder";
@@ -1969,7 +2140,7 @@ function lumen_up_recover_publish_leftovers(): array {
                 }
                 lumen_up_rrmdir("$base/$name");
                 $log[] = (is_dir("$base/$name") ? 'could not fully remove ' : 'removed ') . "$type/$name";
-            } elseif (preg_match('/^\.incoming-(.+)-(\d+)\z/', $name)) {
+            } elseif (preg_match('/^\.incoming-(.+)-(\d+)\z/', $name) || preg_match('/^\.discard-(.+)-(\d+)\z/', $name)) {
                 lumen_up_rrmdir("$base/$name");
                 $log[] = (is_dir("$base/$name") ? 'could not fully remove ' : 'removed ') . "$type/$name";
             }

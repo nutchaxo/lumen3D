@@ -7,5 +7,6 @@
   "opacity": "Opacidad",
   "colorBy": "Color según",
   "colorRegion": "Región",
-  "colorSpeed": "Velocidad"
+  "colorSpeed": "Velocidad",
+  "tooLarge": "Esta secuencia tiene demasiadas trayectorias para dibujarlas. Reduzca la longitud de las estelas."
 }

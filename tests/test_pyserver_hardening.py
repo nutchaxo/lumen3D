@@ -172,8 +172,21 @@ class TestCredentials(unittest.TestCase):
 
 
 class TestSessions(unittest.TestCase):
+    # A session is valid only under the credential it was opened for: the test
+    # brings its own, never the checkout's api/admin_credential.json.
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self._cred = dev_server.CRED_FILE
+        dev_server.CRED_FILE = self.tmp / "admin_credential.json"
+        dev_server._credential_stamp_reset()
+        ok, _status, _payload = dev_server._setup_credential("admin", "long-enough")
+        self.assertTrue(ok)
+
     def tearDown(self):
         dev_server._SESSIONS.clear()
+        dev_server.CRED_FILE = self._cred
+        dev_server._credential_stamp_reset()
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_password_change_revokes_other_sessions(self):
         a = dev_server._new_session("admin")

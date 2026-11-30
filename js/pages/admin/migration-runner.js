@@ -397,6 +397,7 @@ export class WorkerPool {
     this.seq = 0;
     this.pending = new Map();   // reqId → { resolve, reject, worker }
     this.waiters = [];
+    this.gens = new Map();      // same key → job generation the workers were prepared for
     this.bases = new Map();     // `${migration}|${dataset}` → datasetBase, to prepare a replacement worker
     this.hints = new Map();     // migration → slots per worker its handler asks for
     this.batches = new Map();   // migration → units per batch its handler takes (run_batch)
@@ -492,8 +493,9 @@ export class WorkerPool {
 
   _send(slot, msg, unit, batch = null) {
     const reqId = ++this.seq;
+    const kind = msg.type === 'prepare' ? 'prepare' : undefined;
     return new Promise((resolve) => {
-      this.pending.set(reqId, { resolve, slot, unit, batch, dataset: msg.dataset });
+      this.pending.set(reqId, { resolve, slot, unit, batch, dataset: msg.dataset, kind });
       slot.w.postMessage({ ...msg, reqId });
     });
   }
@@ -509,12 +511,27 @@ export class WorkerPool {
     return r || { ok: false };
   }
 
-  async prepare(dataset, migration, datasetBase) {
+  // A reset job (same dataset, new createdAt) may describe other byte runs: what the
+  // workers parsed for the previous generation is dropped before preparing again.
+  forget(dataset, migration) {
+    const key = `${migration}|${dataset}`;
+    this.bases.delete(key);
+    this.gens.delete(key);
+    for (const s of this.workers) {
+      s.prepared.delete(key);
+      s.w.postMessage({ type: 'forget', migration, dataset });
+    }
+  }
+
+  async prepare(dataset, migration, datasetBase, gen) {
     this._ensure();
     const key = `${migration}|${dataset}`;
+    if (gen !== undefined && this.gens.has(key) && this.gens.get(key) !== gen) this.forget(dataset, migration);
+    if (gen !== undefined) this.gens.set(key, gen);
     this.bases.set(key, datasetBase);
     const todo = this.workers.filter((s) => !s.prepared.has(key));
     const replies = await Promise.all(todo.map((s) => this._prepareSlot(s, dataset, migration, datasetBase)));
+    if (replies.some((r) => r.aborted)) return { aborted: true };
     const bad = replies.find((r) => !r.ok);
     if (bad) throw Object.assign(new Error(bad.error || 'prepare failed'), { fatal: true, code: 'prepare_failed' });
   }
@@ -542,6 +559,7 @@ export class WorkerPool {
           if (!r.ok) {
             slot.busy--;
             this._wake();
+            if (r.aborted) return { type: 'unit_failed', key: unit, error: 'aborted', aborted: true };
             return { type: 'unit_failed', key: unit, error: r.error || 'prepare failed', code: 'prepare_failed', fatal: true };
           }
         }
@@ -566,6 +584,7 @@ export class WorkerPool {
           if (!r.ok) {
             slot.busy--;
             this._wake();
+            if (r.aborted) return { type: 'batch_done', results: units.map((k) => ({ type: 'unit_failed', key: k, error: 'aborted', aborted: true })) };
             return { type: 'batch_done', results: units.map((k) => ({ type: 'unit_failed', key: k, error: r.error || 'prepare failed', code: 'prepare_failed', fatal: true })) };
           }
         }
@@ -596,7 +615,7 @@ export class WorkerPool {
   abortAll(dataset) {
     if (dataset === undefined) { for (const s of this.workers) s.w.postMessage({ type: 'abort' }); return; }
     for (const [reqId, p] of this.pending) {
-      if (p.unit && p.dataset === dataset) p.slot.w.postMessage({ type: 'abort', reqId });
+      if ((p.unit || p.kind === 'prepare') && p.dataset === dataset) p.slot.w.postMessage({ type: 'abort', reqId });
     }
   }
 
@@ -799,6 +818,7 @@ export class Runner {
     if (this._loop) await this._loop;
     if (!cur) return null;
     const res = await this.o.api.cancel(cur.dataset, cur.migration);
+    try { this._pool?.forget(cur.dataset, cur.migration); } catch (_) { /* no pool */ }
     // The other migrations of that dataset depend on this one: drop them as well.
     this.queue = this.queue.filter((q) => q.dataset !== cur.dataset);
     this.chains.delete(cur.dataset);
@@ -857,6 +877,7 @@ export class Runner {
           continue;
         }
         this.queue.shift();
+        try { this._pool?.forget(item.dataset, item.migration); } catch (_) { /* no pool */ }
         // The rest of this dataset's chain cannot run on a dataset whose step failed.
         this.queue = this.queue.filter((q) => q.dataset !== item.dataset);
         this.chains.delete(item.dataset);
@@ -867,6 +888,7 @@ export class Runner {
       }
       if (outcome === 'paused') { this._setState('paused', this.reason); return; }
       this.queue.shift();
+      try { this._pool?.forget(item.dataset, item.migration); } catch (_) { /* no pool */ }
       this.current = null;
       if (!this.queue.some((q) => q.dataset === item.dataset)) { this.chains.delete(item.dataset); this._release(item.dataset); }
     }
@@ -940,6 +962,10 @@ export class Runner {
     if (plan.stopped) return 'paused';
     if (!plan.ok || !plan.data) throw apiError(plan, 'plan failed');
     let p = plan.data;
+    // The plan POST renewed the page's CSRF token if it had to: hand it to the workers.
+    try { this._pool?.refreshCsrf(); } catch (_) { /* no pool yet */ }
+    // An old server names no createdAt: this run is then its own generation.
+    const runGen = `${this.now()}`;
     const cur = this.current = {
       dataset: item.dataset, migration: item.migration, executor,
       total: p.total || 0, done: p.done || 0, empty: p.empty || 0,
@@ -978,7 +1004,8 @@ export class Runner {
       if (executor === 'server') {
         await this._runServer(cur, progress);
       } else if (keys.length) {
-        await this.pool.prepare(item.dataset, item.migration, this.o.datasetBase(item.dataset));
+        await this.pool.prepare(item.dataset, item.migration, this.o.datasetBase(item.dataset), p.createdAt ? String(p.createdAt) : runGen);
+        if (this._stop) return 'paused';
         await runBrowserUnits({
           pool: this.pool, dataset: item.dataset, migration: item.migration, keys,
           ctl: {

@@ -123,7 +123,7 @@ def _unexpected_files(ds_dir: Path, type_dir: str) -> list[str]:
         for dirpath, dirnames, names in os.walk(root):
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
             for n in names:
-                if n.startswith(us._TMP_PREFIX):
+                if us._is_tmp_name(n):
                     continue
                 rel = (Path(dirpath) / n).relative_to(ds_dir).as_posix()
                 if us.classify_path(type_dir, rel) is None:

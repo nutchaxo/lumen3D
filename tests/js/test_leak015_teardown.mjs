@@ -45,8 +45,15 @@ const dp = readFileSync(path.join(ROOT, 'js/components/decomposition-panel.js'),
   assert.ok(!close.includes('_offPostRender'), '_closePanel does NOT unsubscribe (reopen must still render)');
 
   const init = dp.slice(dp.indexOf('function init()'), dp.indexOf('function _closePanel'));
-  assert.ok(init.includes("addEventListener('pagehide', dispose)"),
-    'init registers pagehide -> dispose for teardown');
+  // Behaviour: lift the registered handler and run it against a fake window.
+  const reg = init.match(/window\.addEventListener\('pagehide', (\([^)]*\) => \{[^\n]*\})\);/);
+  assert.ok(reg, 'init registers a pagehide handler');
+  let disposed = 0;
+  const handler = new Function('dispose', `return ${reg[1]};`)(() => { disposed++; });
+  handler({ persisted: true });
+  assert.equal(disposed, 0, 'a bfcache freeze (persisted) does not dispose');
+  handler({ persisted: false });
+  assert.equal(disposed, 1, 'a real unload disposes');
 }
 
 // ── decomposition-panel: dispose() releases hook + canvases + timer ──

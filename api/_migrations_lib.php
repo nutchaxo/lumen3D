@@ -201,12 +201,18 @@ function lumen_mig_ensure_dirs(): void {
  */
 function lumen_mig_with_job_lock(string $base, callable $fn) {
     lumen_mig_ensure_dirs();
-    $lock = @fopen(lumen_mig_root() . "/$base.lock", 'c');
-    if ($lock !== false) @flock($lock, LOCK_EX);
+    $lp = lumen_mig_root() . "/$base.lock";
+    $lock = @fopen($lp, 'c');
+    // A lock file the PHP user cannot write (left by another backend) still takes a lock on a read handle.
+    if ($lock === false) $lock = @fopen($lp, 'r');
+    if ($lock === false || !@flock($lock, LOCK_EX)) {
+        if ($lock !== false) @fclose($lock);
+        throw new LumenMigError('lock_unavailable', 503, basename($lp));
+    }
     try {
         return $fn();
     } finally {
-        if ($lock !== false) { @flock($lock, LOCK_UN); @fclose($lock); }
+        @flock($lock, LOCK_UN); @fclose($lock);
     }
 }
 
@@ -262,7 +268,7 @@ function lumen_mig_safe_rel_file(string $base, $rel): string {
     $s = ltrim(str_replace('\\', '/', (string)$rel), '/');
     $parts = explode('/', $s);
     if ($s === '' || preg_match('/^[a-zA-Z][a-zA-Z0-9+.-]*:/', $s)) throw new InvalidArgumentException("unsafe pack url $rel");
-    foreach ($parts as $p) if ($p === '' || $p === '.' || $p === '..') throw new InvalidArgumentException("unsafe pack url $rel");
+    foreach ($parts as $p) if ($p === '' || $p === '.' || $p === '..' || strpos($p, ':') !== false) throw new InvalidArgumentException("unsafe pack url $rel");
     return $base . '/' . $s;
 }
 
@@ -516,6 +522,7 @@ function lumen_mig_v3_lod0_index(string $dir, $ref, array $grids, int $C): array
     $idx = lumen_v3_parse_index($data);
     if ($idx['channels'] !== $C || array_map(fn($l) => array_slice($l, 0, 3), $idx['levels']) !== $grids) throw new InvalidArgumentException('index.bin grids/channels differ from the manifest');
     $index = [];
+    $paths = [];
     [$gx, $gy] = $grids[0];
     foreach ($idx['levels'] as $k => [$lx, $ly, $lz]) {
         $n = $lx * $ly * $lz;
@@ -530,7 +537,9 @@ function lumen_mig_v3_lod0_index(string $dir, $ref, array $grids, int $C): array
                 if (!isset($ends[$e['p']]) || $ends[$e['p']] < $end) $ends[$e['p']] = $end;
                 if ($k === 0) {
                     $bx = $i % $gx; $r = intdiv($i, $gx); $by = $r % $gy; $bz = intdiv($r, $gy);
-                    $index["$c:$bx:$by:$bz"] = [$dir . '/' . lumen_v3_pack_rel(0, $c, $e['p']), $e['o'], $e['l']];
+                    $pk0 = $c . ':' . $e['p'];
+                    $paths[$pk0] ??= $dir . '/' . lumen_v3_pack_rel(0, $c, $e['p']);
+                    $index["$c:$bx:$by:$bz"] = [$paths[$pk0], $e['o'], $e['l']];
                 }
             }
             foreach ($ends as $pk => $end) {
@@ -803,10 +812,16 @@ function lumen_mig_applicable(array $plan, int $fv, array $m): bool {
  * exact round trip of a 66³ brick holding every byte value). The host limits (memory,
  * max_execution_time) apply to every migration.
  */
-function lumen_mig_capabilities(): array {
-    static $caps = null;
-    if ($caps !== null) return $caps;
-    $reasons = [];
+/** Result of the three probes (WebP decode, PNG round trip, lossless encode), cached on disk per host configuration. */
+function lumen_mig_probe_results(): array {
+    $gd = function_exists('gd_info') ? gd_info() : [];
+    $key = sha1(json_encode([1, PHP_VERSION, $gd['GD Version'] ?? null, !empty($gd['WebP Support']), defined('IMG_WEBP_LOSSLESS'),
+        ini_get('memory_limit'), ini_get('post_max_size'), (int)@filemtime(__FILE__), sha1(LUMEN_MIG_PROBE_WEBP)]));
+    $file = lumen_mig_root() . '/.caps.json';
+    $raw = is_file($file) ? json_decode((string)@file_get_contents($file), true) : null;
+    if (is_array($raw) && ($raw['key'] ?? null) === $key && isset($raw['webp'], $raw['png'], $raw['lossless'])) {
+        return [(bool)$raw['webp'], (bool)$raw['png'], (bool)$raw['lossless']];
+    }
     $webp = false;
     if (function_exists('imagecreatefromstring') && function_exists('imagecolorat')) {
         $img = lumen_mig_gd_open((string)base64_decode(LUMEN_MIG_PROBE_WEBP));
@@ -815,19 +830,31 @@ function lumen_mig_capabilities(): array {
             imagedestroy($img);
         }
     }
-    if (!$webp) $reasons[] = 'no_webp_decode';
     $png = false;
     if (function_exists('gzcompress') && function_exists('gzuncompress')) {
         $sample = str_repeat(implode('', array_map('chr', range(0, 255))), 3);
         try { $png = lumen_mig_png_decode_gray(lumen_mig_png_encode($sample, 16, 48), 16, 48) === $sample; } catch (Throwable $e) { $png = false; }
     }
+    $lossless = $webp && lumen_mig_probe_v3_encode();
+    try {
+        lumen_mig_ensure_dirs();
+        lumen_write_file_atomic($file, json_encode(['key' => $key, 'webp' => $webp, 'png' => $png, 'lossless' => $lossless]));
+    } catch (Throwable $e) { /* an unwritable cache only costs the probe next time */ }
+    return [$webp, $png, $lossless];
+}
+
+function lumen_mig_capabilities(): array {
+    static $caps = null;
+    if ($caps !== null) return $caps;
+    $reasons = [];
+    [$webp, $png, $lossless] = lumen_mig_probe_results();
+    if (!$webp) $reasons[] = 'no_webp_decode';
     if (!$png) $reasons[] = 'no_zlib';
     $host = [];
     $mem = lumen_up_ini_bytes((string)ini_get('memory_limit'));   // 0 = unlimited
     if ($mem > 0 && $mem < LUMEN_MIG_MIN_MEMORY) $host[] = 'low_memory';
     $met = (int)ini_get('max_execution_time');                    // 0 = unlimited
     if ($met > 0 && $met < LUMEN_MIG_MIN_EXEC_S) $host[] = 'exec_time_too_short';
-    $lossless = $webp && lumen_mig_probe_v3_encode();
     $m004 = [];
     if (!$webp) $m004[] = 'no_webp_decode';
     if (!$lossless) $m004[] = 'no_webp_lossless_encode';
@@ -1783,6 +1810,8 @@ function lumen_mig_plan($datasetId, $mid, $offset = 0, $limit = 10000): array {
             }
             $us = lumen_mig_unitset($plan, $m['id']);
             lumen_mig_rrmdir($plan['dir'] . '/' . $incoming);
+            // Whatever a cancelled job's late writers left must not be packed into this job's tree.
+            lumen_mig_rrmdir($store);
             lumen_mig_check_disk($plan, $m['id'], $us);
             $ts = array_keys($plan['trees']);
             sort($ts);
@@ -1927,6 +1956,7 @@ function lumen_mig_unit_put_any(array $plan, array $m, string $path, $key, ?stri
     if ($j === null) throw new LumenMigError('no_job', 404);
     lumen_mig_check_source($plan, $j, $path, false);
     if (($j['state'] ?? null) !== 'running') throw new LumenMigError('job_not_running', 409);
+    $job = lumen_mig_job_identity($j);
     $raw = $body ?? lumen_mig_read_body(false);
     if ($mid === LUMEN_M002) {
         $tiles = [];
@@ -1939,7 +1969,7 @@ function lumen_mig_unit_put_any(array $plan, array $m, string $path, $key, ?stri
             }
             $tiles[$z] = $isZero ? null : $png;
         }
-        lumen_mig_write_unit_tiles($plan, $mid, $unit, array_filter($tiles, fn($p) => $p !== null));
+        $write = fn() => lumen_mig_write_unit_tiles($plan, $mid, $unit, array_filter($tiles, fn($p) => $p !== null));
     } elseif ($mid === LUMEN_M003) {
         $entries = lumen_mig_parse_blob($raw);
         if (count($entries) > 1) throw new LumenMigError('bad_blob', 400, 'an m003 unit holds one tile');
@@ -1952,7 +1982,7 @@ function lumen_mig_unit_put_any(array $plan, array $m, string $path, $key, ?stri
                 throw new LumenMigError('bad_png', 400, "l$layer: " . $e->getMessage());
             }
         }
-        lumen_mig_write_mip_tile($store, $unit, $png);
+        $write = fn() => lumen_mig_write_mip_tile($store, $unit, $png);
     } else {
         if (!lumen_mig_m004_level_ready($us, array_flip($j['done'] ?? []), $unit)) {
             throw new LumenMigError('unit_blocked', 409, 'a lower level of this tree/channel is not complete');
@@ -1971,9 +2001,16 @@ function lumen_mig_unit_put_any(array $plan, array $m, string $path, $key, ?stri
             $bricks[$b] = $keep ? $data : null;
         }
         unset($raw);
-        lumen_mig_write_unit_m004($us, $store, $unit, array_filter($bricks, fn($d) => $d !== null));
+        $write = fn() => lumen_mig_write_unit_m004($us, $store, $unit, array_filter($bricks, fn($d) => $d !== null));
     }
-    $j = lumen_mig_mark_done($plan, $m, $path, [$ukey], 'browser');
+    // Writing and journaling share one critical section, so a cancel cannot delete the store between them.
+    [$j] = lumen_mig_journal_edit($plan, $m, $path, function (array &$j) use ($write, $mid, $us, $unit, $ukey) {
+        if ($mid === LUMEN_M004 && !lumen_mig_m004_level_ready($us, array_flip($j['done'] ?? []), $unit)) {
+            throw new LumenMigError('unit_blocked', 409, 'a lower level of this tree/channel is not complete');
+        }
+        $write();
+        lumen_mig_apply_done($j, [$ukey], 'browser');
+    }, $job);
     $s = lumen_mig_summary($j);
     return ['ok' => true, 'done' => $s['done'], 'total' => $s['total']];
 }
@@ -1989,6 +2026,7 @@ function lumen_mig_unit_run($datasetId, $mid, $maxSeconds = LUMEN_MIG_MAX_RUN_S,
     if ($j === null) throw new LumenMigError('no_job', 404);
     lumen_mig_check_source($plan, $j, $path);
     if (($j['state'] ?? null) !== 'running') throw new LumenMigError('job_not_running', 409);
+    $job = lumen_mig_job_identity($j);
     $us = lumen_mig_unitset($plan, $m['id']);
     $store = lumen_mig_store_dir($plan['type'], $plan['folder'], $m['id']);
     // Only a request the host can kill keeps the step bookkeeping (attempts, octants).
@@ -2005,7 +2043,7 @@ function lumen_mig_unit_run($datasetId, $mid, $maxSeconds = LUMEN_MIG_MAX_RUN_S,
         $taken[$key] = true;
         if ($run['steps'] && microtime(true) - $t0 + $run['slowest'] > $budget) break;
         if ($track && $us['mid'] === LUMEN_M004 && lumen_mig_should_split($j, $key, $unit[1], $clock)) {
-            [$j, $complete, $stop, $parts] = lumen_mig_run_unit_parts($plan, $m, $path, $us, $unit, $key, $store, $clock, $t0, $budget, $run);
+            [$j, $complete, $stop, $parts] = lumen_mig_run_unit_parts($plan, $m, $path, $us, $unit, $key, $store, $clock, $t0, $budget, $run, $job);
             if ($complete) $processed[] = $key;
             elseif ($parts) $partial[] = ['unit' => $key, 'parts' => $parts, 'of' => LUMEN_V3_PARTS];
             if ($stop) break;
@@ -2014,17 +2052,22 @@ function lumen_mig_unit_run($datasetId, $mid, $maxSeconds = LUMEN_MIG_MAX_RUN_S,
         if ($track) {
             $left = lumen_mig_clock_step($clock);
             if ($run['steps'] && $us['mid'] === LUMEN_M004 && (float)($j['timing'][$unit[1]]['w'] ?? INF) * 1.25 > $left) break;
-            $j = lumen_mig_begin_step($plan, $m, $path, $key, $us['mid'] === LUMEN_M004 ? $unit[1] : -1);
+            $j = lumen_mig_begin_step($plan, $m, $path, $key, $us['mid'] === LUMEN_M004 ? $unit[1] : -1, $job);
         }
         $u0 = microtime(true);
-        [$result, $nread, $nwritten] = lumen_mig_process_any($plan, $us, $unit, $key, $store);
-        $run['read'] += $nread;
-        $run['written'] += $nwritten;
+        try {
+            [$result, $nread, $nwritten] = lumen_mig_process_any($plan, $us, $unit, $key, $store);
+            $run['read'] += $nread;
+            $run['written'] += $nwritten;
+            if (!$dry) lumen_mig_store_any($plan, $us, $unit, $store, $result);
+        } catch (Throwable $e) {
+            if ($track) lumen_mig_release_step($plan, $m, $path, $key, $job);
+            throw $e;
+        }
         if (!$dry) {
-            lumen_mig_store_any($plan, $us, $unit, $store, $result);
             unset($result);
             $timing = ($track && $us['mid'] === LUMEN_M004) ? [$unit[1], microtime(true) - $u0] : null;
-            $j = lumen_mig_mark_done($plan, $m, $path, [$key], 'server', $timing);
+            $j = lumen_mig_mark_done($plan, $m, $path, [$key], 'server', $timing, $job);
         }
         unset($result);
         $processed[] = $key;
@@ -2047,7 +2090,7 @@ function lumen_mig_unit_run($datasetId, $mid, $maxSeconds = LUMEN_MIG_MAX_RUN_S,
  * instead of being retried forever — the browser executor (no time limit) is the way
  * on. After a death, every unit of that m004 level ($level ≥ 0) is split into octants.
  */
-function lumen_mig_begin_step(array $plan, array $m, string $path, string $key, int $level): array {
+function lumen_mig_begin_step(array $plan, array $m, string $path, string $key, int $level, ?array $job = null): array {
     [$j, $prev] = lumen_mig_journal_edit($plan, $m, $path, function (array &$j) use ($key, $level) {
         $prev = (int)($j['attempts'][$key] ?? 0);
         if ($prev >= LUMEN_MIG_MAX_ATTEMPTS) return $prev;
@@ -2058,12 +2101,23 @@ function lumen_mig_begin_step(array $plan, array $m, string $path, string $key, 
             $j['timing'] = $t;
         }
         return $prev;
-    });
+    }, $job);
     if ($prev >= LUMEN_MIG_MAX_ATTEMPTS) {
         throw new LumenMigError('unit_timeout', 409, "unit $key stopped its request $prev times (max_execution_time "
                                 . lumen_mig_exec_limit() . ' s)', ['unit' => $key, 'attempts' => $prev]);
     }
     return $j;
+}
+
+/** Give back the step counted by lumen_mig_begin_step when its work ended in a handled error, not in a killed request. */
+function lumen_mig_release_step(array $plan, array $m, string $path, string $key, ?array $job = null): void {
+    try {
+        lumen_mig_journal_edit($plan, $m, $path, function (array &$j) use ($key) {
+            $n = (int)($j['attempts'][$key] ?? 0) - 1;
+            if ($n > 0) $j['attempts'][$key] = $n; else unset($j['attempts'][$key]);
+        }, $job);
+    } catch (Throwable $e) {
+    }
 }
 
 /**
@@ -2085,7 +2139,7 @@ function lumen_mig_should_split(array $j, string $key, int $level, array $clock)
  * @return array [journal, complete, stop (the request must end), octants stored so far]
  */
 function lumen_mig_run_unit_parts(array $plan, array $m, string $path, array $us, array $unit, string $key, string $store,
-                                  array &$clock, float $t0, float $budget, array &$run): array {
+                                  array &$clock, float $t0, float $budget, array &$run, ?array $job = null): array {
     $j = lumen_mig_load_journal($path) ?? [];
     $have = [];
     foreach ((array)($j['partial'][$key] ?? []) as $p) $have[(int)$p] = true;
@@ -2100,10 +2154,15 @@ function lumen_mig_run_unit_parts(array $plan, array $m, string $path, array $us
             $per = (float)($j['timing'][$unit[1]]['p'] ?? 0);
             if (microtime(true) - $t0 + max($run['slowest'], $per) > $budget || $per * 1.5 > $left) { $stop = true; break; }
         }
-        $j = lumen_mig_begin_step($plan, $m, $path, $key, $unit[1]);
+        $j = lumen_mig_begin_step($plan, $m, $path, $key, $unit[1], $job);
         $s0 = microtime(true);
-        [$bricks, $nread] = lumen_mig_process_unit_m004($plan, $us, $unit, $store, $p);
-        lumen_mig_write_unit_m004($us, $store, $unit, $bricks, $p);
+        try {
+            [$bricks, $nread] = lumen_mig_process_unit_m004($plan, $us, $unit, $store, $p);
+            lumen_mig_write_unit_m004($us, $store, $unit, $bricks, $p);
+        } catch (Throwable $e) {
+            lumen_mig_release_step($plan, $m, $path, $key, $job);
+            throw $e;
+        }
         $run['read'] += $nread;
         $run['written'] += array_sum(array_map('strlen', $bricks));
         unset($bricks);
@@ -2116,7 +2175,7 @@ function lumen_mig_run_unit_parts(array $plan, array $m, string $path, array $us
             $j['partial'][$key] = $parts;
             unset($j['attempts'][$key]);
             lumen_mig_note_timing($j, $unit[1], 'p', $dt);
-        });
+        }, $job);
         $have[$p] = true;
         $run['steps']++;
         $run['slowest'] = max($run['slowest'], $dt);
@@ -2124,7 +2183,7 @@ function lumen_mig_run_unit_parts(array $plan, array $m, string $path, array $us
     $stored = count(array_intersect_key($have, array_flip($real)));
     if ($stored < count($real)) return [$j, false, $stop, $stored];
     // Every octant run by THIS request: their sum bounds a whole unit's time from above.
-    $j = lumen_mig_mark_done($plan, $m, $path, [$key], 'server', ($fresh && $real) ? [$unit[1], $sum] : null);
+    $j = lumen_mig_mark_done($plan, $m, $path, [$key], 'server', ($fresh && $real) ? [$unit[1], $sum] : null, $job);
     return [$j, true, $stop, $stored];
 }
 
@@ -2147,7 +2206,8 @@ function lumen_mig_bench($datasetId, $n = 4, $mid = null, bool $requireServer = 
     $keys = array_keys($runnable);
     if (!$keys) return ['ok' => true, 'migration' => $m['id'], 'seconds' => 0.0, 'units' => 0, 'bytesRead' => 0, 'bytesWritten' => 0];
     $idx = [];
-    for ($k = 0; $k < min($n, count($keys)); $k++) $idx[intdiv($k * count($keys), $n)] = true;
+    $m2 = min($n, count($keys));
+    for ($k = 0; $k < $m2; $k++) $idx[intdiv($k * count($keys), $m2)] = true;
     ksort($idx);
     $picks = array_map(fn($i) => $keys[$i], array_keys($idx));
     $store = lumen_mig_store_dir($plan['type'], $plan['folder'], $m['id']);
@@ -2400,17 +2460,20 @@ function lumen_mig_read_ranges($datasetId, $ranges): string {
         if ($total > LUMEN_MIG_READ_RANGES_MAX_BYTES) throw new LumenMigError('bad_range', 413, 'more than ' . LUMEN_MIG_READ_RANGES_MAX_BYTES . ' bytes');
         $plan[] = [$path, $start, $end];
     }
-    $head = pack('V', count($plan));
-    $body = '';
-    $handles = [];
+    // One descriptor at a time: the ranges are read in (path, offset) order, the answer stays in request order.
+    $order = array_keys($plan);
+    usort($order, fn($a, $b) => [$plan[$a][0], $plan[$a][1]] <=> [$plan[$b][0], $plan[$b][1]]);
+    $parts = [];
+    $fh = null; $open = null;
     try {
-        foreach ($plan as [$path, $start, $end]) {
-            if (!isset($handles[$path])) {
+        foreach ($order as $i) {
+            [$path, $start, $end] = $plan[$i];
+            if ($open !== $path) {
+                if ($fh !== null) { fclose($fh); $fh = null; }
                 $fh = @fopen($path, 'rb');
-                if ($fh === false) throw new LumenMigError('range_missing', 404, 'unreadable');
-                $handles[$path] = $fh;
+                if ($fh === false) { $fh = null; throw new LumenMigError('range_missing', 404, 'unreadable'); }
+                $open = $path;
             }
-            $fh = $handles[$path];
             $n = $end - $start;
             if (fseek($fh, $start) !== 0) throw new LumenMigError('range_missing', 404, 'short read');
             $data = '';
@@ -2420,13 +2483,15 @@ function lumen_mig_read_ranges($datasetId, $ranges): string {
                 $data .= $chunk;
             }
             if (strlen($data) !== $n) throw new LumenMigError('range_missing', 404, 'short read');
-            $head .= pack('V', $n);
-            $body .= $data;
+            $parts[$i] = $data;
         }
     } finally {
-        foreach ($handles as $fh) fclose($fh);
+        if ($fh !== null) fclose($fh);
     }
-    return $head . $body;
+    $head = pack('V', count($plan));
+    foreach ($plan as $i => [, $start, $end]) $head .= pack('V', $end - $start);
+    ksort($parts);
+    return $head . implode('', $parts);
 }
 
 // ── Kept from the format-2 engine ────────────────────────────────────────────
@@ -2463,11 +2528,11 @@ function lumen_mig_write_unit_tiles(array $plan, string $mid, array $unit, array
  * Read-modify-write of a running job's journal under its lock (source checked first).
  * $fn(array &$j) edits it; returns [saved journal, $fn's return value].
  */
-function lumen_mig_journal_edit(array $plan, array $m, string $path, callable $fn): array {
+function lumen_mig_journal_edit(array $plan, array $m, string $path, callable $fn, ?array $job = null): array {
     $base = lumen_mig_job_base($plan['type'], $plan['folder'], $m['id']);
-    return lumen_mig_with_job_lock($base, function () use ($plan, $path, $fn) {
+    return lumen_mig_with_job_lock($base, function () use ($plan, $path, $fn, $job) {
         $j = lumen_mig_load_journal($path);
-        if ($j === null) throw new LumenMigError('no_job', 404);
+        if ($j === null || ($job !== null && lumen_mig_job_identity($j) !== $job)) throw new LumenMigError('no_job', 404);
         lumen_mig_check_source($plan, $j, $path);
         if (($j['state'] ?? null) !== 'running') throw new LumenMigError('job_not_running', 409);
         $r = $fn($j);
@@ -2476,27 +2541,37 @@ function lumen_mig_journal_edit(array $plan, array $m, string $path, callable $f
     });
 }
 
+/** [createdAt, jobId] of a journal: what tells a job from the one a cancel and a new start replaced. */
+function lumen_mig_job_identity(array $j): array {
+    return [$j['createdAt'] ?? null, $j['jobId'] ?? null];
+}
+
 /**
  * Journal units as done by an executor (counted once per unit). A done unit's server
  * bookkeeping goes: `partial` (octants already stored) and `attempts` (steps started).
  * $timing: [level, seconds] of a whole server unit (lumen_mig_note_timing).
  */
-function lumen_mig_mark_done(array $plan, array $m, string $path, array $keys, string $executor, ?array $timing = null): array {
+function lumen_mig_mark_done(array $plan, array $m, string $path, array $keys, string $executor, ?array $timing = null, ?array $job = null): array {
     [$j] = lumen_mig_journal_edit($plan, $m, $path, function (array &$j) use ($keys, $executor, $timing) {
-        $done = $j['done'] ?? [];
-        $have = array_flip($done);
-        $added = 0;
-        foreach ($keys as $k) {
-            if (!isset($have[$k])) { $have[$k] = true; $done[] = $k; $added++; }
-            unset($j['partial'][$k], $j['attempts'][$k]);
-        }
-        $j['done'] = $done;
-        $ex = is_array($j['executors'] ?? null) ? $j['executors'] : ['browser' => 0, 'server' => 0];
-        $ex[$executor] = (int)($ex[$executor] ?? 0) + $added;
-        $j['executors'] = $ex;
-        if ($timing !== null) lumen_mig_note_timing($j, $timing[0], 'w', $timing[1]);
-    });
+        lumen_mig_apply_done($j, $keys, $executor, $timing);
+    }, $job);
     return $j;
+}
+
+/** The journal edit of lumen_mig_mark_done, for a caller that already holds the job lock. */
+function lumen_mig_apply_done(array &$j, array $keys, string $executor, ?array $timing = null): void {
+    $done = $j['done'] ?? [];
+    $have = array_flip($done);
+    $added = 0;
+    foreach ($keys as $k) {
+        if (!isset($have[$k])) { $have[$k] = true; $done[] = $k; $added++; }
+        unset($j['partial'][$k], $j['attempts'][$k]);
+    }
+    $j['done'] = $done;
+    $ex = is_array($j['executors'] ?? null) ? $j['executors'] : ['browser' => 0, 'server' => 0];
+    $ex[$executor] = (int)($ex[$executor] ?? 0) + $added;
+    $j['executors'] = $ex;
+    if ($timing !== null) lumen_mig_note_timing($j, $timing[0], 'w', $timing[1]);
 }
 
 /** journal.timing[level][what] = the largest seconds seen ('w' a whole unit, 'p' one octant). */
@@ -2612,10 +2687,11 @@ function lumen_mig_assemble_tree(array $plan, array $tree, string $store, string
     $present = array_flip(@scandir($out) ?: []);
     $C = $tree['C']; $TX = $tree['TX']; $TY = $tree['TY'];
     $hb = 16 + 12 * $C * $TY * $TX;
+    $wrote = false;   // one plane per call even when the setup used up the budget
     for ($z = 0; $z < $tree['Z']; $z++) {
         $name = sprintf('z%05d.bin', $z);
         if (isset($present[$name])) continue;
-        if ($deadline !== null && microtime(true) > $deadline) return false;
+        if ($wrote && $deadline !== null && microtime(true) > $deadline) return false;
         if (!is_dir($out)) throw new LumenMigError('no_dataset', 404);
         $bz = intdiv($z, LUMEN_MIG_BRICK);
         $head = LUMEN_MIG_PACK_MAGIC . pack('vvvvV', 1, $C, $TX, $TY, $z);
@@ -2640,6 +2716,7 @@ function lumen_mig_assemble_tree(array $plan, array $tree, string $store, string
             }
         }
         if (!lumen_write_file_atomic("$out/$name", $head . implode('', $payloads))) throw new LumenMigError('assembly_write_failed', 500);
+        $wrote = true;
     }
     $json = json_encode(lumen_mig_planes_manifest($tree, $plan['sha'], $producer, $createdAt), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     if ($json === false || !lumen_write_file_atomic("$out/manifest.json", $json)) throw new LumenMigError('assembly_write_failed', 500);
@@ -2918,7 +2995,11 @@ function lumen_mig_swap_bricks(string $ds, string $mid = LUMEN_M004): void {
         lumen_mig_rrmdir($old);   // a stale leftover: the live v2 tree is the one to keep aside
         if (!@rename($live, $old)) throw new LumenMigError('swap_failed', 500);
     }
-    if (!@rename($incoming, $live)) throw new LumenMigError('swap_failed', 500);
+    if (!@rename($incoming, $live)) {
+        // Put the old tree back so visitors keep a readable dataset while the operator retries.
+        if (is_dir($old) && !file_exists($live)) @rename($old, $live);
+        throw new LumenMigError('swap_failed', 500);
+    }
 }
 
 /** Re-stamp planes/ and mips/ manifests made from the v2 bricks ($oldSha) with the v3 manifest's sha256. */
@@ -2963,11 +3044,21 @@ function lumen_mig_assemble_v3(array $plan, array $us, string $store, string $in
     $ts = array_keys($plan['trees']);
     sort($ts);
     $C = $plan['trees'][$ts[0]]['C'];
-    $layouts = []; $total = 0;
-    foreach ($ts as $t) foreach ($us['levels'] as $k => $L) for ($c = 0; $c < $C; $c++) {
-        $layouts["$t:$k:$c"] = lumen_mig_v3_layout($L, "$store/t$t/k$k/c$c");
-        $total += $layouts["$t:$k:$c"][2];
-    }
+    // One layout is alive at a time: a long timelapse's layouts together would not fit a small memory_limit.
+    // The pack count is only needed to report a paused call; a finished one has written them all.
+    $packCount = function () use ($ts, $us, $store, $C): int {
+        $n = 0;
+        foreach ($ts as $t) foreach ($us['levels'] as $k => $L) for ($c = 0; $c < $C; $c++) {
+            $n += lumen_mig_v3_layout($L, "$store/t$t/k$k/c$c")[2];
+        }
+        return $n;
+    };
+    // The total is fixed once the units are done: the journal keeps it after the first paused call, so a
+    // later one never scans the store, and a pause never scans after its deadline. Without one it is
+    // counted here, before any pack is written, and handed back through the return value.
+    $knownTotal = is_int($j['assembly']['packs'] ?? null) && $j['assembly']['packs'] > 0 ? $j['assembly']['packs'] : null;
+    if ($knownTotal === null && $deadline !== null) $knownTotal = $packCount();
+    $packCount = function () use ($knownTotal, $packCount): int { return $knownTotal ?? $packCount(); };
     $written = 0; $wroteNow = false; $refs = []; $stored = array_fill(0, count($us['levels']), 0);
     foreach ($ts as $t) {
         $tree = $plan['trees'][$t];
@@ -2976,7 +3067,7 @@ function lumen_mig_assemble_v3(array $plan, array $us, string $store, string $in
         foreach ($us['levels'] as $k => $L) {
             $packs = 0;
             for ($c = 0; $c < $C; $c++) {
-                [$rows, $layout, $npacks, $order] = $layouts["$t:$k:$c"];
+                [$rows, $layout, $npacks, $order] = lumen_mig_v3_layout($L, "$store/t$t/k$k/c$c");
                 $packs += $npacks;
                 $stored[$k] += count($order);
                 $members = array_fill(0, $npacks, []);
@@ -2987,7 +3078,7 @@ function lumen_mig_assemble_v3(array $plan, array $us, string $store, string $in
                     $expected = array_sum(array_column($members[$pk], 1));
                     clearstatcache(true, $dest);
                     if (is_file($dest) && filesize($dest) === $expected) { $written++; continue; }
-                    if ($wroteNow && $deadline !== null && microtime(true) > $deadline) return [false, $written, $total];
+                    if ($wroteNow && $deadline !== null && microtime(true) > $deadline) return [false, $written, $packCount()];
                     $parts = [];
                     foreach ($members[$pk] as [$nm, $len]) {
                         $data = (string)@file_get_contents("$dir/$nm");
@@ -3006,6 +3097,7 @@ function lumen_mig_assemble_v3(array $plan, array $us, string $store, string $in
                     $wroteNow = true;
                 }
                 foreach ($layout as [$pk, $off, $len]) $entries .= pack('vVV', $pk, $off, $len);
+                unset($rows, $layout, $order, $members);
             }
             $levelsHead[] = [$L['grid'][0], $L['grid'][1], $L['grid'][2], $packs];
         }
@@ -3046,7 +3138,7 @@ function lumen_mig_assemble_v3(array $plan, array $us, string $store, string $in
     $doc['producer'] = $j['producer'] ?? lumen_mig_producer($j);
     $doc['createdAt'] = $j['assembledAt'] ?? lumen_mig_now();
     if (!lumen_write_file_atomic("$incoming/manifest.json", lumen_mig_json_bytes($doc))) throw new LumenMigError('assembly_write_failed', 500);
-    return [true, $written, $total];
+    return [true, $written, $written];
 }
 
 /**
@@ -3178,6 +3270,12 @@ function lumen_mig_cancel($datasetId, $mid): array {
         try { $j = lumen_mig_load_journal($path); } catch (LumenMigError $e) { }
         // The new structure is live already: finishing is the only consistent exit.
         if ($j !== null && ($j['state'] ?? null) === 'swapped') throw new LumenMigError('finalize_in_progress', 409);
+        // The tree was swapped in but the journal not yet saved: cancelling would drop the only copy of the old one.
+        if ($j !== null && ($j['state'] ?? null) === 'assembling' && ($m['id'] === LUMEN_M004 || $m['id'] === LUMEN_M005)
+            && file_exists("$dir/bricks")
+            && lumen_mig_bricks_dir_schema("$dir/bricks") === ($m['id'] === LUMEN_M005 ? LUMEN_V5_SCHEMA : LUMEN_V3_SCHEMA)) {
+            throw new LumenMigError('finalize_in_progress', 409);
+        }
         if (($m['id'] === LUMEN_M004 || $m['id'] === LUMEN_M005) && !file_exists("$dir/$liveName")) {
             if (is_dir("$dir/$inc")) throw new LumenMigError('finalize_in_progress', 409);
             if (is_dir("$dir/$oldName")) @rename("$dir/$oldName", "$dir/$liveName");
@@ -3199,7 +3297,6 @@ function lumen_mig_cancel($datasetId, $mid): array {
         @unlink($path);
         return null;
     });
-    @unlink(lumen_mig_root() . "/$base.lock");
     return ['ok' => true];
 }
 
@@ -3234,7 +3331,7 @@ function lumen_mig_estimate_for(array $plan, array $m, ?array $j): array {
  * dataset on a shared host). The Python server keeps its plans in memory instead.
  */
 function lumen_mig_status_sig(string $type, string $folder, string $dir): string {
-    $parts = ['status-row-v2', LUMEN_MIG_LATEST, (string)@filemtime(__DIR__ . '/_migrations_m005.php'), (string)@filemtime(__DIR__ . '/_migrations_m006.php')];
+    $parts = ['status-row-v3', LUMEN_MIG_LATEST, (string)@filemtime(__DIR__ . '/_migrations_m005.php'), (string)@filemtime(__DIR__ . '/_migrations_m006.php')];
     $stat = function (string $p) use (&$parts): void {
         // One stat() per path; the inode too: an atomic rewrite (journal, metadata) is a new file even within the same second.
         $st = @stat($p);
@@ -3243,9 +3340,9 @@ function lumen_mig_status_sig(string $type, string $folder, string $dir): string
     clearstatcache();
     $stat(__FILE__);
     foreach (['metadata.json', LUMEN_MIG_PREVIOUS_BRICKS . '/manifest.json'] as $rel) $stat("$dir/$rel");
-    // Packs live 3 levels down in bricks/ (tNNN/lK/cC of a v3 timelapse), planes and MIP packs
-    // directly in planes/ and mips/ (or planes/tNNN/).
-    foreach (['bricks' => 3, 'planes' => 1, 'mips' => 1] as $root => $maxDepth) {
+    // Packs live 3 levels down in bricks/ (tNNN/lK/cC of a v3 timelapse), 4 in a live v5/v6
+    // tree (tNNN/l{k}/{col}/c{c}); planes and MIP packs directly in planes/ and mips/ (or planes/tNNN/).
+    foreach (['bricks' => $type === 'live' ? 4 : 3, 'planes' => 1, 'mips' => 1] as $root => $maxDepth) {
         $stat("$dir/$root");
         $stat("$dir/$root/manifest.json");
         $stat("$dir/$root/index.bin");

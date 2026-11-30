@@ -154,5 +154,6 @@
   "preset_lineProfileRel": "Intensiteit langs de lijnen, in % van hun lengte",
   "lineInfo": "{n} meetlijn(en) elke {size} µm bemonsterd op de voxels van het getoonde frame, verliesvrij gelezen.",
   "err_export": "De afbeelding kon niet worden opgeslagen.",
-  "note_msd-sampled": "De gemiddelde kwadratische verplaatsing gebruikt een regelmatige steekproef van de cellen (de trackset is groot); alle tijdverschillen blijven behouden."
+  "note_msd-sampled": "De gemiddelde kwadratische verplaatsing gebruikt een regelmatige steekproef van de cellen (de trackset is groot); alle tijdverschillen blijven behouden.",
+  "note_channels-missing": "Sommige kanalen die de dataset opgeeft konden niet worden gelezen en worden niet getekend."
 }

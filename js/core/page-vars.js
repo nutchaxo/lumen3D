@@ -36,8 +36,8 @@ const PageVars = (() => {
     } catch (_) { /* fall through */ }
     return {};
   }
-  function _count(key) {
-    const v = _stats()[key];
+  function _count(key, st) {
+    const v = (st || _stats())[key];
     return (v == null || isNaN(+v)) ? '0' : String(v);
   }
 
@@ -59,10 +59,10 @@ const PageVars = (() => {
         catch (_) { return ''; }
       }
     },
-    { name: 'datasetCount', desc: 'Nombre de jeux de données', get: () => _count('totalDatasets') },
-    { name: 'specimenCount', desc: 'Nombre de spécimens', get: () => _count('totalEmbryos') },
-    { name: 'cellCount', desc: 'Nombre de cellules suivies', get: () => _count('totalCells') },
-    { name: 'regionCount', desc: 'Nombre de régions', get: () => _count('totalRegions') },
+    { name: 'datasetCount', desc: 'Nombre de jeux de données', get: (st) => _count('totalDatasets', st) },
+    { name: 'specimenCount', desc: 'Nombre de spécimens', get: (st) => _count('totalEmbryos', st) },
+    { name: 'cellCount', desc: 'Nombre de cellules suivies', get: (st) => _count('totalCells', st) },
+    { name: 'regionCount', desc: 'Nombre de régions', get: (st) => _count('totalRegions', st) },
   ];
 
   // A custom-var value: plain string (same in every language) or a
@@ -95,7 +95,8 @@ const PageVars = (() => {
    */
   function tokens() {
     const out = {};
-    for (const b of BUILTINS) out[b.name] = b.get();
+    const st = _stats();
+    for (const b of BUILTINS) out[b.name] = b.get(st);
     const cust = _customs();
     for (const k of Object.keys(cust)) out[k] = _localized(cust[k]);
     return out;

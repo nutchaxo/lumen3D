@@ -121,7 +121,7 @@ foreach ((@scandir($targetReal) ?: []) as $name) {
             'ext'       => $ext,
             'sizeBytes' => $size === false ? null : $size,
             'path'      => $childRel,
-            'href'      => 'DATA_WEB/' . $datasetSafe . '/download/' . $childRel,
+            'href'      => 'DATA_WEB/' . $datasetSafe . '/download/' . implode('/', array_map('rawurlencode', explode('/', $childRel))),
         ];
     }
 }

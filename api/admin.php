@@ -117,19 +117,27 @@ switch ($action) {
         $declared = admin_plugin_declared_caps($modDir);
         $caps = array_values(array_intersect(array_filter(is_array($body['caps'] ?? null) ? $body['caps'] : [], 'is_string'), SANDBOX_CAP_ALLOWLIST));
         $caps = array_values(array_unique(array_merge($caps, $declared)));
-        $approvals = array_values(array_filter(admin_load_trust(), fn($a) => ($a['path'] ?? '') !== $path));
-        $approvals[] = ['path' => $path, 'sha256' => $serverHash, 'mode' => $mode, 'caps' => $caps,
-                        'at' => date('c'), 'by' => $_SESSION['admin_user'] ?? 'admin'];
-        admin_save_trust($approvals);
+        $by = $_SESSION['admin_user'] ?? 'admin';
+        $saved = lumen_with_lock(trust_file(), function () use ($path, $serverHash, $mode, $caps, $by) {
+            $approvals = array_values(array_filter(admin_load_trust(), fn($a) => ($a['path'] ?? '') !== $path));
+            $approvals[] = ['path' => $path, 'sha256' => $serverHash, 'mode' => $mode, 'caps' => $caps,
+                            'at' => date('c'), 'by' => $by];
+            return admin_save_trust($approvals);
+        });
+        if (!$saved) admin_json_out(['error' => 'trust_write_failed'], 500);
         admin_json_out(['ok' => true, 'hash' => $serverHash, 'mode' => $mode, 'caps' => $caps]);
     }
 
     case 'revoke_plugin': {
         $path = lumen_str($body['path'] ?? null) ?? '';
-        $approvals = admin_load_trust();
-        $remaining = array_values(array_filter($approvals, fn($a) => ($a['path'] ?? '') !== $path));
-        if (count($remaining) === count($approvals)) admin_json_out(['error' => 'not_approved'], 404);
-        admin_save_trust($remaining);
+        $found = lumen_with_lock(trust_file(), function () use ($path) {
+            $approvals = admin_load_trust();
+            $remaining = array_values(array_filter($approvals, fn($a) => ($a['path'] ?? '') !== $path));
+            if (count($remaining) === count($approvals)) return false;
+            return admin_save_trust($remaining) ? true : null;
+        });
+        if ($found === null) admin_json_out(['error' => 'trust_write_failed'], 500);
+        if (!$found) admin_json_out(['error' => 'not_approved'], 404);
         admin_json_out(['ok' => true]);
     }
 
@@ -159,20 +167,24 @@ switch ($action) {
         $enabled = (bool)($body['enabled'] ?? true);
         $known = array_map(fn($p) => $p['path'], admin_list_plugins());
         if (!in_array($path, $known, true)) admin_json_out(['error' => 'unknown_plugin'], 404);
-        $disabled = admin_load_disabled();
-        if (!$enabled) {
-            if (strncmp($path, 'shaders/', 8) === 0) {
-                $enabledShaders = array_values(array_filter(admin_list_plugins(),
-                    fn($p) => ($p['placement'] ?? '') === 'shaders' && !in_array($p['path'], $disabled, true)));
-                if (count($enabledShaders) <= 1 && in_array($path, array_map(fn($p) => $p['path'], $enabledShaders), true)) {
-                    admin_json_out(['error' => 'last_shader'], 409);
+        $err = lumen_with_lock(disabled_file(), function () use ($path, $enabled) {
+            $disabled = admin_load_disabled();
+            if (!$enabled) {
+                if (strncmp($path, 'shaders/', 8) === 0) {
+                    $enabledShaders = array_values(array_filter(admin_list_plugins(),
+                        fn($p) => ($p['placement'] ?? '') === 'shaders' && !in_array($p['path'], $disabled, true)));
+                    if (count($enabledShaders) <= 1 && in_array($path, array_map(fn($p) => $p['path'], $enabledShaders), true)) {
+                        return 'last_shader';
+                    }
                 }
+                if (!in_array($path, $disabled, true)) $disabled[] = $path;
+            } else {
+                $disabled = array_values(array_filter($disabled, fn($x) => $x !== $path));
             }
-            if (!in_array($path, $disabled, true)) $disabled[] = $path;
-        } else {
-            $disabled = array_values(array_filter($disabled, fn($x) => $x !== $path));
-        }
-        admin_save_disabled($disabled);
+            admin_save_disabled($disabled);
+            return null;
+        });
+        if ($err !== null) admin_json_out(['error' => $err], 409);
         admin_json_out(['ok' => true, 'enabled' => $enabled]);
     }
 
@@ -312,8 +324,10 @@ switch ($action) {
         $target = lumen_str($_GET['target'] ?? null);
         $current = admin_max_version(changelog_dir());
         $disabled = admin_load_disabled();
-        $ok = []; $willQuarantine = []; $blocking = []; $shadersSurviving = 0;
+        $ok = []; $willQuarantine = []; $blocking = []; $shadersSurviving = 0; $shadersNow = 0;
         foreach (admin_list_plugins() as $p) {
+            if (($p['placement'] ?? '') === 'shaders' && !in_array($p['path'], $disabled, true)
+                && admin_compat_satisfies($current, $p['platformCompat'] ?? null)[0]) $shadersNow++;
             [$okT] = admin_compat_satisfies($target, $p['platformCompat'] ?? null);
             $entry = ['path' => $p['path'], 'name' => $p['name'] ?? ($p['id'] ?? null), 'platformCompat' => $p['platformCompat'] ?? null];
             if ($okT) {
@@ -325,7 +339,7 @@ switch ($action) {
                 $willQuarantine[] = $entry;
             }
         }
-        if ($target && $shadersSurviving === 0) {
+        if ($target && $shadersNow > 0 && $shadersSurviving === 0) {
             $blocking[] = ['reason' => 'no_render_mode', 'detail' => 'Aucun mode de rendu (shader) ne resterait compatible.'];
         }
         admin_json_out(['target' => $target, 'current' => $current, 'ok' => $ok, 'willQuarantine' => $willQuarantine, 'blocking' => $blocking]);

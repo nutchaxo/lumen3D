@@ -157,6 +157,19 @@ const StudioEditor = (() => {
       _toast(_t('toast.renderSliceFirst', 'Render a slice before opening Studio.'));
       return null;
     }
+    // A raw-only slice replacing an open document is coloured once on a scratch canvas
+    // before anything of the open document is released: if the compositor cannot colour
+    // it, the open figure stays intact.
+    if (_isOpen && !sliceResult.canvas) {
+      const scratch = document.createElement('canvas');
+      let coloured = false;
+      try { coloured = !!_composeRaw(sliceResult.raw, _seedChannelState(sliceResult), scratch); }
+      finally { scratch.width = 0; scratch.height = 0; }
+      if (!coloured) {
+        _toast(_t('toast.renderSliceFirst', 'Render a slice before opening Studio.'));
+        return null;
+      }
+    }
     // The document a mode was working on is replaced: back to the Simple view.
     if (_activeMode) _deactivateMode();
     // Only a document being REPLACED frees the modes' state; the first open has none.
@@ -618,7 +631,7 @@ const StudioEditor = (() => {
       button.appendChild(text);
       el.appendChild(button);
     }
-    try { if (typeof window !== 'undefined' && window.lucide?.createIcons) window.lucide.createIcons(); } catch (err) { /* icons are cosmetic */ }
+    try { if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons(); } catch (err) { /* icons are cosmetic */ }
   }
 
   /** The registered modes, other than the active one, whose documents hold unsaved work. */
@@ -868,7 +881,7 @@ const StudioEditor = (() => {
     _canvas.addEventListener('pointerdown', _onPointerDown);
     _canvas.addEventListener('pointermove', _onPointerMove);
     _canvas.addEventListener('pointerup', _onPointerUp);
-    _canvas.addEventListener('pointercancel', _onPointerUp);
+    _canvas.addEventListener('pointercancel', _onPointerCancel);
     _canvas.addEventListener('pointerleave', _onPointerLeave);
     _canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     _canvas.addEventListener('dblclick', _onDblClick);
@@ -880,6 +893,10 @@ const StudioEditor = (() => {
     window.addEventListener('keydown', _onKeyDown);
     window.addEventListener('beforeunload', _onBeforeUnload);
     window.addEventListener('keyup', _onKeyUp);
+    window.addEventListener('blur', _onWindowBlur);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) _onWindowBlur();
+    });
   }
 
   function _ensureToolbar() {
@@ -934,7 +951,7 @@ const StudioEditor = (() => {
         _viewportChanged(true);
       });
     }
-    if (window.lucide) lucide.createIcons();
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons();
   }
 
   function _ensureCommandPalette() {
@@ -1002,7 +1019,7 @@ const StudioEditor = (() => {
     _renderChannels();
     _syncToolButtons();
     _renderCompareMenus();
-    if (window.lucide) lucide.createIcons();
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons();
   }
 
   function _activePanelIndex() {
@@ -1090,7 +1107,7 @@ const StudioEditor = (() => {
         workspace.appendChild(btn);
         return btn;
       });
-      if (window.lucide) lucide.createIcons();
+      if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons();
     }
     _positionCompareMenus();
   }
@@ -1457,7 +1474,8 @@ const StudioEditor = (() => {
   }
 
   function _drawDraft(ctx) {
-    if (!_drawing || _drawing.mode) return;
+    if (!_drawing || (_drawing.mode && _drawing.mode !== 'draw')) return;
+    if (_drawing.type !== 'angle' && (!_drawing.start || !_drawing.current)) return;
     ctx.save();
     ctx.strokeStyle = '#ffffff';
     ctx.fillStyle = '#ffffff';
@@ -1810,6 +1828,31 @@ const StudioEditor = (() => {
     _hoverHandle = null;
   }
 
+  // A key released while another window had the focus never reaches keyup: the
+  // pan modifier and a pan / rotate drag in progress end with the focus.
+  function _onWindowBlur() {
+    _spaceDown = false;
+    if (_isPanning || _isRotating) {
+      _isPanning = false;
+      _isRotating = false;
+      _pointerStart = null;
+      _rotationStart = null;
+      if (_canvas) _canvas.style.cursor = 'default';
+    }
+  }
+
+  // The browser took the pointer (palm rejection, system gesture): nothing was released,
+  // so a draft shape is dropped instead of committed.
+  function _onPointerCancel(event) {
+    if (event && event.pointerId !== undefined) _touchPointers.delete(event.pointerId);
+    if (_viewGesture) {
+      if (_touchPointers.size >= 2) _seedViewGesture();
+      else _viewGesture = null;
+      return;
+    }
+    _abandonPointerAction();
+  }
+
   function _onPointerUp(event) {
     if (event && event.pointerId !== undefined) _touchPointers.delete(event.pointerId);
     if (_viewGesture) {
@@ -1870,6 +1913,9 @@ const StudioEditor = (() => {
 
   function _onWheel(event) {
     if (!_doc || _activeMode) return;
+    // A sideways swipe or Shift+wheel carries no vertical delta: not a zoom.
+    const dy = event.deltaY;
+    if (!dy || !Number.isFinite(dy)) return;
     event.preventDefault();
     // The image point under the cursor P stays under it. With
     //   screen = pan + R(rot)·zoom·(image − centre),
@@ -1878,7 +1924,7 @@ const StudioEditor = (() => {
     const p = _eventCanvasPoint(event);
     const v = _doc.viewport;
     const zoom = v.zoom;
-    const factor = event.deltaY > 0 ? 0.9 : 1.1;
+    const factor = dy > 0 ? 0.9 : 1.1;
     v.zoom = Math.max(0.02, Math.min(32, zoom * factor));
     const k = v.zoom / zoom;
     v.panX = p.x - (p.x - v.panX) * k;
@@ -2080,7 +2126,7 @@ const StudioEditor = (() => {
       </div>
     `).join('');
     _layersContainer.querySelectorAll('.studio-layer-item').forEach(item => _bindLayerItem(item));
-    if (window.lucide) lucide.createIcons({ nodes: [_layersContainer] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([_layersContainer]);
     if (typeof I18n !== 'undefined' && I18n.translateDOM) I18n.translateDOM(_layersContainer);
     _restoreLayerListFocus(focus);
   }
@@ -2213,7 +2259,7 @@ const StudioEditor = (() => {
     document.getElementById('prop-align-right')?.addEventListener('click', () => _alignSelected('right'));
     document.getElementById('prop-group')?.addEventListener('click', _groupSelected);
     document.getElementById('prop-delete')?.addEventListener('click', _deleteSelected);
-    if (window.lucide) lucide.createIcons({ nodes: [_propsContainer] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([_propsContainer]);
   }
 
   function _renderChannels() {
@@ -2639,7 +2685,9 @@ const StudioEditor = (() => {
       const given = sliceResult.cropRect;
       if (given && Number.isFinite(given.x) && Number.isFinite(given.y)) {
         const s = given.renderRes ? renderRes / given.renderRes : 1;
-        _nonRawCrop = { x: Math.round(given.x * s), y: Math.round(given.y * s) };
+        // A crop drawn at this render size is already the window recompose renders.
+        const windowed = typeof VolumeSlicer.windowForRect === 'function' && VolumeSlicer.windowForRect(given, renderRes);
+        _nonRawCrop = windowed ? { x: 0, y: 0 } : { x: Math.round(given.x * s), y: Math.round(given.y * s) };
       } else {
         const seed = render(Array.isArray(sliceResult.channelState) ? sliceResult.channelState : channelState);
         const rect = seed ? _contentRect(seed, 10) : null;

@@ -137,8 +137,9 @@ const Viewer2D = (() => {
     fit();
     _emitState('loading');
 
+    let nativeFailed = false;
     _decode(spec.previewUrl)
-      .then(img => { if (_swap(token, img)) _emitState('preview'); })
+      .then(img => { if (_swap(token, img)) _emitState(nativeFailed ? 'nativeError' : 'preview'); })
       .catch(() => {});
     return new Promise((resolve, reject) => {
       const start = () => {
@@ -155,6 +156,7 @@ const Viewer2D = (() => {
           if (token !== _loadToken) { resolve(); return; }   // superseded: its failure is not news
           // A native image that fails while the preview is up is its own state:
           // the pill must not keep saying "loading native".
+          nativeFailed = true;
           _emitState(_image ? 'nativeError' : 'error');
           reject(err);
         });
@@ -250,7 +252,19 @@ const Viewer2D = (() => {
     if (!view || !Number.isFinite(view.scale) || view.scale <= 0) return;
     // A value from a shared link or a workspace file obeys the same zoom range as the wheel.
     const scale = Math.max(_fitScale * MIN_ZOOM_OUT, Math.min(MAX_SCALE, view.scale));
-    _view = { scale, tx: Number(view.tx) || 0, ty: Number(view.ty) || 0 };
+    let tx = Number(view.tx) || 0, ty = Number(view.ty) || 0;
+    // The offsets are absolute pixels of the viewport the view was saved in:
+    // keep part of the photograph on screen in a smaller one.
+    const cssW = _cssWidth(), cssH = _cssHeight();
+    // A physical view is an exact anatomical centre shared between linked panes: never moved.
+    if (reason !== 'physical' && cssW && cssH && _imgW && _imgH) {
+      const o = _orientedSize();
+      const rw = o.w * scale, rh = o.h * scale;
+      const mx = Math.min(rw, 48), my = Math.min(rh, 48);
+      tx = Math.max(mx - rw, Math.min(cssW - mx, tx));
+      ty = Math.max(my - rh, Math.min(cssH - my, ty));
+    }
+    _view = { scale, tx, ty };
     _viewChanged(reason || 'set');
   }
 
@@ -265,6 +279,8 @@ const Viewer2D = (() => {
     const view = getView();
     for (const cb of _viewListeners) cb(view, reason);
   }
+
+  function isFitted() { return Math.abs(_view.scale - _fitScale) < 1e-9; }
 
   function getViewport() { return { width: _cssWidth(), height: _cssHeight() }; }
 
@@ -391,6 +407,14 @@ const Viewer2D = (() => {
       _gesture = null;
     } else {
       _gesture.pinch = _pointers.size === 2 ? _pinchState() : null;
+      if (_pointers.size === 1) {
+        // The finger left over keeps panning from where it is now, not from its
+        // position when it first touched down.
+        const rest = _pointers.values().next().value;
+        _gesture.startX = _gesture.lastX = rest.x;
+        _gesture.startY = _gesture.lastY = rest.y;
+        _gesture.label = null;
+      }
     }
   }
 
@@ -890,7 +914,7 @@ const Viewer2D = (() => {
 
   return {
     init, dispose, load, prefetch, resize, hasNative,
-    fit, zoomNative, getView, setView, onViewChange, getViewport, getImageSize,
+    fit, zoomNative, getView, setView, onViewChange, getViewport, isFitted, getImageSize,
     setOrientation, getOrientation, setAdjustments, getAdjustments,
     addOverlay, redraw, getPhysicalView, setPhysicalView,
     onMeasurePoint, onLoadState, setMeasurements, getPhysicalCalibration,

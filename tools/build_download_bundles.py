@@ -222,11 +222,16 @@ def build_archive(ds_dir, folder, out_path, force, dry):
         return "skip (no web data yet)"        # un-preprocessed dataset → no empty zip
     if dry:
         return f"would build ({len(files)} files)"
-    tmp = out_path.with_suffix(out_path.suffix + ".tmp")
-    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
-        for path in files:
-            zf.write(path, arcname=str(Path(folder) / path.relative_to(ds_dir)))
-    os.replace(tmp, out_path)
+    # Dot-prefixed: the download listing hides it while it grows.
+    tmp = out_path.with_name("." + out_path.name + ".tmp")
+    try:
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+            for path in files:
+                zf.write(path, arcname=str(Path(folder) / path.relative_to(ds_dir)))
+        os.replace(tmp, out_path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return f"{len(files)} files, {fmt_size(out_path.stat().st_size)}"
 
 
@@ -244,14 +249,27 @@ def place_ims(ims_src, out_path, force, dry):
         return "skip (exists)"
     if dry:
         return f"would link {fmt_size(ims_src.stat().st_size)}"
-    if out_path.exists():
-        out_path.unlink()
     try:
-        os.link(ims_src, out_path)                      # hard link, 0 extra bytes
-        return f"hardlink {fmt_size(out_path.stat().st_size)}"
+        if out_path.exists() and os.path.samefile(ims_src, out_path):
+            return "skip (same file)"
     except OSError:
-        shutil.copy2(ims_src, out_path)                 # cross-volume fallback
-        return f"copy {fmt_size(out_path.stat().st_size)}"
+        pass
+    # Built beside the final name and swapped in: the served .ims is never partial,
+    # and the previous one survives a failed copy.
+    tmp = out_path.with_name("." + out_path.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    try:
+        try:
+            os.link(ims_src, tmp)                       # hard link, 0 extra bytes
+            how = "hardlink"
+        except OSError:
+            shutil.copy2(ims_src, tmp)                  # cross-volume fallback
+            how = "copy"
+        os.replace(tmp, out_path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return f"{how} {fmt_size(out_path.stat().st_size)}"
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -574,7 +592,8 @@ def build_tiff_and_mips(ims_src, ds_dir, folder, channels_meta, tiff_path,
                 }
                 if ranges:
                     meta["Ranges"] = tuple(ranges)
-                tmp_tif = tiff_path.with_suffix(".tif.tmp")
+                # Dot-prefixed: the download listing hides it while it grows.
+                tmp_tif = tiff_path.with_name("." + tiff_path.name + ".tmp")
                 try:
                     write_imagej_tiff(tmp_tif, np.asarray(arr), vox, meta)
                 except TiffTooLarge as exc:
@@ -584,6 +603,9 @@ def build_tiff_and_mips(ims_src, ds_dir, folder, channels_meta, tiff_path,
                     print(f"  [tiff] L{L} {Xr}x{Yr}x{Zr} overflows the ImageJ TIFF "
                           f"offset limit — retrying one level coarser")
                     continue
+                except BaseException:
+                    tmp_tif.unlink(missing_ok=True)
+                    raise
                 os.replace(tmp_tif, tiff_path)
                 status.append(f"tiff L{L} {Xr}x{Yr}x{Zr} {dtype} "
                               + (f"t{timepoint} " if frame else "")
@@ -617,10 +639,22 @@ def build_tiff_and_mips(ims_src, ds_dir, folder, channels_meta, tiff_path,
                 img = np.zeros((mip.shape[0], mip.shape[1], 3), dtype=np.uint8)
                 for k in range(3):
                     img[:, :, k] = np.clip(norm * rgb[k], 0, 255).astype(np.uint8)
-                Image.fromarray(img, "RGB").save(str(out))
+                _atomic_write(out, lambda t: Image.fromarray(img, "RGB").save(str(t), format="PNG"))
                 made += 1
             status.append(f"{made} MIP png")
         return "; ".join(status) or "nothing to do"
+
+
+def _atomic_write(out, writer):
+    """writer(tmp) fills a dot-prefixed temp beside `out`, which then replaces it, so a
+    failed write never leaves a truncated published file."""
+    tmp = out.with_name("." + out.name + ".tmp")
+    try:
+        writer(tmp)
+        os.replace(tmp, out)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _pad(channels_meta, n):
@@ -654,7 +688,7 @@ def write_readme(out_path, ds, ims_src, force, dry, timepoint=0):
         "the original experiment/publication when available.",
         f"Generated: {time.strftime('%Y-%m-%d %H:%M:%S')}",
     ]
-    out_path.write_text("\n".join(lines), encoding="utf-8")
+    _atomic_write(out_path, lambda t: t.write_text("\n".join(lines), encoding="utf-8"))
     return "ok"
 
 
@@ -743,6 +777,13 @@ def process(ds, args):
     print(f"\n=== {ds['id']} ===")
     if not args.dry_run:
         dl.mkdir(parents=True, exist_ok=True)
+        # Temporaries of an interrupted run (older versions left them undotted, so listed).
+        for stale in (f"{folder}_web.zip.tmp", f"{folder}.tif.tmp",
+                      f".{folder}_web.zip.tmp", f".{folder}.tif.tmp", f".{folder}.ims.tmp"):
+            try:
+                (dl / stale).unlink(missing_ok=True)
+            except OSError:
+                pass
     refresh = bool(getattr(args, "refresh_web", False))
 
     # 1. archive FIRST (download/ is excluded regardless of order)
@@ -811,9 +852,14 @@ def process(ds, args):
             legacy.unlink()
             print(f"  [tiff] removed superseded {legacy.name}")
 
-    # 5. README
+    # 5. README — names the frame the TIFF on disk holds (a kept one may differ).
+    readme_frame = timepoint
+    if not args.dry_run and tiff_out.exists():
+        recorded = recorded_tiff_frame(tiff_out)
+        if recorded is not None:
+            readme_frame = recorded
     try:
-        print(f"  [readme] {write_readme(dl / 'README.txt', ds, ims_src, args.force or refresh or stale_frame, args.dry_run, timepoint)}")
+        print(f"  [readme] {write_readme(dl / 'README.txt', ds, ims_src, args.force or refresh or stale_frame, args.dry_run, readme_frame)}")
     except Exception as exc:
         print(f"  [readme] FAILED: {exc}")
 

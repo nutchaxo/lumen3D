@@ -16,7 +16,7 @@ const DisplayPresets = (() => {
   }
 
   function resolve(input, customColor = null) {
-    const preset = PRESETS[input] || PRESETS.dark;
+    const preset = typeof input === 'string' && Object.prototype.hasOwnProperty.call(PRESETS, input) ? PRESETS[input] : PRESETS.dark;
     if (preset.id === 'custom') {
       const raw = String(customColor ?? '').trim();
       // EDGE-059: 'transparent' must stay selectable as a custom value (the user

@@ -100,6 +100,11 @@ function load() {
     t: (_k, d) => d ?? '', escHtml: (v) => String(v ?? ''),
     apiFetch: async (url) => { const r = await apiFetchStatus(url); return r.ok ? r.data : null; },
     apiFetchStatus,
+    addPageVersion: async (slug, body) => {
+      const r = await apiFetchStatus(`api/page-versions.php?action=add&slug=${slug}`, { method: 'POST', body: JSON.stringify(body) });
+      return r.ok ? { ok: true, status: r.status, data: r.data, error: '' } : { ok: false, status: r.status, data: null, error: 'x' };
+    },
+    pageVersionErrorText: () => 'history',
     toast: (m, k) => { sandbox.__toasts.push([m, k]); },
     el: (id) => mkEl(id),
     refreshIcons() {},

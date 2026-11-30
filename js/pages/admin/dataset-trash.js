@@ -27,6 +27,7 @@ const TRASH_REASONS = {
   busy: () => t('admin.deleteBusy', 'le dossier est utilisé par un autre processus (conversion en cours ?)'),
   use_import_discard: () => t('admin.deleteUseImport', 'un import en cours se supprime depuis l\'onglet Import'),
   trash_unavailable: () => t('admin.trashUnavailable', 'la corbeille est inaccessible sur le serveur (droits d\'écriture ?)'),
+  insufficient_disk: () => t('admin.trashNoDisk', 'espace disque insuffisant'),
   corrupt_entry: () => t('admin.trashCorruptEntry', 'cette entrée de la corbeille est endommagée'),
   purge_incomplete: () => t('admin.trashPurgeIncomplete', 'une partie des fichiers n\'a pas pu être effacée'),
   'Dataset not found': () => t('admin.trashDatasetNotFound', 'ce dataset n\'existe plus'),

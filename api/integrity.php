@@ -34,8 +34,10 @@ foreach (['dataset'] as $k) {
 }
 // A timelapse's manifest can be large: give the check room, and if PHP still dies (memory,
 // time) answer with the reason instead of an empty 500 the page can only call "no answer".
-@ini_set('memory_limit', '1024M');
-@set_time_limit(300);
+$curMem = lumen_up_ini_bytes((string)ini_get('memory_limit'));
+if ($curMem !== 0 && $curMem < 1073741824) @ini_set('memory_limit', '1024M');
+$curTime = (int)ini_get('max_execution_time');
+if ($curTime !== 0 && $curTime < 300) @set_time_limit(300);
 register_shutdown_function(function () {
     $e = error_get_last();
     if (!$e || !in_array($e['type'], [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) return;

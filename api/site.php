@@ -124,6 +124,27 @@ function site_load_admin(string $doc) {
     return $data;
 }
 
+/** Every page document as the operator sees it (draft included), keyed by slug: the
+ *  union of the published pages and the shipped defaults. Twin of dev_server.py
+ *  _load_all_site_pages. */
+function site_load_all_pages(): array {
+    $slugs = [];
+    foreach ([site_config_dir() . '/pages', site_defaults_dir() . '/pages'] as $dir) {
+        foreach (glob($dir . '/*.json') ?: [] as $f) {
+            $slug = basename($f, '.json');
+            if (preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/D', $slug)) $slugs[$slug] = true;
+        }
+    }
+    $slugs = array_keys($slugs);
+    sort($slugs, SORT_STRING);
+    $out = [];
+    foreach (array_slice($slugs, 0, 500) as $slug) {
+        $doc = site_load_admin("pages/$slug");
+        if (is_array($doc)) $out[$slug] = $doc;
+    }
+    return $out;
+}
+
 /** JSON text of a site doc or draft: every one of them is an object, so an empty one
  *  is written `{}`, never `[]`. */
 function site_doc_json($data) {
@@ -147,7 +168,12 @@ function site_write_public(string $path, $data): bool {
 function site_scrub_css_value($v): string {
     $s = (string)$v;
     $s = str_replace(['{', '}', ';', '<', '>', '\\', '@', "\n", "\r"], ['', '', '', '', '', '', '', ' ', ' '], $s);
-    return substr(trim($s), 0, 200);
+    // A comment opener would swallow the rest of the sheet; loop so removing one
+    // pair cannot form another.
+    while (strpos($s, '/*') !== false || strpos($s, '*/') !== false) $s = str_replace(['/*', '*/'], '', $s);
+    $s = substr(trim($s), 0, 200);
+    if (substr_count($s, '"') % 2 || substr_count($s, "'") % 2) return '';
+    return $s;
 }
 
 function site_theme_block(string $selector, $tokens): string {
@@ -239,6 +265,7 @@ function site_validate_page(array &$data): ?string {
     if ($raw === false) return 'Malformed page document';
     if (strlen($raw) > 2097152) return 'Page document too large';
     $data['schemaVersion'] = 2;
+    if (array_key_exists('title', $data) && !site_valid_title($data['title'])) return "Invalid 'title'";
     foreach (['published', 'draft'] as $key) {
         if (!isset($data[$key])) continue;
         if (!site_objlike($data[$key])) return "Invalid '$key' block";
@@ -282,7 +309,34 @@ function site_save_doc(string $doc, $data): bool {
     }
     if (!site_write_public($res[0], $data)) return false;
     if ($doc === 'theme') {
-        lumen_write_file_atomic(site_config_dir() . '/theme.css', site_generate_theme_css($data));
+        // theme.json is kept either way; the caller learns the sheet is stale.
+        site_theme_css_failed(!lumen_write_file_atomic(site_config_dir() . '/theme.css', site_generate_theme_css($data)));
+    }
+    return true;
+}
+
+/** Whether the last theme save could not rewrite config/theme.css. Pass a bool to record it. */
+function site_theme_css_failed(?bool $set = null): bool {
+    static $failed = false;
+    if ($set !== null) $failed = $set;
+    return $failed;
+}
+
+function site_title_len(string $s): int {
+    return function_exists('mb_strlen') ? mb_strlen($s, 'UTF-8') : (int)preg_match_all('/./su', $s);
+}
+
+/** A page title: a string, a {locale: string} object, or null (cleared), within the bounds of a version's. */
+function site_valid_title($t): bool {
+    if ($t === null) return true;
+    if (is_string($t)) return site_title_len($t) <= 4000;
+    if ($t instanceof stdClass && !get_object_vars($t)) return true;
+    if (!lumen_json_is_object($t)) return false;
+    $a = site_as_array($t);
+    if (count($a) > 64) return false;
+    foreach ($a as $k => $x) {
+        if (preg_match('/^[A-Za-z0-9_-]{1,16}\z/', (string)$k) !== 1) return false;
+        if (!is_string($x) || site_title_len($x) > 4000) return false;
     }
     return true;
 }
@@ -394,9 +448,10 @@ function site_locked(string $doc, callable $fn) {
 }
 
 /** Save with an optional stale-revision check and field merge. @return array{0:int,1:array} */
-function site_save_checked(string $doc, $data, ?string $rev, ?array $merge): array {
+function site_save_checked(string $doc, $data, ?string $rev, ?array $merge, bool $create = false): array {
     if (site_doc_path($doc) === null) return [400, ['error' => 'Invalid doc']];
-    return site_locked($doc, function () use ($doc, $data, $rev, $merge) {
+    return site_locked($doc, function () use ($doc, $data, $rev, $merge, $create) {
+        if ($create && site_doc_exists($doc)) return [409, ['error' => 'exists']];
         $current = site_rev($doc);
         if ($rev !== null && $rev !== '' && $rev !== $current) return [409, ['error' => 'stale', 'rev' => $current]];
         if ($merge !== null) {
@@ -404,7 +459,9 @@ function site_save_checked(string $doc, $data, ?string $rev, ?array $merge): arr
             $base = site_load_doc($doc);
             $data = site_merge_paths(is_array($base) ? $base : [], is_array($data) ? $data : [], $merge);
         }
+        site_theme_css_failed(false);
         if (!site_save_doc($doc, is_array($data) ? $data : [])) return [400, ['error' => 'Invalid doc']];
+        if (site_theme_css_failed()) return [500, ['error' => 'theme_css_failed', 'rev' => site_rev($doc)]];
         return [200, ['ok' => true, 'rev' => site_rev($doc)]];
     });
 }
@@ -422,9 +479,12 @@ function site_save_draft(string $doc, $body, ?string $rev): array {
     $probe = ['draft' => $draft];
     $err = site_validate_page($probe);
     if ($err !== null) return [400, ['error' => $err]];
+    if (array_key_exists('title', $body) && !site_valid_title($body['title'])) return [400, ['error' => "Invalid 'title'"]];
     return site_locked($doc, function () use ($doc, $body, $rev, $draftPath, $probe) {
         $current = site_rev($doc);
         if ($rev !== null && $rev !== '' && $rev !== $current) return [409, ['error' => 'stale', 'rev' => $current]];
+        if (!is_dir(dirname($draftPath)) && !admin_make_dir(dirname($draftPath))) return [500, ['error' => 'write_failed']];
+        if (!site_write_private($draftPath, $probe['draft'])) return [500, ['error' => 'write_failed']];
         if (array_key_exists('title', $body)) {
             $public = site_load_public($doc);
             $public = is_array($public) ? $public : [];
@@ -435,8 +495,6 @@ function site_save_draft(string $doc, $body, ?string $rev): array {
                 if (!site_write_public(site_doc_path($doc)[0], $public)) return [500, ['error' => 'write_failed']];
             }
         }
-        if (!is_dir(dirname($draftPath)) && !admin_make_dir(dirname($draftPath))) return [500, ['error' => 'write_failed']];
-        if (!site_write_private($draftPath, $probe['draft'])) return [500, ['error' => 'write_failed']];
         return [200, ['ok' => true, 'rev' => site_rev($doc)]];
     });
 }
@@ -485,15 +543,11 @@ if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 
 $action = lumen_str($_GET['action'] ?? null) ?? '';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$rawBody = $method === 'POST' ? (string)file_get_contents('php://input') : '';
-// JSON objects kept apart from lists, so an empty object is written back `{}`;
-// null when the request carried no JSON at all.
-$bodyDoc = $rawBody !== '' ? lumen_json_decode_doc($rawBody) : null;
 
 // ── Public read ───────────────────────────────────────────────────────────────
 // Only the operator gets the draft back; everyone else sees published content.
 if ($action === 'get') {
-    $doc  = lumen_str($_GET['doc'] ?? null) ?? '';
+    $doc  = trim(lumen_str($_GET['doc'] ?? null) ?? '');
     $auth = admin_is_auth();
     // An anonymous read of a PAGE is refused: the public pages read the static
     // published copy, and an admin whose session expired must learn it here rather
@@ -508,12 +562,27 @@ if ($action === 'get') {
     admin_json_out(is_array($data) ? $data : []);
 }
 
+// ── Bulk read of every page (operator only) ──────────────────────────────────
+if ($action === 'get_pages') {
+    if (!admin_is_auth()) admin_json_out(['error' => 'Not authenticated'], 401);
+    header('Cache-Control: no-store');
+    $pages = site_load_all_pages();
+    admin_json_out(['pages' => $pages ?: new stdClass()]);
+}
+
 // ── Writes: admin session + CSRF ──────────────────────────────────────────────
 if (!admin_is_auth()) admin_json_out(['error' => 'Not authenticated'], 401);
 
+// Read only once the caller is the operator, and never past the Python twin's cap.
+if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 4 * 1024 * 1024) admin_json_out(['error' => 'too_large'], 413);
+$rawBody = $method === 'POST' ? (string)file_get_contents('php://input') : '';
+// JSON objects kept apart from lists, so an empty object is written back `{}`;
+// null when the request carried no JSON at all.
+$bodyDoc = $rawBody !== '' ? lumen_json_decode_doc($rawBody) : null;
+
 if (in_array($action, ['save', 'save_draft', 'reset', 'publish', 'delete'], true)) {
     admin_require_write();  // POST + CSRF; exits on failure
-    $doc = lumen_str($_GET['doc'] ?? null) ?? '';
+    $doc = trim(lumen_str($_GET['doc'] ?? null) ?? '');
     $rev = lumen_str($_GET['rev'] ?? null);
     if ($action === 'save') {
         $merge = null;
@@ -529,7 +598,7 @@ if (in_array($action, ['save', 'save_draft', 'reset', 'publish', 'delete'], true
         }
         $shapeErr = site_doc_shape_error($doc, $bodyDoc, $merge);
         if ($shapeErr !== null) admin_json_out(['error' => $shapeErr], 400);
-        [$code, $out] = site_save_checked($doc, $payload, $rev, $merge);
+        [$code, $out] = site_save_checked($doc, $payload, $rev, $merge, ($_GET['create'] ?? '') === '1');
         admin_json_out($out, $code);
     }
     if ($action === 'save_draft') {
@@ -538,7 +607,9 @@ if (in_array($action, ['save', 'save_draft', 'reset', 'publish', 'delete'], true
     }
     if (site_doc_path($doc) === null) admin_json_out(['error' => 'Invalid doc'], 400);
     if ($action === 'reset') {
+        site_theme_css_failed(false);
         $ok = site_locked($doc, fn() => site_reset_doc($doc));
+        if ($ok && site_theme_css_failed()) admin_json_out(['error' => 'theme_css_failed', 'rev' => site_rev($doc)], 500);
         admin_json_out($ok ? ['ok' => true, 'rev' => site_rev($doc)] : ['error' => 'Invalid doc'], $ok ? 200 : 400);
     }
     if ($action === 'publish') {

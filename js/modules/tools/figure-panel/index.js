@@ -449,8 +449,10 @@ PluginRegistry.implement('figure-panel', {
 
   // ── Output ────────────────────────────────────────────────────────────────
   _exportPng() {
-    if (!this._result || typeof ExportManager === 'undefined') return;
-    this._result.canvas.toBlob(blob => { if (blob) ExportManager.downloadBlob(blob, `figure_panel_${this._result.count}.png`); }, 'image/png');
+    const result = this._result;
+    if (!result || typeof ExportManager === 'undefined') return;
+    const name = `figure_panel_${result.count}.png`;
+    result.canvas.toBlob(blob => { if (blob) ExportManager.downloadBlob(blob, name); }, 'image/png');
   },
 
   _openStudio() {

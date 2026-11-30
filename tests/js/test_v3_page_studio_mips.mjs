@@ -291,6 +291,8 @@ function makePage({ format, files = filesFor(), disabled = [], zstack = false, c
   const body = `
     let _nativeSliceAbort = null;
     let _nativePassSeq = 0;
+    let _nativePassHolds = 0;
+    let _gpuLossCount = 0;
     let _currentTimepoint = 0;
     let _brickManifest = null;
     let _planeWorker = null;

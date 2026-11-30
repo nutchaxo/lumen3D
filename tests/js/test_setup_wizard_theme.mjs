@@ -38,11 +38,14 @@ function makeEl(id) {
   return node;
 }
 
-function load(themeDoc) {
+function load(themeDoc, opts = {}) {
   const els = new Map();
   const el = (id) => { if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); };
   const saves = [];
   const gets = [];
+  const calls = [];
+  const replaced = [];
+  let releaseSetup = () => {};
   const site = 'api/site.php';
   const apiFetch = async (url) => {
     gets.push(url);
@@ -52,6 +55,8 @@ function load(themeDoc) {
     return null;
   };
   const apiFetchStatus = async (url, opts = {}) => {
+    calls.push(url);
+    if (url.startsWith('api/auth.php?action=setup') && opts.holdSetup) await new Promise((r) => { releaseSetup = r; });
     if (url.startsWith('api/auth.php?action=setup')) return { ok: true, status: 200, data: { ok: true, csrf: 'c', username: 'admin' } };
     if (url.startsWith(`${site}?action=save`)) saves.push({ url, body: JSON.parse(opts.body) });
     return { ok: true, status: 200, data: { ok: true } };
@@ -66,17 +71,20 @@ function load(themeDoc) {
 globalThis.__W = {
   init: initWizard, next: wizNext, back: wizBack, skip: finishWizard,
   step: () => _wizStep,
+  bind: bindChrome, switchTab, tabs: _tabs, setActive: (id) => { _activeTab = id; }, active: () => _activeTab,
 };`;
 
+  const location = { search: '', hash: '' };
   const sandbox = {
     console, setTimeout, clearTimeout, JSON, Math, Number, Array, Object, String, Boolean, Date, Map, Promise,
     URLSearchParams,
-    location: { search: '', hash: '' },
-    history: { replaceState() {} },
+    location,
+    history: { replaceState(_s, _t, url) { replaced.push(url); } },
+    confirm: () => opts.confirm !== false,
     window: { addEventListener() {}, requestIdleCallback: () => {} },
     document: {
       createElement: () => makeEl(''),
-      querySelectorAll: () => [],
+      querySelectorAll: (sel) => (sel === '#setup-plugins .wiz-plugin:checked' && opts.pluginBox ? [{ value: 'some-plugin' }] : []),
       addEventListener() {},
       body: { classList: { add() {}, remove() {} } },
       documentElement: { setAttribute() {} },
@@ -88,13 +96,13 @@ globalThis.__W = {
     apiFetch, apiFetchStatus,
     setCsrf() {}, setUnauthorizedHandler() {}, toast() {}, refreshIcons() {},
     el, storageGet: () => null, storageSet() {}, MIN_PASSWORD: 8, throttleText: () => '',
-    isDirty: () => false, discardDirty() {}, setNavigator() {},
+    isDirty: () => opts.dirty === true, discardDirty() {}, setNavigator() {},
     UploadDock: { setGateActive() {}, mount() {} },
     Upload: { subscribe() {}, isBusy: () => false },
   };
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox, { filename: 'shell.js' });
-  return { W: sandbox.__W, el, saves, gets, entered: () => sandbox.__entered === true };
+  return { W: sandbox.__W, el, saves, gets, calls, replaced, location, release: () => releaseSetup(), entered: () => sandbox.__entered === true };
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -192,6 +200,61 @@ const themeSaves = (env) => env.saves.filter((s) => s.url.includes('doc=theme'))
   assert.equal(env.el('setup-back').style.display, '', 'Back shown on step 3');
   env.W.back();
   assert.equal(env.W.step(), 2);
+}
+
+// 7. The setup POST is not repeatable: a second Next while it is pending sends nothing.
+{
+  const env = load(STORED_THEME, { holdSetup: true });
+  env.W.init();
+  env.el('setup-username').value = 'admin';
+  env.el('setup-password').value = 'correct-horse-battery';
+  env.el('setup-password2').value = 'correct-horse-battery';
+  const first = env.W.next();
+  const second = env.W.next();
+  await tick();
+  env.release();
+  await Promise.all([first, second]);
+  assert.equal(env.calls.filter((u) => u.startsWith('api/auth.php?action=setup')).length, 1, 'one setup POST');
+  assert.equal(env.W.step(), 2);
+}
+
+// 8. Finish twice (Skip during Finish) seeds once.
+{
+  const env = load(STORED_THEME);
+  await createAccount(env);
+  await Promise.all([env.W.skip(), env.W.skip()]);
+  assert.equal(env.saves.filter((s) => s.url.includes('doc=instance')).length, 1, 'the identity merge runs once');
+}
+
+// 9. Skip on the plugin step installs nothing; Finish installs the ticked plugins.
+{
+  const env = load(STORED_THEME, { pluginBox: true });
+  await createAccount(env);
+  env.W.bind();
+  for (let i = 0; i < 3; i++) { await env.W.next(); await tick(); }
+  assert.equal(env.W.step(), 5);
+  env.el('setup-skip').click();
+  await tick(); await tick(); await tick();
+  assert.equal(env.entered(), true);
+  assert.equal(env.calls.filter((u) => u.includes('install_plugin')).length, 0, 'Skip on step 5 installs no plugin');
+}
+{
+  const env = load(STORED_THEME, { pluginBox: true });
+  await createAccount(env);
+  for (let i = 0; i < 3; i++) { await env.W.next(); await tick(); }
+  await env.W.next();
+  assert.equal(env.calls.filter((u) => u.includes('install_plugin')).length, 1, 'Finish installs the ticked plugin');
+}
+
+// 10. Declining the unsaved-changes question puts the address back on the tab that stays.
+{
+  const env = load(STORED_THEME, { dirty: true, confirm: false });
+  env.W.tabs.set('datasets', {}); env.W.tabs.set('stats', {});
+  env.W.setActive('datasets');
+  env.location.hash = '#stats';
+  env.W.switchTab('stats');
+  assert.deepEqual(env.replaced, ['#datasets'], 'the hash goes back to the active tab');
+  assert.equal(env.W.active(), 'datasets', 'the active tab is unchanged');
 }
 
 console.log('test_setup_wizard_theme: OK');

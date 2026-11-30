@@ -180,7 +180,7 @@ const Timeline = (() => {
 
     _syncPlayButton();
     _syncScrubberLabel();
-    if (window.lucide) lucide.createIcons({ root: container });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons(container);
   }
 
   // The playhead moves every animation frame during playback, the frame it shows a few
@@ -274,10 +274,13 @@ const Timeline = (() => {
     return _options.showSmooth ? _options.smoothValue : 0;
   }
 
-  function snapFrame(f, forceInteger = false) {
+  // `floor` is the playback snap: a frame is shown from its own index up to the next,
+  // so every frame of a loop (the first and last included) lasts the same time.
+  function snapFrame(f, forceInteger = false, floor = false) {
     const smoothing = getSmoothing();
+    const step = (forceInteger || smoothing <= 0) ? 1 : 1 / (smoothing + 1);
+    if (floor) return Math.floor(f / step + 1e-9) * step;
     if (forceInteger || smoothing <= 0) return Math.round(f);
-    const step = 1 / (smoothing + 1);
     return Math.round(f / step) * step;
   }
 
@@ -328,7 +331,7 @@ const Timeline = (() => {
     if (!btnPlay) return;
     btnPlay.innerHTML = `<i data-lucide="${icon}"></i>`;
     if (window.lucide) {
-      lucide.createIcons({ nameAttr: 'data-lucide', root: btnPlay });
+      if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons(btnPlay);
     }
     _syncPlayButton();
   }
@@ -340,6 +343,8 @@ const Timeline = (() => {
     
     _lastTime = performance.now();
     _lastTickFrame = NaN;
+    let _playPos = _currentFrame;
+    let _lastSet = _currentFrame;
     // PERF-025: requestAnimationFrame loop instead of setInterval(50ms) — it
     // auto-throttles in background tabs (no drift / wasted ticks) and syncs to the
     // render cadence; the dt-based advance keeps playback speed correct.
@@ -357,17 +362,18 @@ const Timeline = (() => {
       const dt = Math.min(now - _lastTime, MAX_STEP_MS);
       _lastTime = now;
 
-      _currentFrame += _playbackFps() * (dt / 1000);
-
-      if (_currentFrame >= _end) {
-        _currentFrame = _start; // loop
-      }
+      // Someone moved the head (setFrame) while playing: continue from there.
+      if (_currentFrame !== _lastSet) _playPos = _currentFrame;
+      _playPos += _playbackFps() * (dt / 1000);
+      const span = _end - _start + 1;
+      if (_playPos >= _end + 1) _playPos = _start + ((_playPos - _start) % span); // loop
       // The playhead moves every animation frame but the shown frame does not: tell the
       // consumer only when the (snapped) frame it would display actually changed.
-      const shown = snapFrame(Math.max(_start, Math.min(_end, _currentFrame)));
+      const shown = Math.min(_end, snapFrame(Math.max(_start, _playPos), false, true));
       const changed = shown !== _lastTickFrame;
       _lastTickFrame = shown;
-      setFrame(_currentFrame, false, changed);
+      setFrame(shown, false, changed);
+      _lastSet = _currentFrame;
       _playTimer = requestAnimationFrame(tick);
     };
     _playTimer = requestAnimationFrame(tick);
@@ -421,6 +427,7 @@ const Timeline = (() => {
 
   function _bindEvents() {
     btnPlay.addEventListener('pointerdown', (e) => {
+      if (e.button > 0) return;
       e.preventDefault();
       togglePlay();
     });

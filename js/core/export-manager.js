@@ -198,13 +198,13 @@ const ExportManager = (() => {
       }
       const action = e.target.closest('[data-export-action]')?.dataset.exportAction;
       if (!action) return;
-      if (action === 'measures-csv') exportMeasures('csv');
-      else if (action === 'canvas-png') exportCanvas({ mime: 'image/png' });
-      else if (action === 'canvas-webp') exportCanvas({ mime: 'image/webp' });
-      else if (action === 'graph-png') exportGraph('png');
-      else if (action === 'graph-svg') exportGraph('svg');
-      else if (action === 'graph-csv') exportGraph('csv');
-      else if (action === 'workspace-json') exportWorkspace();
+      if (action === 'measures-csv') _runCustomExport({ action, handler: () => exportMeasures('csv') });
+      else if (action === 'canvas-png') _runCustomExport({ action, handler: () => exportCanvas({ mime: 'image/png' }) });
+      else if (action === 'canvas-webp') _runCustomExport({ action, handler: () => exportCanvas({ mime: 'image/webp' }) });
+      else if (action === 'graph-png') _runCustomExport({ action, handler: () => exportGraph('png') });
+      else if (action === 'graph-svg') _runCustomExport({ action, handler: () => exportGraph('svg') });
+      else if (action === 'graph-csv') _runCustomExport({ action, handler: () => exportGraph('csv') });
+      else if (action === 'workspace-json') _runCustomExport({ action, handler: () => exportWorkspace() });
       else if (action === 'save-workspace') saveWorkspace();
       else if (action === 'restore-workspace') restoreWorkspace();
       else { const custom = _customExports.find(item => item.action === action); if (custom?.handler) _runCustomExport(custom); }
@@ -284,7 +284,7 @@ const ExportManager = (() => {
     // Format 6: the display bricks (WebP Q30) as stored.
     const q30 = document.getElementById('download-q30');
     if (q30) Q30Export.mount(q30, { dataset });
-    if (window.lucide) lucide.createIcons({ nodes: [body, _modal] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([body, _modal]);
   }
 
   // Tracking / Compare Download Center: the export-buttons modal. Figures and
@@ -319,7 +319,7 @@ const ExportManager = (() => {
         </div>
       </section>
     `;
-    if (window.lucide) lucide.createIcons({ nodes: [body, _modal] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([body, _modal]);
   }
 
   // Viewer-scope "Analysis exports": shown only when there is something to offer —
@@ -424,7 +424,7 @@ const ExportManager = (() => {
     }
     _explorer.data = data;
     container.innerHTML = _explorerHtml(data);
-    if (window.lucide) lucide.createIcons({ nodes: [container] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([container]);
   }
 
   function _explorerHtml(data) {

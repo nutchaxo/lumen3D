@@ -143,7 +143,9 @@ function lift(src, name, indent = '  ') {
     ${constant[0]}
     let _capture = null, _captureSeq = 0;
     let _current = { id: '2d/a' }, _draft = { id: '2d/a' };
+    let _draftId = '2d/a', _selectLoading = false, _deletingId = null;
     const DOM = { btnSetPreview: btn, previewFrame: { contentWindow: { postMessage: (m, o) => posted.push({ m, o }) } } };
+    ${lift(adminSrc, 'editorIsSettled', '')}
     ${lift(adminSrc, 'paintCaptureButton', '')}
     ${lift(adminSrc, 'requestCapture', '')}
     ${lift(adminSrc, 'cancelCapture', '')}

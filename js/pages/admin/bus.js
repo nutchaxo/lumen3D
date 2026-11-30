@@ -91,7 +91,8 @@ export function bindTabSave(id, fn) {
 
 let _navigate = null;
 export function setNavigator(fn) { _navigate = fn; }
-export function navigateTo(tab) { if (typeof _navigate === 'function') _navigate(tab); }
+// false only when the navigator explicitly refuses (a declined unsaved-edits confirm).
+export function navigateTo(tab) { return typeof _navigate === 'function' ? _navigate(tab) !== false : false; }
 
 // "Open this dataset in the editor" from the import console / dock. The Datasets
 // module is loaded on first use, so the request is parked until it registers.
@@ -102,7 +103,7 @@ export function setDatasetOpener(fn) {
   if (_datasetOpener && _pendingDataset) { const id = _pendingDataset; _pendingDataset = null; _datasetOpener(id); }
 }
 export function openDataset(id) {
-  navigateTo('datasets');
+  if (!navigateTo('datasets')) return;
   if (_datasetOpener) _datasetOpener(id); else _pendingDataset = id;
 }
 

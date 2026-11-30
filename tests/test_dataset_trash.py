@@ -136,6 +136,12 @@ class HttpCase(unittest.TestCase):
         d.mkdir(parents=True)
         (d / "metadata.json").write_text(
             json.dumps({"name": "Demo", "type": "3d", "id": "3d/demo", "configured": True}), encoding="utf-8")
+        # A session is valid only under the credential it was opened for: the test
+        # brings its own, never the checkout's api/admin_credential.json.
+        cls._cred = dev_server.CRED_FILE
+        dev_server.CRED_FILE = cls.tmp / "admin_credential.json"
+        dev_server._credential_stamp_reset()
+        assert dev_server._setup_credential("admin", "long-enough")[0]
         cls.token = dev_server._new_session("admin")
         cls.csrf = dev_server._SESSIONS[cls.token]["csrf"]
         cls.httpd = dev_server._QuietServer(("127.0.0.1", 0), dev_server.AdminHandler)
@@ -147,6 +153,8 @@ class HttpCase(unittest.TestCase):
         cls.httpd.shutdown()
         cls.httpd.server_close()
         cls.dev._SESSIONS.pop(cls.token, None)
+        cls.dev.CRED_FILE = cls._cred
+        cls.dev._credential_stamp_reset()
         cls.dev.DATA_WEB, cls.dev.UPLOADS_DIR = cls._saved
         shutil.rmtree(cls.tmp, ignore_errors=True)
 

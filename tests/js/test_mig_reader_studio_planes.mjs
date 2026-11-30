@@ -271,6 +271,8 @@ function makePage({ format = 2, files = filesFor('3d'), live = false, disabled =
   const body = `
     let _nativeSliceAbort = null;
     let _nativePassSeq = 0;
+    let _nativePassHolds = 0;
+    let _gpuLossCount = 0;
     let _currentTimepoint = env.live ? 2 : 0;
     let _brickManifest = env.live ? { timepoints: { t000: { path: 't000' }, t001: { path: 't001' }, t002: { path: 't002' } } } : null;
     let _planeWorker = null;

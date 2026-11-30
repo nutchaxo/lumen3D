@@ -33,6 +33,7 @@ PluginRegistry.implement('tracking-inspector', {
   _velocityConeMaterial: null,
   _inspKey: null,          // what the inspector / neighbour list last painted
   _neighKey: null,
+  _nbMemo: null,           // the last neighbour scan: { data, c, frame, radius, stabilized, rows }
   _unsubLang: null,
   _pending: null,          // a workspace selection waiting for the tracks
   _pointerStart: null,
@@ -55,12 +56,12 @@ PluginRegistry.implement('tracking-inspector', {
       bind: (body) => this._bind(body)
     });
     this._unsubs = [
-      this._T.on('loaded', () => { this._inspKey = null; this._neighKey = null; this._applyPending(); this._renderAll(); }),
+      this._T.on('loaded', () => { this._nbMemo = null; this._inspKey = null; this._neighKey = null; this._applyPending(); this._renderAll(); }),
       this._T.on('frame', () => this._renderDynamic()),
-      this._T.on('refresh', () => { this._renderInspector(); this._rebuild3d(); }),
+      this._T.on('refresh', () => { this._nbMemo = null; this._renderInspector(); this._rebuild3d(); }),
       this._T.on('style', () => this._rebuild3d()),
-      this._T.on('selection', () => this._renderAll()),
-      this._T.on('options', () => { this._syncThreshold(); this._renderAll(); }),
+      this._T.on('selection', () => { this._nbMemo = null; this._renderAll(); }),
+      this._T.on('options', () => { this._nbMemo = null; this._syncThreshold(); this._renderAll(); }),
       ctx.tools.onChange((tool) => this._onTool(tool))
     ];
     this._bindCanvas();
@@ -88,7 +89,10 @@ PluginRegistry.implement('tracking-inspector', {
     if (typeof s.showVelocity === 'boolean') this._showVelocity = s.showVelocity;
     if (Number.isFinite(s.neighborThresholdUm)) this._T.setOptions({ neighborThresholdUm: s.neighborThresholdUm });
     this._syncControls();
-    if (s.selectedId !== undefined) {
+    if (s.selectedId === null) {
+      this._pending = null;
+      this._T.select(-1);
+    } else if (s.selectedId !== undefined) {
       this._pending = s.selectedId;
       this._applyPending();
     }
@@ -183,6 +187,22 @@ PluginRegistry.implement('tracking-inspector', {
       rows.push({ index: other, id: String(data.ids[other]), trackId: data.trackIds[other], region: data.regions[other], distance });
     }
     rows.sort((x, y) => x.distance - y.distance);
+    return rows.slice(0, maxRows);
+  },
+
+  /** The neighbour scan of the selected cell, shared by the three views that
+   *  show it at one frame (list, inspector tile, 3D lines). */
+  _neighborsFor(c, frame, maxRows) {
+    const data = this._T.getData();
+    const radius = this._T.getOptions().neighborThresholdUm;
+    const stabilized = this._T.isStabilized();
+    const m = this._nbMemo;
+    let rows;
+    if (m && m.data === data && m.c === c && m.frame === frame && m.radius === radius && m.stabilized === stabilized) rows = m.rows;
+    else {
+      rows = this.neighborRows(c, frame, this.MAX_NEIGHBOR_LINES, data);
+      this._nbMemo = { data, c, frame, radius, stabilized, rows };
+    }
     return rows.slice(0, maxRows);
   },
 
@@ -377,7 +397,7 @@ PluginRegistry.implement('tracking-inspector', {
       const pos = geometry.attributes.position.array, col = geometry.attributes.color.array;
       const v = new THREE.Vector3(), color = new THREE.Color();
       if (origin) {
-        for (const row of this.neighborRows(c, frame, this.MAX_NEIGHBOR_LINES, data)) {
+        for (const row of this._neighborsFor(c, frame, this.MAX_NEIGHBOR_LINES)) {
           if (!this._T.positionObject(row.index, frame, v)) continue;
           if (!this._T.isInsideClip(v) && !this._T.isInsideClip(origin)) continue;
           color.set(row.distance <= radius * 0.55 ? 0x00a654 : 0x00d2ff);
@@ -493,7 +513,7 @@ PluginRegistry.implement('tracking-inspector', {
     const c = this._T.getSelected();
     const data = this._T.getData();
     if (c < 0 || !data) { this._inspKey = null; node.innerHTML = this._esc(this._t('inspectorDesc')); return; }
-    const neighbors = this.neighborRows(c, this._T.getFrame(), 4, data);
+    const neighbors = this._neighborsFor(c, this._T.getFrame(), 4);
     // The text depends on the cell, the frame of reference, the radius and the
     // nearest cells: during playback it is repainted only when one of them moves.
     const key = `${c}|${this._T.isStabilized()}|${this._T.getOptions().neighborThresholdUm}|${this._rowsKey(neighbors)}`;
@@ -547,7 +567,7 @@ PluginRegistry.implement('tracking-inspector', {
     if (!node) return;
     const c = this._T.getSelected();
     if (c < 0 || !this._T.getData()) { this._neighKey = null; node.innerHTML = this._esc(this._t('neighborDesc')); return; }
-    const rows = this.neighborRows(c, this._T.getFrame(), 10);
+    const rows = this._neighborsFor(c, this._T.getFrame(), 10);
     const key = `${c}|${this._T.getOptions().neighborThresholdUm}|${this._rowsKey(rows)}`;
     if (key === this._neighKey && node.firstChild) return;
     this._neighKey = key;

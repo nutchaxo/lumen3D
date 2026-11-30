@@ -36,6 +36,7 @@ let _updating = false;
 // Last progress painted, repainted after a re-render. `msg` is a string or a
 // function returning one, so a language switch re-translates the line.
 let _progress = { pct: 0, msg: '', phase: null };
+let _restartRounds = 0;     // restart probes that ended on the old server with no verdict
 let _sawPivot = false;      // the pipeline reported 'pivoting': the server is about to exit
 let _targetVersion = '';      // version this run installs
 let _startVersion = '';       // version running when the run began
@@ -144,7 +145,7 @@ function unverifiableMessage(reason) {
 // sentence, or a text an older server wrote, is shown as it is.
 function updateErrorText(code) {
   if (!code) return '';
-  return t(`admin.updateErr_${code}`, '') || String(code);
+  return t(`admin.updateErr_${code}`, '') || t('admin.updateErr_generic', 'erreur inattendue : voir le journal du serveur');
 }
 
 // "· publiée le 11 sept. 2026" beside the notes heading, when GitHub dates the release.
@@ -795,6 +796,16 @@ async function loadCheck() {
   // Surface the persisted outcome of a previous run (idle → state.last).
   const s = await apiFetch(`${API_ADMIN}?action=update_status`);
   render(s?.phase === 'idle' ? s.last : null);
+  // An update still running (page reloaded, tab reopened): pick its progress back up.
+  if (s && s.running === true && s.phase && s.phase !== 'idle' && !_updating) {
+    _updating = true;
+    _restartRounds = 0;
+    _targetVersion = _bareVersion(s.target || _check?.latest);
+    _startVersion = _bareVersion(_check?.current);
+    _sawPivot = s.phase === 'pivoting';
+    render();
+    pollStatus();
+  }
 }
 
 async function loadPipelinePack() {
@@ -829,8 +840,10 @@ async function startPreflight() {
   const btn = el('btn-update');
   if (btn) btn.disabled = true;
   const p = await apiFetch(`${API_ADMIN}?action=update_preflight&target=${encodeURIComponent(_check?.latest || '')}`);
-  if (!p) {
-    toast(t('admin.updateFailed', 'Échec du lancement de la mise à jour.'), 'error');
+  const valid = p && !p.error && Array.isArray(p.ok) && Array.isArray(p.blocking)
+    && Array.isArray(p.willQuarantine) && typeof p.target === 'string' && p.target;
+  if (!valid) {
+    toast(t('admin.updateFailed', 'Échec du lancement de la mise à jour.') + (p?.error ? ` (${updateErrorText(p.error)})` : ''), 'error');
     if (btn) btn.disabled = false;
     return;
   }
@@ -874,6 +887,7 @@ async function confirmUpdate() {
   _targetVersion = _bareVersion(_check?.latest);
   _startVersion = _bareVersion(_check?.current);
   _sawPivot = false;
+  _restartRounds = 0;
   _preflight = null;
   render();
   pollStatus();
@@ -929,6 +943,18 @@ async function pollStatus() {
       return;
     }
     if (s.phase === 'pivoting') { _sawPivot = true; _polling = false; pollRestart(); return; }
+    if (s.running === false && (!s.phase || s.phase === 'idle')) {
+      // A server that restarted holds no run any more: report what it recorded.
+      _polling = false;
+      _updating = false;
+      const last = s.last;
+      if (last && last.phase === 'done') toast(t('admin.updateSucceeded', 'Mise à jour terminée avec succès. Le serveur a redémarré — reconnectez-vous.'), 'success');
+      else if (last && last.phase === 'rolled_back') toast(t('admin.updateRolledBack', "La nouvelle version n'a pas démarré — restauration automatique effectuée. L'ancienne version fonctionne."), 'warning');
+      else if (last && last.phase === 'error') toast(t('admin.updateFailed', 'Échec de la mise à jour.') + (last.error ? ` (${updateErrorText(last.error)})` : ''), 'error');
+      else toast(t('admin.updateStatusUnknown', 'Statut de la mise à jour inconnu — rechargez la page dans quelques minutes.'), 'info');
+      loadCheck();
+      return;
+    }
     setTimeout(tick, 1000);
   };
   tick();
@@ -950,7 +976,19 @@ function pollRestart() {
           const nowV = _bareVersion(h.web);
           const landed = _targetVersion ? nowV === _targetVersion
                                         : (_sawPivot || (_startVersion && nowV !== _startVersion));
-          if (!rolledBack && !landed) { if (Date.now() < deadline) { setTimeout(probe, 1500); return; } }
+          if (!rolledBack && !landed) {
+            if (Date.now() < deadline) { setTimeout(probe, 1500); return; }
+            // Still the old server, no rollback recorded and no pivot seen: the update may
+            // simply still be running (the status calls only blipped). Go back to its
+            // real progress instead of announcing a rollback that did not happen.
+            if (!_sawPivot) {
+              if (++_restartRounds < 3) { _polling = false; pollStatus(); return; }
+              _polling = false;
+              _updating = false;
+              setProgress(0, t('admin.updateStatusUnknown', 'Statut de la mise à jour inconnu — rechargez la page dans quelques minutes.'));
+              return;
+            }
+          }
           const done = !rolledBack && landed;
           const web = h.web;
           setProgress(100,

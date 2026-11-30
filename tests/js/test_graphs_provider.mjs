@@ -25,7 +25,6 @@ function startWorker(post) {
   ctx.importScripts = (file) => vm.runInContext(readFileSync(path.join(DIR, file), 'utf8'), ctx, { filename: `graphs/${file}` });
   vm.createContext(ctx);
   vm.runInContext(readFileSync(path.join(DIR, 'engine-worker.js'), 'utf8'), ctx, { filename: 'graphs/engine-worker.js' });
-  assert.equal(typeof ctx.GraphsEngine?.compute, 'function', 'index.js gives the worker its engine alone');
   return ctx;
 }
 
@@ -125,7 +124,7 @@ const SPECS = [
   await assert.rejects(runner.compute('x', {}), (e) => e.code === 'DISPOSED');
 }
 
-// 2. A lazy column the page computes (neighbours of tracked cells) is posted when a query needs it.
+// 2. The neighbour column of tracked cells is a descriptor the worker resolves itself.
 {
   const pos = { 0: [[0, 0, 0], [1, 0, 0], [2, 0, 0]], 1: [[0, 1, 0], [1, 1, 0], [9, 9, 9]] };
   const data = {
@@ -149,7 +148,7 @@ const SPECS = [
   const b = await G2.createProvider(mk(), t, { runner: G2.createWorkerRunner('w.js') }).compute('obs', spec);
   deepEqual(b.series, a.series);
   deepEqual(a.series[0].y, [1, 1, 0]);
-  assert.ok(log.ops.includes('column'), 'the neighbour column was sent');
+  assert.ok(!log.ops.includes('column'), 'the neighbour column is derived in the worker, not sent');
 }
 
 // 3. A worker that dies: the query is computed again on the page, from a fresh read.

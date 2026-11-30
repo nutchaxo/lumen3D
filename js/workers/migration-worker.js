@@ -188,20 +188,20 @@ async function withRetries(attemptFn, signal) {
   }
 }
 
-async function fetchJson(url) {
+async function fetchJson(url, signal) {
   return withRetries(async () => {
-    const res = await fetch(url, { credentials: 'same-origin', cache: 'no-cache' });
+    const res = await fetch(url, { credentials: 'same-origin', cache: 'no-cache', signal });
     if (!res.ok) throw httpError(res.status, null, `HTTP ${res.status} for ${url}`);
     try { return await res.json(); } catch (_) { throw httpError(422, 'bad_json', 'invalid JSON at ' + url); }
-  }, null);
+  }, signal || null);
 }
 
-async function fetchText(url) {
+async function fetchText(url, signal) {
   return withRetries(async () => {
-    const res = await fetch(url, { credentials: 'same-origin', cache: 'no-cache' });
+    const res = await fetch(url, { credentials: 'same-origin', cache: 'no-cache', signal });
     if (!res.ok) throw httpError(res.status, null, `HTTP ${res.status} for ${url}`);
     return res.text();
-  }, null);
+  }, signal || null);
 }
 
 async function fetchRange(url, start, end, signal) {
@@ -529,9 +529,16 @@ async function onProbe(msg) {
 }
 
 async function onPrepare(msg) {
+  const ac = new AbortController();
+  _inflight.set(msg.reqId, ac);
   try {
     const h = handlerFor(msg.migration);
-    const state = await h.prepare({ datasetBase: msg.datasetBase, fetchJson, fetchText });
+    const state = await h.prepare({
+      datasetBase: msg.datasetBase,
+      fetchJson: (url) => fetchJson(url, ac.signal),
+      fetchText: (url) => fetchText(url, ac.signal),
+    });
+    if (ac.signal.aborted) throw abortError();
     _states.set(`${msg.migration}|${msg.dataset}`, state);
     _bases.set(`${msg.migration}|${msg.dataset}`, msg.datasetBase);
     post({
@@ -540,7 +547,9 @@ async function onPrepare(msg) {
       batchUnits: Number.isInteger(h.batchUnits) && h.batchUnits > 1 ? h.batchUnits : null,
     });
   } catch (err) {
-    post({ type: 'prepared', reqId: msg.reqId, ok: false, error: String(err && err.message || err) });
+    post({ type: 'prepared', reqId: msg.reqId, ok: false, error: String(err && err.message || err), aborted: !!(err && err.name === 'AbortError') });
+  } finally {
+    _inflight.delete(msg.reqId);
   }
 }
 
@@ -890,6 +899,7 @@ self.onmessage = (e) => {
       break;
     case 'forget':
       _states.delete(`${msg.migration}|${msg.dataset}`);
+      _bases.delete(`${msg.migration}|${msg.dataset}`);
       break;
     default: break;
   }

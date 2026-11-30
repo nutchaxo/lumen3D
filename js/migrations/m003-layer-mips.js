@@ -249,7 +249,12 @@
                 const png = pngs[i];
                 pngs[i] = null;
                 bytesIn += png.length;
-                const d = await PC.decodePngGray(png);
+                let d;
+                try {
+                    d = await PC.decodePngGray(png, { width: work.width, height: work.height });
+                } catch (err) {
+                    throw Object.assign(new Error(`plane tile z${want[i].z} is not a ${work.width}×${work.height} png-gray8 tile (${err && err.message})`), { code: 'bad_plane_tile', fatal: true });
+                }
                 if (d.width !== work.width || d.height !== work.height) {
                     throw Object.assign(new Error(`plane tile z${want[i].z} is ${d.width}×${d.height}, expected ${work.width}×${work.height}`), { code: 'bad_plane_tile', fatal: true });
                 }
@@ -267,7 +272,12 @@
             if (!e || !e.length) return;   // an all-zero tile adds nothing to a maximum
             const png = await io.fetchRange(packUrl(tr, z), e.offset, e.offset + e.length);
             bytesIn += png.length;
-            const d = await PC.decodePngGray(png);
+            let d;
+            try {
+                d = await PC.decodePngGray(png, { width: work.width, height: work.height });
+            } catch (err) {
+                throw Object.assign(new Error(`plane tile z${z} is not a ${work.width}×${work.height} png-gray8 tile (${err && err.message})`), { code: 'bad_plane_tile', fatal: true });
+            }
             if (d.width !== work.width || d.height !== work.height) {
                 throw Object.assign(new Error(`plane tile z${z} is ${d.width}×${d.height}, expected ${work.width}×${work.height}`), { code: 'bad_plane_tile', fatal: true });
             }

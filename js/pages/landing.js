@@ -28,7 +28,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   Utils.populateLanguageMenu(switchLanguage);
 
   // Initialize hero animation
-  initHeroAnimation();
+  _hero = initHeroAnimation();
 
   // Initialize navbar scroll effect
   initNavbarScroll();
@@ -57,6 +57,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 /* ── White-label home block override ─────────────────────────── */
+let _hero = null;   // controller of the default hero animation
+
 function _renderHomeSource(source) {
   const host = document.getElementById('home-blocks');
   const def = document.getElementById('home-default');
@@ -64,6 +66,8 @@ function _renderHomeSource(source) {
   const n = PageRenderer.renderSource(host, source, { wrap: true });
   if (n) { host.style.display = ''; if (def) def.style.display = 'none'; }
   else { host.style.display = 'none'; if (def) def.style.display = ''; }
+  // The hero canvas lives in the default landing: no frames while that is hidden.
+  if (_hero) { if (n) _hero.stop(); else _hero.resume(); }
   // Operator-authored animated page background (only when the override is live —
   // the default landing keeps its own hero canvas).
   try { if (typeof PageBackground !== 'undefined') PageBackground.apply(n ? source && source.background : null); } catch (_) {}
@@ -336,6 +340,7 @@ function initHeroAnimation() {
   let particles = [];
   let connections = [];
   let animFrame;
+  let stopped = false;
   let mouse = { x: -1000, y: -1000 };
 
   function resize() {
@@ -453,6 +458,7 @@ function initHeroAnimation() {
 
   function start() {
     cancelAnimationFrame(animFrame);
+    if (stopped) return;
     if (motionQuery && motionQuery.matches) draw();
     else animate();
   }
@@ -465,6 +471,7 @@ function initHeroAnimation() {
 
   window.addEventListener('resize', Utils.debounce(() => {
     cancelAnimationFrame(animFrame);
+    if (stopped) return;
     resize();
     createParticles();
     start();
@@ -473,4 +480,15 @@ function initHeroAnimation() {
   resize();
   createParticles();
   start();
+
+  return {
+    stop() { stopped = true; cancelAnimationFrame(animFrame); },
+    resume() {
+      if (!stopped) return;
+      stopped = false;
+      resize();           // the canvas had no size while its section was hidden
+      createParticles();
+      start();
+    }
+  };
 }

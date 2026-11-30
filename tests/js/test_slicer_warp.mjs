@@ -118,6 +118,7 @@ function makeViewer() {
     const _cutPlaneMesh = null; // no cut plane on screen here (section 8 runs its own)
     const _syncCutPlaneToOrbit = () => {};
     ${lift(VOLUME, '_objectFromUm', 'volume-viewer.js')}
+    ${lift(VOLUME, '_umBox', 'volume-viewer.js')}
     ${lift(VOLUME, 'setStabilizationSpace', 'volume-viewer.js')}
     ${lift(VOLUME, '_rebuildCubeGeometry', 'volume-viewer.js')}
     ${lift(VOLUME, 'setTimepointTransform', 'volume-viewer.js')}

@@ -11,6 +11,8 @@
  * frame change, a clip change, a selection change or an option change. On the
  * reference series that is ≤ 579 cells × 29 steps, well under a millisecond.
  */
+const NO_OPTS = Object.freeze({});
+
 PluginRegistry.implement('tracking-trails', {
   _ctx: null,
   _T: null,
@@ -24,10 +26,18 @@ PluginRegistry.implement('tracking-trails', {
   _capacity: 0,
   _maxSpeed: 0,
   _speedStab: null,       // frame of reference the cached _maxSpeed was measured in
-  _segTotal: -1,          // segments the series can ever draw (sum of cell life spans)
+  _segTotal: -1,          // segments the current trail window can ever draw
+  _cellRange: null,       // per cell [first, end) vertex of its last rebuild, -1 = none
+  _segFrame: null,        // per segment: the step it draws
+  _segSpeed: null,        // per segment: its speed (colour by speed)
+  _cellWin: null,         // per cell [pastStart, pastEnd) of its last rebuild
+  _rangesValid: false,
+  _maxSpeedPaint: 1,
+  _lastSelected: -1,
   _unsubLang: null,
   _els: null,
   _white: null,
+  _tmp: null,
   _opts: { length: 0, future: false, opacity: 0.6, colorBy: 'region' },
 
   _t(key, params) { return this._ctx.i18n.t(key, params); },
@@ -45,10 +55,10 @@ PluginRegistry.implement('tracking-trails', {
     });
     const rebuild = () => this._rebuild();
     this._unsubs = [
-      this._T.on('loaded', () => { this._maxSpeed = 0; this._segTotal = -1; this._syncLengthRange(); rebuild(); }),
+      this._T.on('loaded', () => { this._maxSpeed = 0; this._segTotal = -1; this._rangesValid = false; this._syncLengthRange(); rebuild(); }),
       this._T.on('frame', rebuild),
       this._T.on('refresh', rebuild),
-      this._T.on('selection', rebuild),
+      this._T.on('selection', () => this._onSelection()),
       this._T.on('style', rebuild)
     ];
     this._unsubLang = ctx.i18n.onLanguageChange?.(() => this._applyLabels()) || null;
@@ -70,6 +80,7 @@ PluginRegistry.implement('tracking-trails', {
     if (typeof s.future === 'boolean') this._opts.future = s.future;
     if (Number.isFinite(s.opacity)) this._opts.opacity = Math.max(0.05, Math.min(1, s.opacity));
     if (s.colorBy === 'region' || s.colorBy === 'speed') this._opts.colorBy = s.colorBy;
+    this._segTotal = -1;
     this._syncControls();
     this._setActive(Boolean(s.active));
     PluginRegistry.syncToolbarButton('tracking-trails', { active: this._active });
@@ -77,6 +88,7 @@ PluginRegistry.implement('tracking-trails', {
 
   reset() {
     this._opts = { length: 0, future: false, opacity: 0.6, colorBy: 'region' };
+    this._segTotal = -1;
     this._syncControls();
     this._setActive(false);
     PluginRegistry.syncToolbarButton('tracking-trails', { active: false });
@@ -110,11 +122,23 @@ PluginRegistry.implement('tracking-trails', {
     if (this._lines && this._capacity >= segmentCount) return true;
     const parent = this._T.getVolumeObject();
     if (!parent) return false;
+    const previous = this._capacity;
     this._destroyLines();
-    this._capacity = Math.max(64, segmentCount);
+    const capacity = Math.max(64, segmentCount, Math.ceil(previous * 1.5));
+    let pos, col;
+    try {
+      pos = new THREE.BufferAttribute(new Float32Array(capacity * 2 * 3), 3);
+      col = new THREE.BufferAttribute(new Float32Array(capacity * 2 * 3), 3);
+      this._segFrame = new Int32Array(capacity);
+      this._segSpeed = new Float32Array(capacity);
+    } catch (err) {
+      this._segFrame = this._segSpeed = null;
+      this._ctx.ui.toast?.(this._t('tooLarge'));
+      return false;
+    }
+    this._capacity = capacity;
+    this._rangesValid = false;
     this._geometry = new THREE.BufferGeometry();
-    const pos = new THREE.BufferAttribute(new Float32Array(this._capacity * 2 * 3), 3);
-    const col = new THREE.BufferAttribute(new Float32Array(this._capacity * 2 * 3), 3);
     pos.setUsage(THREE.DynamicDrawUsage);
     col.setUsage(THREE.DynamicDrawUsage);
     this._geometry.setAttribute('position', pos);
@@ -147,6 +171,8 @@ PluginRegistry.implement('tracking-trails', {
     this._material?.dispose?.();
     this._group = null; this._lines = null; this._geometry = null; this._material = null;
     this._capacity = 0;
+    this._rangesValid = false;
+    this._segFrame = this._segSpeed = null;
   },
 
   /** The fastest step of the whole series, so "colour by speed" keeps one scale
@@ -161,7 +187,7 @@ PluginRegistry.implement('tracking-trails', {
     const a = [0, 0, 0], b = [0, 0, 0];
     for (let c = 0; c < data.cellTotal; c++) {
       for (let f = data.firstFrame[c]; f < data.lastFrame[c]; f++) {
-        if (!this._T.positionUm(c, f, {}, a) || !this._T.positionUm(c, f + 1, {}, b)) continue;
+        if (!this._T.positionUm(c, f, NO_OPTS, a) || !this._T.positionUm(c, f + 1, NO_OPTS, b)) continue;
         const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / this._dt(data, f);
         if (d > max) max = d;
       }
@@ -170,14 +196,17 @@ PluginRegistry.implement('tracking-trails', {
     return this._maxSpeed;
   },
 
-  /** Upper bound of the segments a rebuild can write: every cell draws at most
-   *  one per step of its life. Counted once per dataset. */
+  /** Upper bound of the segments a rebuild can write: a cell draws at most one
+   *  per step of its life, and no more than the trail window (twice with the
+   *  path ahead). Counted again when the window changes. */
   _segmentTotal(data) {
     if (this._segTotal >= 0) return this._segTotal;
+    const len = this._opts.length > 0 ? this._opts.length : data.frameCount;
+    const window = this._opts.future ? len * 2 : len;
     let total = 0;
     for (let c = 0; c < data.cellTotal; c++) {
       const first = data.firstFrame[c], last = data.lastFrame[c];
-      if (first >= 0 && last > first) total += last - first;
+      if (first >= 0 && last > first) total += Math.min(last - first, window);
     }
     this._segTotal = total;
     return total;
@@ -186,6 +215,20 @@ PluginRegistry.implement('tracking-trails', {
   _dt(data, f) {
     const t = data.timepoints;
     return (t && t.length > f + 1) ? Math.max(1e-6, t[f + 1] - t[f]) : 1;
+  },
+
+  /** Writes the colour of one segment: older steps fade towards the tail, the
+   *  path ahead is a faint hint, the selected cell is brighter and whiter. */
+  _paint(col, o, rgb, isSel, ahead, f, pastStart, pastEnd, speed, maxSpeed) {
+    const tmp = this._tmp || (this._tmp = new THREE.Color());
+    const white = this._white || (this._white = new THREE.Color(1, 1, 1));
+    let k = ahead ? 0.3 : 0.35 + 0.65 * ((f - pastStart + 1) / Math.max(1, pastEnd - pastStart));
+    if (isSel) k = ahead ? 0.55 : 1;
+    if (speed >= 0) tmp.setHSL(0.58 - Math.min(1, speed / maxSpeed) * 0.58, 0.95, 0.56);
+    else tmp.setRGB(rgb[0], rgb[1], rgb[2]);
+    if (isSel) tmp.lerp(white, 0.5);
+    col[o] = tmp.r * k; col[o + 1] = tmp.g * k; col[o + 2] = tmp.b * k;
+    col[o + 3] = col[o]; col[o + 4] = col[o + 1]; col[o + 5] = col[o + 2];
   },
 
   _rebuild() {
@@ -201,15 +244,21 @@ PluginRegistry.implement('tracking-trails', {
     const len = this._opts.length > 0 ? this._opts.length : data.frameCount;
     const bySpeed = this._opts.colorBy === 'speed';
     const maxSpeed = bySpeed ? this._speedScale(data) : 1;
-    const pos = this._geometry.attributes.position.array;
-    const col = this._geometry.attributes.color.array;
+    const posAttr = this._geometry.attributes.position, colAttr = this._geometry.attributes.color;
+    const pos = posAttr.array;
+    const col = colAttr.array;
     const v0 = new THREE.Vector3(), v1 = new THREE.Vector3();
     const um0 = [0, 0, 0], um1 = [0, 0, 0];
-    const tmp = new THREE.Color();
-    const white = this._white || (this._white = new THREE.Color(1, 1, 1));
+    const rgb = [0, 0, 0];
+    const cells = data.cellTotal;
+    if (!this._cellRange || this._cellRange.length !== cells * 2) {
+      this._cellRange = new Int32Array(cells * 2);
+      this._cellWin = new Int32Array(cells * 2);
+    }
+    this._cellRange.fill(-1);
     let n = 0;   // vertices written
 
-    for (let c = 0; c < data.cellTotal; c++) {
+    for (let c = 0; c < cells; c++) {
       const flags = data.flags[c];
       if (style.showMitosis === false && (flags & 1)) continue;
       if (style.showFusion === false && (flags & 2)) continue;
@@ -221,36 +270,88 @@ PluginRegistry.implement('tracking-trails', {
       const futureEnd = this._opts.future ? Math.min(last, frame + len) : pastEnd;
       if (pastStart >= futureEnd) continue;
 
-      const r = data.palette[c * 3], g = data.palette[c * 3 + 1], b = data.palette[c * 3 + 2];
+      rgb[0] = data.palette[c * 3]; rgb[1] = data.palette[c * 3 + 1]; rgb[2] = data.palette[c * 3 + 2];
+      const cellStart = n;
       for (let f = pastStart; f < futureEnd; f++) {
+        if (n / 2 >= this._capacity) break;
         if (!T.positionObject(c, f, v0) || !T.positionObject(c, f + 1, v1)) continue;
         // A segment entirely outside the clip box goes with the points it links.
         if (!T.isInsideClip(v0) && !T.isInsideClip(v1)) continue;
-        const ahead = f >= pastEnd;
-        // Older steps fade towards the tail; the path ahead is a faint hint.
-        let k = ahead ? 0.3 : 0.35 + 0.65 * ((f - pastStart + 1) / Math.max(1, pastEnd - pastStart));
-        if (isSel) k = ahead ? 0.55 : 1;
+        let s = -1;
         if (bySpeed) {
-          T.positionUm(c, f, {}, um0); T.positionUm(c, f + 1, {}, um1);
-          const s = Math.hypot(um1[0] - um0[0], um1[1] - um0[1], um1[2] - um0[2]) / this._dt(data, f);
-          tmp.setHSL(0.58 - Math.min(1, s / maxSpeed) * 0.58, 0.95, 0.56);
-        } else {
-          tmp.setRGB(r, g, b);
+          T.positionUm(c, f, NO_OPTS, um0); T.positionUm(c, f + 1, NO_OPTS, um1);
+          s = Math.hypot(um1[0] - um0[0], um1[1] - um0[1], um1[2] - um0[2]) / this._dt(data, f);
         }
-        if (isSel) tmp.lerp(white, 0.5);
         const o = n * 3;
         pos[o] = v0.x; pos[o + 1] = v0.y; pos[o + 2] = v0.z;
         pos[o + 3] = v1.x; pos[o + 4] = v1.y; pos[o + 5] = v1.z;
-        col[o] = tmp.r * k; col[o + 1] = tmp.g * k; col[o + 2] = tmp.b * k;
-        col[o + 3] = tmp.r * k; col[o + 4] = tmp.g * k; col[o + 5] = tmp.b * k;
+        this._paint(col, o, rgb, isSel, f >= pastEnd, f, pastStart, pastEnd, s, maxSpeed);
+        this._segFrame[n / 2] = f;
+        this._segSpeed[n / 2] = s;
         n += 2;
+      }
+      if (n > cellStart) {
+        this._cellRange[c * 2] = cellStart; this._cellRange[c * 2 + 1] = n;
+        this._cellWin[c * 2] = pastStart; this._cellWin[c * 2 + 1] = pastEnd;
       }
     }
     this._geometry.setDrawRange(0, n);
-    this._geometry.attributes.position.needsUpdate = true;
-    this._geometry.attributes.color.needsUpdate = true;
+    // The range is kept by three between uploads: set it on every rebuild so a
+    // smaller draw never leaves a larger one's stale bounds behind.
+    // count 0 would mean "to the end of the array" to three: nothing is drawn, nothing is uploaded.
+    if (n > 0) {
+      posAttr.updateRange = { offset: 0, count: n * 3 };
+      colAttr.updateRange = { offset: 0, count: n * 3 };
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+    }
     this._material.opacity = this._opts.opacity;
     this._group.visible = n > 0 && style.visible !== false;
+    this._rangesValid = true;
+    this._maxSpeedPaint = maxSpeed;
+    this._lastSelected = selected;
+    T.triggerRender();
+  },
+
+  /** A selection change only recolours the two cells concerned. */
+  _onSelection() {
+    if (!this._active) return;
+    const selected = this._T.getSelected();
+    if (!this._rangesValid || !this._lines) { this._rebuild(); return; }
+    this._recolourSelection(this._lastSelected, selected);
+  },
+
+  _recolourSelection(prev, next) {
+    const T = this._T;
+    const data = T.getData();
+    if (!data || !this._cellRange || this._cellRange.length !== data.cellTotal * 2) { this._rebuild(); return; }
+    const colAttr = this._geometry.attributes.color;
+    const col = colAttr.array;
+    const rgb = [0, 0, 0];
+    let lo = Infinity, hi = -1;
+    for (const c of prev === next ? [next] : [prev, next]) {
+      if (c < 0 || c >= data.cellTotal) continue;
+      const a = this._cellRange[c * 2], b = this._cellRange[c * 2 + 1];
+      if (a < 0) continue;
+      const pastStart = this._cellWin[c * 2], pastEnd = this._cellWin[c * 2 + 1];
+      rgb[0] = data.palette[c * 3]; rgb[1] = data.palette[c * 3 + 1]; rgb[2] = data.palette[c * 3 + 2];
+      for (let v = a; v < b; v += 2) {
+        const f = this._segFrame[v / 2];
+        this._paint(col, v * 3, rgb, c === next, f >= pastEnd, f, pastStart, pastEnd, this._segSpeed[v / 2], this._maxSpeedPaint);
+      }
+      lo = Math.min(lo, a); hi = Math.max(hi, b);
+    }
+    this._lastSelected = next;
+    if (hi < 0) return;
+    // three resets count to -1 only once it uploads: widen a range still waiting
+    // for a render instead of cutting it down to the recoloured cells.
+    const pending = colAttr.updateRange;
+    if (pending && pending.count >= 0) {
+      lo = Math.min(lo, pending.offset / 3);
+      hi = Math.max(hi, (pending.offset + pending.count) / 3);
+    }
+    colAttr.updateRange = { offset: lo * 3, count: (hi - lo) * 3 };
+    colAttr.needsUpdate = true;
     T.triggerRender();
   },
 
@@ -286,10 +387,11 @@ PluginRegistry.implement('tracking-trails', {
     };
     this._els.length?.addEventListener('input', () => {
       this._opts.length = Number(this._els.length.value) || 0;
+      this._segTotal = -1;
       this._syncLengthLabel();
       this._rebuild();
     });
-    this._els.future?.addEventListener('change', () => { this._opts.future = this._els.future.checked; this._rebuild(); });
+    this._els.future?.addEventListener('change', () => { this._opts.future = this._els.future.checked; this._segTotal = -1; this._rebuild(); });
     this._els.opacity?.addEventListener('input', () => {
       this._opts.opacity = Number(this._els.opacity.value) / 100;
       if (this._els.opacityOut) this._els.opacityOut.textContent = `${this._els.opacity.value}%`;

@@ -32,6 +32,8 @@ const CutStore = (() => {
   const RECORD_HEAD = CUT_SUPER * CUT_SUPER * CUT_SUPER * 8;
   const RUN_GAP = 32 * 1024;
   const FETCH_SLOTS = 4;
+  const MAX_WHOLE = 4;             // whole pack bodies kept for a host without Range
+  const MAX_WHOLE_BYTES = 128 * 1024 * 1024;
   const MAX_PARTS = 64;            // ranges per multi-range request (as BrickLoader)
 
   function _pad5(n) { return String(n).padStart(5, '0'); }
@@ -44,6 +46,11 @@ const CutStore = (() => {
   function _isAbort(err) {
     return Boolean(err) && err.name === 'AbortError';
   }
+  /** Promise.all that aborts `controller` on the first failure, before rejecting with that failure. */
+  function _failFast(controller, promises) {
+    return Promise.all(promises).catch((err) => { controller.abort(); throw err; });
+  }
+
   /** Settles with `promise`, or rejects (AbortError) once `signal` aborts; the work behind `promise` goes on. */
   function _awaitWithSignal(promise, signal) {
     if (!signal) return promise;
@@ -145,6 +152,7 @@ const CutStore = (() => {
     const llRef = manifest.index && manifest.index.columns && manifest.index.columns.ll;
     const stamp = llRef && typeof llRef.sha256 === 'string' ? llRef.sha256.slice(0, 12) : '';
     const whole = new Map();          // url → Promise<Uint8Array> when the host ignores Range
+    const wholeSize = new Map();      // url → byte length once that body has landed
     let rangeless = false;            // a shared header read was answered with a whole pack
     const cutIndexes = new Map();     // level → Promise<index>
     const slots = _slots(FETCH_SLOTS);
@@ -160,6 +168,7 @@ const CutStore = (() => {
     async function cachedWhole(url, signal) {
       const cached = whole.get(url);
       if (!cached) return null;
+      whole.delete(url); whole.set(url, cached);
       try {
         return await _awaitWithSignal(cached, signal);
       } catch (err) {
@@ -170,7 +179,29 @@ const CutStore = (() => {
 
     function keepWhole(url, p) {
       whole.set(url, p);
-      p.catch(() => { if (whole.get(url) === p) whole.delete(url); });
+      p.then((body) => {
+        if (whole.get(url) !== p) return;
+        wholeSize.set(url, body ? body.byteLength || 0 : 0);
+        trimWhole();
+      }, () => { if (whole.get(url) === p) whole.delete(url); });
+      trimWhole();
+    }
+
+    // While a loadCutBricks call runs, its round-1 bodies stay: round 2 reads them again.
+    let activeLoads = 0;
+    function trimWhole() {
+      if (activeLoads) return;
+      // Oldest first; an evicted body still reaches the readers that already hold its promise.
+      let bytes = 0;
+      for (const n of wholeSize.values()) bytes += n;
+      // The newest body always stays, whatever its size.
+      while (whole.size > 1 && (whole.size > MAX_WHOLE || bytes > MAX_WHOLE_BYTES)) {
+        const oldest = whole.keys().next().value;
+        whole.delete(oldest);
+        bytes -= wholeSize.get(oldest) || 0;
+        wholeSize.delete(oldest);
+      }
+      for (const u of wholeSize.keys()) if (!whole.has(u)) wholeSize.delete(u);
     }
 
     /** Bytes [start, end) of `rel`. */
@@ -356,7 +387,13 @@ const CutStore = (() => {
             const t = tiles[tz * head.ta + ta];
             if (!t.len) continue;
             const ew = Math.min(512, width - ta * 512), eh = Math.min(512, height - tz * 512);
-            jobs.push(_decodePng(run.subarray(t.off - lo, t.off - lo + t.len)).then((img) => {
+            jobs.push(_decodePng(run.subarray(t.off - lo, t.off - lo + t.len), { width: ew, height: eh }).catch((err) => {
+              if (/differs from the expected size/.test(String(err && err.message))) {
+                const hdr = PlaneCodec.readPngHeader(run.subarray(t.off - lo, t.off - lo + t.len));
+                if (hdr) throw new Error(`${rel}: tile ${ta},${tz} is ${hdr.width}×${hdr.height}, expected ${ew}×${eh}`);
+              }
+              throw err;
+            }).then((img) => {
               // A tile of another size would spill into the next image row (scrambled, not failed).
               if (img.width !== ew || img.height !== eh) {
                 throw new Error(`${rel}: tile ${ta},${tz} is ${img.width}×${img.height}, expected ${ew}×${eh}`);
@@ -413,87 +450,102 @@ const CutStore = (() => {
      * (data: Uint8Array bz·32·32, z-major; voxels past the level are 0). A brick not
      * stored is all zero and is not reported. Returns the count delivered.
      */
-    async function loadCutBricks(level, channel, bz, list, { signal, onBytes, onBrick } = {}) {
-      const ix = await _awaitWithSignal(_cutIndex(level), signal);
-      if (channel < 0 || channel >= ix.channels) throw new Error(`channel ${channel} outside the cut index`);
-      // Group the bricks by super-block record.
-      const bySb = new Map();
-      for (const b of list) {
-        const sx = Math.floor(b.cx / CUT_SUPER), sy = Math.floor(b.cy / CUT_SUPER), sz = Math.floor(b.cz / CUT_SUPER);
-        if (sx >= ix.sgx || sy >= ix.sgy || sz >= ix.sgz) continue;
-        const i = (sz * ix.sgy + sy) * ix.sgx + sx;
-        let g = bySb.get(i);
-        if (!g) bySb.set(i, g = []);
-        g.push(b);
-      }
-      // Round 1: the record tables.
-      const records = [];
-      for (const [i, group] of bySb) {
-        const e = ix.base + 10 * (channel * ix.slots + i);
-        const length = ix.dv.getUint32(e + 6, true);
-        if (!length) continue;
-        records.push({ pack: ix.dv.getUint16(e, true), offset: ix.dv.getUint32(e + 2, true), length, group });
-      }
-      const tablesByPack = new Map();
-      for (const rec of records) {
-        rec.rel = `cuts/l${level}/c${channel}/p${_pad5(rec.pack)}.bin`;
-        let arr = tablesByPack.get(rec.rel);
-        if (!arr) tablesByPack.set(rec.rel, arr = []);
-        arr.push(rec);
-      }
-      await Promise.all([...tablesByPack].map(async ([rel, recs]) => {
-        recs.sort((a, b) => a.offset - b.offset);
-        const got = await readRuns(rel, recs.map(r => ({ start: r.offset, end: r.offset + RECORD_HEAD })), signal);
-        for (const rec of recs) {
-          const table = got.get(rec.offset);
-          onBytes?.(table.length);
-          rec.table = new DataView(table.buffer, table.byteOffset, table.byteLength);
+    async function loadCutBricks(level, channel, bz, list, { signal: callerSignal, onBytes, onBrick } = {}) {
+      const ix = await _awaitWithSignal(_cutIndex(level), callerSignal);
+      // One failing read stops its siblings: they must not keep downloading and delivering
+      // after this call has rejected (the caller may already be retrying the same packs).
+      const inner = new AbortController();
+      const signal = inner.signal;
+      const onCaller = () => inner.abort();
+      activeLoads++;
+      if (callerSignal) { if (callerSignal.aborted) inner.abort(); else callerSignal.addEventListener('abort', onCaller, { once: true }); }
+      try {
+        if (channel < 0 || channel >= ix.channels) throw new Error(`channel ${channel} outside the cut index`);
+        // Group the bricks by super-block record.
+        const bySb = new Map();
+        for (const b of list) {
+          const sx = Math.floor(b.cx / CUT_SUPER), sy = Math.floor(b.cy / CUT_SUPER), sz = Math.floor(b.cz / CUT_SUPER);
+          if (sx >= ix.sgx || sy >= ix.sgy || sz >= ix.sgz) continue;
+          const i = (sz * ix.sgy + sy) * ix.sgx + sx;
+          let g = bySb.get(i);
+          if (!g) bySb.set(i, g = []);
+          g.push(b);
         }
-      }));
-      // Round 2: the bricks, runs of one pack merged across small gaps.
-      const perPack = new Map();
-      for (const rec of records) {
-        for (const b of rec.group) {
-          const local = ((b.cz % CUT_SUPER) * CUT_SUPER + (b.cy % CUT_SUPER)) * CUT_SUPER + (b.cx % CUT_SUPER);
-          const off = rec.table.getUint32(local * 8, true);
-          const len = rec.table.getUint32(local * 8 + 4, true);
-          if (!len) continue;
-          const at = rec.offset + off;
-          let arr = perPack.get(rec.rel);
-          if (!arr) perPack.set(rec.rel, arr = []);
-          arr.push({ start: at, end: at + len, brick: b });
+        // Round 1: the record tables.
+        const records = [];
+        for (const [i, group] of bySb) {
+          const e = ix.base + 10 * (channel * ix.slots + i);
+          const length = ix.dv.getUint32(e + 6, true);
+          if (!length) continue;
+          records.push({ pack: ix.dv.getUint16(e, true), offset: ix.dv.getUint32(e + 2, true), length, group });
         }
-      }
-      let delivered = 0;
-      const jobs = [];
-      for (const [rel, items] of perPack) {
-        items.sort((a, b) => a.start - b.start);
-        let run = null;
-        const runs = [];
-        for (const it of items) {
-          if (run && it.start - run.end <= RUN_GAP) { run.end = Math.max(run.end, it.end); run.items.push(it); }
-          else { run = { start: it.start, end: it.end, items: [it] }; runs.push(run); }
+        const tablesByPack = new Map();
+        for (const rec of records) {
+          rec.rel = `cuts/l${level}/c${channel}/p${_pad5(rec.pack)}.bin`;
+          let arr = tablesByPack.get(rec.rel);
+          if (!arr) tablesByPack.set(rec.rel, arr = []);
+          arr.push(rec);
         }
-        jobs.push((async () => {
-          const got = await readRuns(rel, runs, signal);
-          for (const r of runs) {
-            const bytes = got.get(r.start);
-            onBytes?.(bytes.length);
-            if (signal && signal.aborted) return;
-            await Promise.all(r.items.map(async (it) => {
-              const data = await decodeCutBrick(bytes.subarray(it.start - r.start, it.end - r.start), bz);
-              if (signal && signal.aborted) return;
-              onBrick?.({ cx: it.brick.cx, cy: it.brick.cy, cz: it.brick.cz, data });
-              delivered++;
-            }));
+        await _failFast(inner, [...tablesByPack].map(async ([rel, recs]) => {
+          recs.sort((a, b) => a.offset - b.offset);
+          const got = await readRuns(rel, recs.map(r => ({ start: r.offset, end: r.offset + RECORD_HEAD })), signal);
+          for (const rec of recs) {
+            const table = got.get(rec.offset);
+            onBytes?.(table.length);
+            rec.table = new DataView(table.buffer, table.byteOffset, table.byteLength);
           }
-        })());
+        }));
+        // Round 2: the bricks, runs of one pack merged across small gaps.
+        const perPack = new Map();
+        for (const rec of records) {
+          for (const b of rec.group) {
+            const local = ((b.cz % CUT_SUPER) * CUT_SUPER + (b.cy % CUT_SUPER)) * CUT_SUPER + (b.cx % CUT_SUPER);
+            const off = rec.table.getUint32(local * 8, true);
+            const len = rec.table.getUint32(local * 8 + 4, true);
+            if (!len) continue;
+            const at = rec.offset + off;
+            let arr = perPack.get(rec.rel);
+            if (!arr) perPack.set(rec.rel, arr = []);
+            arr.push({ start: at, end: at + len, brick: b });
+          }
+        }
+        let delivered = 0;
+        const jobs = [];
+        for (const [rel, items] of perPack) {
+          items.sort((a, b) => a.start - b.start);
+          let run = null;
+          const runs = [];
+          for (const it of items) {
+            if (run && it.start - run.end <= RUN_GAP) { run.end = Math.max(run.end, it.end); run.items.push(it); }
+            else { run = { start: it.start, end: it.end, items: [it] }; runs.push(run); }
+          }
+          jobs.push((async () => {
+            const got = await readRuns(rel, runs, signal);
+            for (const r of runs) {
+              const bytes = got.get(r.start);
+              onBytes?.(bytes.length);
+              if (signal && signal.aborted) return;
+              await Promise.all(r.items.map(async (it) => {
+                const data = await decodeCutBrick(bytes.subarray(it.start - r.start, it.end - r.start), bz);
+                if (signal && signal.aborted) return;
+                onBrick?.({ cx: it.brick.cx, cy: it.brick.cy, cz: it.brick.cz, data });
+                delivered++;
+              }));
+            }
+          })());
+        }
+        await _failFast(inner, jobs);
+        return delivered;
+      } finally {
+        if (callerSignal) callerSignal.removeEventListener('abort', onCaller);
+        activeLoads--;
+        trimWhole();
       }
-      await Promise.all(jobs);
-      return delivered;
     }
 
-    return { base: root, manifest, orthRow, loadCutBricks, cutIndex: _cutIndex, readRange, readRuns };
+    return { base: root, manifest, orthRow, loadCutBricks, cutIndex: _cutIndex, readRange, readRuns,
+      release() { whole.clear(); wholeSize.clear(); cutIndexes.clear(); orthHeads.clear(); rangeless = false; },
+      wholeCount() { return whole.size; } };
   }
 
   // ── Decode pool ─────────────────────────────────────────────────────────────
@@ -607,8 +659,8 @@ const CutStore = (() => {
   }
 
   /** A png-gray8 tile → { width, height, data } (in the pool when there is one). */
-  async function _decodePng(bytes) {
-    const job = _remote({ op: 'png' }, bytes);
+  async function _decodePng(bytes, expect) {
+    const job = _remote({ op: 'png', expect }, bytes);
     if (job) {
       try {
         const m = await job;
@@ -617,7 +669,7 @@ const CutStore = (() => {
         if (!err.workerFailed) throw err;
       }
     }
-    return PlaneCodec.decodePngGray(bytes);
+    return PlaneCodec.decodePngGray(bytes, expect);
   }
 
   /** The bz·32·32 voxels (z-major) of one stored cut brick, decoded in the pool when there is one. */

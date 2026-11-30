@@ -93,6 +93,9 @@ const cost = { '512x512': 256 * MB, '1024x1024': 1000 * MB, '2048x2048': 3000 * 
   assert.equal(CompareTimeSync.frameFor(W, { value: 29, total: 30, fraction: 1 }), 14, 'the last frame of the window, not of the series');
   // Same length as the sender but windowed: still by fraction (viewer.js: `theirs !== mine || active`).
   assert.equal(CompareTimeSync.frameFor(W, { value: 3, total: 10, fraction: 3 / 9 }), 5 + 3);
+  // A windowed sender onto an unwindowed target of the same length: by fraction too.
+  assert.equal(CompareTimeSync.frameFor({ timeTotal: 10, timeStart: 0, timeActive: false },
+    { value: 15, total: 10, fraction: 5 / 9, active: true, start: 10 }), 5);
   // A sender with no usable fraction: its frame, kept inside the window.
   assert.equal(CompareTimeSync.frameFor(W, { value: 2, total: 10 }), 5, 'clamped to the first visible frame');
   assert.equal(CompareTimeSync.frameFor(W, { value: 99, total: 10 }), 14, 'clamped to the last visible frame');

@@ -46,6 +46,12 @@ if (!LUMEN_DATASETS_AS_LIB) {
     // params — HttpOnly, SameSite=Lax, Secure under HTTPS — apply here too.
     admin_session_start();
     admin_update_finish_pending();   // no-op unless a prior update parked busy files
+    // Every action is admin-only: an anonymous request is answered before the
+    // migration below, which can walk the whole tree and WRITE repaired metadata.
+    if (!admin_is_auth()) {
+        if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+        json_out(['error' => 'Not authenticated'], 401);
+    }
     // A host installed before the type vocabulary was unified still has its bytes
     // under DATA_WEB/fixed and DATA_WEB/wholemount, and nothing reads those words any
     // more. The rename happens once, here, before the first scandir — silent and
@@ -95,6 +101,18 @@ function read_json(string $path): ?array {
 /** A document about to be written back: `{}` maps survive the round trip. */
 function read_json_doc(string $path): ?array {
     return lumen_read_json_doc($path) ?: null;
+}
+
+/** metadata.json as an object, or null when it is missing or does not decode. A UTF-8
+ *  BOM (a Windows editor) is tolerated, as on the Python server; `{}` stays readable. */
+function read_meta_doc(string $path): ?array {
+    if (!is_file($path)) return null;
+    $raw = @file_get_contents($path);
+    if (!is_string($raw)) return null;
+    if (strncmp($raw, "﻿", 3) === 0) $raw = substr($raw, 3);
+    $d = lumen_json_decode_doc($raw);
+    if ($d instanceof stdClass) return [];
+    return is_array($d) ? $d : null;
 }
 
 /** Atomic write (temp sibling + rename). json_encode returns false on malformed
@@ -244,7 +262,11 @@ function gallery_make_thumb(string $gdir, string $name): ?string {
     $tdir = $gdir . '/' . GALLERY_THUMB_DIRNAME;
     if (!is_dir($tdir) && !admin_make_dir($tdir)) return null;
     $rel = GALLERY_THUMB_DIRNAME . "/$name." . ($webp ? 'webp' : 'jpg');
-    if (!lumen_write_file_atomic($gdir . '/' . $rel, $bytes)) return null;
+    try {
+        if (!lumen_write_file_atomic($gdir . '/' . $rel, $bytes)) return null;
+    } catch (Throwable $e) {
+        return null;
+    }
     $stale = $tdir . "/$name." . ($webp ? 'jpg' : 'webp');
     if (is_file($stale)) @unlink($stale);
     return $rel;
@@ -260,7 +282,12 @@ function gallery_sync_thumbs(string $ds_dir): void {
         if (is_file("$gdir/$f") && gallery_rel($f) === $f) $names[$f] = true;
     }
     foreach (array_keys($names) as $n) {
-        if (gallery_thumb_existing($gdir, (string)$n) === null) gallery_make_thumb($gdir, (string)$n);
+        if (gallery_thumb_existing($gdir, (string)$n) !== null) continue;
+        try {
+            gallery_make_thumb($gdir, (string)$n);
+        } catch (Throwable $e) {
+            error_log('datasets.php: thumbnail of ' . $n . ' failed: ' . $e->getMessage());
+        }
     }
     $tdir = $gdir . '/' . GALLERY_THUMB_DIRNAME;
     if (!is_dir($tdir)) return;
@@ -340,7 +367,7 @@ function gallery_max_bytes(): int {
 
 /** @return array{0:int,1:array} (http status, payload) */
 function gallery_add(string $id, string $ds_dir, array $body): array {
-    if (!is_dir($ds_dir)) return [404, ['error' => 'Dataset not found']];
+    if (!is_dir($ds_dir)) return [404, ['error' => 'Dataset not found', 'code' => 'dataset_not_found']];
     $raw = isset($body['raw']) && is_string($body['raw']) ? $body['raw'] : null;
     if ($raw === null) {
         // Legacy JSON form: a data: URL. The magic-byte check below applies to both.
@@ -356,7 +383,9 @@ function gallery_add(string $id, string $ds_dir, array $body): array {
 
     $meta_path = $ds_dir . DIRECTORY_SEPARATOR . 'metadata.json';
     return lumen_with_lock($meta_path, function () use ($id, $ds_dir, $meta_path, $raw, $ext, $body) {
-        $meta = read_json_doc($meta_path) ?: [];
+        if (!is_file($meta_path)) return [404, ['error' => 'Dataset not found', 'code' => 'dataset_not_found']];
+        $meta = read_meta_doc($meta_path);
+        if (!is_array($meta)) return [409, ['error' => 'Unreadable metadata', 'code' => 'metadata_unreadable']];
         $current = gallery_reconcile($meta, $ds_dir);
         if (count($current) >= MAX_GALLERY_ITEMS) {
             return [409, ['error' => 'Gallery full (max ' . MAX_GALLERY_ITEMS . ' images)']];
@@ -394,16 +423,17 @@ function gallery_add(string $id, string $ds_dir, array $body): array {
 function gallery_delete(string $ds_dir, $file): array {
     $name = gallery_rel($file);
     if ($name === null) return [400, ['error' => 'Invalid file']];
-    $target = $ds_dir . DIRECTORY_SEPARATOR . GALLERY_DIRNAME . DIRECTORY_SEPARATOR . $name;
-    if (is_file($target) && !@unlink($target)) return [500, ['error' => 'Delete failed']];
-    foreach (['webp', 'jpg'] as $ext) {
-        $t = $ds_dir . '/' . GALLERY_DIRNAME . '/' . GALLERY_THUMB_DIRNAME . "/$name.$ext";
-        if (is_file($t)) @unlink($t);
-    }
-
     $meta_path = $ds_dir . DIRECTORY_SEPARATOR . 'metadata.json';
-    return lumen_with_lock($meta_path, function () use ($meta_path, $ds_dir) {
-        $meta = read_json_doc($meta_path) ?: [];
+    if (!is_file($meta_path)) return [404, ['error' => 'Dataset not found', 'code' => 'dataset_not_found']];
+    return lumen_with_lock($meta_path, function () use ($meta_path, $ds_dir, $name) {
+        $meta = read_meta_doc($meta_path);
+        if (!is_array($meta)) return [409, ['error' => 'Unreadable metadata', 'code' => 'metadata_unreadable']];
+        $target = $ds_dir . DIRECTORY_SEPARATOR . GALLERY_DIRNAME . DIRECTORY_SEPARATOR . $name;
+        if (is_file($target) && !@unlink($target)) return [500, ['error' => 'Delete failed']];
+        foreach (['webp', 'jpg'] as $ext) {
+            $t = $ds_dir . '/' . GALLERY_DIRNAME . '/' . GALLERY_THUMB_DIRNAME . "/$name.$ext";
+            if (is_file($t)) @unlink($t);
+        }
         $meta['gallery'] = gallery_reconcile($meta, $ds_dir);
         $meta['lastModified'] = date('c');
         if (!write_json($meta_path, $meta)) return [500, ['error' => 'Write failed']];
@@ -474,7 +504,7 @@ function get_dataset_meta(string $id, string $ds_dir): ?array {
     $meta = read_json_doc($ds_dir . DIRECTORY_SEPARATOR . 'metadata.json');
     if (!$meta) return null;
     [$type, $folder] = explode('/', $id, 2);
-    $meta['id']         = $id;
+    $meta['id']         = $type . '/' . $folder;
     $meta['type']       = $type;
     $meta['folderName'] = $folder;
     return $meta;
@@ -490,15 +520,16 @@ function get_dataset_meta(string $id, string $ds_dir): ?array {
  * @return array [status, payload]
  */
 function save_dataset_meta(string $id, string $ds_dir, array $body): array {
-    if (!is_dir($ds_dir) && !admin_make_dir($ds_dir)) return [500, ['error' => 'Write failed']];
     $path   = $ds_dir . DIRECTORY_SEPARATOR . 'metadata.json';
+    if (!is_file($path)) return [404, ['error' => 'dataset_not_found']];
     return lumen_with_lock($path, function () use ($id, $ds_dir, $path, $body) {
-        $stored = read_json_doc($path);
-        $meta   = is_array($stored) ? $stored : [];
+        $stored = read_meta_doc($path);
+        if (!is_array($stored)) return [409, ['error' => 'Unreadable metadata', 'code' => 'metadata_unreadable']];
+        $meta   = $stored;
         gallery_sync_thumbs($ds_dir);
         foreach ($body as $k => $v) $meta[$k] = $v;
         [$type, $folder] = explode('/', $id, 2);
-        $meta['id']           = $id;
+        $meta['id']           = $type . '/' . $folder;
         $meta['type']         = $type;
         $meta['folderName']   = $folder;
         $meta['configured']   = true;
@@ -506,7 +537,7 @@ function save_dataset_meta(string $id, string $ds_dir, array $body): array {
         // The posted `gallery` decides ORDER and CAPTIONS only; which files exist is
         // decided by the folder. Keeps a stale draft from resurrecting a deleted image
         // or dropping one uploaded while the form was open.
-        $gallery = gallery_reconcile($meta, $ds_dir, is_array($stored) ? ($stored['gallery'] ?? null) : null);
+        $gallery = gallery_reconcile($meta, $ds_dir, $stored['gallery'] ?? null);
         if ($gallery) $meta['gallery'] = $gallery; else unset($meta['gallery']);
         if (!write_json($path, $meta)) return [500, ['error' => 'Write failed']];
         return [200, ['ok' => true, 'path' => $path]];
@@ -534,7 +565,8 @@ function list_datasets(): array {
             $ds_dir = $type_dir . DIRECTORY_SEPARATOR . $name;
             if (!is_dir($ds_dir)) continue;
             $id   = $type . '/' . $name;
-            $meta = read_json($ds_dir . DIRECTORY_SEPARATOR . 'metadata.json');
+            $meta_file = $ds_dir . DIRECTORY_SEPARATOR . 'metadata.json';
+            $meta = read_meta_doc($meta_file);
             $hasBricks = file_exists($ds_dir . DIRECTORY_SEPARATOR . 'bricks' . DIRECTORY_SEPARATOR . 'manifest.json');
             $result[] = [
                 'id'          => $id,
@@ -556,6 +588,7 @@ function list_datasets(): array {
                 'hidden'      => !empty($meta['hidden']),
                 'hasBricks'   => $hasBricks,
             ];
+            if ($meta === null && is_file($meta_file)) $result[count($result) - 1]['metadataError'] = 'unreadable';
         }
     }
     // Sort by stageNumeric then name
@@ -577,6 +610,13 @@ function lumen_dataset_meta_field_error(array $body): ?string {
     }
     foreach (['dimensions', 'voxel_size'] as $k) {
         if (array_key_exists($k, $body) && !lumen_json_is_object($body[$k])) return $k;
+    }
+    if (array_key_exists('voxel_size', $body) && lumen_json_is_object($body['voxel_size'])) {
+        $vs = (array)$body['voxel_size'];
+        foreach (['x', 'y', 'z'] as $axis) {
+            $n = $vs[$axis] ?? null;
+            if (!(is_int($n) || is_float($n)) || !is_finite((float)$n) || $n <= 0) return 'voxel_size';
+        }
     }
     foreach (['channels', 'volumeSources'] as $k) {
         if (!array_key_exists($k, $body)) continue;
@@ -633,6 +673,10 @@ if (strncmp($id, LUMEN_STAGING_PREFIX, strlen(LUMEN_STAGING_PREFIX)) === 0) {
             if (!is_array($body)) json_out(['error' => 'Invalid JSON body'], 400);
             $badField = lumen_dataset_meta_field_error($body);
             if ($badField !== null) json_out(['error' => 'Invalid field', 'field' => $badField], 400);
+            if (isset($body['id']) && is_string($body['id']) && trim($body['id']) !== ''
+                && preg_replace('/^staging:/', '', trim($body['id'])) !== $sType . '/' . $sFolder) {
+                json_out(['error' => 'id_mismatch'], 409);
+            }
             [$st, $pl] = lumen_up_write_metadata($sType, $sFolder, $body);
             json_out($pl, $st);
         case 'save_thumbnail':
@@ -664,6 +708,11 @@ if (strncmp($id, LUMEN_STAGING_PREFIX, strlen(LUMEN_STAGING_PREFIX)) === 0) {
 if ($id !== '' && admin_safe_dataset($id) === null) {
     json_out(['error' => 'Invalid id'], 400);
 }
+if ($id !== '') {
+    // The gate trims each part; everything below must see the same canonical id.
+    $safeId = admin_safe_dataset($id);
+    $id = $safeId[0] . '/' . $safeId[1];
+}
 
 switch ($action) {
 
@@ -682,12 +731,35 @@ switch ($action) {
             error_log('datasets.php list: staged rows unavailable: ' . $e->getMessage());
             $staged = [];
         }
-        try {
-            lumen_trash_purge_expired();   // 60 days, then gone
-        } catch (Throwable $e) {
-            error_log('datasets.php list: trash purge failed: ' . $e->getMessage());
+        // Expired trash is reclaimed AFTER the answer is on its way (when the SAPI can
+        // finish a request early), so a huge tree never holds the list hostage.
+        $payload = ['datasets' => array_merge(list_datasets(), $staged), 'galleryMaxBytes' => gallery_max_bytes()];
+        if (function_exists('fastcgi_finish_request')) {
+            http_response_code(200);
+            [$jst, $jbody] = admin_json_body($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            if ($jst) http_response_code($jst);
+            echo $jbody;
+            fastcgi_finish_request();
+            @ignore_user_abort(true);
         }
-        json_out(['datasets' => array_merge(list_datasets(), $staged), 'galleryMaxBytes' => gallery_max_bytes()]);
+        // One purge at a time: every list load would otherwise start another full walk.
+        $purgeLock = null;
+        $trashRoot = lumen_trash_root();
+        if (is_dir($trashRoot)) {
+            $purgeLock = @fopen($trashRoot . '/.purge.lock', 'c');
+            if ($purgeLock && !flock($purgeLock, LOCK_EX | LOCK_NB)) { fclose($purgeLock); $purgeLock = null; }
+        }
+        if ($purgeLock) {
+            try {
+                lumen_trash_purge_expired();   // 60 days, then gone
+            } catch (Throwable $e) {
+                error_log('datasets.php list: trash purge failed: ' . $e->getMessage());
+            }
+            flock($purgeLock, LOCK_UN);
+            fclose($purgeLock);
+        }
+        if (function_exists('fastcgi_finish_request')) exit;
+        json_out($payload);
 
     case 'delete':
         if (!$id) json_out(['error' => 'Missing id'], 400);
@@ -727,6 +799,10 @@ switch ($action) {
         if (!is_array($body)) json_out(['error' => 'Invalid JSON body'], 400);
         $badField = lumen_dataset_meta_field_error($body);
         if ($badField !== null) json_out(['error' => 'Invalid field', 'field' => $badField], 400);
+        if (isset($body['id']) && is_string($body['id']) && trim($body['id']) !== '') {
+            $bodyId = preg_replace('/^staging:/', '', trim($body['id']));
+            if ($bodyId !== preg_replace('/^staging:/', '', $id)) json_out(['error' => 'id_mismatch'], 409);
+        }
         [$st, $pl] = save_dataset_meta($id, dataset_dir($id), $body);
         json_out($pl, $st);
 

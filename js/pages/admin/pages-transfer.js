@@ -170,7 +170,11 @@ function localizedTooBig(v) {
   if (keys.length > LOC_MAX_KEYS) return true;
   return keys.some((k) => typeof v[k] === 'string' && [...v[k]].length > LOC_MAX_CHARS);
 }
-export function localizedOrEmpty(v) { return isLocalized(v) ? clone(v) : {}; }
+/** Always an object: a plain string is filed under `lang` when one is given (import), else it is no title (the server drops it too); an unusable value becomes {}. */
+export function localizedOrEmpty(v, lang) {
+  if (typeof v === 'string') return v && lang ? { [lang]: v } : {};
+  return isLocalized(v) ? clone(v) : {};
+}
 
 /** The page content of a document block: {sections, background?}, legacy {blocks} kept. */
 export function contentBlock(b) {
@@ -384,16 +388,17 @@ function orderVersions(pages) {
  * Error codes: json, schema, version, pages, slug, duplicate, active, content, media, variables, size.
  * `lumen-pages/2` (several entries per slug = versions) is read too; /1 stays strict (a repeated slug is `duplicate`).
  */
-export function parseBundle(text, fileName) {
+export function parseBundle(text, fileName, opts) {
   try {
-    return parseBundleInner(text, fileName);
+    return parseBundleInner(text, fileName, opts);
   } catch (e) {
     // Never reachable through the depth gate below; a parser or stack limit that still fires is a refusal, not a crash.
     return { ok: false, errors: [{ code: 'content', detail: 'unreadable structure' }] };
   }
 }
 
-function parseBundleInner(text, fileName) {
+function parseBundleInner(text, fileName, opts) {
+  const lang = (opts && opts.lang) || 'en';
   const errors = [];
   const warnings = [];
   if (typeof text !== 'string' || !text.trim()) return { ok: false, errors: [{ code: 'json' }] };
@@ -435,10 +440,13 @@ function parseBundleInner(text, fileName) {
       const err = b ? checkContent(b, key) : null;
       if (err) { errors.push({ code: err === 'too large' ? 'size' : 'content', page: i, detail: `${slug}: ${err}` }); return; }
     }
-    if (localizedTooBig(p.title) || (isObj(p.nav) && localizedTooBig(p.nav.label))) { errors.push({ code: 'content', page: i, detail: `${slug}: title too long` }); return; }
-    const entry = { slug, title: localizedOrEmpty(p.title) };
+    const title = localizedOrEmpty(p.title, lang);
+    const navLabel = isObj(p.nav) ? localizedOrEmpty(p.nav.label, lang) : {};
+    if (localizedTooBig(title) || localizedTooBig(navLabel)) { errors.push({ code: 'content', page: i, detail: `${slug}: title too long` }); return; }
+    const entry = { slug, title };
     if (p.title !== undefined && p.title !== null && !isLocalized(p.title) && !(Array.isArray(p.title) && !p.title.length)) warnings.push({ code: 'title', page: i, detail: slug });
-    if (isObj(p.nav) && !isBuiltinSlug(slug)) entry.nav = { label: localizedOrEmpty(p.nav.label), show: p.nav.show !== false };
+    if ((typeof p.title === 'string' && p.title) || (isObj(p.nav) && typeof p.nav.label === 'string' && p.nav.label)) warnings.push({ code: 'titleString', page: i, detail: slug });
+    if (isObj(p.nav) && !isBuiltinSlug(slug)) entry.nav = { label: navLabel, show: p.nav.show !== false };
     if (pub) entry.published = pub;
     if (draft) entry.draft = draft;
     if (Number.isInteger(p.schemaVersion) && p.schemaVersion > 0) entry.schemaVersion = p.schemaVersion;

@@ -105,8 +105,11 @@ try {
     "export const API_ADMIN = '/api/admin.php';",
     "export const t = (k, fb, vars) => { let s = fb; for (const [a, b] of Object.entries(vars || {})) s = s.split('{' + a + '}').join(b); return s; };",
     'export const escHtml = (s) => String(s);',
-    'export const apiFetch = async () => null; export const apiFetchStatus = async () => ({ ok: false, data: {} });',
-    'export const toast = () => {}; export const askPassword = async () => null;',
+    'export const apiFetch = async () => null;',
+    'globalThis.__puCalls = 0; globalThis.__puReply = { ok: false, data: {} };',
+    'export const apiFetchStatus = async () => { globalThis.__puCalls++; return globalThis.__puReply; };',
+    'export const toast = () => {}; export const askPassword = async () => "pw";',
+    "export const throttleText = (d) => (d && d.error === 'too_many_attempts') ? 'Try again in ' + Math.ceil(d.retryAfter / 60) + ' min' : null;",
   ].join('\n'));
   copyFileSync(path.join(ROOT, 'js/pages/admin/stale-code.js'), path.join(dir, 'stale-code.js'));
   copyFileSync(path.join(ROOT, 'js/pages/admin/plugin-update.js'), path.join(dir, 'plugin-update.js'));
@@ -119,6 +122,12 @@ try {
   assert.equal(pu.installErrorText('bad_password', {}), '');
   assert.ok(pu.pluginUpdateErrorText('stale_server_code', { codeVersion: '1.83.0', filesVersion: '1.84.0' }).includes('1.83.0'));
   assert.ok(pu.pluginUpdateErrorText('bad_password', {}).length > 0);
+  assert.equal(pu.pluginUpdateErrorText('too_many_attempts', { error: 'too_many_attempts', retryAfter: 120 }), 'Try again in 2 min');
+  assert.ok(!pu.pluginUpdateErrorText('catalog_rollback', { rollback: { offered: 3, seen: 5 } }).includes('catalog_rollback'));
+  globalThis.__puReply = { ok: false, data: { error: 'too_many_attempts', retryAfter: 60 } };
+  const res = await pu.runPluginUpdates(['a', 'b', 'c']);
+  assert.equal(globalThis.__puCalls, 1, 'a throttled batch stops after the first refusal');
+  assert.equal(res.lastError, 'too_many_attempts');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

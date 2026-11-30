@@ -25,8 +25,8 @@ PluginRegistry.implement('calibrated-grid', {
   getState() { return { gridMode: this._mode }; },
 
   setState(s) {
-    if (typeof s?.gridMode !== 'number') return;
-    this._mode = s.gridMode;
+    if (!(Number.isInteger(s?.gridMode) && s.gridMode >= 0)) return;
+    this._mode = s.gridMode % 3;
     PluginRegistry.syncToolbarButton('calibrated-grid', { active: this._mode > 0 });
     this._ctx.viewer.redraw();
   },

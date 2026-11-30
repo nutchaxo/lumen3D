@@ -53,12 +53,18 @@ const Catalog = (() => {
     }
     const datasetsArray = Array.isArray(data) ? data : (data && data.datasets === undefined ? [] : data && data.datasets);
     if (!Array.isArray(datasetsArray)) return _fail('shape', resp.status, new Error('catalog is not a list'));
-    _datasets = datasetsArray.map(dataset => ({
-      ...dataset,
-      volumeSources: typeof VolumeSourceManager !== 'undefined'
-        ? VolumeSourceManager.normalizeSources(dataset)
-        : (dataset.volumeSources || [])
-    }));
+    _datasets = datasetsArray.map(dataset => {
+      let volumeSources;
+      try {
+        volumeSources = typeof VolumeSourceManager !== 'undefined'
+          ? VolumeSourceManager.normalizeSources(dataset)
+          : (dataset.volumeSources || []);
+      } catch (err) {
+        console.error('[Catalog] Unreadable volume sources:', dataset && dataset.id, err);
+        volumeSources = [];
+      }
+      return { ...dataset, volumeSources };
+    });
     _loaded = true;
     _loadError = null;
   }
@@ -102,7 +108,8 @@ const Catalog = (() => {
     }
 
     if (filters.stage) {
-      result = result.filter(d => d.stage === filters.stage);
+      const wanted = String(filters.stage);
+      result = result.filter(d => String(d.stage ?? '') === wanted);
     }
 
     if (filters.search) {
@@ -132,8 +139,9 @@ const Catalog = (() => {
    * @returns {Array<string>}
    */
   function getStages() {
-    const stages = new Set(_datasets.map(d => d.stage).filter(Boolean));
-    return [...stages].sort((a, b) => _stageNumber(a) - _stageNumber(b));
+    const byText = new Map();
+    for (const d of _datasets) if (d.stage && !byText.has(String(d.stage))) byText.set(String(d.stage), d.stage);
+    return [...byText.values()].sort((a, b) => _stageNumber(a) - _stageNumber(b));
   }
 
   /**
@@ -146,14 +154,55 @@ const Catalog = (() => {
     if (!ds) return [];
 
     // Find datasets with matching embryo/stage/date or explicit relations.
+    const sameStage = (d) => String(d.stage ?? '') === String(ds.stage ?? '');
     return _datasets.filter(d =>
       d.id !== id && (
-        (ds.embryo && d.embryo === ds.embryo && d.stage === ds.stage) ||
-        (ds.date && ds.date !== 'Unknown' && d.date === ds.date && d.stage === ds.stage) ||
+        (ds.embryo && d.embryo === ds.embryo && sameStage(d)) ||
+        (ds.date && ds.date !== 'Unknown' && d.date === ds.date && sameStage(d)) ||
         (ds.relatedIds && ds.relatedIds.includes(d.id)) ||
         (d.relatedIds && d.relatedIds.includes(ds.id))
       )
     );
+  }
+
+  // Group indexes behind hasRelated, rebuilt whenever the dataset list is replaced.
+  let _relIndex = null;
+  function _relatedIndex() {
+    if (_relIndex && _relIndex.src === _datasets) return _relIndex;
+    const byEmbryo = new Map(), byDate = new Map(), inbound = new Map(), ids = new Set();
+    const put = (map, key, id) => {
+      let set = map.get(key);
+      if (!set) map.set(key, set = new Set());
+      set.add(id);
+    };
+    for (const d of _datasets) {
+      ids.add(d.id);
+      const stage = String(d.stage ?? '');
+      if (d.embryo) put(byEmbryo, stage + '\u0000' + d.embryo, d.id);
+      if (d.date && d.date !== 'Unknown') put(byDate, stage + '\u0000' + d.date, d.id);
+      if (Array.isArray(d.relatedIds)) {
+        for (const target of new Set(d.relatedIds)) put(inbound, target, d.id);
+      }
+    }
+    _relIndex = { src: _datasets, byEmbryo, byDate, inbound, ids };
+    return _relIndex;
+  }
+
+  /**
+   * Whether getRelated(id) would return anything, without building the list.
+   * @param {string} id - Dataset ID
+   * @returns {boolean}
+   */
+  function hasRelated(id) {
+    const ds = getById(id);
+    if (!ds) return false;
+    const ix = _relatedIndex();
+    const others = (set) => Boolean(set) && (set.size > 1 || !set.has(id));
+    const stage = String(ds.stage ?? '');
+    if (ds.embryo && others(ix.byEmbryo.get(stage + '\u0000' + ds.embryo))) return true;
+    if (ds.date && ds.date !== 'Unknown' && others(ix.byDate.get(stage + '\u0000' + ds.date))) return true;
+    if (ds.relatedIds && [...ix.ids].some(other => other !== id && ds.relatedIds.includes(other))) return true;
+    return others(ix.inbound.get(id));
   }
 
   /**
@@ -269,6 +318,7 @@ const Catalog = (() => {
     filter,
     getStages,
     getRelated,
+    hasRelated,
     getStats,
     sort
   };

@@ -25,6 +25,7 @@ const App2D = (() => {
   let _filters = { stage: 'all', line: 'all', search: '' };
   let _moduleCtx = null;
   let _stateTimer = 0;
+  let _lastLoadState = null;
   let _isAdmin = false;
   let _panelIndex = null;           // set when this page is one pane of a split view or a Compare panel
   let _headless = false;            // hideHeader=true: embedded chrome-less by a host page
@@ -67,10 +68,11 @@ const App2D = (() => {
     await InstanceConfig.load();
     Theme.init();
     await I18n.init();
+    I18n.onLanguageChange(_onLanguageChange);
     InstanceConfig.applyHead();
     InstanceConfig.applyDom();
     await catalogReady;
-    if (window.lucide) lucide.createIcons();
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons();
     _updateThemeIcon();
     Theme.onChange(_updateThemeIcon);
 
@@ -213,7 +215,7 @@ const App2D = (() => {
         toast: (msg) => { if (typeof ExportManager !== 'undefined') ExportManager.toast(msg); },
         scheduleResize: () => requestAnimationFrame(() => Viewer2D.resize()),
         escapeHtml: (s) => Utils.escapeHtml(s),
-        createIcons: (opts) => { if (window.lucide) lucide.createIcons(opts); },
+        createIcons: (opts) => { if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons(opts && opts.nodes ? opts.nodes : undefined); },
         getCanvas: () => Viewer2D.getCanvas(),
         openStudio: () => _openStudio(),
         openStudioWith: (sliceResult) => { if (typeof StudioEditor !== 'undefined') StudioEditor.open(sliceResult); },
@@ -319,7 +321,7 @@ const App2D = (() => {
     for (const cb of _datasetListeners) cb(meta);
     // The host keeps a title and an id per panel; a photograph switched from the
     // pane's own previous / next / browse controls must reach it.
-    if (_panelIndex !== null && opts.history) _postToHost({ type: 'PANEL_DATASET', id: _id, name: meta.name || _id, datasetType: TYPE });
+    if (_panelIndex !== null && opts.history) _postToHost({ type: 'PANEL_DATASET', id: _id, name: meta.name || _id, datasetType: TYPE, calibrated: Boolean(_pixelSize(meta)) });
     return loaded;
   }
 
@@ -429,7 +431,9 @@ const App2D = (() => {
   function _neighbour(delta) {
     const list = _visibleCollection();
     if (!list.length) return null;
-    const idx = Math.max(0, list.findIndex(d => d.id === _id));
+    const idx = list.findIndex(d => d.id === _id);
+    // Outside the filtered list: step in at its first item, or its last one going back.
+    if (idx < 0) return delta > 0 ? list[0] : list[list.length - 1];
     return list[(idx + delta + list.length) % list.length];
   }
 
@@ -512,7 +516,22 @@ const App2D = (() => {
     )));
   }
 
+  function _onLanguageChange() {
+    if (_meta) { _renderHeader(); _renderInfo(); _renderRelated(); }
+    const pill = $('p2d-load-state');
+    if (pill && !pill.hidden && _lastLoadState) {
+      if (_lastLoadState === 'native') pill.textContent = t('2d.nativeReady');
+      else if (_lastLoadState === 'nativeError') {
+        const text = t('2d.nativeError');
+        pill.textContent = text === '2d.nativeError' ? t('2d.loadError') : text;
+      } else pill.textContent = t({ loading: '2d.loadingPreview', preview: '2d.loadingNative', error: '2d.loadError' }[_lastLoadState]);
+    }
+    if (_browserBuilt) _renderBrowserFilters();
+    _postPanelReady();
+  }
+
   function _renderLoadState(state) {
+    _lastLoadState = state;
     const pill = $('p2d-load-state');
     clearTimeout(_stateTimer);
     pill.hidden = false;
@@ -664,6 +683,7 @@ const App2D = (() => {
   function _onKey(e) {
     // Ctrl+F, Alt+Left, Cmd+B and the like belong to the browser.
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (typeof StudioEditor !== 'undefined' && StudioEditor.isOpen?.()) return;
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) {
       if (e.key === 'Escape') { e.target.blur(); _setBrowserOpen(false); }
       return;
@@ -719,6 +739,8 @@ const App2D = (() => {
       ui: { sidebarHidden: $('viewer-sidebar').classList.contains('sidebar-hidden') },
       viewer: {
         view: Viewer2D.getView(),
+        viewport: Viewer2D.getViewport(),
+        fitted: Viewer2D.isFitted(),
         isolate: Viewer2D.isIsolateStain(),
         measureTextSize: Viewer2D.getMeasurementTextSize(),
         showLabels: $('toggle-measure-labels').checked,
@@ -729,7 +751,16 @@ const App2D = (() => {
 
   function _applyWorkspaceState(state) {
     const v = state?.viewer || {};
-    if (v.view) Viewer2D.setView(v.view);
+    if (v.fitted === true) Viewer2D.fit('set');
+    else if (v.view) {
+      let view = v.view;
+      const vp = v.viewport, cur = Viewer2D.getViewport();
+      // Offsets are pixels of the saved viewport: keep the same image point at its centre.
+      if (vp && Number.isFinite(vp.width) && Number.isFinite(vp.height) && vp.width > 0 && vp.height > 0 && cur.width && cur.height) {
+        view = { ...view, tx: (Number(view.tx) || 0) + (cur.width - vp.width) / 2, ty: (Number(view.ty) || 0) + (cur.height - vp.height) / 2 };
+      }
+      Viewer2D.setView(view);
+    }
     if (typeof v.isolate === 'boolean') _setIsolate(v.isolate);
     if (Number.isFinite(v.measureTextSize)) {
       $('measure-text-size').value = v.measureTextSize;
@@ -916,7 +947,7 @@ const App2D = (() => {
     const btn = $('theme-toggle');
     if (!btn) return;
     btn.innerHTML = `<i data-lucide="${Theme.isDark() ? 'moon' : 'sun'}" style="width:20px;height:20px"></i>`;
-    if (window.lucide) lucide.createIcons({ nodes: [btn] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([btn]);
   }
 
   function _showError(message) {
@@ -930,7 +961,7 @@ const App2D = (() => {
       Utils.el('p', { class: 'text-muted' }, message),
       Utils.el('a', { href: 'explorer.html', class: 'btn btn-primary' }, t('nav.back'))
     );
-    if (window.lucide) lucide.createIcons({ nodes: [loader] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([loader]);
   }
 
   return {

@@ -453,7 +453,8 @@
     "tierQ30": "Q30",
     "bootSlowTitle": "Cette page met trop de temps à se charger",
     "bootSlow": "Un script ou les informations du jeu de données n'ont pas répondu. Recharger la page règle généralement le problème.",
-    "bootReload": "Recharger"
+    "bootReload": "Recharger",
+    "qSlicesUnavailable": "Coupes {quality} indisponibles"
   },
   "compare": {
     "title": "Mode comparaison",
@@ -480,6 +481,7 @@
     "chooseBtn": "Choisir un jeu de données",
     "modalTitle": "Sélectionner un jeu de données",
     "studioTitle": "Slice Studio (Mode Comparaison)",
+    "studioFailed": "La figure n'a pas pu être composée sur cet appareil.",
     "studioSubtitle": "Éditer et Annoter",
     "scaleVisual": "Taille Visuelle",
     "scalePhysical": "Échelle Physique",
@@ -784,7 +786,8 @@
     "cmdGuideX": "Afficher / masquer le guide vertical",
     "cmdGuideY": "Afficher / masquer le guide horizontal",
     "cmdExportJson": "Exporter en JSON",
-    "cmdExportPng": "Exporter en PNG"
+    "cmdExportPng": "Exporter en PNG",
+    "openFailed": "Le Studio n'a pas pu ouvrir cette coupe."
   },
   "admin": {
     "loginTitle": "{brand} Admin",
@@ -797,7 +800,9 @@
     "unsavedChanges": "Modifications non sauvegardées",
     "backToExplorer": "← Explorer",
     "logout": "Déconnexion",
-    "datasets": "Datasets",
+    "datasets": {
+      "metadataUnreadable": "Métadonnées illisibles"
+    },
     "search": "Rechercher…",
     "filterAll": "Tous",
     "noDatasetSelected": "Aucun dataset sélectionné",
@@ -1359,7 +1364,29 @@
     "enablePlugin": "Activer {name}",
     "clearSearch": "Effacer la recherche",
     "sitePreviewFrame": "Aperçu du site",
-    "pageEditorFrame": "Éditeur de page"
+    "pageEditorFrame": "Éditeur de page",
+    "updateErr_version_mismatch": "La version téléchargée ne correspond pas à son numéro de version. Rien n'a été modifié.",
+    "migrations": {
+      "err": {
+        "lock_unavailable": "Le serveur n'a pas pu verrouiller cette mise à jour. Nouvel essai dans un instant ; si cela persiste, vérifiez les droits d'écriture du dossier uploads/migrations."
+      }
+    },
+    "trashNoDisk": "espace disque insuffisant",
+    "toastDatasetGone": "Ce jeu de données n'existe plus. La liste a été actualisée.",
+    "metadataUnreadable": "Le fichier de description du jeu de données est endommagé ou en cours de transfert. Rien n'a été modifié ; réessayez dans un instant.",
+    "updateErr_backups_cross_device": "Le dossier des sauvegardes doit se trouver sur le même volume que la plateforme.",
+    "toastSaveStale": "Le dataset est encore en cours de chargement, réessayez dans un instant.",
+    "orientationNoReply": "L'aperçu n'a pas renvoyé l'orientation. Attendez que le volume soit affiché, puis enregistrez à nouveau.",
+    "voxelInvalid": "La taille du voxel doit être un nombre positif.",
+    "appearance": {
+      "cssWriteFailed": "Le thème a été enregistré, mais la feuille de style n'a pas pu être mise à jour. Les pages publiques gardent l'ancien aspect jusqu'à un nouvel enregistrement."
+    },
+    "pluginBusy": "Une opération sur les plugins est déjà en cours.",
+    "updateStatusUnknown": "Statut de la mise à jour inconnu — rechargez la page dans quelques minutes.",
+    "updateErr_preflight_blocked": "Mise à jour refusée : elle laisserait la plateforme sans mode de rendu utilisable.",
+    "err": {
+      "trustWriteFailed": "L'approbation du plugin n'a pas pu être enregistrée. Vérifiez que le serveur peut écrire dans son dossier de données, puis réessayez."
+    }
   },
   "upl": {
     "title": "Importer des datasets",
@@ -1461,7 +1488,8 @@
     "errNoType": "Type de dataset introuvable pour « {folder} » : son metadata.json doit déclarer \"type\" ({types}), ou le dossier doit être déposé dans son dossier de type.",
     "rjUnknownType": "type de dataset inconnu — metadata.json doit déclarer \"type\" ({types})",
     "srProgress": "Import : {pct} % envoyés",
-    "srRowError": "{name} : {error}"
+    "srRowError": "{name} : {error}",
+    "rjWrite": "le serveur n'a pas pu enregistrer le plan d'import (erreur d'écriture)"
   },
   "appearance": {
     "title": "Apparence",
@@ -2181,10 +2209,19 @@
         "size": "Trop volumineux ({detail}).",
         "media": "Image invalide ou trop lourde dans le fichier : {detail}.",
         "variables": "Variable invalide dans le fichier : {detail}."
-      }
+      },
+      "varsUnread": "Les variables de page n'ont pas pu être lues ; aucune n'a été importée."
     },
     "missing": "Cette page n’existe pas.",
-    "backHome": "Retour à l’accueil"
+    "backHome": "Retour à l’accueil",
+    "navSaveError": "Page enregistrée, mais le menu n'a pas pu être mis à jour.",
+    "exitSaveFailed": "Les modifications n'ont pas pu être enregistrées. Quitter quand même ?",
+    "conflictRemote": "Modifiée ailleurs — cliquez pour choisir",
+    "conflictOverwriteConfirm": "Cette page a été modifiée ailleurs. Enregistrer ici écrasera ces modifications (une copie est conservée dans l'historique). Continuer ?",
+    "conflictReloadConfirm": "Recharger la version du serveur ? Les modifications de cet onglet seront perdues.",
+    "conflictSnapshotLabel": "Avant écrasement",
+    "navDeleteError": "Page supprimée, mais le menu n'a pas pu être mis à jour.",
+    "publishOtherFailed": "La page que vous venez de quitter n'a pas été publiée."
   },
   "pagesIo": {
     "chip": {
@@ -2369,7 +2406,8 @@
       "replace": "Ces pages seront remplacées : {list}. Ce qu'elles affichent maintenant est conservé dans leur historique.",
       "existing": "Ces pages existent déjà : {list}. Le fichier est ajouté à leur historique ; les pages en ligne ne sont pas touchées.",
       "noConflict": "Aucune page du même nom n'existe sur ce site.",
-      "replaceDraft": "Le brouillon de ces pages sera remplacé : {list}. Ce que voient les visiteurs ne change pas, et l'état actuel est conservé dans leur historique."
+      "replaceDraft": "Le brouillon de ces pages sera remplacé : {list}. Ce que voient les visiteurs ne change pas, et l'état actuel est conservé dans leur historique.",
+      "titleString": "Un titre de page était un texte simple : il n'est conservé que pour la langue de ce panneau."
     },
     "level": {
       "ok": "OK",
@@ -2496,7 +2534,13 @@
     "uninstalled": "Plugin désinstallé.",
     "lastShader": "Impossible : dernier mode de rendu.",
     "uninstallFailed": "Échec de la désinstallation.",
-    "rollback": "Catalogue refusé : il est plus ancien (n° {offered}) qu’un catalogue déjà accepté par ce serveur (n° {seen}). Il pourrait réinstaller des versions de plugins corrigées depuis."
+    "rollback": "Catalogue refusé : il est plus ancien (n° {offered}) qu’un catalogue déjà accepté par ce serveur (n° {seen}). Il pourrait réinstaller des versions de plugins corrigées depuis.",
+    "uninstallFailedPerms": "Certains fichiers n'ont pas pu être supprimés (droits d'accès). Supprimez le dossier par SFTP.",
+    "err": {
+      "trust_write": "Les fichiers du plugin sont installés mais l'approbation n'a pas pu être enregistrée. Approuvez le plugin depuis l'onglet Plugins."
+    },
+    "loading": "Chargement du catalogue…",
+    "loadFailed": "Impossible de charger le catalogue. Réessayez."
   },
   "docs": {
     "title": "Documentation",
@@ -2723,7 +2767,12 @@
     "toastElsewhere": "{name} est déjà en cours de mise à jour dans un autre onglet de ce navigateur.",
     "stElsewhere": "Dans un autre onglet",
     "elsewhereHint": "Un autre onglet de ce navigateur met ce dataset à jour ; suivez-le là-bas.",
-    "sharedTabs": "{n} onglets de ce navigateur mettent des datasets à jour : ils se partagent un seul quota de requêtes."
+    "sharedTabs": "{n} onglets de ce navigateur mettent des datasets à jour : ils se partagent un seul quota de requêtes.",
+    "err": {
+      "lock_unavailable": "Le serveur n'a pas pu verrouiller cette mise à jour, elle n'a donc pas démarré. Vérifiez que le dossier uploads est accessible en écriture, puis réessayez."
+    },
+    "errLockUnavailable": "Le serveur ne peut pas verrouiller le fichier de journal de cette mise à jour. Vérifiez les permissions du dossier uploads/migrations.",
+    "errUnitOverMemory": "une unité convertie dépasse ce que la mémoire du serveur permet ; augmentez memory_limit dans les réglages PHP"
   },
   "exportQuality": {
     "title": "Qualité de l’export",
@@ -2835,5 +2884,10 @@
     "errEmpty": "HTTP {status} : réponse vide du serveur (délai dépassé à la passerelle ou dans PHP, ou PHP à court de mémoire).",
     "errNetwork": "Erreur réseau : le serveur est injoignable.",
     "listFailed": "La liste des datasets n’a pas pu être chargée. Consulte le journal du serveur, puis relance le diagnostic."
+  },
+  "dataUpdates": {
+    "err": {
+      "lockUnavailable": "Le verrou de mise à jour n'a pas pu être pris. Réessayez dans un instant."
+    }
   }
 }

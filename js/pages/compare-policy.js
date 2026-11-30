@@ -109,7 +109,7 @@ const CompareTimeSync = (() => {
     if (!mine) return null;
     const start = Number(target.timeStart) || 0;
     const byFraction = mine > 1 && theirs > 1 && Number.isFinite(Number(data.fraction))
-      && (mine !== theirs || target.timeActive === true);
+      && (mine !== theirs || target.timeActive === true || data.active === true);
     if (byFraction) {
       const p = Math.max(0, Math.min(1, Number(data.fraction)));
       return start + Math.round(p * (mine - 1));
@@ -120,18 +120,21 @@ const CompareTimeSync = (() => {
 
   /** True when `data`, reported by `panel`, answers an order the host gave it; consumes that order. */
   function isEcho(panel, data, now) {
+    // A page that never echoes (features.timeEcho === false) reports only the operator's own actions.
+    if (panel.noTimeEcho === true) { panel.timeExpect = []; return false; }
     panel.timeExpect = (panel.timeExpect || []).filter(e => now - e.at < WINDOW_MS);
     // An order whose frame was unknown (the panel's length had not been reported yet)
     // matches nothing: the page does not report a frame a sibling asked for, so its
     // next report is the operator's own action and must reach the siblings.
     const at = panel.timeExpect.findIndex(e => e.frame !== null && e.frame === Number(data.value));
-    if (at < 0) return false;
+    if (at < 0) { panel.timeExpect = []; return false; }   // an operator action supersedes the pending orders
     panel.timeExpect.splice(0, at + 1);   // this report, and any older order, is accounted for
     return true;
   }
 
   /** Record that `panel` has been ordered to show what `data` says. */
   function expect(panel, data, now) {
+    if (panel.noTimeEcho === true) return;
     panel.timeExpect = panel.timeExpect || [];
     panel.timeExpect.push({ frame: frameFor(panel, data), at: now });
     if (panel.timeExpect.length > MAX_PENDING) panel.timeExpect.shift();

@@ -240,6 +240,22 @@ const Q30Export = (() => {
     };
     el.addEventListener('change', (e) => { if (e.target.closest('[data-q30-level]')) refresh(); });
     refresh();
+    // A job started from an earlier render of this panel keeps reporting here.
+    const ui = {
+      refresh,
+      show(text, pct) {
+        q('[data-q30-progress]').hidden = false;
+        q('[data-q30-label]').textContent = text;
+        if (pct != null) q('[data-q30-fill]').style.width = `${pct.toFixed(1)}%`;
+      },
+      setRunning(on) { q('[data-q30-cancel]').hidden = !on; }
+    };
+    if (_job) {
+      _job.ui = ui;
+      ui.setRunning(true);
+      ui.show(_job.text || '', _job.pct);
+      refresh();
+    }
     q('[data-q30-cancel]').addEventListener('click', () => _job?.ac.abort());
     q('[data-q30-start]').addEventListener('click', async () => {
       if (_job) return;
@@ -260,38 +276,38 @@ const Q30Export = (() => {
         return;
       }
       const ac = new AbortController();
-      _job = { ac };
-      const label = q('[data-q30-label]'), fill = q('[data-q30-fill]');
-      q('[data-q30-progress]').hidden = false;
-      q('[data-q30-cancel]').hidden = false;
+      const job = _job = { ac, ui, text: '', pct: 0 };
+      const report = (text, pct) => {
+        job.text = text;
+        if (pct != null) job.pct = pct;
+        job.ui.show(text, pct);
+      };
+      ui.setRunning(true);
       q('[data-q30-start]').disabled = true;
-      label.textContent = _t('download.omezarr.preparing', 'Preparing…');
-      fill.style.width = '0%';
+      report(_t('download.omezarr.preparing', 'Preparing…'), 0);
       try {
         const r = await run({
           levelIds, name, sink, signal: ac.signal,
           onProgress: (p) => {
             const pct = p.total ? (100 * p.done / p.total) : 100;
-            fill.style.width = `${pct.toFixed(1)}%`;
-            label.textContent = _t('download.q30.progress', '{pct} % · {out} written', { pct: pct.toFixed(0), out: _bytes(p.bytesOut) });
+            report(_t('download.q30.progress', '{pct} % · {out} written', { pct: pct.toFixed(0), out: _bytes(p.bytesOut) }), pct);
           }
         });
         await sink.close();
-        fill.style.width = '100%';
-        label.textContent = _t('download.q30.done', 'Done: {size}, {packs} pack(s).', { size: _bytes(r.bytesOut), packs: r.packs });
+        report(_t('download.q30.done', 'Done: {size}, {packs} pack(s).', { size: _bytes(r.bytesOut), packs: r.packs }), 100);
       } catch (err) {
         await sink.abort?.();
         if (!err || err.name !== 'AbortError') console.error('[Q30Export] Export failed:', err);
-        label.textContent = err && err.name === 'AbortError'
+        report(err && err.name === 'AbortError'
           ? _t('download.omezarr.cancelled', 'Export cancelled.')
-          : _t('download.omezarr.failed', 'Export failed: {error}', { error: _why(err) });
+          : _t('download.omezarr.failed', 'Export failed: {error}', { error: _why(err) }));
       } finally {
         _job = null;
-        q('[data-q30-cancel]').hidden = true;
-        refresh();
+        job.ui.setRunning(false);
+        job.ui.refresh();
       }
     });
-    if (window.lucide) lucide.createIcons({ nodes: [el] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([el]);
   }
 
   return { available, parseIndex, packsOf, sizes, run, mount };

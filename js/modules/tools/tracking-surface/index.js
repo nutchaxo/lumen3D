@@ -47,7 +47,10 @@ PluginRegistry.implement('tracking-surface', {
   _colorSig: null,
   _legendKey: null,
   _legendState: null,
-  _meshData: new WeakMap(),   // mesh -> { umPos, adjStart, adjList, attr, scratch*, ... }
+  _meshData: new WeakMap(),   // mesh -> { count, umPos } + the colour buffers once _meshColorCache ran
+  _heavy: new Map(),          // meshes holding colour buffers, least recently used first
+  _heavyCap: 8,
+  _keep: null,                // meshes on screen: never evicted
   _luts: {},                  // colormap -> Float32Array(256 * 3)
   _boxPlanes: [],             // six volume-box planes, object space (reused)
   _planePool: [],             // world-space planes handed to the materials (reused)
@@ -226,6 +229,29 @@ PluginRegistry.implement('tracking-surface', {
   },
 
   _attach(gltf) {
+    // Nothing is touched before the model is known to carry a surface variant.
+    let usable = false;
+    gltf.scene?.traverse((child) => {
+      if (child.isMesh && this._parseVariant(child.name || child.parent?.name || '')) usable = true;
+    });
+    if (!usable) {
+      gltf.scene?.traverse((o) => {
+        if (!o.isMesh) return;
+        o.geometry?.dispose?.();
+        const m = o.material;
+        (Array.isArray(m) ? m : [m]).forEach(x => x?.dispose?.());
+      });
+      throw new Error('model.glb carries no surface variant');
+    }
+    try {
+      this._attachModel(gltf);
+    } catch (err) {
+      this._destroyModel();
+      throw err;
+    }
+  },
+
+  _attachModel(gltf) {
     const parent = this._T.getVolumeObject();
     const space = this._T.getAcquisitionSpace();
     if (!parent || !space) throw new Error('no volume to attach to');
@@ -295,6 +321,8 @@ PluginRegistry.implement('tracking-surface', {
       });
     }
     this._meshData = new WeakMap();
+    this._heavy = new Map();
+    this._keep = null;
     this._matUniform?.dispose?.();
     this._matVertex?.dispose?.();
     const renderer = this._T?.getRenderer?.();
@@ -421,6 +449,22 @@ PluginRegistry.implement('tracking-surface', {
       umPos[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
       umPos[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
     }
+    d = { count, umPos };
+    this._meshData.set(mesh, d);
+    this._heavy.delete(mesh);
+    return d;
+  },
+
+  /** The colour side of a mesh's cache: vertex adjacency (CSR, one entry per
+   *  triangle edge so the weighting equals a per-triangle accumulation), colour
+   *  buffers and the memo of what they hold. Built on first use for the meshes
+   *  actually coloured; the least recently used ones beyond the cap give theirs back. */
+  _meshColorCache(mesh) {
+    const d = this._meshCache(mesh);
+    if (!d) return null;
+    if (this._heavy.has(mesh)) { this._heavy.delete(mesh); this._heavy.set(mesh, true); return d; }
+    const geo = mesh.geometry;
+    const count = d.count;
     const index = geo.index?.array;
     const triCount = index ? Math.floor(index.length / 3) : Math.floor(count / 3);
     const at = (t, k) => (index ? index[t * 3 + k] : t * 3 + k);
@@ -437,10 +481,25 @@ PluginRegistry.implement('tracking-surface', {
       adjList[fill[b]++] = a; adjList[fill[b]++] = c;
       adjList[fill[c]++] = a; adjList[fill[c]++] = b;
     }
-    d = { count, umPos, adjStart, adjList, raw: new Float32Array(count * 3), tmp: new Float32Array(count * 3),
-      attr: new THREE.BufferAttribute(new Float32Array(count * 3), 3), values: new Float32Array(count) };
-    this._meshData.set(mesh, d);
+    Object.assign(d, { adjStart, adjList, raw: new Float32Array(count * 3), tmp: new Float32Array(count * 3),
+      attr: new THREE.BufferAttribute(new Float32Array(count * 3), 3), values: new Float32Array(count),
+      colorSig: null, colorMat: null, legend: null });
+    this._heavy.set(mesh, true);
+    for (const old of [...this._heavy.keys()]) {
+      if (this._heavy.size <= this._heavyCap) break;
+      if (old !== mesh && !this._keep?.has(old)) this._evictColors(old);
+    }
     return d;
+  },
+
+  _evictColors(mesh) {
+    this._heavy.delete(mesh);
+    const d = this._meshData.get(mesh);
+    if (!d) return;
+    if (mesh.geometry?.attributes?.color === d.attr) mesh.geometry.deleteAttribute('color');
+    if (mesh.material === this._matVertex) mesh.material = this._matUniform;
+    for (const k of ['adjStart', 'adjList', 'raw', 'tmp', 'attr', 'values', 'colorMat', 'legend']) delete d[k];
+    d.colorSig = null;
   },
 
   /** 256-entry colour table of a colormap, built once. */
@@ -473,29 +532,57 @@ PluginRegistry.implement('tracking-surface', {
       meshes.map(m => m.uuid).sort().join(',')].join('|');
     if (sig === this._colorSig) return;
     this._colorSig = sig;
+    this._keep = new Set(meshes);
     if (mode === 'uniform') {
       meshes.forEach(m => { m.material = this._matUniform; });
       this._legendState = { kind: 'uniform' };
       return;
     }
-    const rows = fromCells ? this._cellRows() : null;
+    // What a mesh's colours were computed from: a visited frame replayed with the
+    // same inputs reuses them instead of running the kernels again.
+    const cellKey = fromCells ? [this._T.getFrame(), this._T.isStabilized(), this._T.getOptions().neighborThresholdUm,
+      style.showMitosis, style.showFusion].join(':') : '';
+    const setKey = meshes.map(m => m.uuid).sort().join(',');
+    const reuse = (m, key) => {
+      const d = this._heavy.has(m) ? this._meshData.get(m) : null;
+      if (!d || d.colorSig !== key) return null;
+      this._heavy.delete(m); this._heavy.set(m, true);
+      if (m.geometry.attributes.color !== d.attr) m.geometry.setAttribute('color', d.attr);
+      m.material = d.colorMat;
+      return d;
+    };
+    const remember = (m, d, key, mat) => { d.colorSig = key; d.colorMat = mat; d.legend = this._legendState; };
+
     if (mode === 'region') {
-      const grid = rows.n ? this._buildGrid(rows, 40) : null;
-      meshes.forEach(m => {
-        const d = grid ? this._meshCache(m) : null;
-        if (d) { this._regionColors(d, rows, grid); this._applyColors(m, d); m.material = this._matVertex; }
-        else m.material = this._matUniform;
+      const keys = meshes.map(m => `region|${cellKey}`);
+      let rows = null, grid = null;
+      meshes.forEach((m, i) => {
+        if (reuse(m, keys[i])) return;
+        if (!rows) { rows = this._cellRows(); grid = rows.n ? this._buildGrid(rows, 40) : null; }
+        const d = grid ? this._meshColorCache(m) : null;
+        if (d) {
+          this._regionColors(d, rows, grid); this._applyColors(m, d); m.material = this._matVertex;
+          d.colorSig = keys[i]; d.colorMat = this._matVertex;
+        } else m.material = this._matUniform;
       });
       this._legendState = { kind: 'region' };
       return;
     }
     // density
+    const keyOf = (m) => (this._bakedDensity(m) ? `density|baked|${this._opts.colormap}` : `density|${this._opts.colormap}|${cellKey}|${setKey}`);
+    const keys = meshes.map(keyOf);
+    if (meshes.length && meshes.every((m, i) => this._heavy.has(m) && this._meshData.get(m).colorSig === keys[i])) {
+      meshes.forEach((m, i) => reuse(m, keys[i]));
+      this._legendState = this._meshData.get(meshes[0]).legend || { kind: 'density', min: 0, max: 1 };
+      return;
+    }
+    const rows = fromCells ? this._cellRows() : null;
     const sigma = Math.max(8, Math.min(54, this._T.getOptions().neighborThresholdUm * 0.52));
     const grid = rows && rows.n ? this._buildGrid(rows, Math.max(18, sigma * 2.8)) : null;
     const computed = [];
     let total = 0;
     meshes.forEach(m => {
-      const d = this._meshCache(m);
+      const d = this._meshColorCache(m);
       if (!d) return;
       const baked = this._bakedDensity(m);
       if (baked) { computed.push({ mesh: m, d, baked }); return; }
@@ -512,14 +599,16 @@ PluginRegistry.implement('tracking-surface', {
       stats = this._densityStats(all);
     }
     const lut = this._lut(this._opts.colormap);
+    this._legendState = { kind: 'density', min: stats?.p10 ?? 0, max: stats?.p90 ?? 1 };
     computed.forEach(({ mesh, d, values, baked }) => {
-      if (baked) { this._bakedColors(baked, d, lut); this._applyColors(mesh, d); mesh.material = this._matVertex; return; }
-      if (!values || !stats) { mesh.material = this._matUniform; return; }
+      const key = keyOf(mesh);
+      if (baked) { this._bakedColors(baked, d, lut); this._applyColors(mesh, d); mesh.material = this._matVertex; remember(mesh, d, key, this._matVertex); return; }
+      if (!values || !stats) { mesh.material = this._matUniform; remember(mesh, d, key, this._matUniform); return; }
       this._densityColors(values, stats, d, lut);
       this._applyColors(mesh, d);
       mesh.material = this._matVertex;
+      remember(mesh, d, key, this._matVertex);
     });
-    this._legendState = { kind: 'density', min: stats?.p10 ?? 0, max: stats?.p90 ?? 1 };
   },
 
   /** Smooth the raw colours of `d`, write them into the mesh's own colour

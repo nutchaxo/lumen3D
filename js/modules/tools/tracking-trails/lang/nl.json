@@ -7,5 +7,6 @@
   "opacity": "Dekking",
   "colorBy": "Kleur volgens",
   "colorRegion": "Regio",
-  "colorSpeed": "Snelheid"
+  "colorSpeed": "Snelheid",
+  "tooLarge": "Deze timelapse bevat te veel trajecten om te tekenen. Verkort de lengte van de sporen."
 }

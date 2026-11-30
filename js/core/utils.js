@@ -77,9 +77,11 @@ const Utils = (() => {
     }
     try {
       const date = new Date(dateStr);
-      return date.toLocaleDateString(I18n.getLanguage(), {
-        year: 'numeric', month: 'short', day: 'numeric'
-      });
+      if (isNaN(date.getTime())) return '—';
+      // A date-only string parses as UTC midnight: format it in UTC or it lands a day early west of UTC.
+      const opts = { year: 'numeric', month: 'short', day: 'numeric' };
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) opts.timeZone = 'UTC';
+      return date.toLocaleDateString(I18n.getLanguage(), opts);
     } catch {
       return dateStr;
     }
@@ -629,9 +631,40 @@ const Utils = (() => {
     return safe ? `${prefix}${safe}` : '';
   }
 
-  function _refreshIcons(node) {
-    if (typeof window !== 'undefined' && window.lucide) window.lucide.createIcons({ nodes: [node] });
+  // Same rule as the admin panel's refreshIcons: an <svg> already drawn for its data-lucide name is kept,
+  // anything else (a fresh <i>, or an <svg> whose data-lucide changed) is rebuilt in place.
+  function renderIcons(root) {
+    try {
+      const L = typeof window !== 'undefined' ? window.lucide : null;
+      if (!L || typeof L.createIcons !== 'function') return;
+      if (Array.isArray(root)) { root.forEach(renderIcons); return; }
+      if (!root) root = document;
+      if (typeof L.createElement !== 'function' || !L.icons || typeof root.querySelectorAll !== 'function') {
+        L.createIcons(root === document ? undefined : { nodes: [root] });
+        return;
+      }
+      const found = Array.from(root.querySelectorAll('[data-lucide]'));
+      if (typeof root.getAttribute === 'function' && root.getAttribute('data-lucide') != null) found.unshift(root);
+      for (const node of found) {
+        const name = node.getAttribute('data-lucide');
+        const isSvg = String(node.tagName).toLowerCase() === 'svg';
+        const cls = String(node.getAttribute('class') || '').split(/\s+/).filter(Boolean);
+        if (isSvg && cls.includes('lucide-' + name)) continue;
+        const icon = L.icons[String(name).replace(/(\w)(\w*)(_|-|\s*)/g, (m, a, b) => a.toUpperCase() + b.toLowerCase())];
+        if (!icon || !node.parentNode) continue;
+        const svg = L.createElement(icon);
+        for (const attr of Array.from(node.attributes)) {
+          if (attr.name !== 'class') svg.setAttribute(attr.name, attr.value);
+        }
+        svg.setAttribute('data-lucide', name);
+        const kept = cls.filter((c) => c !== 'lucide' && !c.startsWith('lucide-'));
+        svg.setAttribute('class', ['lucide', 'lucide-' + name, ...kept].join(' '));
+        node.parentNode.replaceChild(svg, node);
+      }
+    } catch (_) { /* lucide optional */ }
   }
+
+  function _refreshIcons(node) { renderIcons(node); }
 
   /**
    * A plugin section in a sidebar. def = {id, title, html, hidden, bind(body, handle)};
@@ -841,6 +874,7 @@ const Utils = (() => {
   }
 
   return {
+    renderIcons,
     formatFileSize,
     formatNumber,
     byteUnits,

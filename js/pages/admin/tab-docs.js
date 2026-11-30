@@ -218,7 +218,10 @@ function render() {
 
   const docs = (_data && _data.docs) || [];
   let bodyHtml;
-  if (err) {
+  if (!_data) {
+    bodyHtml = `<div class="adm-update-state adm-warn"><i data-lucide="wifi-off"></i>
+        ${escHtml(t('docs.loadError', 'Impossible de charger la liste des documents.'))}</div>`;
+  } else if (err) {
     bodyHtml = `<div class="adm-update-state adm-warn"><i data-lucide="wifi-off"></i>
         ${escHtml(ERRS[err] || err)} ${_data.detail ? `<span class="adm-muted">${escHtml(_data.detail)}</span>` : ''}</div>`;
   } else if (!docs.length) {
@@ -261,13 +264,32 @@ function render() {
   refreshIcons(root);
 }
 
-async function load(force) {
-  _loading = true;
-  render();
-  _data = await apiFetch(`${API_ADMIN}?action=docs_list${force ? '&refresh=1' : ''}`);
-  _loading = false;
-  if (!_data) toast(t('docs.loadError', 'Impossible de charger la liste des documents.'), 'error');
-  render();
+let _inflight = null;
+let _loadAgain = false;
+
+function load(force) {
+  if (_inflight) {
+    if (force) _loadAgain = true;
+    return _inflight;
+  }
+  _inflight = (async () => {
+    try {
+      _loading = true;
+      render();
+      _data = await apiFetch(`${API_ADMIN}?action=docs_list${force ? '&refresh=1' : ''}`);
+      _loading = false;
+      if (!_data) toast(t('docs.loadError', 'Impossible de charger la liste des documents.'), 'error');
+      render();
+    } finally {
+      _loading = false;
+      _inflight = null;
+    }
+    if (_loadAgain) {
+      _loadAgain = false;
+      return load(true);
+    }
+  })();
+  return _inflight;
 }
 
 export const DocsTab = {
@@ -276,6 +298,6 @@ export const DocsTab = {
   titleDefault: 'Documentation',
   mounted: false,
   mount() { load(false); },
-  activate() { if (!_data) load(false); },
+  activate() { if (!_data && !_inflight) load(false); },
   relabel() { render(); },
 };

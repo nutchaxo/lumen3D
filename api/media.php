@@ -25,7 +25,6 @@ if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 
 $action = lumen_str($_GET['action'] ?? null) ?? '';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$body   = $method === 'POST' ? (lumen_request_json() ?? []) : [];
 
 const MEDIA_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'];
 const MEDIA_MAX = 8388608; // 8 MB decoded
@@ -93,22 +92,40 @@ function media_upload(array $body): array {
     $stem = substr($name, 0, $dot);
     $ext  = $magic;
     $name = "$stem.$ext";
-    $i = 1;
-    while (is_file("$dir/$name")) { $name = "$stem-$i.$ext"; $i++; }
-    if (!lumen_write_file_atomic("$dir/$name", $raw)) return ['ok' => false, 'error' => 'Écriture impossible'];
+    // 'xb' claims the name atomically: two concurrent uploads can never pick the same suffix.
+    $fh = false;
+    for ($i = 1; $i <= 1000; $i++) {
+        $fh = @fopen("$dir/$name", 'xb');
+        if ($fh !== false) break;
+        $name = "$stem-$i.$ext";
+    }
+    if ($fh === false) return ['ok' => false, 'error' => 'Écriture impossible'];
+    fclose($fh);   // the empty file only holds the name; the bytes arrive by rename, never half-written
+    if (!lumen_write_file_atomic("$dir/$name", $raw, 0644)) { @unlink("$dir/$name"); return ['ok' => false, 'error' => 'Écriture impossible']; }
+    @chmod("$dir/$name", 0644);
     return ['ok' => true, 'url' => 'config/uploads/' . $name, 'name' => $name];
 }
 
 /** 'ok' | 'invalid' (not an image name) | 'missing' (nothing by that name) | 'failed'. */
 function media_delete(string $name): string {
-    $name = media_safe_name($name);
-    if ($name === null) return 'invalid';
+    $name = trim($name);
+    $dot = strrpos($name, '.');
+    if ($name === '' || strlen($name) > 255 || $name[0] === '.' || preg_match('#[/\\\\\x00-\x1f\x7f]#', $name)
+        || $dot === false || !in_array(strtolower(substr($name, $dot + 1)), MEDIA_EXT, true)) return 'invalid';
     $p = media_dir() . '/' . $name;
     if (!is_file($p)) return 'missing';
+    $dirReal = realpath(media_dir());
+    if ($dirReal === false || realpath(dirname($p)) !== $dirReal) return 'invalid';
     return @unlink($p) ? 'ok' : 'failed';
 }
 
 if (!admin_is_auth()) admin_json_out(['error' => 'Not authenticated'], 401);
+
+// The Python twin refuses a body over 16 MiB; answer before reading anything.
+if ($method === 'POST' && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 16777216) {
+    admin_json_out(['ok' => false, 'error' => 'too_large', 'limit' => 16777216], 413);
+}
+$body = $method === 'POST' ? (lumen_request_json() ?? []) : [];
 
 if ($action === 'list') admin_json_out(['files' => media_list()]);
 

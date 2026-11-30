@@ -57,7 +57,7 @@ function loadTab(file, exportName, extra) {
   };
   vm.createContext(sandbox);
   vm.runInContext(`${src}\nthis.__tab = ${exportName};`, sandbox, { filename: file });
-  return { tab: sandbox.__tab, calls, pending, root: () => nodes.get(file.includes('plugins') ? 'plugins-root' : 'stats-root') };
+  return { tab: sandbox.__tab, calls, pending, root: () => nodes.get(file.includes('plugins') ? 'plugins-root' : file.includes('docs') ? 'docs-root' : file.includes('marketplace') ? 'marketplace-root' : 'stats-root') };
 }
 
 async function settle(pending, answer) {
@@ -96,7 +96,26 @@ async function settle(pending, answer) {
   assert.equal(calls.api.length, 1, 'requests are not run in parallel');
   await settle(pending, { plugins: [] });
   assert.equal(calls.api.length, 2, 'loads asked for in flight coalesce into one follow-up');
-  assert.equal(calls.catalog, 1, 'the catalog is checked once per load sequence');
+  assert.equal(calls.catalog, 0, 'a revisit within the freshness window reuses the catalog answer');
+  assert.doesNotMatch(root().innerHTML, /spinner/, 'a revisit keeps the rendered list instead of a spinner');
+}
+
+// ── Pipeline ───────────────────────────────────────────────────
+{
+  const { tab, calls, pending } = loadTab('js/pages/admin/tab-pipeline.js', 'PipelineTab', () => ({}));
+  tab.mount();
+  tab.activate();
+  await tick();
+  assert.equal(calls.api.length, 1, 'mount + activate issue one request');
+  await settle(pending, null);
+  assert.equal(calls.api.length, 1, 'a failed read is not retried by itself');
+  tab.activate();
+  await tick();
+  assert.equal(calls.api.length, 2, 'a failed read is read again on the next visit');
+  await settle(pending, { leger: { available: true, source: 'local' }, versions: {}, update: {} });
+  tab.activate();
+  await tick();
+  assert.equal(calls.api.length, 2, 'a fresh answer is not re-read on every visit');
 }
 
 // ── Statistics ─────────────────────────────────────────────────
@@ -120,6 +139,44 @@ async function settle(pending, answer) {
   assert.equal(calls.api.length, 1, 'a refresh during a load does not run in parallel');
   await settle(pending, stats);
   assert.equal(calls.api.length, 2, 'it is read once more after the running request');
+}
+
+// ── Documentation ──────────────────────────────────────────────
+{
+  const { tab, calls, pending, root } = loadTab('js/pages/admin/tab-docs.js', 'DocsTab', () => ({}));
+  tab.mount();
+  tab.activate();
+  await tick();
+  assert.equal(calls.api.length, 1, 'mount() + activate() in one tick list the documents once');
+  await settle(pending, null);
+  assert.match(root().innerHTML, /Impossible de charger/, 'a null answer shows the error, not the empty state');
+  assert.doesNotMatch(root().innerHTML, /Aucun document publi/, 'no misleading empty state');
+  calls.api.length = 0;
+  tab.activate();
+  await tick();
+  assert.equal(calls.api.length, 1, 'a later visit retries once');
+  await settle(pending, { docs: [] });
+}
+
+// ── Catalog ────────────────────────────────────────────────────
+{
+  const { tab, calls, pending, root } = loadTab('js/pages/admin/tab-marketplace.js', 'MarketplaceTab', () => ({
+    apiFetchStatus: async () => ({ ok: false, data: null }),
+    askPassword: async () => null,
+    throttleText: () => '',
+    runPluginUpdates: async () => ({}),
+    installErrorText: () => '',
+    isBusy: () => false,
+    INSTALL_ERROR_KEYS: {},
+  }));
+  tab.mount();
+  tab.activate();
+  await tick();
+  assert.equal(calls.api.length, 1, 'first visit fetches the catalog once');
+  assert.doesNotMatch(root().innerHTML, /_MARKETPLACE_CATALOG_URL/, 'loading is not "not configured"');
+  await settle(pending, null);
+  assert.doesNotMatch(root().innerHTML, /_MARKETPLACE_CATALOG_URL/, 'a failed load is not "not configured"');
+  assert.match(root().innerHTML, /mkt-refresh/, 'a failed load offers a retry');
 }
 
 console.log('test_admin_tab_single_load: OK');

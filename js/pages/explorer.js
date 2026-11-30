@@ -316,7 +316,9 @@ const Explorer = (() => {
     // A tracked timelapse: its metadata carries a `tracking` block (cell tracks
     // drawn as a layer of the viewer).
     const hasTracking = Boolean(dataset.tracking && dataset.tracking.tracksPath);
-    const hasLinked = (Catalog.getRelated?.(dataset.id) || []).length > 0;
+    const hasLinked = typeof Catalog.hasRelated === 'function'
+      ? Catalog.hasRelated(dataset.id)
+      : (Catalog.getRelated?.(dataset.id) || []).length > 0;
     const badges = [];
     if (hasLinked) badges.push(`<span class="availability-badge">${esc(_tr('explorer.badgeLinked', 'Linked'))}</span>`);
     if (hasRaw) badges.push(`<span class="availability-badge">${esc(_tr('explorer.badgeRaw', 'Raw'))}</span>`);

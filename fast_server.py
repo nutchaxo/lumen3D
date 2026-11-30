@@ -77,11 +77,22 @@ else:
             self.send_error(404)
             return None
 
+        def send_head(self):
+            # Shared by GET and HEAD. Without the dev server there is no nonce to
+            # inject: pages are not served rather than served with a dead CSP
+            # placeholder. A directory would serve its index.html, and Windows
+            # ignores trailing dots/spaces and resolves ':' stream names.
+            fs = self.translate_path(self.path)
+            base = os.path.basename(fs)
+            if (os.path.isdir(fs) or ":" in base
+                    or base.rstrip(" .").lower().endswith((".html", ".htm"))):
+                self.send_error(404)
+                return None
+            return super().send_head()
+
         def do_GET(self):
             clean = urllib.parse.unquote(self.path.split("?", 1)[0]).strip("/")
-            if _is_forbidden_static(clean) or clean.lower().endswith((".html", ".htm")):
-                # Without the dev server there is no nonce to inject: pages are
-                # not served rather than served with a dead CSP placeholder.
+            if _is_forbidden_static(clean):
                 self.send_error(404)
                 return
             super().do_GET()

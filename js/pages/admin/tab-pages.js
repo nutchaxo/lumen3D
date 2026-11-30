@@ -1361,7 +1361,8 @@ function _initLock() {
   _chan.onmessage = (ev) => {
     const m = ev.data;
     if (!_isObj(m) || m.id === _tabId || m.slug !== _slug || !_isEditing()) return;
-    if (m.t === 'hello') _chan.postMessage({ t: 'here', slug: _slug, id: _tabId, to: m.id });
+    // A tab that was taken over does not hold the page any more: answering would lock out the tab being opened.
+    if (m.t === 'hello') { if (!_lockedOut) _chan.postMessage({ t: 'here', slug: _slug, id: _tabId, to: m.id }); }
     else if (m.t === 'here' && m.to === _tabId) { _lockedOut = true; _updateSaveChip(); }
     else if (m.t === 'takeover') { _lockedOut = true; _cancelAutosave(); _updateSaveChip(); }
     else if (m.t === 'bye' && _lockedOut) { _lockedOut = false; _updateSaveChip(); if (_dirty) _requestAutosave(); }

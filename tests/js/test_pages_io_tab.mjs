@@ -371,7 +371,9 @@ async function boot(seed) {
   globalThis.prompt = (m, d) => { env.prompts.push([m, d]); return env.promptAnswer; };
   globalThis.BroadcastChannel = class { constructor(n) { this.name = n; } postMessage(m) { env.posts.push(m); } close() {} };
   globalThis.PageRenderer = { WIDGET_TYPES: ['heading', 'richtext', 'image', 'hero', 'button', 'gallery', 'html'] };
-  globalThis.PageVars = { tokens: () => ({ brand: 'B', year: '2026', date: 'x', time: 'y' }) };
+  // As in the admin: PageVars knows the builtin tokens only, the brand ones come from InstanceConfig.
+  globalThis.PageVars = { tokens: () => ({ year: '2026', date: 'x', time: 'y', datasets: '3' }) };
+  globalThis.InstanceConfig = { tokens: () => ({ brand: 'B', brandShort: 'B', org: 'O', specimen: 'embryo' }) };
   globalThis.URL.createObjectURL = globalThis.URL.createObjectURL || (() => 'blob:x');
   const mod = await import(`${pathToFileURL(path.join(ROOT, 'js/pages/admin/tab-pages-io.js')).href}?n=${++moduleSeq}`);
   mod.hooks.loadNormalizer = async () => realNormalizer;
@@ -784,6 +786,19 @@ const OK_PLATFORM = '1.85.0';
   assert.match(s.requests('action=add')[0], /"activate":"draft"/);
   assert.equal(s.pages.get('about').published.sections[0].id, 's-LIVE', 'draft mode leaves what visitors see');
   assert.equal(s.pages.get('about').draft.sections[0].id, 's-NEW');
+}
+
+{
+  // The brand tokens ({brand}, {org}) are defined on the site: the verifier must not warn about them.
+  const env = await boot({ instance: { nav: { customPages: [] }, variables: {} }, pages: {} });
+  await env.start();
+  dropFile(env, mkFile('brand.json', bundleOf([entry('about', sec('{brand} by {org} {year}'))])));
+  await env.idle();
+  const warns = env.qa('.pio-check.is-warn').map((n) => textOf(n));
+  assert.deepEqual(warns.filter((w) => /does not define/.test(w)), [], 'known tokens are not reported');
+  dropFile(env, mkFile('nope.json', bundleOf([entry('about', sec('{nosuchvar}'))])));
+  await env.idle();
+  assert.ok(env.qa('.pio-check.is-warn').map((n) => textOf(n)).some((w) => /\{nosuchvar\}/.test(w)), 'an unknown token is still reported');
 }
 
 {

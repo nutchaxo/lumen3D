@@ -371,7 +371,7 @@ function pv_clean_version($v): ?array {
 
 /**
  * The history of a page. state: 'absent' (no file), 'ok', 'foreign' (a JSON object of another
- * schema: a newer platform wrote it — never touched) or 'corrupt' (anything else that is not a
+ * schema: a newer platform wrote it — never touched), 'unreadable' (the file exists but could not be read: an I/O error, never parked) or 'corrupt' (anything else that is not a
  * readable history of this slug: not an object, a foreign slug, a damaged or repeated version).
  * @return array{state:string, active:?string, versions:array}
  */
@@ -381,6 +381,7 @@ function pv_load(string $slug): array {
     if ($p === null || !is_file($p)) return $empty;
     $size = @filesize($p);
     $raw = ($size !== false && $size <= PV_MAX_BYTES * 2) ? @file_get_contents($p) : false;
+    if ($raw === false && $size !== false && $size <= PV_MAX_BYTES * 2 && is_file($p)) { $empty['state'] = 'unreadable'; return $empty; }
     $d = is_string($raw) ? lumen_json_decode_doc($raw) : null;
     if (!lumen_json_is_object($d) || !is_array($d)) { $empty['state'] = 'corrupt'; return $empty; }
     if (($d['schema'] ?? null) !== PV_SCHEMA) { $empty['state'] = 'foreign'; return $empty; }
@@ -401,7 +402,7 @@ function pv_load(string $slug): array {
 /** The history for a read-modify-write: a corrupt file is parked aside as <slug>.corrupt-<stamp>.json (kept, never silently lost, still denied as *.json); a foreign one refuses. */
 function pv_load_for_write(string $slug): array {
     $h = pv_load($slug);
-    if ($h['state'] === 'foreign') return [null, pv_err(500, 'write_failed')];
+    if ($h['state'] === 'foreign' || $h['state'] === 'unreadable') return [null, pv_err(500, 'write_failed')];
     if ($h['state'] === 'corrupt') {
         $p = (string)pv_path($slug);
         if (!@rename($p, substr($p, 0, -5) . '.corrupt-' . gmdate('YmdHis') . '-' . bin2hex(random_bytes(2)) . '.json')) return [null, pv_err(500, 'write_failed')];

@@ -14,6 +14,7 @@ session, the CSRF gate, the body ceiling and the static-file guard are the real 
 """
 import http.client
 import json
+import pathlib
 import os
 import shutil
 import sys
@@ -782,6 +783,32 @@ class PageVersionsCase(unittest.TestCase):
             self.pv("purge", "about")
         self.assertEqual(len(parked), 4)
         self.assertEqual(self.pv("list")[2]["pages"], {}, "a parked file is not a page")
+
+    def test_a_read_error_is_not_corruption(self):
+        """An I/O error on an intact history (a lock, a permission blip) must not park it."""
+        self.add("about")
+        self.add("about")
+        f = self.history_file("about")
+        before = f.read_bytes()
+        real = pathlib.Path.read_bytes
+        failing = {"on": True}
+
+        def flaky(path):
+            if failing["on"] and path.name == "about.json":
+                raise PermissionError("locked")
+            return real(path)
+
+        pathlib.Path.read_bytes = flaky
+        try:
+            st, _h, d = self.pv("add", "about", body={"origin": "import", "content": {"published": blk()}}, expect=None)
+            self.assertEqual((st, d["error"]), (500, "write_failed"))
+        finally:
+            pathlib.Path.read_bytes = real
+        self.assertEqual(f.read_bytes(), before, "the history is untouched")
+        self.assertEqual(list(ds.PAGE_VERSIONS_DIR.glob("about.corrupt-*.json")), [], "nothing is parked")
+        self.assertEqual(len(self.stored("about")["versions"]), 2)
+        self.add("about")
+        self.assertEqual(len(self.stored("about")["versions"]), 3, "the next try reads and extends it")
 
     def test_concurrent_adds_are_all_stored(self):
         errors = []

@@ -100,15 +100,22 @@ const CompareTimeSync = (() => {
   const WINDOW_MS = 6000;
   const MAX_PENDING = 16;
 
-  /** The frame `target` lands on when sent `data` (the same rule as viewer.js); null while its length is unknown. */
+  /** The frame `target` lands on when sent `data` (the same rule as viewer.js); null while its length is unknown.
+   *  `timeTotal` is the length of the window the panel shows, `timeStart` its first (absolute) frame and
+   *  `timeActive` whether it is narrower than the series — all three reported by the panel itself. */
   function frameFor(target, data) {
     const mine = Number(target.timeTotal) || 0;
     const theirs = Number(data.total) || 0;
     if (!mine) return null;
-    if (mine > 1 && theirs > 1 && mine !== theirs && Number.isFinite(Number(data.fraction))) {
-      return Math.round(Number(data.fraction) * (mine - 1));
+    const start = Number(target.timeStart) || 0;
+    const byFraction = mine > 1 && theirs > 1 && Number.isFinite(Number(data.fraction))
+      && (mine !== theirs || target.timeActive === true);
+    if (byFraction) {
+      const p = Math.max(0, Math.min(1, Number(data.fraction)));
+      return start + Math.round(p * (mine - 1));
     }
-    return Number(data.value);
+    const value = Number(data.value);
+    return Number.isFinite(value) ? Math.max(start, Math.min(start + mine - 1, value)) : value;
   }
 
   /** True when `data`, reported by `panel`, answers an order the host gave it; consumes that order. */

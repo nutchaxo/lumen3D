@@ -7792,7 +7792,9 @@ const ViewerApp = (() => {
       if (_isIframe && _isInitialized && opts.origin !== 'sync') {
         // `total` and `fraction` describe the window the visitor sees: panels of
         // different lengths (or windows) align by elapsed fraction of what each shows.
-        _postToHost({ type: 'SYNC_TIME', value: t, total: _timeRange.count, fraction: TimeRange.fractionOf(_timeRange, t) });
+        // `start` / `active` let the host predict the frame this window lands on when it is the target.
+        _postToHost({ type: 'SYNC_TIME', value: t, total: _timeRange.count, fraction: TimeRange.fractionOf(_timeRange, t),
+          start: _timeRange.start, active: _timeRange.active });
       }
     }
 

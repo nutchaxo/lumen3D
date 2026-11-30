@@ -83,6 +83,29 @@ const cost = { '512x512': 256 * MB, '1024x1024': 1000 * MB, '2048x2048': 3000 * 
   assert.equal(CompareTimeSync.isEcho(Q, { value: 40, total: 50 }, now + 60000), false, 'an order older than the window is forgotten');
 }
 
+// ── time sync: windowed panels (the host predicts the frame viewer.js lands on) ──
+{
+  const now = 1000;
+  // A 10-frame window starting at absolute frame 5, of a 30-frame series, is sent a 30-frame scrub.
+  const W = { timeTotal: 10, timeStart: 5, timeActive: true, timeExpect: [] };
+  assert.equal(CompareTimeSync.frameFor(W, { value: 20, total: 30, fraction: 20 / 29 }), 5 + Math.round(20 / 29 * 9),
+    'by fraction, offset by the window start');
+  assert.equal(CompareTimeSync.frameFor(W, { value: 29, total: 30, fraction: 1 }), 14, 'the last frame of the window, not of the series');
+  // Same length as the sender but windowed: still by fraction (viewer.js: `theirs !== mine || active`).
+  assert.equal(CompareTimeSync.frameFor(W, { value: 3, total: 10, fraction: 3 / 9 }), 5 + 3);
+  // A sender with no usable fraction: its frame, kept inside the window.
+  assert.equal(CompareTimeSync.frameFor(W, { value: 2, total: 10 }), 5, 'clamped to the first visible frame');
+  assert.equal(CompareTimeSync.frameFor(W, { value: 99, total: 10 }), 14, 'clamped to the last visible frame');
+  // Equal lengths and no window: the index, as before.
+  const F = { timeTotal: 30, timeStart: 0, timeActive: false, timeExpect: [] };
+  assert.equal(CompareTimeSync.frameFor(F, { value: 12, total: 30, fraction: 12 / 29 }), 12);
+  // A report of the frame the host ordered is the panel's answer, not a new action.
+  CompareTimeSync.relay([F, W], F, { value: 20, total: 30, fraction: 20 / 29 }, now);
+  assert.equal(CompareTimeSync.isEcho(W, { value: 5 + Math.round(20 / 29 * 9), total: 10 }, now + 100), true);
+  // A panel that never reported its window is predicted as a whole series (start 0, not active).
+  assert.equal(CompareTimeSync.frameFor({ timeTotal: 10, timeExpect: [] }, { value: 4, total: 10, fraction: 4 / 9 }), 4);
+}
+
 // ── the page: bookkeeping around closed / failed panels (compare.js in a stub DOM) ──
 {
   const posts = [];

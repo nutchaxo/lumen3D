@@ -407,7 +407,7 @@ const CompareApp = (() => {
       ready: false, failed: false, readyResolve: null,
       toolbar: { tools: [], toggles: [] }, features: {}, quality: null,
       qualityBytes: null, qualityFailed: null,
-      timeTotal: 0, timeExpect: [],
+      timeTotal: 0, timeStart: 0, timeActive: false, timeExpect: [],
       pendingState: restore?.state || null,
       pendingZstack: restore?.zstack || null,
       soloChannel: Number.isInteger(restore?.soloChannel) ? restore.soloChannel : null,
@@ -1343,7 +1343,12 @@ const CompareApp = (() => {
   // A report of the frame a panel was told to show is its answer to the order, not
   // a new action (CompareTimeSync): relaying it would pull the sender back.
   function _onSyncTime(panel, data) {
-    if (Number(data.total) > 0) panel.timeTotal = Number(data.total);
+    if (Number(data.total) > 0) {
+      panel.timeTotal = Number(data.total);
+      // The window the panel shows: where it starts and whether it is narrower than the series.
+      panel.timeStart = Number.isFinite(Number(data.start)) ? Number(data.start) : 0;
+      panel.timeActive = data.active === true;
+    }
     const now = Date.now();
     if (!_syncOptions.time || CompareTimeSync.isEcho(panel, data, now)) return;
     _remember('SYNC_TIME', data, panel);

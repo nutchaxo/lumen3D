@@ -1061,9 +1061,11 @@ function openExportDialog() {
 function siteInfo() {
   let widgetTypes;
   try { if (typeof PageRenderer !== 'undefined' && PageRenderer && Array.isArray(PageRenderer.WIDGET_TYPES)) widgetTypes = PageRenderer.WIDGET_TYPES; } catch (_) { /* not loaded */ }
-  let tokens = [];
-  try { if (typeof PageVars !== 'undefined' && PageVars && PageVars.tokens) tokens = Object.keys(PageVars.tokens()); } catch (_) { /* not loaded */ }
-  if (!tokens.length) { try { if (typeof InstanceConfig !== 'undefined' && InstanceConfig.tokens) tokens = Object.keys(InstanceConfig.tokens()); } catch (_) { /* not loaded */ } }
+  // A page may use the brand tokens ({brand}, {org}…) as well as the builtin ones ({year}, {datasets}…): both sets count as defined.
+  const known = new Set();
+  try { if (typeof PageVars !== 'undefined' && PageVars && PageVars.tokens) for (const k of Object.keys(PageVars.tokens())) known.add(k); } catch (_) { /* not loaded */ }
+  try { if (typeof InstanceConfig !== 'undefined' && InstanceConfig.tokens) for (const k of Object.keys(InstanceConfig.tokens())) known.add(k); } catch (_) { /* not loaded */ }
+  const tokens = [...known];
   return { platform: S.platform, widgetTypes, maxPageSchema: PAGE_SCHEMA, tokens, variables: S.instance && isObj(S.instance.variables) ? S.instance.variables : {} };
 }
 

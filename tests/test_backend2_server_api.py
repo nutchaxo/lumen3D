@@ -268,7 +268,7 @@ class CachePolicyAndGuards(unittest.TestCase):
         self.assertEqual(p("config/pages/home.json", "v=1"), "no-cache", "nothing else with a stamp changes")
         ht = Path(ROOT, ".htaccess").read_text(encoding="utf-8")
         self.assertIn("RewriteRule ^js/modules/. - [E=LUMEN_VERSIONED:1]", ht)
-        json_block = ht[ht.index('<FilesMatch "\.json$">'):]
+        json_block = ht[ht.index(r'<FilesMatch "\.json$">'):]
         json_block = json_block[:json_block.index("</FilesMatch>")]
         self.assertIn('Header set Cache-Control "public, max-age=604800, immutable" env=LUMEN_VERSIONED', json_block,
                       "plugin.json / lang/*.json of a stamped plugin are immutable too")

@@ -1519,14 +1519,14 @@ def _pv_validate_history(slug: str, d):
 
 
 def _pv_read(slug: str):
-    """(history | None, state) with state 'ok' | 'missing' | 'corrupt' | 'foreign'."""
+    """(history | None, state) with state 'ok' | 'missing' | 'corrupt' | 'foreign' | 'unreadable' (an I/O error on a file that exists: never parked, a later try may read it)."""
     p = _pv_path(slug)
     try:
         raw = p.read_bytes()
     except FileNotFoundError:
         return None, "missing"
     except OSError:
-        return None, "corrupt"
+        return None, "unreadable"
     try:
         return _pv_validate_history(slug, json.loads(raw.decode("utf-8")))
     except (ValueError, RecursionError):
@@ -1539,6 +1539,9 @@ def _pv_load_for_write(slug: str) -> dict:
     <slug>.corrupt-<stamp>.json — kept, never silently lost, still denied as *.json — and a
     fresh history starts (the PHP twin does the same)."""
     hist, state = _pv_read(slug)
+    if state == "unreadable":
+        print(f"  [page-versions] history of {slug!r} could not be read: not touching it", file=sys.stderr)
+        raise _PvError(500, "write_failed")
     if state == "foreign":
         print(f"  [page-versions] history of {slug!r} has another schema: refusing to overwrite it", file=sys.stderr)
         raise _PvError(500, "write_failed")

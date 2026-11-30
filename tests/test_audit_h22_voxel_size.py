@@ -1,5 +1,6 @@
 """voxel_size of a posted metadata must be three finite positive numbers (Python + PHP twins)."""
 import json
+import shutil
 import subprocess
 import sys
 import unittest
@@ -28,8 +29,9 @@ class VoxelSize(unittest.TestCase):
         self.assertEqual(dev_server._dataset_meta_field_error({"voxel_size": {"x": float("inf"), "y": 1, "z": 1}}), "voxel_size")
 
     def test_php(self):
-        php = Path("C:/php-portable/php.exe")
-        if not php.is_file():
+        found = shutil.which("php") or (r"C:\php-portable\php.exe" if Path(r"C:\php-portable\php.exe").is_file() else None)
+        php = Path(found) if found else None
+        if php is None:
             print("SKIP php not available")
             return
         code = (

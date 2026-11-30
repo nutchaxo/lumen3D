@@ -135,7 +135,8 @@ await test('runCommand ok: dialogs answered headless (no dialog, no preview), so
   assert.equal(t.api(null).lastCommand().id, 'editInvert', 'Repeat Command never remembers a macro command');
   const rn = await api.macro.runCommand('Run...', '', { alt: true });
   assert.equal(rn.status, 'ok');
-  assert.deepEqual(J(g(t, '__mods')), { alt: true, shift: false, source: 'macro' });
+  // macroOptions: the normalised option string the command may read (Macro.getOptions(); an empty string is no options)
+  assert.deepEqual(J(g(t, '__mods')), { alt: true, shift: false, source: 'macro', macroOptions: null });
   // a command that makes an image: created + current
   const dup = await api.macro.runCommand('Duplicate...', 'title=copy', {});
   assert.equal(dup.status, 'ok');

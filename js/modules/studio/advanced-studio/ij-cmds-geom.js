@@ -40,6 +40,62 @@
   const isWhole = (r, W, H) => !r || (r.x === 0 && r.y === 0 && r.w === W && r.h === H);
   const interpOptions = () => INTERP.map((v) => ({ value: v, labelKey: 'dlg.geom.interp.' + v }));
 
+  // ── the Toolbar background colour as ImageJ's processors take it (Edit › Options › Colors…, or a macro's setBackgroundColor) ──
+  const COLOR_RGB = { white: [255, 255, 255], black: [0, 0, 0], red: [255, 0, 0], green: [0, 255, 0], blue: [0, 0, 255], magenta: [255, 0, 255], cyan: [0, 255, 255],
+    yellow: [255, 255, 0], orange: [255, 200, 0], gray: [128, 128, 128], lightgray: [192, 192, 192], darkgray: [64, 64, 64], pink: [255, 175, 175] };
+  function backgroundRgb(api) {
+    const k = String((api.settings && api.settings.get('colors.background')) || 'white').trim().toLowerCase();
+    if (COLOR_RGB[k]) return COLOR_RGB[k].slice();
+    const m = /^#?([0-9a-f]{6})$/.exec(k);
+    if (!m) return [255, 255, 255];
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  /** The 256-entry LUT a channel is shown with: its colour ramp (Color → LUT i·c/255), reversed when inverted. */
+  function channelLut(ch) {
+    const hex = /^#?([0-9a-f]{6})$/i.exec(String((ch && ch.color) || '#ffffff'));
+    const n = hex ? parseInt(hex[1], 16) : 0xffffff;
+    const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    const inv = !!(ch && ch.display && ch.display.invert);
+    const lut = [];
+    for (let i = 0; i < 256; i++) { const j = inv ? 255 - i : i; lut.push([Math.floor(j * c[0] / 255), Math.floor(j * c[1] / 255), Math.floor(j * c[2] / 255)]); }
+    return lut;
+  }
+  /** ImageProcessor.getBestIndex(Color): the first LUT entry nearest the colour (squared RGB distance). */
+  function bestIndex(lut, rgb) {
+    let min = Infinity, idx = 0;
+    for (let i = 0; i < lut.length; i++) {
+      const dr = lut[i][0] - rgb[0], dg = lut[i][1] - rgb[1], db = lut[i][2] - rgb[2], d = dr * dr + dg * dg + db * db;
+      if (d < min) { min = d; idx = i; }
+      if (d === 0) break;
+    }
+    return idx;
+  }
+  /**
+   * The value each channel of `doc` is filled with: mode 'background' = ImageProcessor.setBackgroundColor (Rotator's and Scaler's "Fill with
+   * background color": Byte → getBestIndex, Short → (int)(min+(max−min)·best/255), Float → min+(max−min)·best/255, RGB → the colour);
+   * mode 'global' = setGlobalBackgroundColor → setColor (CanvasResizer without "Zero Fill": Short / Float keep best itself when the display
+   * range is 0–0 and 0 for black on a range above 0). An RGB image takes R, G, B on its three planes.
+   */
+  function backgroundFills(api, doc, mode) {
+    const rgb = backgroundRgb(api);
+    const chans = doc.channels || [];
+    if (doc.rgb) return [rgb[0], rgb[1], rgb[2]];
+    return chans.map((ch) => {
+      const b = bestIndex(channelLut(ch), rgb);
+      if (doc.bitDepth === 8) return b;
+      const d = (ch && ch.display) || {};
+      const mn = typeof d.min === 'number' ? d.min : 0, mx = typeof d.max === 'number' ? d.max : 0;
+      if (mode === 'global') {
+        if (b > 0 && mn === 0 && mx === 0) return b;
+        if (b === 0 && mn > 0 && rgb[0] === 0 && rgb[1] === 0 && rgb[2] === 0) return 0;
+      }
+      const v = mn + (mx - mn) * (b / 255);
+      if (doc.bitDepth === 16) return Math.max(0, Math.min(65535, Math.trunc(v)));
+      return Math.fround(v);
+    });
+  }
+
   /* ij.measure.Calibration.scaled() and Tools.getDecimalPlaces / IJ.d2s, as the dialogs of ImageJ use them. */
   function decimalPlaces(n) {
     if (Number.isInteger(n) || n !== n) return 0;
@@ -75,7 +131,8 @@
     const fields = [
       { type: 'slider', id: 'angle', labelKey: 'dlg.geom.angle', value: 15, min: -90, max: 90, step: 0.1 },
       { type: 'number', id: 'grid', labelKey: 'dlg.geom.gridLines', value: 1, min: 0, max: 200, integer: true, decimals: 0 },
-      { type: 'choice', id: 'interpolation', labelKey: 'dlg.geom.interpolation', value: 'bilinear', options: interpOptions() }
+      { type: 'choice', id: 'interpolation', labelKey: 'dlg.geom.interpolation', value: 'bilinear', options: interpOptions() },
+      { type: 'check', id: 'fill', labelKey: 'dlg.geom.fillBackground', value: false }
     ];
     if (canEnlarge) fields.push({ type: 'check', id: 'enlarge', labelKey: 'dlg.geom.enlarge', value: false });
     // The dialog is non-modal: the selection (or the image) may change while it is open, so the rectangle is read when used.
@@ -94,8 +151,10 @@
     const now = api.state();
     if (!now.doc || now.doc.docId !== doc.docId) return;   // another image became active while the dialog was open
     const rectNow = selRect(now.roi, W, H);
-    if (canEnlarge && v.enlarge && isWhole(rectNow, W, H)) await api.run('rotateEnlarge', { angle: v.angle, interpolation: v.interpolation }, { docId: doc.docId, noRoi: true, labelKey: 'cmd.transformRotate' });
-    else await api.run('rotate', { angle: v.angle, interpolation: v.interpolation, rect: rectNow }, Object.assign({ docId: doc.docId, channel: 'all', labelKey: 'cmd.transformRotate' }, now.roi ? { roi: now.roi } : {}));
+    // Rotator.run: "if (fillWithBackground) ip.setBackgroundColor(Toolbar.getBackgroundColor()); else ip.setBackgroundValue(0)"
+    const fills = v.fill ? backgroundFills(api, now.doc, 'background') : null;
+    if (canEnlarge && v.enlarge && isWhole(rectNow, W, H)) await api.run('rotateEnlarge', Object.assign({ angle: v.angle, interpolation: v.interpolation }, fills ? { fills } : {}), { docId: doc.docId, noRoi: true, labelKey: 'cmd.transformRotate' });
+    else await api.run('rotate', Object.assign({ angle: v.angle, interpolation: v.interpolation, rect: rectNow }, fills ? { fills } : {}), Object.assign({ docId: doc.docId, channel: 'all', labelKey: 'cmd.transformRotate' }, now.roi ? { roi: now.roi } : {}));
   }
 
   // ── Image > Transform > Translate... ───────────────────────────────────────────────────────────
@@ -175,8 +234,8 @@
     const v = await api.dialog({
       title: api.tr('cmd.adjustSize'), okLabel: api.tr('dlg.ok'),
       fields: [
-        { type: 'number', id: 'width', labelKey: 'dlg.geom.widthPx', value: w0, min: 1, max: 100000, integer: true, decimals: 0 },
-        { type: 'number', id: 'height', labelKey: 'dlg.geom.heightPx', value: h0, min: 1, max: 100000, integer: true, decimals: 0 },
+        { type: 'number', id: 'width', labelKey: 'dlg.geom.widthPx', value: w0, min: 0, max: 100000, integer: true, decimals: 0 },
+        { type: 'number', id: 'height', labelKey: 'dlg.geom.heightPx', value: h0, min: 0, max: 100000, integer: true, decimals: 0 },
         ...depthFields,
         { type: 'check', id: 'constrain', labelKey: 'dlg.geom.constrain', value: true },
         { type: 'check', id: 'average', labelKey: 'dlg.geom.average', value: true },
@@ -193,6 +252,12 @@
     });
     if (!v) return;
     let width = v.width, height = v.height;
+    // Resizer.run after the dialog: "if (constrain && newWidth==0) sizeToHeight = true"; a macro's options holding constrain and height= but no width= size to
+    // the height (the run() table marks them __sizeToHeight); "if (newWidth<=0.0 && !constrain) newWidth = 50; if (newHeight<=0.0) newHeight = 50;"
+    if (v.constrain && width === 0) sizeToHeight = true;
+    if (v.__sizeToHeight === true) sizeToHeight = true;
+    if (width <= 0 && !v.constrain) width = 50;
+    if (height <= 0) height = 50;
     // Resizer: if (!crop && constrain) { if (sizeToHeight) newWidth = round(newHeight*(origWidth/origHeight)); else newHeight = round(newWidth*(origHeight/origWidth)); }
     if (v.constrain) { if (sizeToHeight) width = Math.max(1, jround(height * (ow / oh))); else height = Math.max(1, jround(width * (oh / ow))); }
     // Resizer: the stack is resized in X and Y in place, a new Depth / Time opens the z-scaled stack as a NEW image (Resizer.zScale on the resized one)
@@ -210,7 +275,8 @@
   }
 
   // ── Image > Adjust > Canvas Size... ────────────────────────────────────────────────────────────
-  // CanvasResizer.run: Width, Height (pixels), Position (Top-Left … Bottom-Right, Center), [Zero Fill: always on here].
+  // CanvasResizer.run: Width, Height (pixels), Position (Top-Left … Bottom-Right, Center), Zero Fill.
+  const CANVAS = { zero: false };   // CanvasResizer.zeroFill (static)
   async function canvasSize(api) {
     const st = api.state();
     const doc = st.doc;
@@ -222,11 +288,14 @@
         { type: 'number', id: 'width', labelKey: 'dlg.geom.widthPx', value: doc.width, min: 1, max: 100000, integer: true, decimals: 0 },
         { type: 'number', id: 'height', labelKey: 'dlg.geom.heightPx', value: doc.height, min: 1, max: 100000, integer: true, decimals: 0 },
         { type: 'choice', id: 'position', labelKey: 'dlg.geom.position', value: 'center', options: positions.map((p) => ({ value: p, labelKey: 'dlg.geom.pos.' + p })) },
-        { type: 'message', id: 'note', labelKey: 'dlg.geom.canvasNote' }
+        { type: 'check', id: 'zero', labelKey: 'dlg.geom.zeroFill', value: !!CANVAS.zero }
       ]
     });
     if (!v) return;
-    await api.run('canvasSize', { width: v.width, height: v.height, position: v.position }, { noRoi: true, labelKey: 'cmd.adjustCanvasSize' });
+    CANVAS.zero = !!v.zero;
+    // CanvasResizer.expandImage: "if (zeroFill) ipNew.setValue(0.0); else ipNew.setGlobalBackgroundColor();"
+    const fills = v.zero ? null : backgroundFills(api, doc, 'global');
+    await api.run('canvasSize', Object.assign({ width: v.width, height: v.height, position: v.position }, fills ? { fills } : {}), { noRoi: true, labelKey: 'cmd.adjustCanvasSize' });
   }
 
   // ── Image > Scale... ───────────────────────────────────────────────────────────────────────────
@@ -274,6 +343,7 @@
         sizeField('height', 'dlg.geom.heightPx', h0),
         ...(nZ > 1 ? [sizeField('depth', 'dlg.geom.depthImages', nZ)] : []),
         { type: 'choice', id: 'interpolation', labelKey: 'dlg.geom.interpolation', value: 'bilinear', options: interpOptions() },
+        ...(doc.bitDepth === 8 || doc.rgb ? [{ type: 'check', id: 'fill', labelKey: 'dlg.geom.fillBackground', value: false }] : []),
         { type: 'check', id: 'average', labelKey: 'dlg.geom.average', value: true },
         ...(stackish ? [{ type: 'check', id: 'process', labelKey: 'dlg.geom.processStack', value: true }] : []),
         { type: 'check', id: 'newWindow', labelKey: 'dlg.geom.newWindow', value: true },
@@ -327,7 +397,9 @@
     }
     // Scaler.run: `if ((ip.getWidth()>1 && ip.getHeight()>1) || newWindow) ip.setInterpolationMethod(m) else NONE`
     const interpolation = W > 1 && H > 1 ? v.interpolation : 'none';
-    const res = await api.run('scaleInPlace', { xscale: v.xscale, yscale: v.yscale, interpolation, rect }, Object.assign({ channel: 'all', labelKey: 'cmd.imageScale' }, stackish ? { planes: process ? 'all' : 'current' } : {}));
+    // Scaler.showDialog: "if (fillWithBackground) bgValue = bitDepth==8 ? ip.getBestIndex(bgc) : bgc.getRGB(); else bgValue = 0.0" (8-bit and RGB)
+    const fillParams = v.fill && (doc.bitDepth === 8 || doc.rgb) ? { fills: Object.assign({}, backgroundFills(api, doc, 'background')) } : {};
+    const res = await api.run('scaleInPlace', Object.assign({ xscale: v.xscale, yscale: v.yscale, interpolation, rect }, fillParams), Object.assign({ channel: 'all', labelKey: 'cmd.imageScale' }, stackish ? { planes: process ? 'all' : 'current' } : {}));
     if (res) api.setRoi(null);           // Scaler.scale: imp.deleteRoi()
   }
 
@@ -386,6 +458,10 @@
         { type: 'string', id: 'unit', labelKey: 'dlg.geom.unit', value: unitText(cal) },
         { type: 'number', id: 'pixelDepth', labelKey: 'dlg.geom.voxelDepth', value: pd0, min: 0 },
         { type: 'string', id: 'frameInterval', labelKey: 'dlg.geom.frameInterval', value: interval0 },
+        // ImageProperties: "Origin (pixels):" x,y (",z" on a stack), "Invert Y coordinates", "Global"
+        { type: 'string', id: 'origin', labelKey: 'dlg.geom.origin', value: originText(cal, nZ * nT > 1 && z0 > 1) },
+        { type: 'check', id: 'invert', labelKey: 'dlg.geom.invertY', value: !!cal.invertY },
+        { type: 'check', id: 'global', labelKey: 'dlg.geom.global', value: !!globalCalibration(api) },
         { type: 'message', id: 'note', labelKey: 'dlg.geom.propertiesNote' }
       ],
       // "The product of channels (c), slices (z) and frames (t) must equal the stack size"
@@ -428,8 +504,101 @@
     if (timeUnit === 'usec') timeUnit = 'µsec';
     next.timeUnit = timeUnit;
     if (timeUnit === 'sec' && next.frameInterval <= 2 && next.frameInterval >= 1 / 30) next.fps = 1 / next.frameInterval;
+    // "String[] origin = Tools.split(gd.getNextString(), " ,"); xOrigin = x or 0; yOrigin = y or xOrigin; zOrigin = z or 0"
+    if (v.origin !== undefined) {
+      const o3 = String(v.origin).split(/[ ,]+/).filter((x) => x.length > 0).map((x) => { const n = Number(x); return Number.isFinite(n) ? n : NaN; });
+      const ox = o3.length >= 1 && !Number.isNaN(o3[0]) ? o3[0] : 0;
+      next.xOrigin = ox;
+      next.yOrigin = o3.length >= 2 && !Number.isNaN(o3[1]) ? o3[1] : ox;
+      next.zOrigin = o3.length >= 3 && !Number.isNaN(o3[2]) ? o3[2] : 0;
+    }
+    if (v.invert !== undefined) next.invertY = !!v.invert;
     await applyCalibration(api, api.state().doc || doc, next, 'cmd.imageProperties');
+    // imp.setGlobalCalibration(global2 ? cal : null): the calibration every image opened or made afterwards takes (the core applies it)
+    if (v.global !== undefined) setGlobalCalibration(api, v.global ? Object.assign({}, (api.state().doc || doc).calibration || next) : null);
   }
+  function originText(cal, withZ) {
+    const f = (o) => { const n = typeof o === 'number' ? o : 0; return Math.trunc(n) === n ? String(n) : d2s(n, 2); };
+    return f(cal.xOrigin) + ',' + f(cal.yOrigin) + (withZ ? ',' + f(cal.zOrigin) : '');
+  }
+  // the global calibration (ImagePlus.setGlobalCalibration) in the package's settings; the core gives it to every new image
+  const globalCalibration = (api) => { const g = api.settings.get('geom.globalCalibration'); return g && typeof g === 'object' ? g : null; };
+  function setGlobalCalibration(api, cal) { api.settings.set('geom.globalCalibration', cal ? { pixelWidth: cal.pixelWidth, pixelHeight: cal.pixelHeight, pixelDepth: cal.pixelDepth || 1, unit: cal.unit || 'pixel' } : null); }
+
+  // ── Image > Adjust > Coordinates... (ij.plugin.Coordinates 1.54p) ───────────────────────────────
+  // The corner coordinates of the selection's bounds (or of the image): pixelWidth = (right−left)/width, pixelHeight = (bottom−top)/height,
+  // xOrigin = −left/pixelWidth + bounds.x, yOrigin likewise, Invert Y when bottom < top; a point selection sets the origin only.
+  const coordinate2offset = (coordinate, pixelPosition, pixelSize) => pixelPosition - coordinate / pixelSize;
+  async function coordinates(api) {
+    const st = api.state();
+    const doc = st.doc;
+    if (!doc) return;
+    const cal = Object.assign({ pixelWidth: 1, pixelHeight: 1, pixelDepth: 1, unit: 'pixel', xOrigin: 0, yOrigin: 0, zOrigin: 0 }, doc.calibration || {});
+    // "isStack = numSlices>1": the z slices of the image (not its channels or frames); "currSlice" = the slice on screen
+    const d = typeof api.dims === 'function' ? api.dims(doc.docId) : null;
+    const nSlices = d && d.nZ > 0 ? d.nZ : 1;
+    const isStack = nSlices > 1;
+    const pos = typeof api.position === 'function' ? api.position(doc.docId) : null;
+    const curZ = pos && Number.isInteger(pos.z) ? pos.z : 0;
+    let b = { x: 0, y: 0, w: doc.width, h: doc.height }, mode = 'image';
+    if (st.roi && typeof IJRoi !== 'undefined') {
+      // Roi.getFloatBounds; a point selection is stored at the centre of its pixel: ImageJ's PointRoi coordinates are 0.5 less
+      if (st.roi.type === 'point' && Array.isArray(st.roi.points) && st.roi.points.length) {
+        const xs = st.roi.points.map((q) => q[0] - 0.5), ys = st.roi.points.map((q) => q[1] - 0.5);
+        const x0 = Math.min(...xs), y0 = Math.min(...ys);
+        b = { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+      } else {
+        const bb = IJRoi.bounds(st.roi);
+        b = { x: bb.x, y: bb.y, w: bb.w, h: bb.h };
+      }
+      mode = b.w === 0 && b.h === 0 ? 'point' : 'roi';
+    }
+    const pw = cal.pixelWidth > 0 ? cal.pixelWidth : 1, ph = cal.pixelHeight > 0 ? cal.pixelHeight : 1, pd = cal.pixelDepth > 0 ? cal.pixelDepth : 1;
+    // Calibration.getX / getY / getZ: (x − xOrigin)·pixelWidth; y inverted when invertY
+    const getX = (x) => (x - cal.xOrigin) * pw;
+    const getY = (y) => (cal.invertY ? (cal.yOrigin - y) * ph : (y - cal.yOrigin) * ph);
+    const getZ = (z) => (z - (cal.zOrigin || 0)) * pd;
+    const num = (id, labelKey, value) => ({ type: 'number', id, labelKey, value, decimals: 2, step: 'any' });
+    const fields = mode === 'point' ? [num('x', 'dlg.geom.coordX', getX(b.x)), num('y', 'dlg.geom.coordY', getY(b.y))]
+      : [num('left', 'dlg.geom.coordLeft', getX(b.x)), num('right', 'dlg.geom.coordRight', getX(b.x + b.w)), num('top', 'dlg.geom.coordTop', getY(b.y)), num('bottom', 'dlg.geom.coordBottom', getY(b.y + b.h))];
+    if (isStack) {
+      if (mode === 'point') fields.push(num('z', 'dlg.geom.coordZ', getZ(curZ)));
+      else fields.push(num('front', 'dlg.geom.coordFront', getZ(0)), num('back', 'dlg.geom.coordBack', getZ(nSlices)));
+    }
+    const xUnit = unitText(cal), yUnit = cal.yUnit || xUnit, zUnit = cal.zUnit || xUnit;
+    fields.push({ type: 'string', id: 'xUnit', labelKey: 'dlg.geom.coordXUnit', value: xUnit });
+    fields.push({ type: 'string', id: 'yUnit', labelKey: 'dlg.geom.coordYUnit', value: yUnit === xUnit ? SAME_AS_X : yUnit });
+    if (isStack) fields.push({ type: 'string', id: 'zUnit', labelKey: 'dlg.geom.coordZUnit', value: zUnit === xUnit ? SAME_AS_X : zUnit });
+    const v = await api.dialog({ title: api.tr(mode === 'point' ? 'dlg.geom.coordPointTitle' : mode === 'roi' ? 'dlg.geom.coordRoiTitle' : 'dlg.geom.coordImageTitle'), okLabel: api.tr('dlg.ok'), fields });
+    if (!v) return;
+    const next = { pixelWidth: pw, pixelHeight: ph, unit: cal.unit || 'pixel', xOrigin: cal.xOrigin, yOrigin: cal.yOrigin, invertY: !!cal.invertY };
+    if (mode === 'point') {
+      next.xOrigin = coordinate2offset(v.x, b.x, pw);
+      next.yOrigin = coordinate2offset(v.y, b.y, cal.invertY ? -ph : ph);
+      if (isStack) next.zOrigin = coordinate2offset(v.z, curZ, pd);
+    } else {
+      let npw = (v.right - v.left) / b.w, nph = (v.bottom - v.top) / b.h;
+      next.xOrigin = coordinate2offset(v.left, b.x, npw);
+      next.yOrigin = coordinate2offset(v.top, b.y, nph);
+      next.invertY = nph < 0;
+      if (nph < 0) nph = -nph;
+      if (!(npw > 0) || !(nph > 0)) { api.toast('err.geomBadCoordinates'); return; }
+      next.pixelWidth = npw; next.pixelHeight = nph;
+      if (isStack) {
+        // "cal.pixelDepth = (zl-zf)/numSlices; cal.zOrigin = coordinate2offset(zf, 0, cal.pixelDepth)"
+        const npd = (v.back - v.front) / nSlices;
+        if (!(npd > 0)) { api.toast('err.geomBadCoordinates'); return; }
+        next.pixelDepth = npd;
+        next.zOrigin = coordinate2offset(v.front, 0, npd);
+      }
+    }
+    const xu = String(v.xUnit), yu = String(v.yUnit);
+    if (xu !== xUnit) next.unit = xu;
+    if (yu !== SAME_AS_X && yu !== yUnit) next.yUnit = yu;
+    if (isStack) { const zu = String(v.zUnit); if (zu !== SAME_AS_X && zu !== zUnit) next.zUnit = zu; }
+    await api.run('setCalibration', next, { noRoi: true, labelKey: 'cmd.adjustCoordinates' });
+  }
+  const SAME_AS_X = '<same as x unit>';
 
   async function applyCalibration(api, doc, next, labelKey) {
     const cal = doc.calibration || { pixelWidth: 1, pixelHeight: 1, unit: 'pixel' };
@@ -479,6 +648,8 @@
         { type: 'number', id: 'aspect', labelKey: 'dlg.geom.aspectRatio', value: aspect, min: 0, decimals: aspect === 1 ? 1 : 3 },
         { type: 'string', id: 'unit', labelKey: 'dlg.geom.unitLength', value: unit },
         { type: 'check', id: 'remove', labelKey: 'dlg.geom.removeScale', value: false },
+        // ScaleDialog: "Global" (imp.setGlobalCalibration: every image opened or made afterwards takes the scale)
+        { type: 'check', id: 'global', labelKey: 'dlg.geom.global', value: !!globalCalibration(api) },
         { type: 'string', id: 'scale', labelKey: 'dlg.geom.scale', value: scaleText(measured, known, unit), enabledIf: () => false }
       ],
       onChange: (vals, set, changed) => {
@@ -511,6 +682,76 @@
       next = { pixelWidth, pixelHeight: v.aspect !== 0 ? pixelWidth * v.aspect : pixelWidth, unit: u };
     }
     await applyCalibration(api, doc, next, 'cmd.analyzeSetScale');
+    if (v.global !== undefined) setGlobalCalibration(api, v.global ? next : null);
+  }
+
+  // ── Analyze > Calibrate... (ij.plugin.filter.Calibrator 1.54p): a function from measured pixel values (text1) to standards (text2) ──
+  // None removes the calibration; Uncalibrated OD needs no standards; the linear least-squares fits (straight line, polynomials of degree
+  // 2-4: CurveFitter's linear regression) are computed here; the non-linear CurveFitter functions are a later phase. The result goes to the
+  // core's value calibration (api.valueCalibration, applied by every measurement).
+  // Calibrator.functions 1.54p (the separator "-" left out)
+  const CAL_FUNCTIONS = ['None', 'Straight Line', '2nd Degree Polynomial', '3rd Degree Polynomial', '4th Degree Polynomial', 'Exponential', 'Power', 'Log', 'Rodbard',
+    'Gamma Variate', 'y = a+b*ln(x-c)', 'Rodbard (NIH Image)', 'Exponential with Offset', 'Gaussian', 'Exponential Recovery', 'Pixel Inverter', 'Uncalibrated OD'];
+  const POLY_DEGREE = { 'Straight Line': 1, '2nd Degree Polynomial': 2, '3rd Degree Polynomial': 3, '4th Degree Polynomial': 4 };
+  const numbersOf = (text) => String(text || '').split(/[\s,;]+/).filter((x) => x.length > 0).map(Number).filter((n) => Number.isFinite(n));
+  /** Least-squares polynomial a0 + a1·x + … + ad·x^d (normal equations, Gauss–Jordan with partial pivoting). */
+  function polyFit(xs, ys, d) {
+    const n = d + 1, A = [];
+    for (let i = 0; i < n; i++) { A.push(new Array(n + 1).fill(0)); }
+    for (let k = 0; k < xs.length; k++) {
+      const pw = [1];
+      for (let i = 1; i <= 2 * d; i++) pw.push(pw[i - 1] * xs[k]);
+      for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) A[i][j] += pw[i + j]; A[i][n] += pw[i] * ys[k]; }
+    }
+    for (let c = 0; c < n; c++) {
+      let piv = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      if (Math.abs(A[piv][c]) < 1e-300) return null;
+      [A[c], A[piv]] = [A[piv], A[c]];
+      for (let r = 0; r < n; r++) {
+        if (r === c) continue;
+        const f = A[r][c] / A[c][c];
+        for (let j = c; j <= n; j++) A[r][j] -= f * A[c][j];
+      }
+    }
+    return A.map((row, i) => row[n] / A[i][i]);
+  }
+  async function calibrate(api, o) {
+    const st = api.state();
+    const doc = st.doc;
+    if (!doc) return;
+    const VC = api.valueCalibration && typeof api.valueCalibration.set === 'function' ? api.valueCalibration : null;
+    const cur = VC && typeof VC.get === 'function' ? VC.get(doc.docId) : null;
+    const v = await api.dialog({ title: api.tr('cmd.anaCalibrate'), okLabel: api.tr('dlg.ok'), fields: [
+      { type: 'choice', id: 'fn', labelKey: 'dlg.geom.calFunction', value: cur && CAL_FUNCTIONS.indexOf(cur.function) >= 0 ? cur.function : 'None',
+        options: CAL_FUNCTIONS.map((f) => ({ value: f, label: f })) },
+      { type: 'string', id: 'unit', labelKey: 'dlg.geom.calUnit', value: cur && cur.unit ? cur.unit : 'Gray Value' },
+      { type: 'textarea', id: 'text1', labelKey: 'dlg.geom.calMeasured', value: '' },
+      { type: 'textarea', id: 'text2', labelKey: 'dlg.geom.calKnown', value: '' },
+      { type: 'check', id: 'global', labelKey: 'dlg.geom.calGlobal', value: false },
+      { type: 'check', id: 'show', labelKey: 'dlg.geom.calShow', value: false }] });
+    if (!v) return;
+    const fail = (key) => {
+      const text = api.tr(key);
+      if (o && o.source === 'macro') throw Object.assign(new Error('calibrate'), { code: 'IJ_MACRO_OPTIONS', macroText: text });
+      api.toast(key);
+    };
+    if (!VC) { fail('err.geomCalNoCore'); return; }
+    if (v.fn === 'None') { await VC.set(doc.docId, null); return; }
+    if (v.fn === 'Uncalibrated OD') { await VC.set(doc.docId, { function: 'Uncalibrated OD', coefficients: [], unit: 'Uncalibrated OD' }); return; }
+    const d = POLY_DEGREE[v.fn];
+    if (!d) {
+      const name = api.tr('cmd.anaCalibrate') + ' (' + v.fn + ')';
+      const text = api.tr('err.macRefused', { command: name, reason: api.tr('err.macReasonNotYet') });
+      if (o && o.source === 'macro') throw Object.assign(new Error('calibrate'), { code: 'IJ_MACRO_OPTIONS', macroText: text });
+      api.toast('err.geomCalLater', { name: v.fn });
+      return;
+    }
+    const xs = numbersOf(v.text1), ys = numbersOf(v.text2);
+    if (xs.length !== ys.length || xs.length < d + 1) { fail('err.geomCalStandards'); return; }
+    const coefficients = polyFit(xs, ys, d);
+    if (!coefficients) { fail('err.geomCalStandards'); return; }
+    await VC.set(doc.docId, { function: v.fn, coefficients, unit: String(v.unit || 'Gray Value') });
   }
 
   IJApp.extend({
@@ -527,7 +768,9 @@
       { id: 'transformRotate', menu: ['Image', 'Transform'], order: 50, separatorBefore: true, long: true, run: rotate },
       { id: 'transformTranslate', menu: ['Image', 'Transform'], order: 60, long: true, run: translate },
       { id: 'transformBin', menu: ['Image', 'Transform'], order: 70, long: true, run: bin },
-      { id: 'analyzeSetScale', menu: ['Analyze'], order: 70, run: setScale }
+      { id: 'analyzeSetScale', menu: ['Analyze'], order: 70, run: setScale },
+      { id: 'adjustCoordinates', menu: ['Image', 'Adjust'], order: 45, run: coordinates },
+      { id: 'anaCalibrate', menu: ['Analyze'], order: 75, run: calibrate }
     ]
   });
 })();

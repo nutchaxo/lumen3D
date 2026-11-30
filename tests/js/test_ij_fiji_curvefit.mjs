@@ -28,7 +28,7 @@ assert.deepEqual(plain(CF.FIT_LIST), fx.fitList, 'CurveFitter.fitList');
 assert.deepEqual(plain(CF.F_LIST), fx.fList, 'CurveFitter.fList');
 let worst = 0;
 for (const c of fx.cases) {
-  const r = await CF.fitCurve({ fitType: c.fitType, x: c.x, y: c.y, randomSeed: 1 });
+  const r = await CF.fitCurve({ fitType: c.fitType, x: c.x, y: c.y, randomSeed: 1, maxThreads: 1 });
   const e = c.result;
   assert.equal(r.status, e.status, `${c.fitName}: status`);
   assert.equal(r.statusString, e.statusString, `${c.fitName}: status string`);
@@ -46,7 +46,7 @@ console.log('curve fit: 25 functions agree with ImageJ, worst relative differenc
 // ── 2. the Rodbard (NIH Image) quirk: ImageJ ends with "Max. no. of restarts reached" (status 5) and still returns its best simplex ──
 {
   const c = fx.cases.find((x) => x.fitName === 'Rodbard (NIH Image)');
-  const r = await CF.fitCurve({ fitType: c.fitType, x: c.x, y: c.y, randomSeed: 1 });
+  const r = await CF.fitCurve({ fitType: c.fitType, x: c.x, y: c.y, randomSeed: 1, maxThreads: 1 });
   assert.equal(r.status, 5); assert.equal(r.ok, true, 'a status 5 fit still has a result');
   assert.ok(Math.abs(r.rSquared - 0.9743276403000676) < 1e-9);
 }

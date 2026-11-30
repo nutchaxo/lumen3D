@@ -150,7 +150,10 @@ export function loadMacroPage(opts = {}) {
     roiManagerShow: rec('roiManagerShow'),
     setVisible: rec('setVisible'),
     status: rec('macro.status'),
-    progress: rec('macro.progress')
+    progress: rec('macro.progress'),
+    properties: { get: () => ({}), set: rec('properties.set') },
+    setInstalled: (rows) => { log.calls.push(['setInstalled', rows]); return { taken: [] }; },
+    shortcutUse: () => ({ taken: false, by: null, reserved: false })
   };
   const api = {
     tr,
@@ -164,6 +167,8 @@ export function loadMacroPage(opts = {}) {
       }
     },
     dialog: async (spec) => { log.dialogs.push(spec); return o.dialog ? o.dialog(spec, log) : {}; },
+    // api.choose (FINISH.md §6.1) when the test gives one: o.choose(spec, log) → { promise, close }
+    choose: o.choose ? (spec) => { log.calls.push(['choose', spec]); return o.choose(spec, log); } : undefined,
     async openPanel(id, opt) {
       log.panels.push(['open', id, opt]);
       if (open.has(id)) return true;
@@ -192,6 +197,8 @@ export function loadMacroPage(opts = {}) {
     async call(cmd, args) { log.calls.push(['call', cmd, args]); if (cmd === 'macro.reply') log.replies.push(args); return {}; },
     macro: o.noMacro ? undefined : macro
   };
+  if (!api.choose) delete api.choose;
+  if (o.apiExtra) Object.assign(api, o.apiExtra);
   const reg = { spec: null };
   const IJApp = {
     PACKAGE_NAMES: o.packageNames || ['bg', 'stk', 'macro'],
@@ -205,10 +212,13 @@ export function loadMacroPage(opts = {}) {
     setItem(k, v) { if (o.storageBlocked) throw new Error('SecurityError'); o.localStore.set(k, String(v)); },
     removeItem(k) { o.localStore.delete(k); }
   };
-  const sandbox = { console: o.console || console, setTimeout, clearTimeout, AbortController, Promise, document, localStorage, IJApp,
+  // FINISH.md §6.5: the test flag that gives IJMacroPage its run / abort / _internals members (set by the four test loaders only)
+  const sandbox = { __IJ_MACRO_TEST__: o.testFlag === false ? undefined : true, console: o.console || console, setTimeout, clearTimeout, AbortController, Promise, Blob, document, localStorage, IJApp,
     IJMacroProto: o.proto === undefined ? standInProto() : o.proto, IJMacroCmds: o.cmds === undefined ? standInCmds() : o.cmds };
   if (o.Dialog) sandbox.Dialog = o.Dialog;
-  for (const k of Object.keys(sandbox)) if (sandbox[k] === null) delete sandbox[k];
+  // other page globals a test stands in (IJMacroParams, IJToolIcon …)
+  if (o.globals) Object.assign(sandbox, o.globals);
+  for (const k of Object.keys(sandbox)) if (sandbox[k] === null || sandbox[k] === undefined) delete sandbox[k];
   const ctx = vm.createContext(sandbox);
   const file = path.join(DIR, 'ij-cmds-macro.js');
   vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: 'ij-cmds-macro.js' });

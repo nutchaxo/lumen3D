@@ -1,0 +1,11 @@
+setBatchMode(true);
+newImage("m","8-bit black",30,30,1);
+makeRectangle(1,1,4,4); roiManager("add"); makeRectangle(10,10,4,6); roiManager("add"); makeOval(20,20,5,5); roiManager("add");
+RoiManager.select(0); RoiManager.setGroup(2); RoiManager.select(2); RoiManager.setGroup(2);
+RoiManager.selectGroup(2); print(RoiManager.selected);
+RoiManager.selectByName(RoiManager.getName(1)); print(RoiManager.selected+" "+roiManager("index"));
+RoiManager.translate(1,2); roiManager("select",1); getSelectionBounds(x,y,w,h); print(x+","+y+","+w+","+h);
+RoiManager.select(1); RoiManager.scale(2,2,false); roiManager("select",1); getSelectionBounds(x,y,w,h); print(x+","+y+","+w+","+h);
+RoiManager.select(0); RoiManager.rotate(90); roiManager("select",0); getSelectionBounds(x,y,w,h); print(selectionType()+" "+x+","+y+","+w+","+h);
+RoiManager.select(2); RoiManager.delete(2); print(roiManager("count"));
+RoiManager.selectPosition(0,0,0); print(RoiManager.selected);

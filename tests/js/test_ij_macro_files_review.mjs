@@ -403,5 +403,35 @@ await test('R8: Firefox / Safari: the Files section says Safari may delete the w
   t.close();
 });
 
+await test('Results per-column decimals (FINISH.md PE results-save-per-column-residual): the worker\'s dec record, the operator\'s rows, a command\'s column order', async () => {
+  const { boot } = await import('./ij_harness.mjs');
+  const t = await boot({ channels: 1 });
+  await t.open();
+  const api = t.api('macro');
+  // a replace from the worker carries its record: a column whose first non-integer is at row 30 prints with the table's decimals everywhere
+  const n = 30;
+  const col = Array.from({ length: n + 1 }, (_, i) => (i === n ? 2.5 : i));
+  api.macro.results.replace({ name: 'Results', size: n + 1, headings: ['V'], columns: { V: col }, labels: null, rev: 0, dec: { V: true } });
+  assert.deepEqual(plain(api.macro.results.get().dec), { V: true }, 'the record goes back to the worker with the table');
+  // without a record, rows 0–23 decide (ResultsTable.addValue: counter < 25)
+  api.macro.results.replace({ name: 'Results', size: n + 1, headings: ['V'], columns: { V: col }, labels: null, rev: 0 });
+  assert.equal(api.macro.results.get().dec, undefined, 'no record, none invented');
+  // a command's own column order and headings (Stack Statistics): first after Label, the heading shown, the record of its decimals kept
+  api.addResults([{ Label: 'a', zz: 1, Voxels: 4, Volume: 2.5 }], { replace: true, show: false, columnOrder: ['Voxels', 'Volume'], headings: { Volume: 'Volume(µm^3)' } });
+  const r = api.macro.results.get();
+  assert.deepEqual(plain(r.headings), ['Voxels', 'Volume(µm^3)', 'zz']);
+  assert.deepEqual(plain(r.dec), { 'Volume(µm^3)': true }, 'a non-integer of rows 0–23 marks its column (addValue)');
+  // a worker replace keeps the headings mapped to their keys and the order while its columns are there
+  api.macro.results.replace(Object.assign({}, plain(r), { columns: Object.assign({}, plain(r.columns), { zz: [7] }) }));
+  assert.deepEqual(plain(api.macro.results.get().headings), ['Voxels', 'Volume(µm^3)', 'zz']);
+  // Clear Results drops the order and the record
+  await t.runMacro('run("Clear Results");');
+  api.addResults([{ zz: 1, Voxels: 4 }], { show: false });
+  assert.deepEqual(plain(api.macro.results.get().headings), ['zz', 'Voxels'], 'no command order after Clear Results');
+  assert.equal(api.macro.results.get().dec, undefined);
+  assert.throws(() => api.addResults([{ a: 1 }], { columnOrder: 'a' }), (e) => e.code === 'IJ_BAD_ARGS');
+  t.close();
+});
+
 finished = true;
 console.log('test_ij_macro_files_review: ' + passed + ' passed');

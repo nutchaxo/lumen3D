@@ -1,0 +1,14 @@
+setBatchMode(true);
+newImage("s", "8-bit black", 32, 32, 4);
+makeRectangle(1, 1, 5, 5); Overlay.addSelection; Overlay.setPosition(3);
+makeRectangle(10, 10, 5, 5); Overlay.addSelection; Overlay.setPosition(0, 2, 0);
+Overlay.drawRect(20, 20, 3, 3); Overlay.setPosition(2);
+print(Overlay.size);
+setSlice(1);
+Overlay.activateSelection(0); print(getSliceNumber());
+Overlay.copy; Overlay.remove; print(Overlay.size); Overlay.paste; print(Overlay.size);
+newImage("b", "8-bit black", 32, 32, 1); Overlay.paste; print(Overlay.size);
+Overlay.moveSelection(0, 7, 8); Overlay.getBounds(0, x, y, w, h); print(x + " " + y + " " + w + " " + h);
+Overlay.setStrokeWidth(2); Overlay.setStrokeColor("cyan");
+makeRectangle(3, 4, 5, 6); Overlay.update(1); Overlay.getBounds(1, x, y, w, h); print(x + " " + y + " " + w + " " + h);
+Overlay.xor(newArray(0, 1)); print(selectionType()); getSelectionBounds(x, y, w, h); print(x + " " + y + " " + w + " " + h);

@@ -25,16 +25,21 @@ const P = W.IJMacroProto;
 {
   const methods = Object.keys(P.RPC_METHODS).sort();
   assert.deepEqual(methods, ['batch.prefs', 'clipboard.copy', 'command.list', 'dialog.boolean', 'dialog.message', 'dialog.messageCancel', 'dialog.number', 'dialog.show',
-    'dialog.string', 'dialog.waitForUser', 'error.show', 'flush', 'image.adopt', 'image.close', 'image.rename', 'image.select', 'image.show', 'install.set', 'run',
-    'text.open', 'vfs.confirm', 'vfs.pick', 'vfs.regrant', 'window.close', 'window.print', 'window.select', 'window.text'], 'RPC_METHODS is the closed list of §4.1 + FILES.md §5.4 + EXTRAS.md §10.2');
+    'dialog.string', 'dialog.waitForUser', 'error.show', 'flush', 'image.adopt', 'image.close', 'image.flatten', 'image.info', 'image.rename', 'image.select', 'image.show',
+    'install.set', 'overlay.get', 'plot.close', 'plot.image', 'plot.pixels', 'plot.show', 'plot.values', 'rm.action', 'run',
+    'text.open', 'vfs.confirm', 'vfs.pick', 'vfs.regrant', 'view.geometry', 'window.close', 'window.print', 'window.select', 'window.text'],
+  'RPC_METHODS is the closed list of §4.1 + FILES.md §5.4 + EXTRAS.md §10.2 + FINISH.md §3.1');
+  for (const m of ['image.info', 'view.geometry', 'overlay.get', 'plot.show', 'plot.values', 'plot.image', 'plot.pixels', 'plot.close']) assert.equal(P.RPC_METHODS[m].interactive, false, m + ' has a timeout');
+  for (const m of ['rm.action', 'image.flatten']) assert.equal(P.RPC_METHODS[m].interactive, true, m + ' may run long (no timeout)');
   for (const m of ['batch.prefs', 'install.set']) assert.equal(P.RPC_METHODS[m].interactive, false, m + ' has a timeout');
   for (const m of ['vfs.pick', 'vfs.confirm', 'vfs.regrant']) assert.equal(P.RPC_METHODS[m].interactive, true, m + ' waits for the operator');
   for (const m of ['text.open', 'window.text']) assert.equal(P.RPC_METHODS[m].interactive, false, m + ' has a timeout');
   for (const m of ['flush', 'image.rename', 'window.print', 'command.list']) assert.equal(P.RPC_METHODS[m].interactive, false, m + ' has a timeout');
   for (const m of ['run', 'dialog.show', 'image.adopt', 'clipboard.copy']) assert.equal(P.RPC_METHODS[m].interactive, true, m + ' waits for the operator');
-  assert.deepEqual(J(P.WRITE_OPS).sort(), ['batch.save', 'colors.set', 'display.lut', 'display.mode', 'display.set', 'display.visible', 'measurements.set', 'progress.show',
-    'rm.select', 'rm.set', 'rm.show', 'roi.set', 'setting.set', 'status.show', 'table.remove', 'table.rename', 'table.replace', 'table.show', 'thr.mode',
-    'thr.reset', 'thr.set', 'tool.set'], 'WRITE_OPS is the closed list of §4.2 + EXTRAS.md §10.3');
+  assert.deepEqual(J(P.WRITE_OPS).sort(), ['batch.save', 'colors.set', 'display.lut', 'display.mode', 'display.set', 'display.visible', 'font.set', 'measurements.set',
+    'overlay.set', 'paste.mode', 'progress.show', 'property.set',
+    'rm.select', 'rm.set', 'rm.show', 'roi.defaults', 'roi.set', 'setting.set', 'status.show', 'table.remove', 'table.rename', 'table.replace', 'table.show', 'thr.mode',
+    'thr.reset', 'thr.set', 'tool.set'], 'WRITE_OPS is the closed list of §4.2 + EXTRAS.md §10.3 + FINISH.md §3.2');
   assert.ok(Object.isFrozen(P) && Object.isFrozen(P.RPC_METHODS) && Object.isFrozen(P.WRITE_OPS) && Object.isFrozen(P.TEXT_KEYS), 'frozen tables');
   // the err.mac* texts, and the README lines of a results archive (FILES.md §12.1)
   for (const k of P.TEXT_KEYS) assert.match(k, /^(err\.mac[A-Z0-9]|dlg\.mac\.files\.readme|dlg\.mac\.batch\.)/, 'text key ' + k + ' is in the err.mac* namespace (+ the batch texts of EXTRAS.md §10.7)');

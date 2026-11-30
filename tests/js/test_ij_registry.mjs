@@ -114,6 +114,8 @@ await test('IJOpRegistry: define is idempotent for one spec, refuses another und
   // the stack package (stk): the size operations of Image > Stacks / Hyperstacks / Type / Color
   WAVE2_SIZE.push('stkAddSlice', 'stkDeleteSlice', 'stkReverse', 'stkReduce', 'stkDeleteRange', 'stkToHyperstack', 'stkHyperToStack', 'stkReduceDim', 'stkReorder', 'stkRemoveLabels', 'stkConvert',
     'stkRgbColorInPlace', 'stkRgbStack', 'stkHsbStack', 'stkHsb32', 'stkStackToRgbInPlace', 'stkMakeComposite', 'stk8BitColor');
+  // the macro finish phase: Stack.swap (stkSwap, as stkReverse) and Subtract Background of an RGB image on its HSB brightness
+  WAVE2_SIZE.push('stkSwap', 'subtractBackgroundHsb');
   assert.deepEqual(sizeOps.filter((n) => !['convert', 'crop', 'rotate90'].includes(n)).sort(), WAVE2_SIZE.filter((n) => sizeOps.includes(n)).sort(), 'no unexpected size op');
   const WAVE2_NEWDOC = ['findMaximaImage', 'imageCalculator', 'mergeChannels', 'scaleNew', 'splitChannels', 'createMask', 'edmOutput'];
   WAVE2_NEWDOC.push('stkSubstack', 'stkReduceDimNew', 'stkImagesToStack', 'stkStackToImages', 'stkConcatenate', 'stkCombine', 'stkMontageToStack', 'stkZProject', 'stkGroupedZ', 'stkMontage', 'stkReslice', 'stkRgbColor', 'stkStackToRgb', 'stkLabStack');   // the stack package (stk)
@@ -627,7 +629,11 @@ await test('IJApp.extend: the rules, the extension API members, columns and erro
     'addDoc', 'adopt', 'annotations', 'call', 'clearPending', 'closeDoc', 'closePanel', 'colorValue', 'commands', 'copyText', 'dropBlob', 'lastCommand', 'on', 'openPanel', 'pickFile',
     'profile', 'putBlob', 'registerLut', 'renderPng', 'roiManager', 'runCommand', 'saveFile', 'sessionData', 'setPending', 'setThreshold', 'setTool', 'settings', 'view',
     // stacks (DOCS/studio-advanced/stacks/API.md §7)
-    'animation', 'askStack', 'dims', 'label', 'position', 'setLabel', 'setPosition'].sort());
+    'animation', 'askStack', 'dims', 'label', 'position', 'setLabel', 'setPosition',
+    // the macro finish phase (FINISH.md §6.3)
+    'choose', 'plots', 'valueCalibration', 'results', 'log',
+    // a picture a page command draws is refused before its canvas exists when the engine has no room (REVIEW-finish.md R-M4)
+    'freeBytes'].sort());
   const cmd = A.COMMANDS.find((c) => c.id === 'zTestDlg');
   assert.ok(cmd.ext && cmd.pkg === 'bg' && cmd.labelKey === 'cmd.zTestDlg' && cmd.order === 910);
   assert.equal(A.ERROR_KEYS.IJ_TEST_CODE, 'err.badArgs');

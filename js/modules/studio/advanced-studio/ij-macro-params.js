@@ -88,7 +88,7 @@
     'char': ['char', { kind: 'char' }], 'Character': ['java.lang.Character', { kind: 'char' }],
     // resolved by Fiji, no browser meaning (an ImgPlus reaches a macro as an object identity string, "net.imagej.ImgPlus@1a2b")
     'ImgPlus': ['net.imagej.ImgPlus', { kind: 'unknown' }],
-    'Date': ['java.util.Date', { kind: 'unknown' }], 'Number': ['java.lang.Number', { kind: 'unknown' }],
+    'Date': ['java.util.Date', { kind: 'date' }], 'Number': ['java.lang.Number', { kind: 'unknown' }],
     'Object': ['java.lang.Object', { kind: 'unknown' }], 'ColorRGBA': ['org.scijava.util.ColorRGBA', { kind: 'unknown' }],
     'Img': ['net.imglib2.img.Img', { kind: 'unknown' }], 'ImageDisplay': ['net.imagej.display.ImageDisplay', { kind: 'unknown' }],
     'DatasetView': ['net.imagej.display.DatasetView', { kind: 'unknown' }], 'Overlay': ['net.imagej.overlay.Overlay', { kind: 'unknown' }],
@@ -104,6 +104,28 @@
     PrefService: 'org.scijava.prefs', IOService: 'org.scijava.io', ThreadService: 'org.scijava.thread', EventService: 'org.scijava.event'
   };
 
+  // What Fiji injects for a service input: the service object's toString (tests/fixtures/ij-macro/params-golden.json svc-*). An IJ1 macro can only
+  // print it (it has no method calls); an identity hash (Context, Logger) is a stable 8-digit hex of the input's name here.
+  const SERVICE_TEXT = {
+    'org.scijava.ui.UIService': 'org.scijava.ui.DefaultUIService [priority = 0.0]', 'org.scijava.log.LogService': 'org.scijava.log.StderrLogService [priority = -100.0]',
+    'org.scijava.app.StatusService': 'org.scijava.app.DefaultStatusService [priority = 0.0]', 'org.scijava.command.CommandService': 'org.scijava.command.DefaultCommandService [priority = 0.0]',
+    'org.scijava.script.ScriptService': 'org.scijava.script.DefaultScriptService [priority = 0.0]', 'org.scijava.plugin.PluginService': 'org.scijava.plugin.DefaultPluginService [priority = 0.0]',
+    'net.imagej.ops.OpService': 'net.imagej.ops.DefaultOpService [priority = 0.0]', 'net.imagej.DatasetService': 'net.imagej.DefaultDatasetService [priority = 0.0]',
+    'org.scijava.convert.ConvertService': 'org.scijava.convert.DefaultConvertService [priority = 0.0]', 'org.scijava.display.DisplayService': 'org.scijava.display.DefaultDisplayService [priority = 0.0]',
+    'org.scijava.module.ModuleService': 'org.scijava.module.DefaultModuleService [priority = 0.0]', 'org.scijava.prefs.PrefService': 'org.scijava.prefs.DefaultPrefService [priority = 0.0]',
+    'org.scijava.io.IOService': 'org.scijava.io.DefaultIOService [priority = 0.0]', 'org.scijava.thread.ThreadService': 'org.scijava.thread.DefaultThreadService [priority = 0.0]',
+    'org.scijava.event.EventService': 'org.scijava.event.DefaultEventService [priority = 100000.0]',
+    'org.scijava.Context': 'org.scijava.Context@', 'org.scijava.log.Logger': 'org.scijava.log.DefaultLogger@'
+  };
+  const identityHash = (name) => (((Math.imul(javaHashOf(String(name)), 0x9e3779b1) >>> 0) | 0x10000000) >>> 0).toString(16);
+  function javaHashOf(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0; return h; }
+  /** The text Fiji injects for a service input, null when the Studio does not know the service (refused). */
+  function serviceText(it) {
+    const t = SERVICE_TEXT[it.javaType];
+    if (t === undefined) return null;
+    return t.endsWith('@') ? t + identityHash(it.name) : t;
+  }
+
   /** { java, kind, integer?, bits?, float?, big? } | null (Fiji: "Ignoring invalid parameter", the line is dropped). */
   function resolveType(declared) {
     let t = String(declared);
@@ -112,7 +134,8 @@
       const base = resolveType(t.replace(/(\[\])+$/, ''));
       if (!base) return null;
       const prim = { int: 'I', long: 'J', short: 'S', byte: 'B', float: 'F', double: 'D', boolean: 'Z', char: 'C' }[base.java];
-      return { java: '['.repeat(dims) + (prim || 'L' + base.java + ';'), kind: 'unknown' };
+      const java = '['.repeat(dims) + (prim || 'L' + base.java + ';');
+      return { java, kind: dims === 1 && base.java === 'java.io.File' ? 'files' : 'unknown' };
     }
     if (TYPES[t]) return Object.assign({ java: TYPES[t][0] }, TYPES[t][1]);
     if (FQCN[t]) return Object.assign({ java: t }, TYPES[FQCN[t]][1]);
@@ -550,9 +573,8 @@
     const images = ctx && Array.isArray(ctx.images) ? ctx.images : null;
     for (const it of parsed.items) {
       if (it.io === 'OUTPUT') continue;
-      if (it.kind === 'service') out.push({ key: 'err.macParamService', params: { type: it.declared, name: it.name } });
+      if (it.kind === 'service') { if (serviceText(it) === null) out.push({ key: 'err.macParamService', params: { type: it.declared, name: it.name } }); }
       else if (it.kind === 'unknown') out.push({ key: 'err.macParamType', params: { type: it.declared, name: it.name } });
-      else if (it.kind === 'string' && it.styleInfo.password) out.push({ key: 'err.macParamPassword', params: { name: it.name } });
       else if (it.kind === 'image' && images && images.length === 0) out.push({ key: 'err.macParamNoImage', params: { type: it.declared, name: it.name } });
     }
     return out;
@@ -569,7 +591,7 @@
   // Fiji keeps NORMAL and TRANSIENT inputs alike (a TRANSIENT value given once comes back in the next headless run)
   const keptVisibility = (it) => it.visibility === 'NORMAL' || it.visibility === 'TRANSIENT';
   const mayPersist = (it) => it.persist !== false && keptVisibility(it) && it.kind !== 'image' && it.kind !== 'service'
-    && it.kind !== 'unknown' && !(it.kind === 'string' && it.styleInfo.password);
+    && it.kind !== 'unknown' && it.kind !== 'files' && !(it.kind === 'string' && it.styleInfo.password);
   function persistable(parsed) { return parsed.inputs.filter(mayPersist).map((it) => it.name); }
 
   /** A stored value usable for this item, else undefined (a value of another type is not used: Fiji's Boolean b read back an
@@ -585,6 +607,7 @@
       case 'char': return typeof v === 'string' && v.length === 1 ? v : undefined;
       case 'boolean': return typeof v === 'boolean' ? v : undefined;
       case 'file': return typeof v === 'string' ? v : undefined;
+      case 'date': return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;
       case 'color': { if (typeof v !== 'string') return undefined; const c = strictColor(v); return c ? c.join(',') : undefined; }
       default: return undefined;
     }
@@ -620,7 +643,8 @@
   function headlessValues(parsed, persisted) {
     const out = {};
     for (const it of parsed.inputs) {
-      if (it.kind === 'image' || it.kind === 'service' || it.kind === 'unknown') continue;
+      if (it.kind === 'service') { const t = serviceText(it); if (t !== null) out[it.name] = t; continue; }
+      if (it.kind === 'image' || it.kind === 'unknown' || it.kind === 'files') continue;
       let v = initialValue(it, persisted);
       if ((v === null || v === undefined) && it.kind === 'number') v = numberDefault(it);
       if (v !== null && v !== undefined) out[it.name] = v;
@@ -703,7 +727,16 @@
             fields.push(f);
           } else if (st.textArea) {
             fields.push({ type: 'textarea', id, label, value: v0 == null ? '' : String(v0), rows: it.rows > 0 ? it.rows : 5, columns: it.columns });
-          } else fields.push({ type: 'string', id, label, value: v0 == null ? '' : String(v0) });
+          } else if (st.password) fields.push({ type: 'string', id, label, value: v0 == null ? '' : String(v0), password: true, remember: false });
+          else fields.push({ type: 'string', id, label, value: v0 == null ? '' : String(v0) });
+          break;
+        }
+        // java.util.Date: the Swing date widget (a day); the value is the ISO day, injected as Date.toString
+        case 'date': fields.push({ type: 'date', id, label, value: typeof v0 === 'string' ? v0 : '' }); break;
+        // File[]: the list widget of Fiji, here the files picked in the granted folders (virtual paths)
+        case 'files': {
+          const base = { type: 'path', id, label, value: [], pathKind: 'files', mode: 'open', extensions: it.styleInfo.extensions.slice() };
+          fields.push(typeof ctx.pathField === 'function' ? ctx.pathField(base, label) : base);
           break;
         }
         case 'boolean': fields.push({ type: 'check', id, label, value: v0 === true }); break;
@@ -737,7 +770,8 @@
     dialogValues = dialogValues || {};
     const values = {}, problems = [];
     parsed.inputs.forEach((it, i) => {
-      if (it.kind === 'service' || it.kind === 'unknown') return;
+      if (it.kind === 'service') { const t = serviceText(it); if (t !== null) values[it.name] = t; return; }
+      if (it.kind === 'unknown') return;
       const id = fieldId(i);
       const has = Object.prototype.hasOwnProperty.call(dialogValues, id);
       if (!has || it.visibility === 'MESSAGE' || it.visibility === 'INVISIBLE') {
@@ -763,6 +797,18 @@
           return;
         }
         case 'image': values[it.name] = raw; return;
+        case 'date': {
+          const s = raw == null ? '' : String(raw);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) { if (it.required) problems.push({ name: it.name, key: 'view.invalid.required' }); return; }
+          values[it.name] = s;
+          return;
+        }
+        case 'files': {
+          const list = Array.isArray(raw) ? raw.filter((x) => typeof x === 'string' && x) : [];
+          if (!list.length) { if (it.required) problems.push({ name: it.name, key: 'view.invalid.required' }); return; }
+          values[it.name] = list;
+          return;
+        }
         case 'char': {
           const s = raw == null ? '' : String(raw);
           if (s === '') { if (it.required) problems.push({ name: it.name, key: 'view.invalid.required' }); return; }
@@ -824,6 +870,16 @@
         if (it.big) return String(v);
         return javaDoubleString(v);
       case 'boolean': return v ? 'true' : 'false';
+      case 'date': {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v));
+        if (!m) return null;
+        const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+        const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return quote(DAYS[d.getUTCDay()] + ' ' + MONTHS[d.getUTCMonth()] + ' ' + m[3] + ' 00:00:00 UTC ' + m[1]);
+      }
+      // an array reaches the IJ1 macro engine as Object.toString: "[Ljava.io.File;@<identity hash>" (Fiji's own behaviour)
+      case 'files': return Array.isArray(v) && v.length ? quote('[Ljava.io.File;@' + identityHash(it.name)) : null;
+      case 'service': return typeof v === 'string' ? quote(v) : null;
       case 'image': {
         // an ImagePlus is its ImageJ id; a Dataset reaches the macro as its toString, the image's name
         if (it.byTitle) {
@@ -1176,10 +1232,92 @@
     const keyTables = { macro: {}, menu: {} };
     for (const [code, row] of macroKeys) keyTables.macro[code] = row.name;
     for (const [code, row] of menuKeys) keyTables.menu[code] = row.name;
-    return { rows, anonymous, autoRun, count, notices, keysInUse, keysReserved, toolCount, entries, keyTables };
+    const tp = toolPlan(text, entries);
+    return { rows, anonymous, autoRun, count, notices, keysInUse, keysReserved, toolCount, entries, keyTables, tools: tp.tools, popup: tp.popup };
+  }
+
+  /**
+   * The toolbar part of a macro set (MacroInstaller.install, ij.gui.Toolbar.addMacroTool 1.54p): a macro whose name holds "-" and "Tool"
+   * (or "tool") is a tool; its label is the name before " - ", its icon the text after (Toolbar's icon language, null without one); an
+   * "Action Tool" runs its macro on a click, a "Menu Tool" shows a menu (its items: the literal list of the set's
+   * newMenu("<label>", newArray(…)) call when there is one, else null — ImageJ builds it when the macro runs), any other tool runs its
+   * macro on every click / drag in the image. "<label> Options" is run on a double click of the tool, "<label> Selected" when it is chosen.
+   * The "Popup Menu" macro's items come from newMenu("Popup Menu", newArray(…)) likewise.
+   *   → { tools: [{ name, label, kind: 'tool'|'action'|'menu', icon, entry, menu, options, selected }], popup: { entry, items } | null }
+   */
+  function toolPlan(text, entries) {
+    const list = entries || scanMacros(text);
+    const byName = new Map();
+    for (const e of list) if (!byName.has(e.name)) byName.set(e.name, e.index);
+    const menus = newMenus(text);
+    const tools = [];
+    for (const e of list) {
+      const name = e.name;
+      if (!(name.indexOf('-') >= 0 && (name.indexOf('Tool') >= 0 || name.indexOf('tool') >= 0))) continue;
+      if (name.endsWith('Tool Selected') || name.endsWith('Tool Options')) continue;
+      const k = name.indexOf(' - ');
+      const label = (k >= 0 ? name.slice(0, k) : name).trim();
+      const icon = k >= 0 ? name.slice(k + 3) : null;
+      const kind = label.indexOf('Action Tool') >= 0 ? 'action' : (label.indexOf('Menu Tool') >= 0 ? 'menu' : 'tool');
+      const opt = byName.has(label + ' Options') ? byName.get(label + ' Options') : null;
+      const sel = byName.has(label + ' Selected') ? byName.get(label + ' Selected') : null;
+      tools.push({ name, label, kind, icon, entry: e.index, menu: kind === 'menu' ? (menus.get(label) || null) : null, options: opt, selected: sel });
+    }
+    const popup = byName.has('Popup Menu') ? { entry: byName.get('Popup Menu'), items: menus.get('Popup Menu') || null } : null;
+    return { tools, popup };
+  }
+  /** newMenu("<name>", newArray("a", "b", …)) calls with a literal list of strings: name → items. */
+  function newMenus(text) {
+    const out = new Map();
+    const rx = /newMenu\s*\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*newArray\s*\(((?:\s*"(?:[^"\\]|\\.)*"\s*,?)*)\)\s*\)/g;
+    let m;
+    while ((m = rx.exec(text)) !== null) {
+      const items = [];
+      const ir = /"((?:[^"\\]|\\.)*)"/g;
+      let x;
+      while ((x = ir.exec(m[2])) !== null) items.push(x[1].replace(/\\(.)/g, '$1'));
+      if (!out.has(m[1])) out.set(m[1], items);
+    }
+    return out;
+  }
+
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  //  #include (ij.plugin.frame.Editor.doInclude 1.54p, called by Editor.runMacro and Macro_Runner.runMacroFile; not by MacroInstaller)
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Only a text that STARTS with "#include " or "// include ": the path is the rest of line 1 as written (quotes included), a path that
+   * is not absolute ("/", "\", "X:\", "X:/") goes under the macros folder (opts.macrosDir, ending with "/"); line 1 becomes "//" and the
+   * included file's text — read line by line, each line ended by "\n" (IJ.openAsString) — is appended right after the last character of
+   * the source (no separator). A missing file: IJ.error("Include file not found:\n"+path) (`error`) and the text "Error: file not found"
+   * is appended. "\r\n" of the source become "\n" first (IJ.isWindows: the browser stands in for it). An http(s) path is the network:
+   * `network: true`, nothing is read. Line numbers of the source stay what they were.
+   *   doInclude(source, read(path) → Promise<string | null>, opts?) → Promise<{ text, error: string | null, network?: true, path?: string }>
+   */
+  async function doInclude(source, read, opts) {
+    let code = String(source == null ? '' : source);
+    if (!(code.startsWith('#include ') || code.startsWith('// include '))) return { text: code, error: null };
+    code = code.split('\r\n').join('\n');
+    const offset = code.startsWith('#include ') ? 9 : 11;
+    const eol = code.indexOf('\n');
+    // Java's substring(offset, -1) throws: a one-line macro is the StringIndexOutOfBoundsException ImageJ reports
+    if (eol < 0) return { text: code, error: 'java.lang.StringIndexOutOfBoundsException: begin ' + offset + ', end -1, length ' + code.length };
+    let path = code.slice(offset, eol);
+    if (path.startsWith('http://') || path.startsWith('https://')) return { text: null, error: null, network: true, path };
+    const fullPath = path.startsWith('/') || path.startsWith('\\') || path.indexOf(':\\') === 1 || path.indexOf(':/') === 1;
+    const dir = opts && typeof opts.macrosDir === 'string' ? opts.macrosDir : null;
+    if (!fullPath && dir !== null) path = dir + path;
+    let content = null;
+    try { content = typeof read === 'function' ? await read(path) : null; } catch (err) { content = null; }
+    const rest = code.slice(eol + 1);
+    if (content === null || content === undefined) return { text: '//\n' + rest + 'Error: file not found', error: 'Include file not found:\n' + path, path };
+    const lines = String(content).split(/\r\n|\r|\n/);
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    return { text: '//\n' + rest + lines.map((l) => l + '\n').join(''), error: null, path };
   }
 
   root.IJMacroParams = Object.freeze({
+    doInclude, toolPlan,
     parse, check, dialogSpec, valuesOf, persistId, persistable, headlessValues, missing, inject, outputs, formatOutput,
     scanMacros, installPlan, widgetLabel, resolveType, hashMapOrder, javaDoubleString, javaFloatString, colorOf, shortcutCode, studioKey,
     RESERVED: Object.freeze(Array.from(RESERVED))

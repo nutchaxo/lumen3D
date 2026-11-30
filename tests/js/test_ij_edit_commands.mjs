@@ -615,7 +615,8 @@ await test('Edit > Options > Conversions… and Appearance…: the preferences t
   const t = await fresh();
   await t.runCommand('optConversions', {});
   let spec = lastSpec(t);
-  eq(spec.fields.map((f) => f.id), ['scale', 'weighted', 'fullRange16']);
+  // Conversions of ImageJ 1.54p: Scale when converting, Calibrate (a 16-bit to 8-bit conversion keeps a value calibration), weighted RGB, full range
+  eq(spec.fields.map((f) => f.id), ['scale', 'calibrate', 'weighted', 'fullRange16']);
   assert.equal(field(spec, 'scale').value, true); assert.equal(field(spec, 'fullRange16').value, false);
   await t.runCommand('optConversions', { scale: false, fullRange16: true });
   assert.equal(t.settings.get('conv.scale'), false); assert.equal(t.settings.get('conv.fullRange16'), true);

@@ -265,4 +265,15 @@ test('restore puts a lone pane back where it was (its group was gone)', () => {
   assert.equal(shape(check(L.restore(v, 4), 'after validate').root), shape(before));
 });
 
+test('validate keeps node ids unique when the stored seq is low or missing', () => {
+  const dup = { root: { type: 'split', dir: 'row', sizes: [0.5, 0.5], children: [{ type: 'group', id: 'g1', tabs: [1] }, { type: 'group', id: 'g1', tabs: [2] }] }, seq: 0 };
+  const v = L.validate(dup, [1, 2]);
+  const gs = L.groups(v);
+  assert.equal(new Set(gs.map((g) => g.id)).size, gs.length);
+  const anon = { root: { type: 'split', children: [{ type: 'group', tabs: [1] }, { type: 'group', tabs: [2] }] } };
+  const w = L.validate(anon, [1, 2]);
+  const ids = [...L.groups(w).map((g) => g.id), w.root.id];
+  assert.equal(new Set(ids).size, ids.length);
+});
+
 console.log(`ij layout pure: ${n} groups ok`);

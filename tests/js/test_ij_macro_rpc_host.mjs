@@ -22,6 +22,9 @@ const CONTRACT_RPC = ['run', 'dialog.show', 'dialog.message', 'dialog.messageCan
   // EXTRAS.md §10.2
   'batch.prefs', 'install.set'];
 const FILES_RPC = ['vfs.pick', 'vfs.confirm', 'vfs.regrant', 'text.open', 'window.text'];
+// FINISH.md §3.1 / §3.2: answered by a built-in handler of ij-cmds-macro.js OR by a page file's IJMacroHostExt entry (§3.4)
+const FINISH_RPC = ['rm.action', 'image.info', 'view.geometry', 'overlay.get', 'plot.show', 'plot.values', 'plot.image', 'plot.pixels', 'plot.close', 'image.flatten'];
+const FINISH_WRITES = ['overlay.set', 'property.set', 'paste.mode', 'roi.defaults', 'font.set'];
 const CONTRACT_WRITES = ['roi.set', 'display.set', 'display.lut', 'display.mode', 'display.visible', 'thr.set', 'thr.reset', 'thr.mode', 'table.replace',
   'table.remove', 'table.rename', 'table.show', 'rm.set', 'rm.select', 'rm.show', 'setting.set', 'measurements.set', 'colors.set', 'tool.set', 'status.show',
   'progress.show',
@@ -32,8 +35,9 @@ const CONTRACT_WRITES = ['roi.set', 'display.set', 'display.lut', 'display.mode'
 {
   const t = loadMacroPage();
   const P = t.page._internals;
-  deq(Object.keys(P.RPC).sort(), CONTRACT_RPC.slice().sort(), 'RPC handlers = §4.1');
-  deq(Object.keys(P.WRITES).sort(), CONTRACT_WRITES.slice().sort(), 'write handlers = §4.2');
+  // the built-in tables hold every name of §4.1 / §4.2, and of FINISH.md §3 only the ones ij-cmds-macro.js answers itself
+  deq(Object.keys(P.RPC).filter((m) => !FINISH_RPC.includes(m)).sort(), CONTRACT_RPC.slice().sort(), 'RPC handlers = §4.1');
+  deq(Object.keys(P.WRITES).filter((w) => !FINISH_WRITES.includes(w)).sort(), CONTRACT_WRITES.slice().sort(), 'write handlers = §4.2');
   for (const m of CONTRACT_RPC) assert.equal(typeof P.RPC[m], 'function', m);
   for (const w of CONTRACT_WRITES) assert.equal(typeof P.WRITES[w], 'function', w);
 }
@@ -54,8 +58,8 @@ const CONTRACT_WRITES = ['roi.set', 'display.set', 'display.lut', 'display.mode'
       const hasFiles = FILES_RPC.some((m) => Object.prototype.hasOwnProperty.call(proto.RPC_METHODS, m));
       const expected = hasFiles ? CONTRACT_RPC : CONTRACT_RPC.filter((m) => FILES_RPC.indexOf(m) < 0);
       if (!hasFiles) console.log('SKIP IJMacroProto cross-check of the FILES.md §5.4 methods: ij-proc-macro.js does not define them yet');
-      deq(Object.keys(proto.RPC_METHODS).sort(), expected.slice().sort(), 'IJMacroProto.RPC_METHODS = the page handlers');
-      deq(proto.WRITE_OPS.slice().sort(), CONTRACT_WRITES.slice().sort(), 'IJMacroProto.WRITE_OPS = the page handlers');
+      deq(Object.keys(proto.RPC_METHODS).sort(), expected.concat(FINISH_RPC).sort(), 'IJMacroProto.RPC_METHODS = the page handlers + FINISH.md §3.1');
+      deq(proto.WRITE_OPS.slice().sort(), CONTRACT_WRITES.concat(FINISH_WRITES).sort(), 'IJMacroProto.WRITE_OPS = the page handlers + FINISH.md §3.2');
       for (const m of expected) assert.equal(typeof proto.RPC_METHODS[m].interactive, 'boolean', m + '.interactive');
       if (hasFiles) {
         for (const m of ['vfs.pick', 'vfs.confirm', 'vfs.regrant']) assert.equal(proto.RPC_METHODS[m].interactive, true, m + ' is interactive');
@@ -330,32 +334,50 @@ const CONTRACT_WRITES = ['roi.set', 'display.set', 'display.lut', 'display.mode'
   assert.equal(t.listenerCount('ext:macro.rpc'), 0);
 }
 
-// ── dialog.boolean through the platform Dialog (Yes / No / Cancel), closed by an abort ──
+// ── dialog.boolean through api.choose (FINISH.md §6.1: a Studio modal, Yes / No / Cancel), closed by an abort of its own signal only ──
 {
   const asks = [];
-  const Dialog = { ask: (cfg) => new Promise((resolve) => { asks.push({ cfg, resolve }); }), close: (id) => { const a = asks[asks.length - 1]; if (a) a.resolve(id); } };
-  const t = loadMacroPage({ Dialog });
+  const choose = (spec) => {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    const rec = { spec, resolve, closed: null };
+    asks.push(rec);
+    if (spec.signal) spec.signal.addEventListener('abort', () => { rec.closed = 'signal'; resolve(spec.dismissId === undefined ? null : spec.dismissId); });
+    return { promise, close: (id) => { rec.closed = 'close'; resolve(id); } };
+  };
+  // a platform Dialog on the page must not be touched any more: getBoolean is the Studio's own question
+  const Dialog = { ask: () => { throw new Error('platform Dialog.ask used'); }, close: () => { throw new Error('platform Dialog.close used'); } };
+  const t = loadMacroPage({ choose, Dialog });
   const run = t.page.run('m');
   await until(() => t.lane, 'run');
   const pr = t.rpc('dialog.boolean', { title: 'Q', message: 'Go?', yes: '  Yes  ', no: '  No  ' });
   await until(() => asks.length === 1, 'asked');
-  deq(asks[0].cfg.options.map((o) => [o.id, o.label]), [['yes', 'Yes'], ['no', 'No'], ['cancel', tr('dlg.cancel')]]);
-  assert.equal(asks[0].cfg.dismissId, 'cancel');
-  assert.equal(asks[0].cfg.message, 'Go?');
+  deq(asks[0].spec.buttons.map((o) => [o.id, o.label]), [['yes', 'Yes'], ['no', 'No'], ['cancel', tr('dlg.cancel')]]);
+  assert.equal(asks[0].spec.buttons[0].primary, true, 'Yes is the default button');
+  assert.equal(asks[0].spec.dismissId, 'cancel', 'Escape = Cancel');
+  assert.equal(asks[0].spec.message, 'Go?');
+  assert.equal(asks[0].spec.title, 'Q');
+  assert.ok(asks[0].spec.signal && asks[0].spec.signal === t.lane.ctrl.signal, 'the lane signal goes into the spec');
   asks[0].resolve('yes');
   deq((await pr).result, { value: true });
   const pr2 = t.rpc('dialog.boolean', { title: 'Q', message: 'Go?' });
   await until(() => asks.length === 2, 'asked 2');
-  deq(asks[1].cfg.options.slice(0, 2).map((o) => o.label), [tr('dlg.yes'), tr('dlg.no')], 'default button labels');
-  asks[1].resolve('cancel');
-  deq((await pr2).result, { cancelled: true });
-  // an abort closes the box (its request is then dropped)
-  t.emit('ext:macro.rpc', { runId: t.lane.runId, reqId: 99, method: 'dialog.boolean', args: { title: 'Q', message: 'm' }, writes: [] });
+  deq(asks[1].spec.buttons.slice(0, 2).map((o) => o.label), [tr('dlg.yes'), tr('dlg.no')], 'default button labels');
+  asks[1].resolve('no');
+  deq((await pr2).result, { value: false });
+  const pr3 = t.rpc('dialog.boolean', { title: 'Q', message: 'Go?' });
   await until(() => asks.length === 3, 'asked 3');
-  let settled = null;
-  asks[2].resolve = ((orig) => (v) => { settled = v; orig(v); })(asks[2].resolve);
+  asks[2].resolve('cancel');
+  deq((await pr3).result, { cancelled: true });
+  const pr4 = t.rpc('dialog.boolean', { title: 'Q', message: 'Go?' });
+  await until(() => asks.length === 4, 'asked 4');
+  asks[3].resolve(null);
+  deq((await pr4).result, { cancelled: true }, 'dismissed = Cancel');
+  // an abort closes exactly that modal through its signal (its request is then dropped)
+  t.emit('ext:macro.rpc', { runId: t.lane.runId, reqId: 99, method: 'dialog.boolean', args: { title: 'Q', message: 'm' }, writes: [] });
+  await until(() => asks.length === 5, 'asked 5');
   t.macro.abort();
-  assert.equal(settled, 'cancel', 'Dialog.close on abort');
+  assert.equal(asks[4].closed, 'signal', 'closed by its own signal on abort');
   t.finish(done({ ok: false, aborted: true }));
   await run;
 }
@@ -441,3 +463,44 @@ const WORKER_STUB = `(function (root) {
 }
 
 console.log('test_ij_macro_rpc_host: ok');
+
+// ── dialog.show: the wire fields of FINISH.md §4.1 translated for the view (§4.2) ──
+{
+  let seen = null;
+  const t = loadMacroPage({ dialog: (spec) => { seen = spec; return { s: 'x', pw: 'secret', d: '2024-05-06', __button: 'no' }; } });
+  const run = t.page.run('m');
+  await until(() => t.lane, 'run');
+  const fields = [
+    { type: 'message', id: 'm', label: 'Big\nred', fontSize: 18, color: '#ff0000', bold: true },
+    { type: 'image', id: 'img', label: '', src: { bytes: new Uint8Array([137, 80, 78, 71]), mime: 'image/png' } },
+    { type: 'string', id: 's', label: 'Name:', value: 'a', sameRow: true, insets: { top: 5, left: 10, bottom: 0 } },
+    { type: 'string', id: 'pw', label: 'Password:', value: '', password: true },
+    { type: 'date', id: 'd', label: 'Day:', value: '2024-01-02' },
+    { type: 'check', id: 'c1', label: 'one', value: true, grid: { group: 'g1', columns: 2 } },
+    { type: 'path', id: 'files', label: 'Files:', pathKind: 'files', value: ['/A/x.tif', '/A/y.tif'] }
+  ];
+  const r = await t.rpc('dialog.show', { title: 'T', fields, help: { text: '<b>help</b>', url: 'https://imagej.net/x' }, location: { x: 12.4, y: 30 },
+    buttons: { kind: 'yesNoCancel', yes: 'Go', no: 'Stop' } });
+  const f = (id) => seen.fields.find((x) => x.id === id);
+  deq(seen.fields.filter((x) => x.type === 'message').map((x) => [x.label, x.fontSize, x.color, x.bold]), [['Big', 18, '#ff0000', true], ['red', 18, '#ff0000', true]], 'a styled message, one row a line');
+  assert.equal(f('img').type, 'image'); assert.ok(f('img').blob, 'an image field carries a Blob');
+  assert.equal(f('img').blob.type, 'image/png');
+  deq([f('s').sameRow, f('s').insets], [true, { top: 5, left: 10, bottom: 0 }]);
+  assert.equal(f('pw').password, true);
+  deq([f('d').type, f('d').value], ['date', '2024-01-02']);
+  deq(f('c1').grid, { group: 'g1', columns: 2 });
+  deq([f('files').type, f('files').pathKind, f('files').value], ['path', 'files', ['/A/x.tif', '/A/y.tif']]);
+  deq(seen.help, { text: '<b>help</b>', url: 'https://imagej.net/x' });
+  deq(seen.location, { x: 12, y: 30 });
+  deq(seen.buttons, { kind: 'yesNoCancel', yes: 'Go', no: 'Stop' });
+  deq(r.result, { values: { s: 'x', pw: 'secret', d: '2024-05-06', __button: 'no' } }, 'the button that closed the dialog goes back with the values');
+  // a help URL other than a web page is dropped; an image whose source is an open image is rendered by api.renderPng
+  seen = null;
+  t.api.renderPng = async () => new Blob([new Uint8Array([1])], { type: 'image/png' });
+  await t.rpc('dialog.show', { title: 'T', fields: [{ type: 'image', id: 'i2', label: '', src: { docId: 1 } }], help: { url: 'javascript:alert(1)' } });
+  assert.ok(seen.fields[0].blob, 'an open image as a Blob');
+  assert.equal(seen.help, undefined, 'only an http(s) link is offered');
+  t.finish();
+  await run;
+}
+console.log('dialog fields (FINISH.md §4): ok');

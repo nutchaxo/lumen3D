@@ -1,0 +1,11 @@
+{
+  "found": {"source": "#include /R/lib.ijm\nprint(twice(3));\n", "included": "//\nprint(twice(3));\nfunction twice(x) { return 2*x; }\nprint(\"lib loaded\");\n", "shown": "", "log": ["6", "lib loaded"], "error": null},
+  "comment-form": {"source": "// include /R/lib.ijm\nprint(twice(4));\n", "included": "//\nprint(twice(4));\nfunction twice(x) { return 2*x; }\nprint(\"lib loaded\");\n", "shown": "", "log": ["8", "lib loaded"], "error": null},
+  "no-final-newline": {"source": "#include /R/lib.ijm\nprint(twice(5));", "included": "//\nprint(twice(5));function twice(x) { return 2*x; }\nprint(\"lib loaded\");\n", "shown": "", "log": ["10", "lib loaded"], "error": null},
+  "missing": {"source": "#include /R/nope.ijm\nprint(1);\n", "included": "//\nprint(1);\nError: file not found", "shown": "Include file not found:\n/R/nope.ijm\n", "log": ["1"], "error": {"message": "Undefined variable", "line": 3}},
+  "quoted-path": {"source": "#include \"/R/lib.ijm\"\nprint(2);\n", "included": "//\nprint(2);\nError: file not found", "shown": "Include file not found:\n\"/R/lib.ijm\"\n", "log": ["2"], "error": {"message": "Undefined variable", "line": 3}},
+  "crlf-source": {"source": "#include /R/crlf.ijm\r\nprint(thrice(2));\r\n", "included": "//\nprint(thrice(2));\nfunction thrice(x) { return 3*x; }\nprint(\"crlf lib\");\n", "shown": "", "log": ["6", "crlf lib"], "error": null},
+  "line-numbers": {"source": "#include /R/lib.ijm\nprint(1);\nx = y + 1;\n", "included": "//\nprint(1);\nx = y + 1;\nfunction twice(x) { return 2*x; }\nprint(\"lib loaded\");\n", "shown": "", "log": ["1"], "error": {"message": "Undefined variable", "line": 3}},
+  "not-first-line": {"source": "print(0);\n#include /R/lib.ijm\n", "included": "print(0);\n#include /R/lib.ijm\n", "shown": "", "log": ["0"], "error": {"message": "Statement cannot begin with '#'", "line": 2}},
+  "leading-space": {"source": " #include /R/lib.ijm\nprint(3);\n", "included": " #include /R/lib.ijm\nprint(3);\n", "shown": "", "log": [], "error": {"message": "Statement cannot begin with '#'", "line": 1}}
+}

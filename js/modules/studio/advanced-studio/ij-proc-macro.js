@@ -34,6 +34,10 @@
   //  IJMacroProto — the shared protocol tables (INTEGRATION.md §4)
   // ════════════════════════════════════════════════════════════════════════════════════════════════
 
+  /** A point selection of the Studio sits at the centre of its pixel (ij-view.js point tool, Find Maxima, IJRoiTools.measurePoints):
+   *  stored = ImageJ's PointRoi coordinate + PT_HALF. */
+  const PT_HALF = 0.5;
+
   /** Every lang key the worker needs (sent translated as `args.texts`). */
   const TEXT_KEYS = Object.freeze([
     'err.macNetwork', 'err.macBioFormats', 'err.macExec', 'err.macEvalScript', 'err.macExtensions',
@@ -41,11 +45,15 @@
     'err.macNotInBrowser', 'err.macArrow', 'err.macClipboard', 'err.macRefused',
     // files (FILES.md §12.1)
     'err.macFolderNotGranted', 'err.macFolderStale', 'err.macReadOnly', 'err.macWriteRefused', 'err.macRootDelete', 'err.macPermission',
-    'err.macQuota', 'err.macNoStorage', 'err.macFileGone', 'err.macFileBusy', 'err.macFileTooLarge', 'err.macSaveFormat',
+    'err.macQuota', 'err.macNoStorage', 'err.macFileGone', 'err.macFileBusy', 'err.macFileTooLarge', 'err.macSaveFormat', 'err.macNoMemory',
     'err.macReasonSequence', 'dlg.mac.files.readme', 'dlg.mac.files.readmeManual', 'dlg.mac.files.readmeDelete', 'dlg.mac.files.readmeRename',
     // Math macro, Install, Batch (EXTRAS.md §10.7)
     'err.macMathHost', 'err.macInstallExt', 'dlg.mac.batch.noInput', 'dlg.mac.batch.badInput', 'dlg.mac.batch.badOutput', 'dlg.mac.batch.noCode',
-    'dlg.mac.batch.errTitle'
+    'dlg.mac.batch.errTitle',
+    // the commands and members of a later phase (FINISH.md §8): "<command> is not available to macros: this command is not in the Studio yet."
+    'err.macReasonNotYet',
+    // finish phase: setLut sizes, selection sizes, ROI properties, GIF palette limit
+    'err.macLutSize', 'err.macSelectionSize', 'err.macRoiProps', 'err.macGifColors'
   ]);
 
   /** The closed list of page methods the worker calls (§4.1). interactive = no timeout (it waits for the operator). */
@@ -78,18 +86,35 @@
     'window.text': Object.freeze({ interactive: false }),
     // Batch / Install (EXTRAS.md §10.2)
     'batch.prefs': Object.freeze({ interactive: false }),
-    'install.set': Object.freeze({ interactive: false })
+    'install.set': Object.freeze({ interactive: false }),
+    // FINISH.md §3.1: ROI Manager commands, Show Info, window geometry, overlays, plots, Flatten
+    'rm.action': Object.freeze({ interactive: true }),
+    'image.info': Object.freeze({ interactive: false }),
+    'view.geometry': Object.freeze({ interactive: false }),
+    'overlay.get': Object.freeze({ interactive: false }),
+    'plot.show': Object.freeze({ interactive: false }),
+    'plot.values': Object.freeze({ interactive: false }),
+    'plot.image': Object.freeze({ interactive: false }),
+    // Plot.show: the plot window's pixels (the image the macro sees) and, at close(), the window itself
+    'plot.pixels': Object.freeze({ interactive: false }),
+    'plot.close': Object.freeze({ interactive: false }),
+    'image.flatten': Object.freeze({ interactive: true })
   });
 
   /** The closed list of run() file operations the worker executes (FILES.md §9.2): what a CmdResult `status: 'file'` may name. */
   const FILE_OPS = Object.freeze(['open', 'importTextImage', 'importLut', 'importResults', 'importTable', 'importTextFile', 'importXY', 'importRaw', 'save', 'saveTiff',
     'saveJpeg', 'savePng', 'saveZip', 'saveRaw', 'saveTextImage', 'saveLut', 'saveSelection', 'saveXY', 'saveXYCoordinates',
-    'saveResults', 'saveText', 'runMacro', 'install', 'batchMacro']);
+    'saveResults', 'saveText', 'runMacro', 'install', 'batchMacro',
+    // FINISH.md §3.3: implemented by the worker extension of ij-macro-io.js (KIT.fileOp); an op with no implementation yet is refused
+    'openSequence', 'saveSequence', 'saveGif', 'saveBmp', 'savePgm', 'saveFits', 'saveAvi', 'importAvi', 'importDicom', 'bioFormats',
+    'openNext', 'stackFromList', 'tiffVirtual', 'batchConvert', 'batchMeasure', 'batchVirtualStack']);
 
   /** The closed list of write-behind operations (§4.2), applied by the page in order before the method of the next request. */
   const WRITE_OPS = Object.freeze(['roi.set', 'display.set', 'display.lut', 'display.mode', 'display.visible', 'thr.set', 'thr.reset',
     'thr.mode', 'table.replace', 'table.remove', 'table.rename', 'table.show', 'rm.set', 'rm.select', 'rm.show', 'setting.set',
-    'measurements.set', 'colors.set', 'tool.set', 'status.show', 'progress.show', 'batch.save']);
+    'measurements.set', 'colors.set', 'tool.set', 'status.show', 'progress.show', 'batch.save',
+    // FINISH.md §3.2
+    'overlay.set', 'property.set', 'paste.mode', 'roi.defaults', 'font.set']);
 
   /**
    * setOption(name, state) names with a Studio meaning, from Functions.setOption 1.54p (the order of its if/else chain, lower-cased
@@ -335,6 +360,10 @@
     ['ij.gui.ImageWindow.setNextLocation', { overloads: [['I', 'I']] }],
     ['ij.ImagePlus.setDefault16bitRange', { overloads: [['I']] }]
   ]);
+  /* The public methods of the whitelisted classes in the 1.54p jar (javap) whose parameters are only String (S) and int (I), one
+   * signature per overload, comma separated: what Functions.call's two getMethod passes can find, so an unknown name answers
+   * ImageJ's own text. Inherited methods are not listed. */
+  const CALL_CLASSES = Object.freeze({"ij.IJ":{"addSeparator":"S","altKeyDown":"","append":"SS","beep":"","controlKeyDown":"","createHyperStack":"SIIIIII","createImage":"SIIII,SSIII,SSIIIII","currentMemory":"","deleteRows":"II","doCommand":"S","doWand":"II","error":"S,SS","escapePressed":"","exit":"","freeMemory":"","getApplet":"","getClassLoader":"","getDir":"S","getDirectory":"S","getErrorMessage":"","getFilePath":"S","getFullVersion":"","getImage":"","getInstance":"","getLog":"","getLuts":"","getProcessor":"","getProperty":"S","getScreenSize":"","getString":"SS","getTextPanel":"","getToolName":"","getVersion":"","is64Bit":"","isJava14":"","isJava15":"","isJava16":"","isJava17":"","isJava18":"","isJava19":"","isJava2":"","isLinux":"","isMacOSX":"","isMacintosh":"","isMacro":"","isResultsWindow":"","isVista":"","isWindows":"","javaVersion":"","log":"S","macroRunning":"","makeLine":"IIII","makeOval":"IIII","makePoint":"II","makeRectangle":"IIII","maxMemory":"","newImage":"SSIII","noImage":"","notifyEventListeners":"I","open":",S,SI","openAsByteBuffer":"S","openAsString":"S","openImage":"S,SI,","openUrlAsString":"S","openVirtual":"S","outOfMemory":"S","pad":"II,SI","recording":"","redirectErrorMessages":"","redirectingErrorMessages":"","renameResults":"S,SS","resetClassLoader":"","resetEscape":"","resetMinAndMax":"","resetThreshold":"","run":"S,SS","runMacro":"S,SS","runMacroFile":"SS,S","runPlugIn":"SS,SSS","save":"S","saveAs":"SS","saveString":"SS","selectWindow":"I,S","setBackgroundColor":"III","setColumnHeadings":"S","setForegroundColor":"III","setKeyDown":"I","setKeyUp":"I","setPasteMode":"S","setSlice":"I","setTool":"I,S","shiftKeyDown":"","showMessage":"S,SS","showMessageWithCancel":"SS","showProgress":"II","showStatus":"S,SS","spaceBarDown":"","statusBarProtected":"","stringToPasteMode":"S","suppressPluginNotFoundError":"","versionLessThan":"S","wait":"I","write":"S"},"ij.ImagePlus":{"clone":"","close":"","convertIndexToPosition":"I","copy":"","copyToSystem":"","createEmptyStack":"","createHyperStack":"SIIII","createImagePlus":"","createLut":"","createNewRoi":"II","createRoiMask":"","createThresholdMask":"","crop":",S","cut":"","deleteRoi":"","draw":",IIII","duplicate":"","flatten":"","flattenStack":"","flush":"","getAllStatistics":"","getBitDepth":"","getBufferedImage":"","getBytesPerPixel":"","getC":"","getCalibration":"","getCanvas":"","getChannel":"","getChannelProcessor":"","getClipboard":"","getCompositeMode":"","getCurrentSlice":"","getDefault16bitRange":"","getDimensions":"","getDisplayMode":"","getDisplayRangeMax":"","getDisplayRangeMin":"","getFileInfo":"","getFrame":"","getGlobalCalibration":"","getHeight":"","getHideOverlay":"","getID":"","getImage":"","getImageProperties":"","getImageStack":"","getImageStackSize":"","getInfoProperty":"","getListeners":"","getLocalCalibration":"","getLocationAsString":"II","getLuts":"","getMask":"","getNChannels":"","getNDimensions":"","getNFrames":"","getNSlices":"","getNumericProp":"S","getNumericProperty":"S","getOpenAsHyperStack":"","getOriginalFileInfo":"","getOverlay":"","getPixel":"II","getPlot":"","getProcessor":"","getProp":"S","getProperties":"","getPropertiesAsArray":"","getProperty":"S","getPropsInfo":"","getRawStatistics":"","getRoi":"","getShortTitle":"","getSizeInBytes":"","getSlice":"","getStack":"","getStackIndex":"III","getStackSize":"","getStartTime":"","getStaticGlobalCalibration":"","getStatistics":",I,II","getStringProperty":"S","getT":"","getTitle":"","getType":"","getWidth":"","getWindow":"","getZ":"","hasImageStack":"","hide":"","isComposite":"","isDisplayedHyperStack":"","isHyperStack":"","isInvertedLut":"","isLocked":"","isLockedByAnotherThread":"","isProcessor":"","isRGB":"","isStack":"","isThreshold":"","isVisible":"","killRoi":"","killStack":"","lock":"","lockSilently":"","logImageListeners":"","mouseMoved":"II","okToDeleteRoi":"","paste":",II,IIS","plotHistogram":",I","removeScale":"","repaintWindow":"","resetClipboard":"","resetDisplayRange":"","resetRoi":"","resetStack":"","resize":"IIS,IIIS","restoreRoi":"","revert":"","saveRoi":"","setActivated":"","setActiveChannels":"S","setAutoThreshold":"S","setC":"I","setDeactivated":"","setDefault16bitRange":"I","setDimensions":"III","setDisplayMode":"I","setIJMenuBar":"","setPosition":"III,I","setPositionWithoutUpdate":"III","setProp":"SS","setRoi":"IIII","setSlice":"I","setSliceWithoutUpdate":"I","setT":"I","setTemporary":"","setTitle":"S","setTypeToColor256":"","setZ":"I","show":",S","startTiming":"","tempOverlay":"","toString":"","toggleOverlay":"","trimProcessor":"","unlock":"","updateAndDraw":"","updateAndRepaintWindow":"","updateChannelAndDraw":"","updateImage":"","updatePosition":"III","updateStatusbarValue":"","updateVirtualSlice":"","waitTillActivated":"","windowActivated":""},"ij.Prefs":{"commandLineMacro":"","defaultResultsExtension":"","get":"SS","getControlPanelProperties":"","getCustomPrefsPath":"","getCustomPropsPath":"","getDefaultDirectory":"","getFileSeparator":"","getGuiScale":"","getHomeDir":"","getImageJDir":"","getImagesURL":"","getInt":"SI","getLocation":"S","getPluginsDirProperty":"","getPrefsDir":"","getString":"SS,S","getThreads":"","getTransparentIndex":"","resetPreferences":"","savePreferences":"","set":"SS,SI","setImagesURL":"S","setThreads":"I","setTransparentIndex":"I"},"ij.gui.ImageWindow":{"centerNextImage":"","close":"","createSubtitle":"","getCanvas":"","getImagePlus":"","getInitialMagnification":"","getInsets":"","getMaximumBounds":"","getSliderHeight":"","isClosed":"","maximize":"","minimize":"","mouseMoved":"II","paste":"","setLocation":"II","setLocationAndSize":"IIII","setNextLocation":"II","setSliderHeight":"I","toString":""},"ij.plugin.frame.RoiManager":{"close":"","delete":"I","deselect":"","getCount":"","getDrawLabels":"","getErrorMessage":"","getIndex":"S","getIndexes":"","getIndexesAsString":"","getInstance":"","getInstance2":"","getList":"","getName":"I,S","getROIs":"","getRawInstance":"","getRoi":"I","getRoiManager":"","getRoisAsArray":"","getSelectedIndex":"","getSelectedIndexes":"","getSelectedRoisAsArray":"","getSliceNumber":"S","isSelected":"I","iterator":"","multiCrop":"SS","open":"S","rename":"IS","reset":"","resetMultiMeasureResults":"","runCommand":"S,SS","save":"S","select":"I","selectGroup":"I,S","selectPosition":"III","selected":"","setGroup":"I,S","setPosition":"I,III","toString":""},"ij.plugin.frame.ThresholdAdjuster":{"close":"","getMethod":"","getMode":"","isDarkBackground":"","run":"","setMethod":"S","setMode":"S","update":""}});
   /**
    * ImageJ's resolution of call(target, args…) against the whitelist (Functions.call, bytecode): split at the LAST '.', pass 1 =
    * every argument a String, pass 2 (n > 0) = a numeric argument becomes (int) of its value; the overload set is the entry's only.
@@ -344,8 +373,17 @@
     const dot = target.lastIndexOf('.');
     if (dot < 0) return { error: "'classname.methodname' expected" };
     const entry = CALL_TABLE.get(target);
-    if (!entry) return { refused: true };
     const cls = target.substring(0, dot), m = target.substring(dot + 1), n = args.length;
+    if (!entry) {
+      // a class of the whitelist that has no public method of that name taking n Strings (pass 1) or Strings and ints (pass 2) is
+      // ImageJ's own reflection error; a method that exists but is not emulated stays refused (CALL-WHITELIST.md)
+      const known = Object.prototype.hasOwnProperty.call(CALL_CLASSES, cls) ? CALL_CLASSES[cls] : null;
+      if (!known) return { refused: true };
+      const sigs = Object.prototype.hasOwnProperty.call(known, m) ? known[m].split(',') : [];
+      const types = args.map((a) => (callNumber(a) === null ? 'S' : 'I')).join('');
+      if (sigs.some((s) => s.length === n && (s === 'S'.repeat(n) || (n > 0 && s === types)))) return { refused: true };
+      return { error: 'Could not find the method ' + m + ' with ' + n + ' parameter(s) in class ' + cls };
+    }
     const all = entry.overloads.filter((o) => o.length === n);
     if (all.some((o) => o.every((t) => t === 'S'))) return { target, javaArgs: args.slice(), sig: all.find((o) => o.every((t) => t === 'S')) };
     if (n > 0) {
@@ -482,6 +520,8 @@
       this.applyMirror(a.mirror || {}, true);
       // write-behind queue
       this.queue = [];
+      this.coalesce = new Map();   // write key → queue positions of its pending entries
+      this.barrier = -1;           // queue position of the last write that does not commute with the coalesced ones
       this.dirtyTables = new Map();
       this.lastTableSend = now();
       this.flushTimer = null;
@@ -504,8 +544,11 @@
       this.savedDocs = new Set();   // documents a save wrote to a file (E.markSaved): the page refreshes their unsaved flag and origin
       this.batch = false;
       this.batchDocs = [];         // ImageJ's Interpreter.imageTable: the images made in batch mode, in order
-      this.keys = { alt: false, shift: false };
+      this.keys = { alt: false, shift: false };      // IJ.shiftKeyDown / altKeyDown (isKeyDown, run())
+      this.fnKeys = { alt: false, shift: false };    // Functions.shiftKeyDown / altKeyDown (the next make* combines; updateRoi)
       this.infoProps = new Map();  // docId → "Info" property (setMetadata("Info", …)), kept for the run
+      this.props = new Map();      // docId → { key: value } image properties of this run (Property.*, property.set; "Info" included)
+      this.lutSizes = new Map();   // `${docId}:${c}` → the map size of a table set by setLut (getLut answers that many entries)
       this.dialog = null;          // Dialog.create … Dialog.show
       this.currentTable = null;
       this.rgbWeights = null;
@@ -581,7 +624,8 @@
       if (m.settings && typeof m.settings === 'object') this.settings = Object.assign({}, m.settings);
       if (m.measurements && typeof m.measurements === 'object') this.measurements = { groups: Array.isArray(m.measurements.groups) ? m.measurements.groups.slice() : [], decimals: m.measurements.decimals | 0 };
       if (m.colors && typeof m.colors === 'object') this.colors = Object.assign({}, this.colors, m.colors);
-      if (typeof m.lineWidth === 'number') this.lineWidth = m.lineWidth;
+      // the page's line width (Edit › Options › Line Width…, the line tool) = Line.getWidth(): the width a new straight line takes
+      if (typeof m.lineWidth === 'number') { this.lineWidth = m.lineWidth; this.defaultLineWidth = m.lineWidth; }
       if (typeof m.tool === 'string') this.tool = m.tool;
       if (m.workspace && typeof m.workspace === 'object') this.workspace = Object.assign({}, m.workspace);
       if (m.front !== undefined) this.front = m.front && typeof m.front === 'object' ? { kind: String(m.front.kind), title: String(m.front.title) } : null;
@@ -599,6 +643,17 @@
         this.queue.push(['table.replace', { name: args.from, table: cloneTable(this.dirtyTables.get(args.from)) }]);
         this.dirtyTables.delete(args.from);
       }
+      const key = op === 'status.show' ? 'status' : op === 'progress.show' ? 'progress'
+        : op === 'roi.set' ? 'roi:' + args.docId : op === 'display.set' ? 'disp:' + args.docId + ':' + args.c : null;
+      if (key !== null) {
+        // a later write of the same key replaces an earlier one that no other op sits behind; the ROI keeps its last two
+        // (the page's previous selection after the burst is the second-to-last one)
+        const keep = op === 'roi.set' ? 2 : 1;
+        const live = (this.coalesce.get(key) || []).filter((i) => i > this.barrier);
+        while (live.length >= keep) this.queue[live.shift()] = null;
+        live.push(this.queue.length);
+        this.coalesce.set(key, live);
+      } else this.barrier = this.queue.length;
       this.queue.push([op, args]);
       this.scheduleFlush();
     }
@@ -614,8 +669,10 @@
       }, FLUSH_MS);
     }
     takeWrites(withTables) {
-      const out = this.queue;
+      const out = this.queue.filter((e) => e !== null);
       this.queue = [];
+      this.coalesce.clear();
+      this.barrier = -1;
       if (withTables && this.dirtyTables.size) {
         for (const [name, table] of this.dirtyTables) out.push(['table.replace', { name, table: cloneTable(table) }]);
         this.dirtyTables.clear();
@@ -675,6 +732,20 @@
       }
     }
 
+    // ---------------------------------------------------------------- drawing for the extensions
+    /** Paints a mask { x, y, w, h, data } on the current writable plane with the drawing value, or with `o.color` ([r, g, b], set as
+     *  ImageProcessor.setColor(Color) would: drawString's background box). Used by ij-macro-gfx.js drawString. */
+    fillMask(f, mask, o) {
+      if (!mask || !(mask.w > 0) || !(mask.h > 0) || !mask.data) return;
+      if (o && Array.isArray(o.color) && o.color.length >= 3) {
+        const D = this.draw, color = D.color, value = D.value, fg = this.fg;
+        D.color = [o.color[0] | 0, o.color[1] | 0, o.color[2] | 0]; D.value = NaN; this.fg = undefined;
+        try { raster(f, this).fillMask(mask); } finally { D.color = color; D.value = value; this.fg = fg; }
+        return;
+      }
+      raster(f, this).fillMask(mask);
+    }
+
     // ---------------------------------------------------------------- log
     log(s) {
       // in place: a run that prints 100 000 lines must not copy the list at every print
@@ -720,13 +791,16 @@
         if (!byDoc.has(w.docId)) byDoc.set(w.docId, []);
         byDoc.get(w.docId).push({ c: w.c, z: w.z, t: w.t, data: w.data });
       }
-      this.work = new Map();
       this.P = null;
+      // a copy leaves this.work only once its document took it: a commit that throws keeps the rest for the end-of-run publish
+      const drop = (list) => { const gone = new Set(list.map((it) => it.data)); for (const [k, w] of Array.from(this.work)) if (gone.has(w.data)) this.work.delete(k); };
+      const last = final || this.ctrl.signal.aborted;
       for (const [docId, list] of byDoc) {
         let open = true;
         try { this.E.dims(docId); } catch (_) { open = false; }
-        if (!open) { for (const it of list) this.E.release(it.data.byteLength); continue; }
-        await this.E.commitPlanes(docId, list, final ? { labelKey: 'op.macRun', final: true } : { labelKey: 'op.macRun' });
+        if (!open) { for (const it of list) this.E.release(it.data.byteLength); drop(list); continue; }
+        await this.E.commitPlanes(docId, list, last ? { labelKey: 'op.macRun', final: true } : { labelKey: 'op.macRun' });
+        drop(list);
         this.changed.add(docId);
       }
     }
@@ -786,6 +860,8 @@
     } finally {
       if (poll) clearInterval(poll);
       if (MM) MM.setLogSink(oldSink);
+      // FINISH.md §2.3 'run.end': the extensions' buffers (File.append coalescer …) reach the run before its writers are flushed
+      await runEndHooks({ M, aborted: M.ctrl.signal.aborted });
       // the writers reach their files before the end of the run is published (F15), also after an error or an abort
       try { files = await endRunFiles(M); } catch (err) { console.error('[advanced-studio] macro files', err); }
       M.ending = true;
@@ -1147,6 +1223,41 @@
   // ════════════════════════════════════════════════════════════════════════════════════════════════
 
   let installed = false;
+  /* BUILTIN_STATUS (PLAN.md §9.1, FINISH.md package PA): every built-in of the five tables and every namespace member is 'exact' (ImageJ
+   * 1.54p's behaviour, golden-tested) unless named here. 'refused' = defined, stops with a translated reason (filled by defRefused);
+   * 'adapted' = runs, with the documented difference of the browser. A name the runtime does not define at all is a test failure
+   * (tests/js/test_ij_macro_coverage.mjs), except the PENDING list of that test (another package's namespace). */
+  const REFUSED_NAMES = new Set();
+  const ADAPTED = Object.freeze({
+    'do:doWand': 'the "smooth" option keeps the traced outline (no interpolation)',
+    'num:getZoom': 'the zoom of the Studio view (view.geometry); 1 for an image of a batch run, as ImageJ answers without a window',
+    'do:getLocationAndSize': 'the CSS pixels of the image pane in the Studio (view.geometry)',
+    'do:getDisplayedArea': 'the image rectangle the Studio view shows (view.geometry)',
+    'do:getCursorLoc': 'the last pointer position over the Studio view and its button / key flags (view.geometry)',
+    'num:screenWidth': 'the Studio workspace, not the physical screen',
+    'num:screenHeight': 'the Studio workspace, not the physical screen',
+    'do:setLocation': 'no movable windows: accepted, no effect',
+    'num:is': 'is("Caps Lock Set") is false: the key state is not read inside a run (view.geometry carries it for the page)',
+    'Image.copy': 'the internal clipboard of the Studio (Edit › Copy)',
+    'Image.paste': 'the internal clipboard of the Studio (Edit › Paste) at the size Image.copy recorded',
+    'Roi.setGroup': 'no Glasbey look-up table in the Studio: the group is kept, the stroke colour is not changed',
+    'Roi.setAntiAlias': 'display only: accepted, no effect on pixels',
+    'Roi.setMinStrokeWidth': 'display only: accepted',
+    'Roi.setFontSize': 'text selections are annotations in the Studio: accepted',
+    'Roi.setJustification': 'text selections are annotations in the Studio: accepted',
+    'Roi.setPolygonSplineAnchors': 'a closed spline keeps 99 vertices (the repeated closing vertex is dropped)',
+    'Stack.setDimensions': 'a multi-channel image is always a composite in the Studio',
+    'RoiManager.selectPosition': 'an entry matches the coordinates given above 0; (0, 0, 0) selects none',
+    'Property.getDicomTag': 'the "tag  name: value" lines of the Info property (no DICOM reader of its own)',
+    'do:makeRectangle': 'a rounded rectangle lists 5 vertices per corner (Java2D flattens its curves its own way); its pixels are exact',
+    'str:getInfo': 'window.type knows Image, Text, ResultsTable, Table, Plot and Histogram; getInfo() / window.contents ask the page',
+    'do:setLut': 'more than 256 entries: refused with a message (ImageJ 1.54p throws ArrayIndexOutOfBoundsException)',
+    'do:saveSettings': 'colours, line width, measurements, black background, paste mode and RGB weights (the settings the Studio has)',
+    'variable:Table': 'Table.showHistogramTable / list need a Histogram window in front, which the worker does not see yet'
+  });
+  function builtinStatus() {
+    return { refused: Array.from(REFUSED_NAMES).sort(), adapted: Object.assign({}, ADAPTED) };
+  }
   /* Filled by installBuiltins (the language's own constants). */
   let K = null, COMMA = 0, RP = 0, LP = 0, DOT = 0, WORD = 0, NUMBER = 0, Variable = null, MacroCancel = null;
 
@@ -1260,12 +1371,19 @@
   /* A refused built-in: its arguments are parsed as ImageJ would (so a syntax error is still reported first), then the macro stops
    * with the translated reason. */
   function defRefused(kind, name, sig, textOf) {
+    REFUSED_NAMES.add(kind + ':' + name);
     defSync(kind, name, sig, (f, a, M) => { f.interp.error(textOf(M, a)); return kind === 'num' ? 0 : kind === 'str' ? '' : kind === 'arr' ? [] : null; });
   }
   /**
    * A namespace (Stack.*, Roi.*, Table.* …): members = { name: { sig, sync?: (f, args, M), async?: (f, args, M), raw? } }.
    * `raw` members parse their own arguments (raw(f, M) generator / raw$s(f, M) plain). suspends = the async members.
    */
+  /* A member by its exact name, else a 'prefix*' member whose prefix starts the name (doTable's name.startsWith("showArray")). */
+  function memberOf(members, m) {
+    if (Object.prototype.hasOwnProperty.call(members, m)) return members[m];
+    for (const k of Object.keys(members)) if (k.endsWith('*') && m.startsWith(k.slice(0, -1))) return members[k];
+    return null;
+  }
   function defNamespace(kind, name, members, unknownText, wrap) {
     const susp = {};
     for (const k of Object.keys(members)) susp[k] = !!members[k].async || !!members[k].rawAsync;
@@ -1274,7 +1392,7 @@
     const gen = function* (f) {
       const M = runOf(f);
       const m = memberName(f);
-      const e = Object.prototype.hasOwnProperty.call(members, m) ? members[m] : null;
+      const e = memberOf(members, m);
       if (!e) { f.interp.error(typeof unknownText === 'function' ? unknownText(m) : unknownText); return out(null); }
       if (e.rawAsync) return out(yield* f.hostHook(() => e.rawAsync(f, M)));
       if (e.raw) return out(yield* e.raw(f, M));
@@ -1285,7 +1403,7 @@
     const sync = (f) => {
       const M = runOf(f);
       const m = memberName(f);
-      const e = Object.prototype.hasOwnProperty.call(members, m) ? members[m] : null;
+      const e = memberOf(members, m);
       if (!e) { f.interp.error(typeof unknownText === 'function' ? unknownText(m) : unknownText); return out(null); }
       if (e.raw) return out(e.raw$s(f, M));
       if (e.async || e.rawAsync) throw ijError('IJ_INTERNAL', 'a waiting member ran in the fast path');
@@ -1686,13 +1804,24 @@
     return { n, mean, stdDev, min, max, histogram, histogram16, histMin, histMax, binSize, nBins };
   }
   /** The rectangle and mask of the current selection over the processor (ImageProcessor.setRoi(roi)). */
+  /* The pixels of a point selection inside the plane as a masked region (a pixel two points share is counted once). */
+  function pointRegion(P, roi) {
+    const px = [];
+    for (const p of roi.points) { const x = Math.floor(p[0]), y = Math.floor(p[1]); if (x >= 0 && y >= 0 && x < P.W && y < P.H) px.push([x, y]); }
+    if (!px.length) return { rect: { x: 0, y: 0, w: 0, h: 0 }, mask: null };
+    const x0 = Math.min(...px.map((q) => q[0])), y0 = Math.min(...px.map((q) => q[1]));
+    const w = Math.max(...px.map((q) => q[0])) - x0 + 1, h = Math.max(...px.map((q) => q[1])) - y0 + 1;
+    const data = new Uint8Array(w * h);
+    for (const q of px) data[(q[1] - y0) * w + (q[0] - x0)] = 1;
+    return { rect: { x: x0, y: y0, w, h }, mask: data };
+  }
   function roiRegion(P, roi) {
     if (isAreaRoi(roi)) {
       const m = root.IJRoi.mask(roi, P.W, P.H);
       const x0 = Math.max(0, m.x), y0 = Math.max(0, m.y), x1 = Math.min(P.W, m.x + m.w), y1 = Math.min(P.H, m.y + m.h);
       if (!(x1 > x0 && y1 > y0)) return { rect: { x: 0, y: 0, w: 0, h: 0 }, mask: null };
       const w = x1 - x0, h = y1 - y0;
-      if (roi.type === 'rect') return { rect: { x: x0, y: y0, w, h }, mask: null };
+      if (roi.type === 'rect' && !(roi.cornerDiameter > 0)) return { rect: { x: x0, y: y0, w, h }, mask: null };
       const data = new Uint8Array(w * h);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[y * w + x] = m.data[(y0 + y - m.y) * m.w + (x0 + x - m.x)];
       return { rect: { x: x0, y: y0, w, h }, mask: data };
@@ -1855,8 +1984,10 @@
       case 'String.show': return M.rpc('window.print', { title: 'Untitled', text: String(args[0]) }).then(() => null);
       case 'String.copyResults': return M.rpc('clipboard.copy', { text: resultsText(M) }).then((r) => { if (!r || !r.ok) throw macroError(M.tr('err.macClipboard')); return null; });
       case 'String.getResultsHeadings': {
+        // ResultsTable.getColumnHeadings of the system Results table: its row-number column first (" \t", jar golden cal/stkstats)
+        // unless Table.hideRowNumbers turned it off
         const t = M.tables.get('Results');
-        return t ? t.headings.join('\t') : '';
+        return t ? tableHeadings(t, t.rowNumbersHidden !== true) : '';
       }
       case 'String.setFontSize': return null;
       case 'IJ.deleteRows': {
@@ -1873,18 +2004,7 @@
       case 'IJ.renameResults': return renameResults(M, args);
       case 'IJ.checksum': return checksumFile(M, String(args[0]), String(args[1]));
       case 'IJ.redirectErrorMessages': M.redirectErrors = true; return null;
-      case 'Array.show': {
-        const [title, names, cols] = args;
-        const t = emptyTable(String(title));
-        const rows = cols.reduce((n, c) => Math.max(n, c.length), 0);
-        t.size = rows;
-        names.forEach((h, k) => { t.headings.push(String(h)); t.columns[String(h)] = Array.from({ length: rows }, (_, i) => (i < cols[k].length ? cols[k][i] : 0)); });
-        M.tables.set(t.name, t);
-        M.currentTable = t.name;
-        touchTable(M, t);
-        M.write('table.show', { name: t.name });
-        return null;
-      }
+      case 'Array.show': return showArrayHost(M, args);
       default: throw macroError(M.tr('err.macNotInBrowser', { name }));
     }
   }
@@ -1959,7 +2079,7 @@
     if (isLineRoi(roi)) keys.push('length');
     const thr = arg.indexOf('limit') >= 0 ? thresholdOf(M, im.docId, pos.c) : null;
     const r = await M.E.request('doc.stats', { docId: im.docId, channel: im.rgb ? 0 : pos.c, roi, measurements: keys, pos: { z: pos.z, t: pos.t },
-      threshold: thr, limit: !!thr });
+      threshold: thr, limit: !!thr, pointStats: true });
     const row = (r && r.row) || {};
     const out = {};
     for (const [k, h] of MEASURE_COLUMNS) if (row[k] !== undefined && row[k] !== null) out[h] = typeof row[k] === 'number' ? numberText(row[k]) : String(row[k]);
@@ -1999,8 +2119,864 @@
       installPageState();
       installCallAndRefusals();
       installFiles();
+      installFinish();
+      // last: an extension may replace a built-in of this file (IJMacro.define keeps the newest body)
+      installExtensions();
     } finally { IJMacro.define = define; }
     installed = true;
+  }
+
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  //  Finish phase (FINISH.md package PA): the built-ins a lab macro or the Recorder writes that were still missing
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+
+  /* ImageJ's static state the built-ins below read and write: kept for the worker's life, as ImageJ keeps it for the session. */
+  const STATICS = {
+    roiDefaultGroup: 0,           // Roi.getDefaultGroup
+    groupNames: null,             // Roi.getGroupNames (the comma list as given)
+    defaultStrokeWidth: 0,        // Roi.getDefaultStrokeWidth
+    roiClipboard: null,           // Roi.copy / Roi.paste (Functions.roiClipboard is static)
+    saved: null,                  // saveSettings() snapshot (Functions' statics)
+    thrMethod: 'Default',         // ThresholdAdjuster.getMethod(): the last auto-threshold method
+    pasteMode: 'Copy',            // Roi.getCurrentPasteMode()
+    clipSize: null,               // the size of what Image.copy put in the internal clipboard
+    tr: null                      // the translator of the run that combines selections (combineRois)
+  };
+  const PASTE_MODES = ['Copy', 'Blend', 'Average', 'Difference', 'Transparent-white', 'Transparent-zero', 'AND', 'OR', 'XOR', 'Add', 'Subtract', 'Multiply',
+    'Divide', 'Min', 'Max'];
+
+  /* ---- colours (ij.plugin.Colors) ---- */
+  const COLOR_WORDS = ['red', 'green', 'blue', 'magenta', 'cyan', 'yellow', 'orange', 'black', 'white', 'gray', 'lightgray', 'darkgray', 'pink'];
+  /* Colors.getColor(name, default): the first colour WORD the text contains, in ImageJ's test order (black, white, red, blue, yellow,
+   * green, magenta, cyan, orange, pink, then gray / grey with light / dark). → [r, g, b] or dflt. */
+  function colorWordIn(name, dflt) {
+    if (typeof name !== 'string' || name.length < 2) return dflt;
+    const s = name.toLowerCase();
+    const W = COLOR_WORDS;
+    for (const k of [W[7], W[8], W[0], W[2], W[5], W[1], W[3], W[4], W[6], W[12]]) if (s.indexOf(k) >= 0) return NAMED[k].slice();
+    if (s.indexOf(W[9]) >= 0 || s.indexOf('grey') >= 0) return (s.indexOf('light') >= 0 ? NAMED.lightgray : s.indexOf('dark') >= 0 ? NAMED.darkgray : NAMED.gray).slice();
+    return dflt;
+  }
+  /* Colors.decode(s, default): a colour word, else 6 / 8 hex digits after an optional '#' or '0x' (8 digits: alpha first).
+   * → { rgb: [r, g, b], a } or dflt. */
+  function decodeColor(s, dflt) {
+    if (typeof s !== 'string' || s.length < 2) return dflt;
+    const w = colorWordIn(s, null);
+    if (w) return { rgb: w, a: 255 };
+    let h = s;
+    if (h.startsWith('#')) h = h.substring(1); else if (h.startsWith('0x')) h = h.substring(2);
+    if (!(h.length === 6 || h.length === 8) || !/^[0-9a-fA-F]+$/.test(h)) return dflt;
+    const v = parseInt(h, 16);
+    const a = h.length === 8 ? Math.floor(v / 16777216) & 0xff : 255;
+    return { rgb: [(v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff], a };
+  }
+  /* Colors.colorToString of a decoded colour: a name only when opaque, '#aarrggbb' when translucent, "none" for no colour. */
+  function ijColorString(c) {
+    if (!c) return 'none';
+    if (c.a === 255) return colorName(c.rgb);
+    return '#' + [c.a].concat(c.rgb).map((v) => (v & 0xff).toString(16).padStart(2, '0')).join('');
+  }
+  /* A selection's stroke / fill as stored (§5.3: '#rrggbb' or '#rrggbbaa', or an older colour word) → decoded colour or null. */
+  function roiColorOf(v) {
+    if (typeof v !== 'string' || !v) return null;
+    if (/^#[0-9a-fA-F]{8}$/.test(v)) { const n = parseInt(v.substring(1), 16); return { rgb: [Math.floor(n / 16777216) & 0xff, (n >> 16) & 0xff, (n >> 8) & 0xff], a: n & 0xff }; }
+    return decodeColor(v, null);
+  }
+  /* The stored form of a colour (§5.3). */
+  function roiColorField(c) {
+    if (!c) return undefined;
+    const hex = '#' + c.rgb.map((v) => (v & 0xff).toString(16).padStart(2, '0')).join('');
+    return c.a === 255 ? hex : hex + (c.a & 0xff).toString(16).padStart(2, '0');
+  }
+  /* Colors.wavelengthToColor (gamma 0.8, floor of each component · 255). */
+  function wavelengthToColor(wl) {
+    const gamma = 0.8;
+    let R, G, B;
+    if (wl >= 380 && wl <= 440) { const att = 0.3 + 0.7 * (wl - 380) / (440 - 380); R = Math.pow((-(wl - 440) / (440 - 380) * att), gamma); G = 0.0; B = Math.pow(1.0 * att, gamma); }
+    else if (wl >= 440 && wl <= 490) { R = 0.0; G = Math.pow((wl - 440) / (490 - 440), gamma); B = 1.0; }
+    else if (wl >= 490 && wl <= 510) { R = 0.0; G = 1.0; B = Math.pow(-(wl - 510) / (510 - 490), gamma); }
+    else if (wl >= 510 && wl <= 580) { R = Math.pow((wl - 510) / (580 - 510), gamma); G = 1.0; B = 0.0; }
+    else if (wl >= 580 && wl <= 645) { R = 1.0; G = Math.pow(-(wl - 645) / (645 - 580), gamma); B = 0.0; }
+    else if (wl >= 645 && wl <= 750) { const att = 0.3 + 0.7 * (750 - wl) / (750 - 645); R = Math.pow(1.0 * att, gamma); G = 0.0; B = 0.0; }
+    else { R = 0.0; G = 0.0; B = 0.0; }
+    return [Math.floor(R * 255), Math.floor(G * 255), Math.floor(B * 255)].map((v) => v | 0);
+  }
+
+  /* ---- selection set operations (Roi.update → ShapeRoi.or / not / and / xor, then ShapeRoi.trySimplify) ----
+   * Both selections are filled as pixel masks (IJRoi.mask, ImageJ's PolygonFiller rule) and combined; the result is one outline that
+   * is a rectangle (type 0), one outline otherwise (a traced polygon, type 4) or a pixel set (composite, type 9), as the jar answers
+   * (tests/fixtures/ij-macro/builtins-golden.json keys/combine, roi-golden.json manager/setops). Lines and points are not areas:
+   * ImageJ's makeLine / makePoint never combine. */
+  function areaMaskOf(roi) {
+    const IJRoi = root.IJRoi;
+    if (roi.type === 'polyline' || roi.type === 'angle') {
+      const w = roi.width > 1 ? roi.width : 1;
+      return roi.points.slice(1).map((p, i) => IJRoi.mask({ type: 'line', x1: roi.points[i][0], y1: roi.points[i][1], x2: p[0], y2: p[1], width: w }));
+    }
+    return [IJRoi.mask(roi)];
+  }
+  function combineRois(op, rois, M) {
+    const IJRoi = root.IJRoi;
+    STATICS.tr = M ? (k) => M.tr(k) : null;
+    const masks = rois.map(areaMaskOf);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const list of masks) for (const m of list) {
+      if (!(m.w > 0 && m.h > 0)) continue;
+      x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); x1 = Math.max(x1, m.x + m.w); y1 = Math.max(y1, m.y + m.h);
+    }
+    if (x0 === Infinity) return null;
+    const W = x1 - x0, H = y1 - y0;
+    if (W * H > 64 * 1000 * 1000) throw macroError(STATICS.tr ? STATICS.tr('err.macSelectionSize') : 'err.macSelectionSize');
+    const layer = (list) => {
+      const L = new Uint8Array(W * H);
+      for (const m of list) for (let j = 0; j < m.h; j++) {
+        const row = (m.y - y0 + j) * W + (m.x - x0);
+        for (let i = 0; i < m.w; i++) if (m.data[j * m.w + i]) L[row + i] = 1;
+      }
+      return L;
+    };
+    const out = layer(masks[0]);
+    for (let k = 1; k < masks.length; k++) {
+      const L = layer(masks[k]);
+      for (let i = 0; i < out.length; i++) {
+        if (op === 'or') out[i] |= L[i];
+        else if (op === 'and') out[i] &= L[i];
+        else if (op === 'xor') out[i] ^= L[i];
+        else out[i] = out[i] && !L[i] ? 1 : 0;   // not: s1 minus s2
+      }
+    }
+    const r = IJRoi.fromMask(out, W, H);
+    if (!r.w) return null;
+    return simplifyMask(IJRoi.translate(r, x0, y0));
+  }
+  /* ShapeRoi.trySimplify of a pixel set: one outline of four axis-aligned edges = a rectangle, one outline = a traced polygon,
+   * several outlines (or holes) = the composite. */
+  function simplifyMask(mask) {
+    const loops = root.IJRoi.outlines(mask);
+    if (loops.length !== 1) return mask;
+    const loop = loops[0];
+    if (loop.length === 4) {
+      const xs = loop.map((p) => p[0]), ys = loop.map((p) => p[1]);
+      const ax = Math.min(...xs), bx = Math.max(...xs), ay = Math.min(...ys), by = Math.max(...ys);
+      if (loop.every((p, i) => { const q = loop[(i + 1) % 4]; return p[0] === q[0] || p[1] === q[1]; })) return { type: 'rect', x: ax, y: ay, w: bx - ax, h: by - ay };
+    }
+    return { type: 'polygon', points: loop.map((p) => [p[0], p[1]]), traced: true, ijType: 4 };
+  }
+  /* Functions.updateRoi after makeRectangle / makeOval / makePolygon / makeEllipse / makeSelection(area): with shift (add) or alt
+   * (subtract) down and a previous selection, the new one is combined with it (Roi.modifyRoi); the attributes of the previous
+   * selection are kept (copyAttributes). Points: a point added to points joins them; an area subtracted from points removes the
+   * points inside it (Roi.modifyRoi / addPoint / subtractPoints). */
+  function updateRoi(M, docId, previous, roi) {
+    const shift = M.fnKeys.shift, alt = M.fnKeys.alt;
+    M.fnKeys.shift = M.fnKeys.alt = false;
+    if (!previous || !roi || !(shift || alt)) return roi;
+    if (roi.type === 'point' || previous.type === 'point') {
+      if (roi.type === 'point' && previous.type === 'point') { if (shift) return Object.assign({}, previous, { points: previous.points.concat(roi.points) }); return roi; }
+      if (isAreaRoi(roi) && previous.type === 'point' && alt && !shift) {
+        const keep = previous.points.filter((p) => !root.IJRoi.contains(roi, p[0], p[1]));
+        return keep.length ? Object.assign({}, previous, { points: keep }) : null;
+      }
+      return roi;
+    }
+    const out = combineRois(shift ? 'or' : 'not', [previous, roi], M);
+    if (!out) return null;
+    for (const k of ['name', 'stroke', 'fill', 'strokeWidth', 'width', 'position', 'group', 'props']) if (previous[k] !== undefined && out[k] === undefined) out[k] = previous[k];
+    return out;
+  }
+  /* The make* built-ins that combine: the previous selection is read before the new one replaces it. */
+  function setCombined(M, docId, roi) {
+    const previous = selectionOf(M, docId);
+    setSelection(M, docId, previous ? updateRoi(M, docId, previous, roi) : (M.fnKeys.shift = M.fnKeys.alt = false, roi));
+  }
+  /* IJ.setKeyUp(IJ.ALL_KEYS) of makeRectangle / makeOval: isKeyDown() reads false afterwards. */
+  function keysUp(M) { M.keys.shift = M.keys.alt = false; M.fnKeys.shift = M.fnKeys.alt = false; }
+
+  /* ---- point options (PointRoi.setOptions) ---- */
+  const POINT_SIZES = ['tiny', 'small', 'medium', 'large', 'extra large', 'xxl', 'xxxl'];
+  const POINT_TYPES = ['hybrid', 'cross', 'dot', 'circle'];
+  function pointOptions(M, roi, options) {
+    const o = String(options);
+    let size = null;
+    if (o.indexOf('tiny') >= 0) size = 'tiny';
+    else if (o.indexOf('medium') >= 0) size = 'medium';
+    else if (o.indexOf('extra') >= 0) size = 'extra large';
+    else if (o.indexOf('large') >= 0) size = 'large';
+    else if (o.indexOf('xxxl') >= 0) size = 'xxxl';
+    else if (o.indexOf('xxl') >= 0) size = 'xxl';
+    let type = null;
+    if (o.indexOf('cross') >= 0) type = 'cross'; else if (o.indexOf('dot') >= 0) type = 'dot'; else if (o.indexOf('circle') >= 0) type = 'circle';
+    const out = Object.assign({}, roi);
+    if (size) out.pointSize = size;
+    if (type) out.pointType = type;
+    if (o.indexOf('nolabel') >= 0) out.showLabels = false; else if (o.indexOf('label') >= 0) out.showLabels = true;
+    // "setStrokeColor(Colors.getColor(options, Roi.getColor()))": a colour word, else the default selection colour
+    out.stroke = roiColorField({ rgb: colorWordIn(o, (M.colors.selection || [255, 255, 0]).slice()), a: 255 });
+    return out;
+  }
+
+  /* ---- shapes (EllipseRoi, RotatedRectRoi, rounded Roi, Arrow) ---- */
+  function ellipseRoi(x1, y1, x2, y2, aspect) {
+    const T = root.IJRoiTools;
+    let ar = aspect;
+    if (ar < 0.0) ar = 0.0;
+    if (ar > 1.0) ar = 1.0;
+    return { type: 'freehand', points: T.ellipsePolygon(x1, y1, x2, y2, ar), ellipse: { x1, y1, x2, y2, aspectRatio: ar } };
+  }
+  function rotatedRectRoi(x1, y1, x2, y2, width) {
+    // §5.3 rotRect; rotRectWidth is what the selection package's own transforms read (Rotate…, Scale…, Fit Rectangle)
+    return { type: 'polygon', points: rotatedRectCorners(x1, y1, x2, y2, width), rotRect: { x1, y1, x2, y2, width }, rotRectWidth: width };
+  }
+  const F32 = Math.fround;
+  /* RotatedRectRoi.makeRectangle: the four corners in float, relative to the integer origin and back (getFloatPolygon). */
+  function rotatedRectCorners(x1, y1, x2, y2, rectWidth) {
+    const length = Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+    const wsa = 0.5 * rectWidth * (y2 - y1) / length;
+    const wca = -0.5 * rectWidth * (x2 - x1) / length;
+    const xs = [F32(x1 + wsa), F32(x2 + wsa), F32(x2 - wsa), F32(x1 - wsa)];
+    const ys = [F32(y1 + wca), F32(y2 + wca), F32(y2 - wca), F32(y1 - wca)];
+    const ix = Math.floor(Math.min(...xs)), iy = Math.floor(Math.min(...ys));
+    return xs.map((v, i) => [F32(F32(v - ix) + ix), F32(F32(ys[i] - iy) + iy)]);
+  }
+  const ARROW_STYLES = ['filled', 'notched', 'open', 'headless', 'bar'];
+  /* Arrow.setStyle(options): the style word, "outline", "double", "width=" (stroke width) and "size=" / small / medium / large
+   * (head size); the default head is 10, the default width 2 (Arrow's defaults: tests/fixtures/ij-macro/roi-golden.json shapes/arrow). */
+  function arrowRoi(x1, y1, x2, y2, options) {
+    const o = String(options || '').toLowerCase();
+    let style = 'filled';
+    if (o.indexOf('notched') >= 0) style = 'notched'; else if (o.indexOf('open') >= 0) style = 'open'; else if (o.indexOf('headless') >= 0) style = 'headless';
+    else if (o.indexOf('bar') >= 0) style = 'bar';
+    let headSize = 10;
+    if (o.indexOf('small') >= 0) headSize = 5; else if (o.indexOf('medium') >= 0) headSize = 10; else if (o.indexOf('large') >= 0) headSize = 15;
+    const sz = /size=([0-9.]+)/.exec(o);
+    if (sz) headSize = parseFloat(sz[1]);
+    return { type: 'line', x1, y1, x2, y2, width: 2, arrow: { style, headSize, double: o.indexOf('double') >= 0, outline: o.indexOf('outline') >= 0 } };
+  }
+  /* Roi.getFloatPolygon of a rounded rectangle (ShapeRoi of RoundRectangle2D): each corner a quarter of the ellipse of the corner
+   * diameter (clamped to the box), flattened every 22.5°. */
+  function roundedRectVertices(roi) {
+    const cw = Math.min(roi.cornerDiameter, roi.w), ch = Math.min(roi.cornerDiameter, roi.h);
+    const rx = cw / 2, ry = ch / 2;
+    const xs = [], ys = [];
+    const corner = (cx, cy, a0) => { for (let k = 0; k <= 4; k++) { const a = (a0 + k * 22.5) * Math.PI / 180; xs.push(F32(cx + rx * Math.cos(a))); ys.push(F32(cy + ry * Math.sin(a))); } };
+    corner(roi.x + rx, roi.y + ry, 180);
+    corner(roi.x + roi.w - rx, roi.y + ry, 270);
+    corner(roi.x + roi.w - rx, roi.y + roi.h - ry, 0);
+    corner(roi.x + rx, roi.y + roi.h - ry, 90);
+    return { xs, ys };
+  }
+
+  /* ---- Property.* storage (§3.2 property.set): the run's own map over the mirror's images[i].props ---- */
+  function propsOf(M, docId) {
+    if (!M.props.has(docId)) {
+      const im = M.images.get(docId);
+      const base = im && im.props && typeof im.props === 'object' ? Object.assign({}, im.props) : {};
+      if (M.infoProps.has(docId)) { const v = M.infoProps.get(docId); if (v === null) delete base.Info; else base.Info = v; }
+      M.props.set(docId, base);
+    }
+    return M.props.get(docId);
+  }
+  function propSet(M, docId, key, value) {
+    const p = propsOf(M, docId);
+    const k = String(key).substring(0, 255);
+    if (value === null || value === undefined) delete p[k]; else p[k] = String(value);
+    if (k === 'Info') M.infoProps.set(docId, value === null || value === undefined ? null : String(value));
+    M.write('property.set', { docId, key: k, value: value === null || value === undefined ? null : String(value) });
+  }
+  /* ImagePlus.findKey: the first occurrence of `key` not preceded by a letter or digit → the index after it, or -1. */
+  function findKey(s, key) {
+    let i = s.indexOf(key);
+    if (i < 0) return -1;
+    while (i > 0 && /[\p{L}\p{N}]/u.test(s.charAt(i - 1))) { i = s.indexOf(key, i + key.length); if (i < 0) return -1; }
+    return i + key.length;
+  }
+  /* ImagePlus.getStringProperty(key, info): "key: value", else "key = value", else "key=value", up to the end of the line. */
+  function keyIn(info, key) {
+    let i = findKey(info, key + ': ');
+    if (i < 0) i = findKey(info, key + ' = ');
+    if (i < 0) i = findKey(info, key + '=');
+    if (i < 0) return null;
+    if (i === info.length) return '';
+    let j = info.indexOf('\n', i);
+    if (j === -1) j = info.length;
+    return info.substring(i, j);
+  }
+  const isDicomTag = (key) => key.length === 9 && key.charAt(4) === ',' && /^[0-9a-fA-F]{4},[0-9a-fA-F]{4}$/.test(key);
+  /* ImagePlus.getStringProperty(key): a DICOM tag (DicomTools.getTag: the Info line that starts with the tag), else the current
+   * slice label of a stack when it has several lines, else the Info property (getInfo("key"), Property.getDicomTag). */
+  function stringProperty(M, docId, key) {
+    const info = propsOf(M, docId).Info;
+    if (isDicomTag(key)) {
+      // DicomTools.getTag: the text after the colon up to the end of the line, untrimmed (" 3", formats golden read/dicom-8)
+      if (typeof info !== 'string') return null;
+      const lk = key.toLowerCase();
+      for (const line of info.split('\n')) if (line.toLowerCase().startsWith(lk)) { const i = line.indexOf(':'); return i >= 0 ? line.substring(i + 1) : ''; }
+      return null;
+    }
+    const im = M.images.get(docId);
+    if (im) {
+      const label = metadataGet(M, im, 'label');
+      if (label && label.indexOf('\n') > 0 && stackSize(stackDims(M, docId)) > 1) { const v = keyIn(label, key); if (v !== null) return v; }
+    }
+    return typeof info === 'string' ? keyIn(info, key) : null;
+  }
+  /* ImagePlus.getProp(key): the image property, else getStringProperty. */
+  function propGet(M, docId, key) {
+    const p = propsOf(M, docId);
+    if (key !== 'Info' && Object.prototype.hasOwnProperty.call(p, key)) return p[key];
+    return stringProperty(M, docId, key);
+  }
+
+  /* ---- Table helpers ---- */
+  function headingsLine(t) { return t.headings.join('\t'); }
+  /* ResultsTable.getColumnHeadings: " " + delimiter when the row numbers show (Results: unless hidden; a Table.create table: once turned on),
+   * the row-label heading when the table has row labels, then the columns. */
+  /* PointRoi.contains(int x, int y): "x==this.x+xpf[i] && y==this.y+ypf[i]" — an exact match of ImageJ's coordinate (the stored centre less
+   * PT_HALF). makePoint(x, y) of one point (IJ.makePoint, integer bounds without sub-pixel resolution) matches the pixel its coordinate
+   * rounds to (ij-1.54p.jar: makePoint(20.4, 30.6) contains (20, 31), makePoint(20, 30.25) contains (20, 30)). */
+  function pointRoiContains(roi, x, y) {
+    const pts = roi.points || [];
+    if (pts.length === 1) return Math.round(pts[0][0] - PT_HALF) === x && Math.round(pts[0][1] - PT_HALF) === y;
+    return pts.some((p) => p[0] - PT_HALF === x && p[1] - PT_HALF === y);
+  }
+  function tableHeadings(t, rowNumbers) { return (rowNumbers ? ' \t' : '') + (t.labels ? 'Label\t' : '') + t.headings.join('\t'); }
+
+  /* ---- the front window (getInfo("window.type")) ---- */
+  function windowType(M) {
+    const fr = M.front;
+    if (fr && fr.kind === 'text') return 'Text';
+    if (fr && fr.kind === 'table') return fr.title === 'Results' ? 'ResultsTable' : 'Table';
+    if (fr && fr.kind === 'plot') return 'Plot';
+    if (fr && fr.kind === 'histogram') return 'Histogram';
+    if (fr && fr.kind === 'log') return 'Text';
+    return M.images.size ? 'Image' : '';
+  }
+
+  /* The finish-phase built-ins: installed after the others (a name defined again here replaces the earlier body). */
+  function installFinish() {
+    const IJMacro = LANG();
+    const wrapV = (v) => (v === null || v === undefined ? null : (v instanceof Variable ? v : (typeof v === 'string' ? Variable.string(v) : Variable.num(v))));
+    const arrV = (values) => { const v = new Variable(); v.setArray(values.map((x) => (typeof x === 'string' ? Variable.string(x) : Variable.num(x)))); return v; };
+
+    defSync('do', 'setKeyDown', 's', (f, a, M) => {
+      const s = a[0].toLowerCase();
+      M.keys.alt = M.fnKeys.alt = s.indexOf('alt') !== -1;
+      M.keys.shift = M.fnKeys.shift = s.indexOf('shift') !== -1;
+      return null;
+    });
+
+    // ---------------------------------------------------------------- selections (Functions.makeRectangle … updateRoi)
+    defSync('do', 'makeRectangle', 'nnnn?n', (f, a, M) => {
+      const im = img(f, M);
+      const [x, y, w, h] = a;
+      const arc = a.length > 4 ? d2i(a[4]) : 0;
+      let roi;
+      // IJ.makeRectangle: "if (width<=0 || height<0) img.deleteRoi(); else img.setRoi(new Roi(x, y, width, height))"; new Roi(x, y,
+      // w, h, arcSize) keeps a corner diameter (a rounded rectangle, still type 0)
+      if (arc < 1) roi = w <= 0 || h < 0 ? null : { type: 'rect', x, y, w, h, subPixel: true };
+      else roi = { type: 'rect', x, y, w: Math.max(0, w), h: Math.max(0, h), subPixel: true, cornerDiameter: arc };
+      if (roi) setCombined(M, im.docId, roi); else setSelection(M, im.docId, null);
+      keysUp(M);
+      return null;
+    });
+    defSync('do', 'makeOval', 'nnnn', (f, a, M) => {
+      const im = img(f, M);
+      const [x, y, w, h] = a;
+      const roi = w <= 0 || h < 0 ? null : { type: 'oval', x, y, w, h, subPixel: true };
+      if (roi) setCombined(M, im.docId, roi); else setSelection(M, im.docId, null);
+      keysUp(M);
+      return null;
+    });
+    const makePolygonC = (f, v) => {
+      const M = runOf(f);
+      if (v.length % 2 === 1) f.interp.error("',' expected");
+      const pts = [];
+      for (let i = 0; i < v.length; i += 2) pts.push([jround(v[i]), jround(v[i + 1])]);
+      if (pts.length < 3) f.interp.error('Fewer than 3 points');
+      const im = img(f, M);
+      setCombined(M, im.docId, { type: 'polygon', points: pts });
+      return null;
+    };
+    IJMacro.define('do', 'makePolygon', function* (f) { return makePolygonC(f, yield* readNumberList(f)); }, { suspends: false, sync: (f) => makePolygonC(f, readNumberList$s(f)) });
+    defSync('do', 'makeEllipse', 'nnnnn', (f, a, M) => {
+      const im = img(f, M);
+      setCombined(M, im.docId, ellipseRoi(a[0], a[1], a[2], a[3], a[4]));
+      return null;
+    });
+    defSync('do', 'makeRotatedRectangle', 'nnnnn', (f, a, M) => {
+      const im = img(f, M);
+      setSelection(M, im.docId, rotatedRectRoi(a[0], a[1], a[2], a[3], a[4]));
+      return null;
+    });
+    defSync('do', 'makeArrow', 'nnnn?s', (f, a, M) => {
+      const im = img(f, M);
+      setSelection(M, im.docId, arrowRoi(a[0], a[1], a[2], a[3], a.length > 4 ? a[4] : ''));
+      return null;
+    });
+    defSync('do', 'makePoint', 'nn?s', (f, a, M) => {
+      const im = img(f, M);
+      // PointRoi(x, y): ImageJ's point coordinates are pixel indices; the Studio stores a point at the centre of its pixel (+0.5)
+      let roi = { type: 'point', points: [[a[0] + PT_HALF, a[1] + PT_HALF]] };
+      if (a.length > 2) roi = pointOptions(M, roi, a[2]);
+      setSelection(M, im.docId, roi);
+      M.fnKeys.shift = M.fnKeys.alt = false;
+      return null;
+    });
+
+    // doWand(x, y[, tolerance, mode]): IJ.doWand → Wand.autoOutline (legacy mode without a tolerance; IJRoiTools.wandOutline)
+    defSync('do', 'doWand', 'nn?ns', (f, a, M) => {
+      const P = proc(f, M);
+      const x = d2i(a[0]), y = d2i(a[1]);
+      const tolerance = a.length > 2 ? a[2] : 0;
+      const mode = a.length > 3 ? String(a[3]) : null;
+      const T = root.IJRoiTools;
+      if (!T || typeof T.wandOutline !== 'function') throw macroError(M.tr('err.macNotInBrowser', { name: 'doWand' }));
+      const lmode = mode === null ? 'legacy' : mode.toLowerCase();
+      const conn = lmode.indexOf('4') >= 0 ? 4 : lmode.indexOf('8') >= 0 ? 8 : 'legacy';
+      const smooth = lmode.indexOf('smooth') >= 0;
+      let data = P.data;
+      if (P.rgb) { data = new Int32Array(P.W * P.H); for (let i = 0; i < data.length; i++) data[i] = ((P.r[i] << 16) | (P.g[i] << 8) | P.b[i]); }
+      const th = thresholdOf(M, P.docId, P.c);
+      const o = { tolerance: tolerance || 0, mode: conn === 'legacy' ? (lmode.indexOf('legacy') >= 0 || mode === null ? 'legacy' : 8) : conn };
+      if (th && !(tolerance > 0)) { o.lower = th.lower; o.upper = th.upper; }
+      if (x < 0 || y < 0 || x >= P.W || y >= P.H) { setSelection(M, P.docId, null); return null; }
+      let pts;
+      const S = root.IJSelOps;
+      if (o.mode === 'legacy' && S && typeof S.wandLegacy === 'function') {
+        // Wand.autoOutline in legacy mode: the first border met walking right from (x, y) is traced, inner hole or not
+        let lower, upper;
+        if (o.lower !== undefined) { lower = Math.fround(o.lower); upper = Math.fround(o.upper); }
+        else { const sv = data[y * P.W + x]; lower = Math.fround(sv - o.tolerance); upper = Math.fround(sv + o.tolerance); }
+        pts = S.wandLegacy((px, py) => { if (px < 0 || py < 0 || px >= P.W || py >= P.H) return false; const v = data[py * P.W + px]; return v >= lower && v <= upper; }, P.W, P.H, x, y);
+      } else pts = T.wandOutline({ data, width: P.W, height: P.H, rgb: P.rgb }, x, y, o);
+      if (!pts || pts.length < 3) { setSelection(M, P.docId, null); return null; }
+      let roi = { type: 'polygon', points: pts.map((p) => [p[0], p[1]]), traced: true, ijType: 4 };
+      if (smooth && T.convexHull) roi = { type: 'polygon', points: pts.map((p) => [p[0], p[1]]), traced: true, ijType: 4, smooth: true };
+      setSelection(M, P.docId, roi);
+      return null;
+    });
+
+    // ---------------------------------------------------------------- Color.* (Functions.doColor)
+    const fgbgSet = (fg, rgb) => (M) => {
+      const c = rgb.map((v) => (v < 0 ? 0 : v > 255 ? 255 : v | 0));
+      if (fg) { M.colors.foreground = c; M.write('colors.set', { foreground: c }); M.draw.color = null; M.draw.value = NaN; }
+      else { M.colors.background = c; M.write('colors.set', { background: c }); }
+      M.fg = undefined;
+    };
+    const fgbgParse = (fg) => ({
+      raw: function* (f, M) {
+        const it = f.interp;
+        it.getLeftParen();
+        if (f.isStringArg()) { const s = yield* f.getString(); it.getRightParen(); fgbgSet(fg, (decodeColor(s, null) || { rgb: [0, 0, 0] }).rgb)(M); return null; }
+        const r = d2i(yield* it.getExpression()); it.getComma(); const g = d2i(yield* it.getExpression()); it.getComma(); const b = d2i(yield* it.getExpression()); it.getRightParen();
+        fgbgSet(fg, [r, g, b])(M); return null;
+      },
+      raw$s: (f, M) => {
+        const it = f.interp;
+        it.getLeftParen();
+        if (f.isStringArg()) { const s = f.getString$s(); it.getRightParen(); fgbgSet(fg, (decodeColor(s, null) || { rgb: [0, 0, 0] }).rgb)(M); return null; }
+        const r = d2i(it.getExpression$s()); it.getComma(); const g = d2i(it.getExpression$s()); it.getComma(); const b = d2i(it.getExpression$s()); it.getRightParen();
+        fgbgSet(fg, [r, g, b])(M); return null;
+      }
+    });
+    const colorSet = {
+      raw: function* (f, M) {
+        const it = f.interp;
+        it.getLeftParen();
+        if (f.isStringArg()) { const s = yield* f.getString(); it.getRightParen(); setColorName(f, M, s); return null; }
+        const a1 = yield* it.getExpression();
+        if (it.nextToken() === RP) { it.getRightParen(); setColorValue(f, M, a1); return null; }
+        it.getComma(); const g = yield* it.getExpression(); it.getComma(); const b = yield* it.getExpression(); it.getRightParen();
+        setColorRGB(M, a1, g, b); return null;
+      },
+      raw$s: (f, M) => {
+        const it = f.interp;
+        it.getLeftParen();
+        if (f.isStringArg()) { const s = f.getString$s(); it.getRightParen(); setColorName(f, M, s); return null; }
+        const a1 = it.getExpression$s();
+        if (it.nextToken() === RP) { it.getRightParen(); setColorValue(f, M, a1); return null; }
+        it.getComma(); const g = it.getExpression$s(); it.getComma(); const b = it.getExpression$s(); it.getRightParen();
+        setColorRGB(M, a1, g, b); return null;
+      }
+    };
+    // Toolbar.setForegroundValue / setBackgroundValue: "if (value>=0) { int v=(int)value; if (v>255) v=255; setForegroundColor(new Color(v,v,v)); }"
+    const grayValue = (fg) => (f, a, M) => { const v = a[0]; if (v >= 0) { let g = d2i(v); if (g > 255) g = 255; fgbgSet(fg, [g, g, g])(M); } return null; };
+    const lutCall = (name) => ({ raw: function* (f) { return yield* IJMacro.BUILTINS.do.get(IJMacro.K[name] !== undefined ? IJMacro.K[name] : name)(f); } });
+    void lutCall;
+    defNamespace('variable', 'Color', {
+      set: colorSet,
+      foreground: { sig: '', sync: (f, a, M) => colorName(M.colors.foreground || [255, 255, 255]) },
+      background: { sig: '', sync: (f, a, M) => colorName(M.colors.background || [0, 0, 0]) },
+      setForeground: fgbgParse(true),
+      setBackground: fgbgParse(false),
+      setForegroundValue: { sig: 'n', sync: grayValue(true) },
+      setBackgroundValue: { sig: 'n', sync: grayValue(false) },
+      // Colors.toColor clamps each component to 0..255
+      toString: { sig: 'nnn', sync: (f, a) => colorName(a.map((v) => { v = d2i(v); return v < 0 ? 0 : v > 255 ? 255 : v; })) },
+      toArray: { sig: 's', sync: (f, a) => arrV((decodeColor(a[0], null) || { rgb: [0, 0, 0] }).rgb) },
+      getLut: { sig: 'VVV', sync: (f, a, M) => getLutInto(f, M, a) },
+      setLut: { sig: 'aaa', sync: (f, a, M) => setLutFrom(f, M, a) },
+      wavelengthToColor: { sig: 'n', sync: (f, a) => colorName(wavelengthToColor(a[0])) }
+    }, 'Unrecognized Color function', wrapV);
+
+    // ---------------------------------------------------------------- Image.* (Functions.doImage)
+    defNamespace('variable', 'Image', {
+      width: { sig: '', sync: (f, a, M) => stackDims(M, img(f, M).docId).W },
+      height: { sig: '', sync: (f, a, M) => stackDims(M, img(f, M).docId).H },
+      title: { sig: '', sync: (f, a, M) => img(f, M).title },
+      name: { sig: '', sync: (f, a, M) => img(f, M).title },
+      // ImagePlus.copy(): the selection (or the whole image) to the internal clipboard — the Studio's Edit › Copy
+      copy: { sig: '', async: async (f, a, M) => {
+        const im = img(f, M);
+        const roi = selectionOf(M, im.docId), sd = stackDims(M, im.docId);
+        const b = roi && isAreaRoi(roi) ? roiBounds(roi) : { x: 0, y: 0, w: sd.W, h: sd.H };
+        await runCommand(f, M, 'Copy', null);
+        STATICS.clipSize = { w: b.w, h: b.h };
+        return null;
+      } },
+      // ImagePlus.paste(x, y, mode): the clipboard pasted at (x, y) with the transfer mode, then the mode restored
+      paste: { sig: 'nn?s', async: async (f, a, M) => {
+        const im = img(f, M);
+        const x = d2i(a[0]), y = d2i(a[1]);
+        const mode = a.length > 2 ? pasteModeName(a[2]) : null;
+        const prev = STATICS.pasteMode;
+        if (mode) { STATICS.pasteMode = mode; M.write('paste.mode', { mode }); }
+        if (STATICS.clipSize) setSelection(M, im.docId, { type: 'rect', x, y, w: STATICS.clipSize.w, h: STATICS.clipSize.h });
+        await runCommand(f, M, 'Paste', null);
+        if (mode) { STATICS.pasteMode = prev; M.write('paste.mode', { mode: prev }); }
+        return null;
+      } },
+      // ImagePlus.removeScale(): the spatial calibration becomes 1 pixel per pixel, unit "pixel"
+      removeScale: { sig: '', async: (f, a, M) => setCalibration(f, M, { pixelWidth: 1, pixelHeight: 1, pixelDepth: 1, unit: 'pixel', yUnit: undefined, zUnit: undefined }) }
+    }, 'Unrecognized Image function', wrapV);
+
+    // ---------------------------------------------------------------- Property.* (Functions.doProperty)
+    const sliceLabelAt = (f, M, im, n) => {
+      const sd = stackDims(M, im.docId);
+      if (n < 1 || n > stackSize(sd)) return '';
+      let label = null;
+      try { label = M.E.getLabel(im.docId, n); } catch (_) { label = null; }
+      return label === null || label === undefined ? '' : label;
+    };
+    const currentSlice = (M, im) => { const sd = stackDims(M, im.docId), p = M.E.getPosition(im.docId); return root.IJStack.stackIndex(sd, sd.rgb ? 0 : p.c, p.z, p.t); };
+    defNamespace('variable', 'Property', {
+      set: { sig: 'ss', sync: (f, a, M) => { const im = img(f, M); propSet(M, im.docId, a[0], a[1].length === 0 ? null : a[1]); return null; } },
+      get: { sig: 's', sync: (f, a, M) => { const v = propGet(M, img(f, M).docId, a[0]); return v !== null && v !== undefined ? v : ''; } },
+      getNumber: { sig: 's', sync: (f, a, M) => { const v = propGet(M, img(f, M).docId, a[0]); return v !== null && v !== undefined ? toolsParseDouble(v, NaN) : NaN; } },
+      getValue: { sig: 's', sync: (f, a, M) => { const v = propGet(M, img(f, M).docId, a[0]); return v !== null && v !== undefined ? toolsParseDouble(v, NaN) : NaN; } },
+      getInfo: { sig: '', sync: (f, a, M) => { const v = propsOf(M, img(f, M).docId).Info; return typeof v === 'string' ? v : ''; } },
+      setInfo: { sig: 's', sync: (f, a, M) => { propSet(M, img(f, M).docId, 'Info', a[0]); return null; } },
+      getSliceLabel: {
+        raw: function* (f, M) {
+          const it = f.interp;
+          const im = img(f, M);
+          let n = currentSlice(M, im);
+          if (it.nextToken() === LP) { if (it.nextNextToken() === RP) it.getParens(); else { it.getLeftParen(); n = d2i(yield* it.getExpression()); it.getRightParen(); } }
+          return sliceLabelAt(f, M, im, n);
+        },
+        raw$s: (f, M) => {
+          const it = f.interp;
+          const im = img(f, M);
+          let n = currentSlice(M, im);
+          if (it.nextToken() === LP) { if (it.nextNextToken() === RP) it.getParens(); else { it.getLeftParen(); n = d2i(it.getExpression$s()); it.getRightParen(); } }
+          return sliceLabelAt(f, M, im, n);
+        }
+      },
+      setSliceLabel: { sig: 's?n', async: async (f, a, M) => {
+        const im = img(f, M);
+        const size = stackSize(stackDims(M, im.docId));
+        const n = a.length > 1 ? d2i(a[1]) : currentSlice(M, im);
+        if (n < 1 || n > size) throw macroError('Argument must be >=1 and <=' + size);
+        if (typeof M.E.request !== 'function') throw macroError(M.tr('err.macNotInBrowser', { name: 'Property.setSliceLabel' }));
+        await M.commitAll();
+        await M.E.request('doc.setLabel', { docId: im.docId, n, label: a[0].length ? a[0] : null });
+        M.changed.add(im.docId);
+        return null;
+      } },
+      getDicomTag: { sig: 's', sync: (f, a, M) => { const v = stringProperty(M, img(f, M).docId, a[0]); return v !== null ? v : ''; } },
+      // Properties.load of "key=value" lines (ImagePlus.getImageProperties cleared first), the Info property kept
+      setList: { sig: 's', sync: (f, a, M) => {
+        const im = img(f, M);
+        const p = propsOf(M, im.docId);
+        for (const k of Object.keys(p)) if (k !== 'Info') propSet(M, im.docId, k, null);
+        for (const [k, v] of parsePropertiesText(a[0])) propSet(M, im.docId, k, v);
+        return null;
+      } },
+      getList: { sig: '', sync: (f, a, M) => {
+        const p = propsOf(M, img(f, M).docId);
+        const keys = Object.keys(p).filter((k) => k !== 'Info').sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+        return keys.map((k) => k + '=' + p[k] + '\n').join('');
+      } }
+    }, 'Unrecognized Property function', wrapV);
+
+    // ---------------------------------------------------------------- saveSettings / restoreSettings / setPasteMode
+    defSync('do', 'saveSettings', '', (f, a, M) => {
+      STATICS.saved = { foreground: (M.colors.foreground || [255, 255, 255]).slice(), background: (M.colors.background || [0, 0, 0]).slice(),
+        selection: (M.colors.selection || [255, 255, 0]).slice(), lineWidth: M.lineWidth, measurements: { groups: (M.measurements.groups || []).slice(), decimals: M.measurements.decimals },
+        blackBackground: !!M.settings['thr.blackBackground'], pasteMode: STATICS.pasteMode, weights: M.rgbWeights ? M.rgbWeights.slice() : null };
+      return null;
+    });
+    defSync('do', 'restoreSettings', '', (f, a, M) => {
+      const s = STATICS.saved;
+      if (!s) { f.interp.error('saveSettings() not called'); return null; }
+      M.colors.foreground = s.foreground.slice(); M.colors.background = s.background.slice(); M.colors.selection = s.selection.slice();
+      M.write('colors.set', { foreground: s.foreground.slice(), background: s.background.slice(), selection: s.selection.slice() });
+      M.lineWidth = s.lineWidth; M.draw.lineWidth = s.lineWidth;
+      M.measurements = { groups: s.measurements.groups.slice(), decimals: s.measurements.decimals };
+      M.write('measurements.set', { groups: s.measurements.groups.slice(), decimals: s.measurements.decimals });
+      M.settings['thr.blackBackground'] = s.blackBackground;
+      M.write('setting.set', { key: 'thr.blackBackground', value: s.blackBackground });
+      if (s.pasteMode !== STATICS.pasteMode) { STATICS.pasteMode = s.pasteMode; M.write('paste.mode', { mode: s.pasteMode }); }
+      M.rgbWeights = s.weights ? s.weights.slice() : null;
+      M.fg = undefined;
+      return null;
+    });
+    defSync('do', 'setPasteMode', 's', (f, a, M) => {
+      const mode = pasteModeName(a[0]);
+      if (mode) { STATICS.pasteMode = mode; M.write('paste.mode', { mode }); }
+      return null;
+    });
+
+    // ---------------------------------------------------------------- the view (§3.1 view.geometry), with ImageJ's batch-mode answers
+    // when the page cannot tell (an image of a batch run has no window: getZoom 1, the whole image, no cursor)
+    const geometry = async (M, docId) => {
+      try { return await M.rpc('view.geometry', { docId }); } catch (err) { if (err instanceof MacroCancel) throw err; return null; }
+    };
+    defAsync('num', 'getZoom', '', async (f, a, M) => {
+      const im = img(f, M);
+      const g = im.hidden || M.batch ? null : await geometry(M, im.docId);
+      return g && typeof g.zoom === 'number' && g.zoom > 0 ? g.zoom : 1;
+    });
+    defAsync('do', 'getLocationAndSize', 'vvvv', async (f, a, M) => {
+      const im = img(f, M);
+      const sd = stackDims(M, im.docId);
+      const g = im.hidden || M.batch ? null : await geometry(M, im.docId);
+      const w = g && g.win ? g.win : { x: 0, y: 0, w: sd.W, h: sd.H };
+      a[0].setValue(w.x); a[1].setValue(w.y); a[2].setValue(w.w); a[3].setValue(w.h);
+      return null;
+    });
+    defAsync('do', 'getDisplayedArea', 'vvvv', async (f, a, M) => {
+      const im = img(f, M);
+      const sd = stackDims(M, im.docId);
+      const g = im.hidden || M.batch ? null : await geometry(M, im.docId);
+      const s = g && g.src ? g.src : { x: 0, y: 0, w: sd.W, h: sd.H };
+      a[0].setValue(s.x); a[1].setValue(s.y); a[2].setValue(s.w); a[3].setValue(s.h);
+      return null;
+    });
+    defAsync('do', 'getCursorLoc', 'vvvv', async (f, a, M) => {
+      const im = img(f, M);
+      const sd = stackDims(M, im.docId), p = M.E.getPosition(im.docId);
+      const g = im.hidden || M.batch ? null : await geometry(M, im.docId);
+      const cur = g && g.cursor ? g.cursor : { x: 0, y: 0, flags: 0 };
+      a[0].setValue(d2i(cur.x)); a[1].setValue(d2i(cur.y)); a[2].setValue(root.IJStack.stackIndex(sd, sd.rgb ? 0 : p.c, p.z, p.t) - 1); a[3].setValue(cur.flags | 0);
+      return null;
+    });
+    defAsync('num', 'screenWidth', '', async (f, a, M) => {
+      const im = M.images.get(M.current);
+      const g = im ? await geometry(M, im.docId) : null;
+      return g && g.screen && g.screen.w > 0 ? g.screen.w : (M.workspace && M.workspace.width) || 1024;
+    });
+    defAsync('num', 'screenHeight', '', async (f, a, M) => {
+      const im = M.images.get(M.current);
+      const g = im ? await geometry(M, im.docId) : null;
+      return g && g.screen && g.screen.h > 0 ? g.screen.h : (M.workspace && M.workspace.height) || 768;
+    });
+
+    // ---------------------------------------------------------------- getInfo() / getImageInfo() (§3.1 image.info, window.text)
+    const imageInfo = async (f, M) => {
+      const im = img(f, M);
+      const r = await M.rpc('image.info', { docId: im.docId });
+      return r && typeof r.text === 'string' ? r.text : '';
+    };
+    const windowContents = async (f, M) => {
+      const fr = M.front;
+      if (fr && (fr.kind === 'text' || fr.kind === 'table' || fr.kind === 'log') && fr.title) {
+        const r = await M.rpc('window.text', { title: fr.title });
+        if (r && typeof r.text === 'string') return r.text;
+      }
+      return imageInfo(f, M);
+    };
+    IJMacro.define('str', 'getInfo', function* (f) {
+      const it = f.interp;
+      const M = runOf(f);
+      if (it.nextNextToken() === K.STRING_CONSTANT || (it.nextToken() === LP && it.nextNextToken() !== RP)) {
+        const key = yield* f.getStringArg();
+        if (key.toLowerCase() === 'window.contents') return yield* f.hostHook(() => windowContents(f, M));
+        if (key.toLowerCase() === 'overlay') return yield* f.hostHook(() => overlayInfo(f, M));
+        return getInfoKey(f, M, key);
+      }
+      it.getParens();
+      return yield* f.hostHook(() => windowContents(f, M));
+    }, { suspends: true });
+    defAsync('str', 'getImageInfo', '', (f, a, M) => imageInfo(f, M));
+
+    // ---------------------------------------------------------------- setLut / getLut of any length (Functions.setLut: new LUT(8, n, r, g, b))
+    defSync('do', 'setLut', 'aaa', (f, a, M) => setLutFrom(f, M, a));
+    defSync('do', 'getLut', 'VVV', (f, a, M) => getLutInto(f, M, a));
+
+    // ---------------------------------------------------------------- rename: the title exactly as given (ImagePlus.setTitle)
+    defAsync('do', 'rename', 's', async (f, a, M) => {
+      const im = img(f, M);
+      im.title = a[0];
+      await M.rpc('image.rename', { docId: im.docId, title: a[0], exact: true });
+      return null;
+    });
+  }
+
+  /* IndexColorModel semantics of setLut(r, g, b) with n entries: the table maps 0..n-1, the values past it are black. */
+  function setLutFrom(f, M, a) {
+    const [r, g, b] = a;
+    if (g.length !== r.length || b.length !== r.length) f.interp.error('Arrays are not the same length');
+    const P = proc(f, M);
+    if (P.rgb) f.interp.error('Non-RGB image expected');
+    // new LUT(8, n, …) with more than 256 entries: java.lang.ArrayIndexOutOfBoundsException in the jar
+    if (r.length > 256 || r.length < 1) f.interp.error(M.tr('err.macLutSize', { n: r.length }));
+    const table = new Array(768).fill(0);
+    for (let i = 0; i < r.length; i++) { table[i * 3] = d2i(r[i]) & 0xff; table[i * 3 + 1] = d2i(g[i]) & 0xff; table[i * 3 + 2] = d2i(b[i]) & 0xff; }
+    if (!P.im.display) P.im.display = [];
+    P.im.display[P.c] = Object.assign({}, P.im.display[P.c] || {}, { lut: table, invert: false });
+    M.lutSizes.set(P.docId + ':' + P.c, r.length);
+    M.write('display.lut', { docId: P.docId, c: P.c, table });
+    M.P = null;
+    return null;
+  }
+  /* getLut: the map size of the image's colour model (a table set by setLut keeps its length). */
+  function getLutInto(f, M, a) {
+    const P = proc(f, M);
+    if (P.rgb) f.interp.error('Non-RGB image expected');
+    const t = lutTable(M, P);
+    const n = M.lutSizes.get(P.docId + ':' + P.c) || 256;
+    const pick = (o) => Array.from({ length: n }, (_, i) => Variable.num(t[i * 3 + o]));
+    a[0].setArray(pick(0)); a[1].setArray(pick(1)); a[2].setArray(pick(2));
+    return null;
+  }
+  /* Roi.setPasteMode names (case-insensitive, Blitter's list): null for an unknown one (ImageJ keeps the mode). */
+  function pasteModeName(s) {
+    const lc = String(s).toLowerCase();
+    for (const m of PASTE_MODES) if (m.toLowerCase() === lc) return m;
+    if (lc.indexOf('transparent') >= 0) return lc.indexOf('zero') >= 0 ? 'Transparent-zero' : 'Transparent-white';
+    return null;
+  }
+  /* java.util.Properties.load of a text: "key=value", "key: value" or "key value" lines; '#' and '!' comments; '\' escapes. */
+  function parsePropertiesText(text) {
+    const out = [];
+    const lines = String(text).split(/\r\n|\r|\n/);
+    for (let i = 0; i < lines.length; i++) {
+      let line = lines[i].replace(/^[ \t\f]+/, '');
+      if (!line || line[0] === '#' || line[0] === '!') continue;
+      while (/(^|[^\\])(\\\\)*\\$/.test(line) && i + 1 < lines.length) line = line.slice(0, -1) + lines[++i].replace(/^[ \t\f]+/, '');
+      let k = 0, key = '';
+      for (; k < line.length; k++) {
+        const c = line[k];
+        if (c === '\\' && k + 1 < line.length) { key += unesc(line[++k]); continue; }
+        if (c === '=' || c === ':' || c === ' ' || c === '\t' || c === '\f') break;
+        key += c;
+      }
+      while (k < line.length && (line[k] === ' ' || line[k] === '\t' || line[k] === '\f')) k++;
+      if (k < line.length && (line[k] === '=' || line[k] === ':')) k++;
+      while (k < line.length && (line[k] === ' ' || line[k] === '\t' || line[k] === '\f')) k++;
+      let value = '';
+      for (; k < line.length; k++) { const c = line[k]; if (c === '\\' && k + 1 < line.length) value += unesc(line[++k]); else value += c; }
+      out.push([key, value]);
+    }
+    return out;
+  }
+  function unesc(c) { return c === 't' ? '\t' : c === 'n' ? '\n' : c === 'r' ? '\r' : c === 'f' ? '\f' : c; }
+  /* getInfo("overlay"): Overlay.toString() of the image's overlay (PB's overlay.get), "" when it has none. */
+  async function overlayInfo(f, M) {
+    const im = img(f, M);
+    // ij-macro-gfx.js mirrors the overlay of the run: Overlay.toString of 1.54p ("Overlay[size=3  none]", "" without an overlay)
+    const G = root.IJMacroGfx;
+    if (G && typeof G.overlayInfoAsync === 'function') return G.overlayInfoAsync(M, im.docId);
+    let r = null;
+    try { r = await M.rpc('overlay.get', { docId: im.docId }); } catch (err) { if (err instanceof MacroCancel) throw err; return ''; }
+    const items = r && Array.isArray(r.items) ? r.items : [];
+    if (!items.length) return '';
+    return 'size=' + items.length;
+  }
+
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  //  Macro extensions (DOCS/studio-advanced/macros/FINISH.md §2)
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  /*
+   * A worker-only file of PACKAGE_PRE.macro (ij-macro-io.js, ij-macro-gfx.js) pushes { id, install(KIT) } into self.IJMacroExtensions
+   * when it loads; installBuiltins calls each install(KIT) once, after the built-ins of this file, inside the same pixel guard. KIT is
+   * the frozen set of runtime helpers an extension may use; `hook` adds a function to one of the closed hook points below and `fileOp`
+   * the implementation of one FILE_OPS name this file does not implement. An extension that throws is logged and skipped: the macro
+   * package still works without it (each hook point then keeps today's behaviour).
+   *
+   * Hook points (HOOK_NAMES). A chained hook runs its functions in registration order and stops at the first that returns (or
+   * resolves to) a value other than undefined; undefined from all = the built-in behaviour (a refusal today). 'run.end' calls them all.
+   *   'open.type'      ({ M, f, phase: 'bio', path, ctx })                                   open() of a Bio-Formats name (BIO_EXT), before
+   *                    ({ M, f, phase: 'type', type, r, name, path, head, size, ctx })        any read / of a file whose fileTypeOf is not
+   *                                                                                         read by this file (GIF BMP DICOM TIFF_AND_DICOM
+   *                                                                                         PGM FITS AVI RAW OJJ UNKNOWN)
+   *   'open.sequence'  ({ M, f, source: 'open', path, r, ctx })                              open(<folder>)
+   *                    ({ M, f, source: 'File.openSequence', path, options })                File.openSequence(dir[, options])
+   *   'save.format'    ({ M, f, format, format0, path, ctx, run(op, path) })                 saveAs() of gif / avi / bmp / fits / pgm
+   *   'raw.read'       ({ M, bytes, settings, name }) → image (decodeFile shape)            File › Import › Raw of a type rawImage refuses
+   *   'newImage.label' ({ M, image, type, nC, nZ, nT }) → true once every slice is labelled  newImage(…, "… label", c, z, t)
+   *   'run.end'        ({ M, aborted })                                                      every run end (ok, error, abort), before the
+   *                                                                                         File.open writers are flushed
+   */
+  const EXTS = (root.IJMacroExtensions = Array.isArray(root.IJMacroExtensions) ? root.IJMacroExtensions : []);
+  const HOOK_NAMES = Object.freeze(['open.type', 'open.sequence', 'save.format', 'raw.read', 'newImage.label', 'run.end']);
+  const HOOKS = new Map(HOOK_NAMES.map((n) => [n, []]));
+  const hasHook = (name) => HOOKS.get(name).length > 0;
+  /* The chained hook: the first answer other than undefined (awaited), else undefined. */
+  async function runHook(name, arg) {
+    for (const fn of HOOKS.get(name)) {
+      const v = await fn(arg);
+      if (v !== undefined) return v;
+    }
+    return undefined;
+  }
+  /* 'run.end': every function, in order; a failure is logged and the others still run. */
+  async function runEndHooks(arg) {
+    for (const fn of HOOKS.get('run.end')) {
+      try { await fn(arg); } catch (err) { console.error('[advanced-studio] macro run.end hook', err); }
+    }
+  }
+  let KIT = null;
+  function kitOf() {
+    if (KIT) return KIT;
+    KIT = Object.freeze({
+      version: 1,
+      // definition of built-ins (signatures: readArgs)
+      defSync, defAsync, defNamespace, defRefused, readArgs, readArgs$s, memberName, arrayVariable, runOf,
+      // the language's own constants (read after installBuiltins)
+      consts: () => Object.freeze({ K, COMMA, RP, LP, DOT, WORD, NUMBER, Variable, MacroCancel }),
+      // images, selections, tables
+      img, curImage, stackDims, selectionOf, setSelectionOf: setSelection, adopt, showOpened, decodeFile, uniqueTitle, originOf, needImage,
+      metadataGet, settingOf, tableFor, showTable, colorName, colorOf,
+      // page traffic
+      rpc: (M, method, args) => M.rpc(method, args), write: (M, op, x) => M.write(op, x), tr: (M, k, p) => M.tr(k, p),
+      // errors
+      macroError, ijError, errorBox, fsFail, javaIoText,
+      // files (FILES.md): virtual paths of the granted folders only
+      vfs: VFSLIB, HOME, openerBase, norm, resolveIn, statOf, readAll, attempt, pick, openPathFor, savePathFor, writeTo, runFileOp,
+      d2i,
+      /** fileOp(name, impl): impl(f, M, req, ctx) → Promise for a FILE_OPS name this file does not implement (never replaces one). */
+      fileOp(name, impl) {
+        if (FILE_OPS.indexOf(name) < 0) throw ijError('IJ_BAD_ARGS', 'fileOp: ' + name + ' is not in FILE_OPS');
+        if (typeof impl !== 'function') throw ijError('IJ_BAD_ARGS', 'fileOp: ' + name);
+        if (Object.prototype.hasOwnProperty.call(FILE_OP_IMPL, name)) throw ijError('IJ_BAD_ARGS', 'fileOp: ' + name + ' is already implemented');
+        FILE_OP_IMPL[name] = impl;
+      },
+      /** hook(name, fn): adds fn to one of HOOK_NAMES. */
+      hook(name, fn) {
+        if (!HOOKS.has(name)) throw ijError('IJ_BAD_ARGS', 'hook: ' + name);
+        if (typeof fn !== 'function') throw ijError('IJ_BAD_ARGS', 'hook: ' + name);
+        HOOKS.get(name).push(fn);
+      }
+    });
+    return KIT;
+  }
+  function installExtensions() {
+    const kit = kitOf();
+    for (const e of EXTS.slice()) {
+      if (!e || typeof e.install !== 'function') continue;
+      try { e.install(kit); } catch (err) { console.error('[advanced-studio] macro extension', e && e.id, err); }
+    }
   }
 
   // ---------------------------------------------------------------- the host of a Math macro program (ImageMath.applyMacro)
@@ -2335,11 +3311,11 @@
       M.fg = undefined;   // doIPMethod(FILL) calls getImage() after it took the processor
       const roi = selectionOf(M, r.P.docId);
       if (!roi) r.fillRect(0, 0, r.P.W, r.P.H);
-      else if (roi.type === 'rect') { const b = root.IJRoi.bounds(roi); r.fillRect(b.x, b.y, b.w, b.h); }
+      else if (roi.type === 'rect' && !(roi.cornerDiameter > 0)) { const b = root.IJRoi.bounds(roi); r.fillRect(b.x, b.y, b.w, b.h); }
       else if (isAreaRoi(roi)) r.fillMask(root.IJRoi.mask(roi, r.P.W, r.P.H));
       else if (roi.type === 'line') { r.moveTo(jround(roi.x1), jround(roi.y1)); r.lineTo(jround(roi.x2), jround(roi.y2)); }
       else if (roi.type === 'polyline' || roi.type === 'angle') { const p = roi.points; r.moveTo(jround(p[0][0]), jround(p[0][1])); for (let i = 1; i < p.length; i++) r.lineTo(jround(p[i][0]), jround(p[i][1])); }
-      else if (roi.type === 'point') for (const p of roi.points) { r.moveTo(jround(p[0]), jround(p[1])); r.lineTo(jround(p[0]), jround(p[1])); }
+      else if (roi.type === 'point') for (const p of roi.points) { const px = jround(p[0] - PT_HALF), py = jround(p[1] - PT_HALF); r.moveTo(px, py); r.lineTo(px, py); }
       return null;
     });
     defSync('do', 'floodFill', 'nn?s', (f, a, M) => { floodFill(f, M, d2i(a[0]), d2i(a[1]), a.length > 2 && String(a[2]).indexOf('8') !== -1); return null; });
@@ -2430,7 +3406,9 @@
     const P = proc(f, M);
     const roi = selectionOf(M, P.docId);
     if (roi && isLineRoi(roi)) return lineStatistics(f, M, P, roi, vars, calibrated);
-    const reg = roiRegion(P, isAreaRoi(roi) ? roi : null);
+    // a point selection: the pixels its points round to, one count each (ij-1.54p.jar: makeSelection("point", (3, 12.6), (4, 8.2)) on an
+    // 8-bit ramp gives n 2, mean 102 = pixels (3, 4) and (13, 8)); the pixels the stored centres fall in are those pixels
+    const reg = roi && roi.type === 'point' && Array.isArray(roi.points) ? pointRegion(P, roi) : roiRegion(P, isAreaRoi(roi) ? roi : null);
     const st = planeStats(M, P, reg.rect, reg.mask);
     const cal = calOf(P.im);
     vars[0].setValue(calibrated ? st.n * cal.pw * cal.ph : st.n);
@@ -2606,12 +3584,17 @@
     if (key === 'selection.size') { const im = img(f, M); const roi = selectionOf(M, im.docId); return roi ? roiSize(roi) : 0; }
     if (key === 'selection.width') {
       // roi.getStrokeWidth(): 0 unless a width was given to the selection
-      const im = img(f, M); const roi = selectionOf(M, im.docId); if (!roi) f.interp.error('No selection'); return roi.width > 0 ? roi.width : 0;
+      // a line keeps its width in `width`, an area or point selection in `strokeWidth` (FINISH.md §5.3)
+      const im = img(f, M); const roi = selectionOf(M, im.docId); if (!roi) f.interp.error('No selection');
+      const LINE = roi.type === 'line' || roi.type === 'polyline' || roi.type === 'freeline' || roi.type === 'angle';
+      const w = LINE ? roi.width : roi.strokeWidth;
+      return w > 0 ? w : 0;
     }
     if (key === 'results.count') { const t = M.tables.get('Results'); return t ? t.size : 0; }
     if (key === 'rotation.angle') return 15;
-    if (key === 'font.size') return 12;
-    if (key === 'font.height') return 15;
+    // the font of setFont / drawString (ij-macro-gfx.js), ImageJ's SansSerif 12 when that file is absent
+    if (key === 'font.size') { const G = root.IJMacroGfx; return G && typeof G.fontSize === 'function' ? G.fontSize(M) : 12; }
+    if (key === 'font.height') { const G = root.IJMacroGfx; return G && typeof G.fontHeightOfRun === 'function' ? G.fontHeightOfRun(M) : 15; }
     if (key === 'done') return f.interp.done ? 1 : 0;
     if (key === 'hashCode' || key === 'instance') return 0;
     // Functions.getValue: a key that starts with a default heading goes to IJ.getValue, which splits "<column>[ options]" at the first
@@ -2683,7 +3666,7 @@
     const hyper = c >= 0;
     if (hyper) {
       // HyperStackMaker.labelHyperstack draws each slice's label as text into its pixels: no text rendering here
-      if (type.indexOf('label') >= 0) throw macroError(M.tr('err.macNotInBrowser', { name: 'newImage("' + type + '")' }));
+      if (type.indexOf('label') >= 0 && !hasHook('newImage.label')) throw macroError(M.tr('err.macNotInBrowser', { name: 'newImage("' + type + '")' }));
       if (!(type.indexOf('white') >= 0 || type.indexOf('ramp') >= 0)) type += 'black';
       depth = c * z * t;
     }
@@ -2732,10 +3715,21 @@
       }
       return [d];
     };
-    M.E.reserve(bytes);
-    const first = firstSlice();
     // a slice of the stack, flat index n (0-based): ImageJ fills slices 2..N the same way whatever the dimensions
     const nSlices = nC * planesPerChannel;
+    const tooBig = () => macroError(M.tr('err.macNoMemory'));
+    if (!Number.isSafeInteger(nSlices) || !Number.isSafeInteger(nSlices * bytes) || (!rgb && nC > 64)) throw tooBig();
+    // what the fill really allocates: a fresh plane per slice for noise and RGB black, otherwise one plane (+ one shared blank plane)
+    const ownPlanes = fill === 'noise' || (fill === 'black' && rgb) ? nSlices : 1;
+    const needBlank = fill === 'black' && !rgb && nSlices > 1;
+    const total = bytes * ownPlanes + (needBlank ? bytes : 0);
+    // the whole stack is charged by createDoc once built: refuse it now, before any plane exists
+    if (typeof M.E.freeBytes === 'function' && nSlices * bytes > M.E.freeBytes()) throw tooBig();
+    try { M.E.reserve(total); } catch (err) {
+      if (err && err.code === 'IJ_OVER_BUDGET') throw tooBig();
+      throw err;
+    }
+    const first = firstSlice();
     const sliceArrays = (n) => {
       if (n === 0) return first;
       if (fill === 'noise') {
@@ -2750,7 +3744,7 @@
     const k = rgb ? 3 : nC;
     const channels = [];
     for (let ci = 0; ci < k; ci++) channels.push({ planes: new Array(planesPerChannel) });
-    const blank = rgb ? null : new C(N);
+    const blank = needBlank ? new C(N) : null;
     for (let n = 0; n < nSlices; n++) {
       const cc = n % nC, pi = (n - cc) / nC;
       const arrays = (fill === 'black' && n > 0) ? (rgb ? [new Uint8Array(N), new Uint8Array(N), new Uint8Array(N)] : [blank]) : sliceArrays(n);
@@ -2775,6 +3769,11 @@
       })
     };
     if (hyper && nC > 1 && !rgb) image.mode = lc.indexOf('composite') >= 0 ? 'composite' : lc.indexOf('grayscale') >= 0 ? 'gray' : 'color';
+    // FINISH.md §2.3 'newImage.label': HyperStackMaker.labelHyperstack draws each slice's label (text rendering of ij-macro-gfx.js)
+    if (hyper && type.indexOf('label') >= 0) {
+      const v = await runHook('newImage.label', { M, image, type, nC, nZ, nT });
+      if (v === undefined) throw macroError(M.tr('err.macNotInBrowser', { name: 'newImage("' + type + '")' }));
+    }
     await M.commitAll();
     const info = M.E.createDoc(image, { hidden: M.batch, provenance: { macro: { newImage: type } } });
     if (M.batch) M.batchDocs.push(info.docId);
@@ -2920,7 +3919,7 @@
         if (metadata.startsWith('Info:')) { metadata = metadata.substring(5); isInfo = true; }
       } else { metadata = a[1]; isInfo = a[0].startsWith('info') || a[0].startsWith('Info'); }
       if (metadata !== null && metadata.length === 0) metadata = null;
-      if (isInfo) { M.infoProps.set(im.docId, metadata); return null; }
+      if (isInfo) { propSet(M, im.docId, 'Info', metadata); return null; }
       if (typeof M.E.request !== 'function') throw macroError(M.tr('err.macNotInBrowser', { name: 'setMetadata' }));
       await M.commitAll();
       const sd = stackDims(M, im.docId), p = M.E.getPosition(im.docId);
@@ -3011,16 +4010,72 @@
         M.write('display.visible', { docId: im.docId, visible: v });
         return NaN;
       } },
-      setDimensions: { sig: 'nnn', sync: (f, a, M) => { const { sd } = pos3(f, M); needStack(f, sd); f.interp.error(M.tr('err.macNotInBrowser', { name: 'Stack.setDimensions' })); return NaN; } },
-      swap: { sig: 'nn', sync: (f, a, M) => { const { sd } = pos3(f, M); needStack(f, sd); f.interp.error(M.tr('err.macNotInBrowser', { name: 'Stack.swap' })); return NaN; } },
+      // ImagePlus.setDimensions(c, z, t): the planes are read again in xyczt order; "if (c*z*t != stackSize) { nChannels=1;
+      // nSlices=stackSize; nFrames=1; }" (golden builtins stack/dimensions), then setOpenAsHyperStack(true)
+      setDimensions: { sig: 'nnn', async: async (f, a, M) => {
+        const { im, sd } = pos3(f, M);
+        const N = stackSize(sd);
+        let c = d2i(a[0]), z = d2i(a[1]), t = d2i(a[2]);
+        if (c < 1 || z < 1 || t < 1 || c * z * t !== N) { c = 1; z = N; t = 1; }
+        if (c === sd.nC && z === sd.nZ && t === sd.nT) return NaN;
+        if (sd.rgb && c > 1) { c = 1; z = N; t = 1; }
+        if (!(R && R.get('stkToHyperstack'))) throw macroError(M.tr('err.macNotInBrowser', { name: 'Stack.setDimensions' }));
+        await M.commitAll();
+        await M.E.runOp(im.docId, 'stkToHyperstack', { channels: c, slices: z, frames: t, order: 'xyczt' }, { planes: 'all' });
+        M.changed.add(im.docId);
+        M.P = null;
+        return NaN;
+      } },
+      // swap(n1, n2): two images of the stack exchange places with their labels (Functions.swapStackImages); op stkSwap
+      // (FINISH.md §7.3), or the two planes swapped in the working copies when the stacks package does not have it
+      swap: { sig: 'nn', async: async (f, a, M) => {
+        const { im, sd } = pos3(f, M);
+        needStack(f, sd);
+        const N = stackSize(sd);
+        const n1 = d2i(a[0]), n2 = d2i(a[1]);
+        if (n1 < 1 || n1 > N || n2 < 1 || n2 > N) throw macroError('Argument must be >=1 and <=' + N);
+        if (n1 === n2) return NaN;
+        if (R && R.get('stkSwap')) {
+          await M.commitAll();
+          await M.E.runOp(im.docId, 'stkSwap', { a: n1, b: n2 }, { planes: 'all' });
+        } else {
+          const at = (n) => root.IJStack.position({ nC: sd.rgb ? 1 : sd.nC, nZ: sd.nZ, nT: sd.nT }, n);
+          const p1 = at(n1), p2 = at(n2);
+          const chans = sd.rgb ? [0, 1, 2] : [null];
+          for (const ch of chans) {
+            const c1 = ch === null ? p1.c : ch, c2 = ch === null ? p2.c : ch;
+            const w1 = M.writable(im.docId, c1, p1.z, p1.t, sd.nZ), w2 = M.writable(im.docId, c2, p2.z, p2.t, sd.nZ);
+            const tmp = w1.data.slice();
+            w1.data.set(w2.data); w2.data.set(tmp);
+          }
+          let l1 = null, l2 = null;
+          try { l1 = M.E.getLabel(im.docId, n1); l2 = M.E.getLabel(im.docId, n2); } catch (_) { /* no labels */ }
+          if ((l1 !== null || l2 !== null) && typeof M.E.request === 'function') {
+            await M.commitAll();
+            await M.E.request('doc.setLabel', { docId: im.docId, n: n1, label: l2 });
+            await M.E.request('doc.setLabel', { docId: im.docId, n: n2, label: l1 });
+          }
+        }
+        M.changed.add(im.docId);
+        M.P = null;
+        return NaN;
+      } },
       getStatistics: { sig: 'v?vvvvV', sync: (f, a, M) => { const { sd } = pos3(f, M); needStack(f, sd); stackStatistics(f, M, a); return NaN; } },
-      startOrthoViews: { sig: '', sync: (f, a, M) => { f.interp.error(M.tr('err.macNotInBrowser', { name: 'Stack.startOrthoViews' })); return NaN; } },
+      // Orthogonal Views is a later phase (FINISH.md §8): every member that would need its window is refused by name
+      startOrthoViews: { sig: '', sync: (f, a, M) => orthoLater(f, M, 'startOrthoViews') },
       stopOrthoViews: { sig: '', sync: () => NaN },
-      getOrthoViewsID: { sig: '', sync: () => 0 }
+      getOrthoViewsID: { sig: '', sync: (f, a, M) => orthoLater(f, M, 'getOrthoViewsID') },
+      getOrthoViewsIDs: { sig: 'vvv', sync: (f, a, M) => orthoLater(f, M, 'getOrthoViewsIDs') },
+      setOrthoViews: { sig: 'nnn', sync: (f, a, M) => orthoLater(f, M, 'setOrthoViews') },
+      getOrthoViews: { sig: 'vvv', sync: (f, a, M) => orthoLater(f, M, 'getOrthoViews') }
     }, 'Unrecognized Stack function');
   }
+  function orthoLater(f, M, member) {
+    f.interp.error(M.tr('err.macRefused', { command: 'Stack.' + member, reason: M.tr('err.macReasonNotYet') }));
+    return NaN;
+  }
   function metadataGet(M, im, type) {
-    if (type.indexOf('info') >= 0) { const v = M.infoProps.get(im.docId); return v === undefined || v === null ? '' : v; }
+    if (type.indexOf('info') >= 0) { const v = propsOf(M, im.docId).Info; return typeof v === 'string' ? v : ''; }
     const sd = stackDims(M, im.docId), p = M.E.getPosition(im.docId);
     const n = root.IJStack.stackIndex(sd, sd.rgb ? 0 : p.c, p.z, p.t);
     let label = null;
@@ -3154,7 +4209,11 @@
         it.getRightParen();
       } else {
         const id = d2i(yield* it.getExpression());
-        for (const im of M.images.values()) if (im.id === id) { target = im; break; }
+        if (id > 0) {
+          // IJ.selectWindow(n > 0): the nth image of the Window menu (WindowManager.getNthImageID), in the order the images opened
+          const listed = M.order.map((k) => M.images.get(k)).filter(Boolean);
+          target = listed[id - 1] || null;
+        } else for (const im of M.images.values()) if (im.id === id) { target = im; break; }
         if (!target) it.error('Image ' + id + ' not found');
         it.getRightParen();
       }
@@ -3347,8 +4406,12 @@
       const roi = selectionOf(M, im.docId);
       if (!roi) f.interp.error('Selection required');
       const x = jround(a[0]), y = jround(a[1]);
-      if (roi.type === 'point') return roi.points.some((p) => d2i(p[0]) === x && d2i(p[1]) === y) ? 1 : 0;
+      if (roi.type === 'point') return pointRoiContains(roi, x, y) ? 1 : 0;
       if (!isAreaRoi(roi)) return 0;
+      if (x < 0 || y < 0) return 0;
+      // the three shapes with a closed form answer without building the mask of the box up to (x, y)
+      if (roi.type === 'rect' && !(roi.cornerDiameter > 0)) return x + 0.5 >= roi.x && x + 0.5 < roi.x + roi.w && y + 0.5 >= roi.y && y + 0.5 < roi.y + roi.h ? 1 : 0;
+      if (roi.type === 'mask') return root.IJRoi.contains(roi, x + 0.5, y + 0.5) ? 1 : 0;
       const m = root.IJRoi.mask(roi, x + 1, y + 1);
       const i = x - m.x, j = y - m.y;
       return i >= 0 && j >= 0 && i < m.w && j < m.h && m.data[j * m.w + i] ? 1 : 0;
@@ -3538,7 +4601,13 @@
     const M = runOf(f);
     if (v.length < 4) f.interp.error("',' expected");
     const im = img(f, M);
-    if (v.length === 4) { setSelection(M, im.docId, { type: 'line', x1: v[0], y1: v[1], x2: v[2], y2: v[3] }); return null; }
+    if (v.length === 4) {
+      // new Line(…): its stroke width is Line.getWidth(), the page's line width (1 = a thin line)
+      const roi = { type: 'line', x1: v[0], y1: v[1], x2: v[2], y2: v[3] };
+      if (M.defaultLineWidth > 1) roi.width = M.defaultLineWidth;
+      setSelection(M, im.docId, roi);
+      return null;
+    }
     if (v.length === 5) { setSelection(M, im.docId, { type: 'line', x1: v[0], y1: v[1], x2: v[2], y2: v[3], width: jround(v[4]) }); return null; }
     if (v.length % 2 === 1) f.interp.error("',' expected");
     const pts = [];
@@ -3584,35 +4653,75 @@
     if (roiType === 5) {
       if (n !== 2) f.interp.error('2 element arrays expected');
       roi = { type: 'line', x1: pts[0][0], y1: pts[0][1], x2: pts[1][0], y2: pts[1][1] };
-    } else if (roiType === 10) roi = { type: 'point', points: pts };
+    } else if (roiType === 10) {
+      // "if (type!=null && !type.equals("point")) roi = new PointRoi(x, y, type)": the size, shape and colour words of the type
+      roi = { type: 'point', points: pts.map((q) => [q[0] + PT_HALF, q[1] + PT_HALF]) };
+      if (typeName !== null && typeName !== 'point') roi = pointOptions(M, roi, type.s);
+    }
     else if (roiType === 6 || roiType === 7) roi = { type: 'polyline', points: pts };
     else if (roiType === 8) roi = { type: 'angle', points: pts };
     else roi = { type: roiType === 3 ? 'freehand' : 'polygon', points: pts };
     if (roiType === 4 || roiType === 7) roi.ijType = roiType;
     try { root.IJRoi.validate(roi); } catch (_) { f.interp.error('Invalid selection'); }
-    setSelection(M, im.docId, roi);
+    // "if (roiType==Roi.POLYGON || roiType==Roi.FREEROI) … updateRoi(roi)": an area made with shift / alt down combines
+    if (roiType === 2 || roiType === 3) setCombined(M, im.docId, roi);
+    else setSelection(M, im.docId, roi);
+    M.fnKeys.shift = M.fnKeys.alt = false;
     return null;
+  }
+  /* Roi.getBounds as the macro reads it: a RotatedRectRoi rounds the extent of its float corners from the integer origin. */
+  function ijBounds(roi) {
+    // RotatedRectRoi and EllipseRoi are float polygons: FloatPolygon.getBounds = floor of the minimum, (int)(max − floor(min) + 0.5)
+    if (roi && (roi.rotRect || roi.ellipse) && Array.isArray(roi.points)) {
+      const xs = roi.points.map((p) => p[0]), ys = roi.points.map((p) => p[1]);
+      const x = Math.floor(Math.min(...xs)), y = Math.floor(Math.min(...ys));
+      return { x, y, w: jround(Math.max(...xs) - x), h: jround(Math.max(...ys) - y) };
+    }
+    return roiBounds(roi);
   }
   function boundsOut(f, M, a) {
     const im = img(f, M);
     const roi = selectionOf(M, im.docId);
-    if (roi) { const b = roiBounds(roi); a[0].setValue(b.x); a[1].setValue(b.y); a[2].setValue(b.w); a[3].setValue(b.h); }
+    if (roi) { const b = ijBounds(roi); a[0].setValue(b.x); a[1].setValue(b.y); a[2].setValue(b.w); a[3].setValue(b.h); }
     else { const sd = stackDims(M, im.docId); a[0].setValue(0); a[1].setValue(0); a[2].setValue(sd.W); a[3].setValue(sd.H); }
     return null;
   }
   /* Roi.getFloatPolygon (getSelectionCoordinates): a line its two ends, a rectangle its corners, an oval the flattened ellipse. */
   function vertices(f, M, roi) {
+    // PointRoi.getFloatPolygon: ImageJ's coordinates (the Studio's centre of the pixel less PT_HALF)
+    if (roi.type === 'point' && Array.isArray(roi.points)) return { xs: roi.points.map((p) => p[0] - PT_HALF), ys: roi.points.map((p) => p[1] - PT_HALF) };
     if (roi.type === 'line') return { xs: [roi.x1, roi.x2], ys: [roi.y1, roi.y2] };
+    if (roi.type === 'rect' && roi.cornerDiameter > 0) return roundedRectVertices(roi);
+    // ShapeRoi.getFloatPolygon of a composite: each outline from its top-left vertex, counter-clockwise on the screen (the jar's
+    // order, roi-golden shapes/coords), one after the other
+    if (roi.type === 'mask') {
+      const xs = [], ys = [];
+      for (const l0 of root.IJRoi.outlines(roi)) {
+        const l = l0.slice().reverse();
+        let k = 0;
+        for (let i = 1; i < l.length; i++) if (l[i][1] < l[k][1] || (l[i][1] === l[k][1] && l[i][0] < l[k][0])) k = i;
+        for (let i = 0; i < l.length; i++) { const p = l[(k + i) % l.length]; xs.push(p[0]); ys.push(p[1]); }
+      }
+      if (xs.length) return { xs, ys };
+    }
     const T = root.IJRoiTools;
     if (T && typeof T.roiVertices === 'function') {
       const v = T.roiVertices(roi);
       if (v && Array.isArray(v.xs)) return { xs: Array.from(v.xs), ys: Array.from(v.ys) };
       if (Array.isArray(v)) return { xs: v.map((p) => p[0]), ys: v.map((p) => p[1]) };
     }
+    if (roi.type === 'rect' && roi.cornerDiameter > 0) return roundedRectVertices(roi);
     if (roi.type === 'rect') return { xs: [roi.x, roi.x + roi.w, roi.x + roi.w, roi.x], ys: [roi.y, roi.y, roi.y + roi.h, roi.y + roi.h] };
     if (roi.points) return { xs: roi.points.map((p) => p[0]), ys: roi.points.map((p) => p[1]) };
-    f.interp.error(M.tr('err.macNotInBrowser', { name: 'getSelectionCoordinates' }));
-    return { xs: [], ys: [] };
+    // Roi.getFloatPolygon exists for every kind: a composite gives its outlines one after the other, anything else its bounds
+    if (roi.type === 'mask') {
+      const loops = root.IJRoi.outlines(roi);
+      const xs = [], ys = [];
+      for (const l of loops) for (const p of l) { xs.push(p[0]); ys.push(p[1]); }
+      if (xs.length) return { xs, ys };
+    }
+    const b = roiBounds(roi);
+    return { xs: [b.x, b.x + b.w, b.x + b.w, b.x], ys: [b.y, b.y, b.y + b.h, b.y + b.h] };
   }
 
   /* close() / close(pattern[, "keep"]) (Functions.close) */
@@ -3620,9 +4729,13 @@
     if (pattern === null) {
       const im = img(f, M);
       await M.commitAll();
+      // the image of a shown plot: the window that was in front before Plot.show comes back to the front (ImageJ's WindowManager)
+      const plotPrev = M.plotDocs && M.plotDocs.has(im.docId) ? M.plotDocs.get(im.docId).prev : null;
       const r = await M.rpc('image.close', { docIds: [im.docId] });
       for (const id of (r && r.closed) || []) { M.images.delete(id); M.order = M.order.filter((x) => x !== id); }
+      await closePlotWindows(M, (r && r.closed) || []);
       M.P = null;
+      if (plotPrev !== null && plotPrev !== undefined && M.images.has(plotPrev) && ((r && r.closed) || []).indexOf(im.docId) >= 0) await selectImageDoc(M, plotPrev);
       return null;
     }
     const lc = pattern.toLowerCase();
@@ -3658,10 +4771,23 @@
       await M.commitAll();
       const r = await M.rpc('image.close', { docIds: kill });
       for (const id of (r && r.closed) || []) { M.images.delete(id); M.order = M.order.filter((x) => x !== id); }
+      await closePlotWindows(M, (r && r.closed) || []);
     }
     M.P = null;
     return null;
   }
+  /* The image of a shown plot (Plot.show, ij-macro-gfx.js: M.plotDocs docId → { plotId, prev }) is ImageJ's PlotWindow: closing it closes the
+   * window. Its document is the run's own (hidden, ephemeral): the page drops it when the run ends and the window then stays. */
+  async function closePlotWindows(M, ids) {
+    if (!M.plotDocs) return;
+    for (const id of ids) {
+      if (!M.plotDocs.has(id)) continue;
+      const pid = M.plotDocs.get(id).plotId;
+      M.plotDocs.delete(id);
+      if (pid) await M.rpc('plot.close', { id: pid });
+    }
+  }
+  const isPlotDoc = (M, id) => !!(M.plotDocs && M.plotDocs.has(id));
   /* ij.util.WildcardMatch, case-insensitive: '*' any run, '?' one character. */
   function wildMatch(s, p) {
     const rx = new RegExp('^' + String(p).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
@@ -3681,14 +4807,14 @@
       M.batch = false;
       if (M.E.macroGroup && typeof M.E.macroGroup.setBatch === 'function') M.E.macroGroup.setBatch(M.runId, false);
       // "interp.setBatchMode(false); displayBatchModeImage(imp2)": the current image is shown, the other batch images are dropped
-      if (cur !== null && M.images.has(cur) && M.images.get(cur).hidden) await M.rpc('image.show', { docIds: [cur] });
+      if (cur !== null && M.images.has(cur) && M.images.get(cur).hidden && !isPlotDoc(M, cur)) await M.rpc('image.show', { docIds: [cur] });
       M.batchDocs = [];
       return null;
     }
     const s = arg.s.toLowerCase();
     const cur = M.current;
     if (s === 'show') {
-      if (cur !== null && M.images.has(cur)) { await M.rpc('image.show', { docIds: [cur] }); M.batchDocs = M.batchDocs.filter((x) => x !== cur); }
+      if (cur !== null && M.images.has(cur) && !isPlotDoc(M, cur)) { await M.rpc('image.show', { docIds: [cur] }); M.batchDocs = M.batchDocs.filter((x) => x !== cur); }
       return null;
     }
     if (s === 'hide') {
@@ -3700,8 +4826,9 @@
     M.batch = false;
     if (M.E.macroGroup && typeof M.E.macroGroup.setBatch === 'function') M.E.macroGroup.setBatch(M.runId, false);
     const show = [];
-    for (const id of M.order) { const im = M.images.get(id); if (im && im.hidden && id !== cur) show.push(id); }
-    if (cur !== null && M.images.has(cur) && M.images.get(cur).hidden) show.push(cur);
+    // (the image of a shown plot stays the run's own: its plot window is what the page shows)
+    for (const id of M.order) { const im = M.images.get(id); if (im && im.hidden && id !== cur && !isPlotDoc(M, id)) show.push(id); }
+    if (cur !== null && M.images.has(cur) && M.images.get(cur).hidden && !isPlotDoc(M, cur)) show.push(cur);
     if (show.length) await M.rpc('image.show', { docIds: show });
     M.batchDocs = [];
     return null;
@@ -3750,13 +4877,27 @@
     if (lk === 'command.name') return '';
     if (lk === 'overlay') { img(f, M); return ''; }
     if (lk === 'log') return logText(M.logLines);
-    if (key.indexOf('.') === -1) { img(f, M); return ''; }
+    // ImagePlus.getStringProperty: the "key: value" / "key = value" / "key=value" line of the Info property (or of a multi-line slice
+    // label), never an image property (Property.set); "" when absent
+    if (key.indexOf('.') === -1) { const im = img(f, M); const v = stringProperty(M, im.docId, key); return v !== null ? v : ''; }
     if (lk === 'micrometer.abbreviation') return 'µm';
     if (lk === 'image.title') return img(f, M).title;
     if (lk === 'image.subtitle') return '';
     if (lk === 'slice.label') {
       const im = img(f, M);
-      return metadataGet(M, im, 'label');
+      // a single image: "imp.getProp("Slice_Label")" — the property a file gave it, not what setMetadata("Label", …) wrote
+      if (stackSize(stackDims(M, im.docId)) <= 1) { const pr = propsOf(M, im.docId); return pr && typeof pr.Slice_Label === 'string' ? pr.Slice_Label : ''; }
+      const label = metadataGet(M, im, 'label');
+      // ImageStack.getShortSliceLabel (Functions.java getInfo "slice.label"): the first line, a 3-letter extension cut when the label
+      // does not end with a digit, at most 60 characters
+      let s = label === null || label === undefined ? '' : String(label);
+      const nl = s.indexOf('\n');
+      if (nl === 0) return '';
+      if (nl > 0) s = s.substring(0, nl);
+      const len = s.length;
+      if (len > 4 && s.charAt(len - 4) === '.' && !/[0-9]/.test(s.charAt(len - 1))) s = s.substring(0, len - 4);
+      if (s.length > 60) s = s.substring(0, 60);
+      return s;
     }
     if (lk === 'window.contents') { f.interp.error(M.tr('err.macNotInBrowser', { name: 'getInfo("window.contents")' })); return ''; }
     if (lk === 'image.description') { img(f, M); return ''; }
@@ -3769,14 +4910,16 @@
     if (lk === 'selection.color' || lk === 'roi.color') {
       const roi = selectionOf(M, img(f, M).docId);
       if (!roi) f.interp.error('No selection');
+      const dc = roiColorOf(roi.stroke);
+      if (dc) return ijColorString(dc);
       const c = roi.stroke || M.colors.selection || [255, 255, 0];
       return Array.isArray(c) ? colorName(c) : String(c);
     }
-    if (lk === 'font.name') return 'SansSerif';
-    if (lk === 'threshold.method') return 'Default';
+    if (lk === 'font.name') { const G = root.IJMacroGfx; return G && typeof G.fontName === 'function' ? G.fontName(M) : 'SansSerif'; }
+    if (lk === 'threshold.method') return STATICS.thrMethod;
     if (lk === 'threshold.mode') { const m = M.thresholdWindow && M.thresholdWindow.mode; return m === 'bw' ? 'B&W' : m === 'overunder' ? 'Over/Under' : 'Red'; }
     // a text window in front (F20 puts a text file in a text window where ImageJ opens an Editor): TextWindow's "Text"
-    if (lk === 'window.type') return M.front && M.front.kind === 'text' ? 'Text' : M.images.size ? 'Image' : '';
+    if (lk === 'window.type') return windowType(M);
     if (lk === 'window.title' || lk === 'window.name') {
       if (M.front && M.front.title) return M.front.title;
       const im = M.images.get(M.current);
@@ -3806,6 +4949,8 @@
       if (METHODS.indexOf(name) < 0) throw macroError('Invalid method ("' + name + '")');
       dark = method.indexOf('dark') >= 0;
       h16 = method.indexOf('16') >= 0;
+      // ThresholdAdjuster.setMethod: getInfo("threshold.method") answers the last method named (the legacy form names none)
+      STATICS.thrMethod = name;
     }
     await M.commitAll();
     const pos = M.E.getPosition(im.docId);
@@ -3919,10 +5064,10 @@
       M.write('table.show', { name });
       return null;
     };
-    const columnHeadings = (t) => (t.showRowNumbers === true ? ' \t' : '') + t.headings.join('\t');
+    const columnHeadings = (t) => tableHeadings(t, t.name === 'Results' ? t.rowNumbersHidden !== true : t.showRowNumbers === true);
     const rowNumbersOf = (f, M, title, on) => {
       const t = tableFor(f, M, title);
-      if (on) t.showRowNumbers = true; else delete t.showRowNumbers;
+      if (on) { t.showRowNumbers = true; delete t.rowNumbersHidden; } else { delete t.showRowNumbers; t.rowNumbersHidden = true; }
       return null;
     };
     const getCol = (f, a, M) => {
@@ -3993,18 +5138,127 @@
       showRowNumbers: { sig: 'n?s', sync: (f, a, M) => rowNumbersOf(f, M, a.length > 1 ? a[1] : null, a[0] !== 0) },
       showRowIndexes: { sig: 'n?s', sync: (f, a, M) => rowNumbersOf(f, M, a.length > 1 ? a[1] : null, a[0] !== 0) },
       hideRowNumbers: { sig: '?s', sync: (f, a, M) => rowNumbersOf(f, M, a.length ? a[0] : null, false) },
-      saveColumnHeader: { sig: 'n?s', sync: () => null },
+      'saveColumnHeader*': { sig: 'n?s', sync: () => null },
       setLocationAndSize: { sig: 'nnnn?s', sync: () => null },
       setLocAndSize: { sig: 'nnnn?s', sync: () => null },
       getSelectionStart: { sig: '?s', sync: () => -1 },
       getSelectionEnd: { sig: '?s', sync: () => -1 },
       setSelection: { sig: 'nn?s', sync: () => null },
-      applyMacro: { sig: 's?s', sync: (f, a, M) => { f.interp.error(M.tr('err.macNotInBrowser', { name: 'Table.applyMacro' })); return null; } },
+      applyMacro: { sig: 's?s', async: (f, a, M) => tableApplyMacro(f, M, a[0], a.length > 1 ? a[1] : null) },
       save: { sig: 's?s', async: (f, a, M) => tableSave(f, M, a[0], a.length > 1 ? a[1] : null) },
       open: { sig: 's?s', async: (f, a, M) => tableOpen(f, M, a[0], a.length > 1 ? a[1] : null) },
-      showArrays: { sig: 's?AAAAAAAAA', sync: (f, a, M) => { f.interp.error(M.tr('err.macNotInBrowser', { name: 'Table.showArrays' })); return null; } }
+      // doTable: "name.startsWith("showArray")" = Array.show; "showHistogramTable" / "list" list the front Histogram window
+      'showArray*': { raw: function* (f, M) { return showArrayHost(M, yield* showArrayParse(f)); }, raw$s: (f, M) => showArrayHost(M, showArrayParse$s(f)) },
+      showHistogramTable: { sig: '', sync: (f, a, M) => tableList(f, M) },
+      list: { sig: '', sync: (f, a, M) => tableList(f, M) }
     };
   }
+  /* Functions.tableList: "if (win instanceof HistogramWindow) showList(); else interp.error("No histogram window")". */
+  function tableList(f, M) {
+    if (!(M.front && M.front.kind === 'histogram')) f.interp.error('No histogram window');
+    return null;
+  }
+  /* Functions.showArray's arguments: a title (a string that is not an array) and arrays, each headed by its variable's name. */
+  function* showArrayParse(f) {
+    const it = f.interp;
+    let title = 'Arrays';
+    const arrays = [], names = [];
+    it.getLeftParen();
+    do {
+      if (f.isStringArg() && !f.isArrayArg()) title = yield* f.getString();
+      else { names.push(f.pgm.table[f.pgm.code[it.pc + 1] >> K.TOK_SHIFT].str); arrays.push(yield* f.getArray()); }
+      it.getToken();
+    } while (it.token === COMMA);
+    if (it.token !== RP) it.error("')' expected");
+    return showArrayArgs(title, names, arrays);
+  }
+  function showArrayParse$s(f) {
+    const it = f.interp;
+    let title = 'Arrays';
+    const arrays = [], names = [];
+    it.getLeftParen();
+    do {
+      if (f.isStringArg() && !f.isArrayArg()) title = f.getString$s();
+      else { names.push(f.pgm.table[f.pgm.code[it.pc + 1] >> K.TOK_SHIFT].str); arrays.push(f.getArray$s()); }
+      it.getToken();
+    } while (it.token === COMMA);
+    if (it.token !== RP) it.error("')' expected");
+    return showArrayArgs(title, names, arrays);
+  }
+  function showArrayArgs(title, names, arrays) {
+    if (arrays.length === 1) { if (title === 'Arrays') title = names[0]; names = ['Value']; }
+    return [title, names, arrays.map((a) => a.map((v) => (v.getString() !== null ? v.getString() : v.getValue())))];
+  }
+  /* The table of Functions.showArray: "title(options)": "row" / "1" show the row numbers, "index" adds an Index column; a short
+   * array leaves empty cells. */
+  function showArrayHost(M, args) {
+    let [title, names, cols] = args;
+    title = String(title);
+    const rows = cols.reduce((n, c) => Math.max(n, c.length), 0);
+    const t = emptyTable('');
+    let showRowNumbers = false, index = false;
+    const open = title.indexOf('(');
+    if (open >= 0) {
+      const options = title.substring(open);
+      title = title.substring(0, open).trim();
+      showRowNumbers = options.indexOf('row') >= 0 || options.indexOf('1') >= 0;
+      index = !showRowNumbers && options.indexOf('index') >= 0;
+    }
+    t.name = title;
+    t.size = rows;
+    if (index) { t.headings.push('Index'); t.columns.Index = Array.from({ length: rows }, (_, i) => String(i)); }
+    names.forEach((h, k) => {
+      const key = String(h);
+      if (t.headings.indexOf(key) < 0) t.headings.push(key);
+      t.columns[key] = Array.from({ length: rows }, (_, i) => (i < cols[k].length ? cols[k][i] : ''));
+      for (const v of t.columns[key]) markDecimal(t, key, v);
+    });
+    if (showRowNumbers) t.showRowNumbers = true;
+    M.tables.set(t.name, t);
+    M.currentTable = t.name;
+    touchTable(M, t);
+    M.write('table.show', { name: t.name });
+    return null;
+  }
+  /* ResultsTable.applyMacro(code): the columns as variables (heading names made valid identifiers), the code run once per row with
+   * `row` set, the columns read back; a variable the code defines that starts with an upper-case letter becomes a new column. Each
+   * row is one nested run of the language on this run's host (its built-ins, its lane, its undo group). */
+  async function tableApplyMacro(f, M, code, title) {
+    const t = tableFor(f, M, title);
+    const IJMacro = LANG();
+    const heads = t.headings.slice();
+    const varName = (h) => { let s = String(h).replace(/[^A-Za-z0-9_]/g, '_'); if (!/^[A-Za-z_]/.test(s)) s = '_' + s; return s; };
+    const vars = heads.map(varName);
+    const used = vars.map((v) => code.indexOf(v) >= 0);
+    const words = Array.from(new Set((code.match(/[A-Za-z_][A-Za-z0-9_]*/g) || []).filter((w) => /^[A-Z]/.test(w) && vars.indexOf(w) < 0)));
+    const lit = (v) => (typeof v === 'string' ? JSON.stringify(v) : String(v === v ? v : 'NaN'));
+    const created = [];
+    for (let row = 0; row < t.size; row++) {
+      if (M.ctrl.signal.aborted) throw new MacroCancel('abort');
+      const decl = vars.map((v, k) => v + '=' + lit(cellValue(t.columns[heads[k]][row]))).concat(['row=' + row]);
+      const src = 'var ' + decl.join(',') + ';\n' + code + ';\n';
+      const r = await IJMacro.run(src, { host: M.host, signal: M.ctrl.signal, readVars: vars.concat(words), fastPath: true });
+      if (r.aborted) throw new MacroCancel('abort');
+      if (r.error) throw macroError(r.error.message);
+      vars.forEach((v, k) => {
+        if (!used[k]) return;
+        const x = r.vars[v];
+        if (x && x.n !== undefined) { t.columns[heads[k]][row] = x.n; markDecimal(t, heads[k], x.n); }
+        else if (x && x.s !== undefined) t.columns[heads[k]][row] = x.s;
+      });
+      for (const w of words) {
+        const x = r.vars[w];
+        if (!x || x.n === undefined) continue;
+        if (created.indexOf(w) < 0) { created.push(w); addColumn(t, w); }
+        t.columns[w][row] = x.n;
+        markDecimal(t, w, x.n);
+      }
+    }
+    t.rev = (t.rev | 0) + 1;
+    touchTable(M, t);
+    return null;
+  }
+  function cellValue(v) { return typeof v === 'string' ? v : (typeof v === 'number' ? v : cellNumber(v)); }
 
   // ---- ROI Manager (Functions.roiManager / doRoiManager): ImageJ's actions on the mirror, the page stores the list ----
   function rmName(M, roi, docId) {
@@ -4034,11 +5288,68 @@
         if (!im) throw macroError('There are no images open');
         const roi = selectionOf(M, im.docId);
         if (!roi) throw macroError('The active image does not have a selection.');
-        const entry = { name: rmName(M, roi, im.docId), docId: im.docId, roi: Object.assign({}, roi) };
-        if (typeof argS === 'string' && argS) entry.stroke = argS;
-        if (a.length > 2 && typeof a[2] === 'number') entry.width = a[2];
-        list.push(entry);
+        list.push(rmEntry(M, im, roi, argS, a.length > 2 ? a[2] : undefined));
         rmSync(M);
+        return NaN;
+      }
+      // RoiManager.and / or (combine) / xor: the selected entries (all when none; one alone is ImageJ's error) combined into the
+      // image's selection, the list unchanged
+      case 'and': case 'or': case 'combine': case 'xor': {
+        if (!im) throw macroError('There are no images open');
+        const idx = M.rm.selected.length ? M.rm.selected.slice() : list.map((_, i) => i);
+        if (idx.length === 1) throw macroError('More than one item must be selected, or none');
+        if (!idx.length) return NaN;
+        const op = cmd === 'combine' ? 'or' : cmd;
+        setSelection(M, im.docId, combineRois(op, idx.map((i) => list[i].roi), M));
+        return NaN;
+      }
+      // RoiManager.split: each outline of the selected composite selection becomes an entry of its own
+      case 'split': {
+        if (!im) throw macroError('There are no images open');
+        const i0 = M.rm.selected.length ? M.rm.selected[0] : -1;
+        const src = i0 >= 0 ? list[i0].roi : selectionOf(M, im.docId);
+        if (!src) throw macroError('The active image does not have a selection.');
+        const parts = src.type === 'mask' ? splitMask(src) : [src];
+        for (const p of parts) list.push(rmEntry(M, im, p));
+        rmSync(M);
+        return NaN;
+      }
+      // RoiManager.drawOrFill: every selected entry (all when none) filled / outlined with the foreground colour on the current image
+      case 'fill': case 'draw': case 'add & draw': {
+        if (!im) throw macroError('There are no images open');
+        let idx;
+        if (cmd === 'add & draw') {
+          const roi = selectionOf(M, im.docId);
+          if (!roi) throw macroError('The active image does not have a selection.');
+          list.push(rmEntry(M, im, roi));
+          rmSync(M);
+          idx = [list.length - 1];
+        } else idx = M.rm.selected.length ? M.rm.selected.slice() : list.map((_, i) => i);
+        rmPaint(f, M, idx.map((i) => list[i].roi), cmd === 'fill');
+        // drawOrFill ends with "imp.deleteRoi()": the image keeps no selection (roi-golden manager/filldraw measures the whole image)
+        setSelection(M, im.docId, null);
+        return NaN;
+      }
+      // RoiManager.removeSliceInfo / removeChannelInfo / removeFrameInfo: the position (and the slice prefix of a "ssss-yyyy-xxxx" name)
+      case 'remove slice info': case 'remove channel info': case 'remove frame info': {
+        const idx = M.rm.selected.length ? M.rm.selected.slice() : list.map((_, i) => i);
+        for (const i of idx) {
+          const e = list[i];
+          const p = Object.assign({ c: 0, z: 0, t: 0 }, e.roi.position || {});
+          if (cmd === 'remove slice info') p.z = 0; else if (cmd === 'remove channel info') p.c = 0; else p.t = 0;
+          const roi = Object.assign({}, e.roi, { position: p });
+          let name = e.name;
+          if (cmd === 'remove slice info' && /^\d{4,}-\d{4,}-\d{4,}$/.test(name)) name = name.substring(name.indexOf('-') + 1);
+          list[i] = Object.assign({}, e, { roi, name });
+        }
+        rmSync(M);
+        return NaN;
+      }
+      case 'debug': case 'enable interrupts': return NaN;
+      // the page's own ROI Manager actions (FINISH.md §3.1 rm.action): labels, the list window, plots, crops, interpolation, flags
+      case 'label': case 'list': case 'multi plot': case 'multi crop': case 'interpolate rois': case 'associate': case 'centered': {
+        const r = await M.rpc('rm.action', { docId: im ? im.docId : null, cmd, indices: M.rm.selected.slice(), arg: arg === undefined ? null : (typeof arg === 'object' ? (arg.s !== undefined ? arg.s : null) : arg) });
+        if (r && r.ok === false) throw macroError(typeof r.text === 'string' ? r.text : '');
         return NaN;
       }
       case 'count': case 'size': return list.length;
@@ -4125,8 +5436,58 @@
       case 'open': return rmOpen(M, typeof argS === 'string' ? argS : '');
       case 'save': return rmSave(M, typeof argS === 'string' ? argS : '', false);
       case 'save selected': return rmSave(M, typeof argS === 'string' ? argS : '', true);
-      default: throw macroError(M.tr('err.macNotInBrowser', { name: 'roiManager("' + a[0] + '")' }));
+      default: throw macroError('Invalid ROI Manager command');
     }
+  }
+  /* RoiManager.add: a copy of the selection named by getLabel; on a stack it remembers the image it was added on (Roi.setPosition:
+   * the stack index of a plain stack, c / z / t of a hyperstack) unless the selection has a position already. */
+  function rmEntry(M, im, roi, stroke, width) {
+    const r = Object.assign({}, roi);
+    const d = M.E.dims(im.docId);
+    if (!r.position && d && d.nZ * d.nT * (d.rgb ? 1 : d.nC) > 1) {
+      const p = M.E.getPosition(im.docId);
+      const sd = { nC: d.rgb ? 1 : d.nC, nZ: d.nZ, nT: d.nT };
+      r.position = isHyper(stackDims(M, im.docId)) ? { c: (d.rgb ? 0 : p.c) + 1, z: p.z + 1, t: p.t + 1 } : { c: 0, z: root.IJStack.stackIndex(sd, d.rgb ? 0 : p.c, p.z, p.t), t: 0 };
+    }
+    const entry = { name: rmName(M, roi, im.docId), docId: im.docId, roi: r };
+    if (typeof stroke === 'string' && stroke) entry.stroke = stroke;
+    if (typeof width === 'number') entry.width = width;
+    return entry;
+  }
+  /* ShapeRoi.getRois of a pixel set: each outline, simplified (a rectangle stays one), in the tracer's order. */
+  function splitMask(m) {
+    const IJRoi = root.IJRoi;
+    const out = [];
+    for (const loop of IJRoi.outlines(m)) {
+      const poly = { type: 'polygon', points: loop.map((p) => [p[0], p[1]]) };
+      const pm = IJRoi.mask(poly);
+      const r = IJRoi.fromMask(pm.data, pm.w, pm.h);
+      if (!r.w) continue;
+      out.push(simplifyMask(IJRoi.translate(r, pm.x, pm.y)));
+    }
+    return out;
+  }
+  /* RoiManager.drawOrFill: ip.setColor(Toolbar.getForegroundColor()); fill(roi) / roi.drawPixels(ip) on the current plane. */
+  function rmPaint(f, M, rois, fill) {
+    const D = M.draw;
+    const saved = { color: D.color, value: D.value };
+    D.color = (M.colors.foreground || [255, 255, 255]).slice(); D.value = NaN; M.fg = undefined;
+    try {
+      const r = raster(f, M);
+      for (const roi of rois) {
+        if (fill) {
+          if (roi.type === 'rect' && !(roi.cornerDiameter > 0)) { const b = root.IJRoi.bounds(roi); r.fillRect(b.x, b.y, b.w, b.h); }
+          else if (isAreaRoi(roi)) r.fillMask(root.IJRoi.mask(roi, r.P.W, r.P.H));
+          continue;
+        }
+        if (roi.type === 'line') { r.moveTo(jround(roi.x1), jround(roi.y1)); r.lineTo(jround(roi.x2), jround(roi.y2)); continue; }
+        if (roi.type === 'point') { for (const p of roi.points) { const px = jround(p[0] - PT_HALF), py = jround(p[1] - PT_HALF); r.moveTo(px, py); r.lineTo(px, py); } continue; }
+        if (roi.type === 'polyline' || roi.type === 'angle') { const p = roi.points; r.moveTo(jround(p[0][0]), jround(p[0][1])); for (let i = 1; i < p.length; i++) r.lineTo(jround(p[i][0]), jround(p[i][1])); continue; }
+        if (roi.type === 'mask') { for (const loop of root.IJRoi.outlines(roi)) r.drawPolygon(loop.map((p) => p[0]), loop.map((p) => p[1])); continue; }
+        const v = roi.type === 'oval' ? { xs: ovalOutline(roi.x, roi.y, roi.w, roi.h).map((p) => p[0]), ys: ovalOutline(roi.x, roi.y, roi.w, roi.h).map((p) => p[1]) } : vertices(f, M, roi);
+        r.drawPolygon(v.xs.map(jround), v.ys.map(jround));
+      }
+    } finally { D.color = saved.color; D.value = saved.value; M.fg = undefined; }
   }
   function roiManagerMembers() {
     return {
@@ -4143,24 +5504,165 @@
         M.write('rm.select', { indices: [i] });
         return null;
       } },
-      selectGroup: { sig: 'n', sync: (f, a, M) => { f.interp.error(M.tr('err.macNotInBrowser', { name: 'RoiManager.selectGroup' })); return null; } },
-      setGroup: { sig: 'n', sync: (f, a, M) => { f.interp.error(M.tr('err.macNotInBrowser', { name: 'RoiManager.setGroup' })); return null; } },
+      // RoiManager.selectGroup(g): the entries of group g become the selection of the list
+      selectGroup: { sig: 'n', sync: (f, a, M) => {
+        const g = d2i(a[0]);
+        M.rm.selected = M.rm.list.map((e, i) => ((e.roi && e.roi.group) | 0) === g ? i : -1).filter((i) => i >= 0);
+        M.write('rm.select', { indices: M.rm.selected.slice() });
+        return null;
+      } },
+      // RoiManager.setGroup(g): "if (group<0 || group>255) interp.error("Group out of range")"; the selected entries take the group
+      setGroup: { sig: 'n', sync: (f, a, M) => {
+        const g = d2i(a[0]);
+        if (g < 0 || g > 255) f.interp.error('Group out of range');
+        for (const i of M.rm.selected) M.rm.list[i] = Object.assign({}, M.rm.list[i], { roi: Object.assign({}, M.rm.list[i].roi, { group: g }) });
+        rmSync(M);
+        return null;
+      } },
+      selectByName: { sig: 's', sync: (f, a, M) => rmSelect(f, M, M.rm.list.findIndex((e) => e.name === a[0])) },
+      // RoiManager.selectPosition(c, z, t): the entries at that position (a coordinate 0 matches none)
+      selectPosition: { sig: 'nnn', sync: (f, a, M) => {
+        const c = d2i(a[0]), z = d2i(a[1]), t = d2i(a[2]);
+        const hit = (e) => { const p = (e.roi && e.roi.position) || { c: 0, z: 0, t: 0 }; return (c > 0 || z > 0 || t > 0) && (c <= 0 || p.c === c) && (z <= 0 || p.z === z) && (t <= 0 || p.t === t); };
+        M.rm.selected = M.rm.list.map((e, i) => (hit(e) ? i : -1)).filter((i) => i >= 0);
+        M.write('rm.select', { indices: M.rm.selected.slice() });
+        return null;
+      } },
+      // RoiManager.translate / scale / rotate: the selected entries (all when none), through the selection package's own transforms
+      translate: { sig: 'nn', sync: (f, a, M) => rmTransform(M, (roi) => root.IJSelOps.translate(roi, a[0], a[1]).roi) },
+      scale: { sig: 'nnn', sync: (f, a, M) => rmTransform(M, (roi) => root.IJSelOps.scale(roi, a[0], a[1], a[2] === 1).roi) },
+      rotate: { sig: 'n?nn', sync: (f, a, M) => rmTransform(M, (roi) => {
+        if (a.length < 3) return root.IJSelOps.rotate(roi, a[0], false).roi;
+        return root.IJSelOps.rotate(Object.assign({}, roi, { rotationCenter: [a[1], a[2]] }), a[0], false).roi;
+      }) },
+      delete: { sig: 'n', sync: (f, a, M) => {
+        const i = d2i(a[0]);
+        if (i < 0) { const s = new Set(M.rm.selected); M.rm.list = M.rm.list.filter((_, k) => !s.has(k)); }
+        else if (i < M.rm.list.length) M.rm.list = M.rm.list.filter((_, k) => k !== i);
+        M.rm.selected = [];
+        rmSync(M);
+        return null;
+      } },
+      associateROIsWithSlices: { sig: 'b', async: async (f, a, M) => { await M.rpc('rm.action', { docId: null, cmd: 'associate', indices: [], arg: a[0] ? 'true' : 'false' }); return null; } },
+      restoreCentered: { sig: 'b', async: async (f, a, M) => { await M.rpc('rm.action', { docId: null, cmd: 'centered', indices: [], arg: a[0] ? 'true' : 'false' }); return null; } },
       useNamesAsLabels: { sig: 'b', sync: (f, a, M) => { M.rm.labels = a[0]; M.write('rm.show', { showAll: M.rm.showAll, labels: a[0] }); return null; } },
       setPosition: { sig: 'n', sync: (f, a, M) => {
         for (const i of M.rm.selected) M.rm.list[i] = Object.assign({}, M.rm.list[i], { position: { c: 0, z: d2i(a[0]), t: 0 } });
         rmSync(M);
         return null;
       } },
-      multiCrop: { sig: 'ss', sync: (f, a, M) => { f.interp.error(M.tr('err.macNotInBrowser', { name: 'RoiManager.multiCrop' })); return null; } }
+      // RoiManager.multiCrop(dir, options): the page crops (rm.action 'multi crop' → the images it made); "save" writes them as TIFF
+      // into a granted folder of the worker (the page never writes files)
+      multiCrop: { sig: 'ss', async: async (f, a, M) => {
+        const im = M.images.get(M.current);
+        if (!im) throw macroError('There are no images open');
+        const r = await M.rpc('rm.action', { docId: im.docId, cmd: 'multi crop', indices: M.rm.selected.slice(), arg: a[1] });
+        if (r && r.ok === false) throw macroError(typeof r.text === 'string' ? r.text : '');
+        const created = (r && Array.isArray(r.created)) ? r.created : [];
+        const opts = String(a[1]).toLowerCase();
+        if (opts.indexOf('save') >= 0 && created.length) {
+          const dir = String(a[0]).replace(/[\\/]*$/, '/');
+          for (const docId of created) {
+            const c = M.images.get(docId);
+            if (!c) continue;
+            await saveTiffTo(M, c, dir + c.title + (c.title.toLowerCase().endsWith('.tif') ? '' : '.tif'), {});
+          }
+        }
+        return null;
+      } }
     };
+  }
+  function rmSelect(f, M, i) {
+    if (i < 0 || i >= M.rm.list.length) return null;
+    M.rm.selected = [i];
+    const im = M.images.get(M.current);
+    if (im) setSelection(M, im.docId, Object.assign({}, M.rm.list[i].roi));
+    M.write('rm.select', { indices: [i] });
+    return null;
+  }
+  function rmTransform(M, fn) {
+    const idx = M.rm.selected.length ? M.rm.selected.slice() : M.rm.list.map((_, i) => i);
+    // a point selection is stored at the centre of its pixel: IJSelOps works in ImageJ's coordinates (getFloatPolygon)
+    const shift = (r, d) => (r && r.type === 'point' && Array.isArray(r.points) ? Object.assign({}, r, { points: r.points.map((p) => [p[0] + d, p[1] + d]) }) : r);
+    for (const i of idx) {
+      const e = M.rm.list[i];
+      const roi = shift(fn(shift(e.roi, -PT_HALF)), PT_HALF);
+      if (roi) M.rm.list[i] = Object.assign({}, e, { roi });
+    }
+    rmSync(M);
+    return null;
   }
   // ---- Roi.* (Functions.doRoi): the common getters and setters on the current selection ----
   function roiMembers() {
     const cur = (f, M) => { const im = img(f, M); const roi = selectionOf(M, im.docId); if (!roi) f.interp.error('No selection'); return { im, roi }; };
+    const put = (M, im, roi, fields) => setSelection(M, im.docId, Object.assign({}, roi, fields));
+    const arrays = (a, xs, ys) => { a[0].setArray(xs.map((x) => Variable.num(x))); a[1].setArray(ys.map((y) => Variable.num(y))); };
+    /* Functions.getRoiColor: a colour name / hex (Colors.decode, null when invalid), one integer (new Color(rgb)) or r, g, b clamped. */
+    const roiColorArg = {
+      raw: function* (f) {
+        const it = f.interp;
+        it.getLeftParen();
+        if (f.isStringArg()) { const s = yield* f.getString(); it.getRightParen(); return decodeColor(s, null); }
+        const r = d2i(yield* it.getExpression());
+        if (it.nextToken() === RP) { it.getRightParen(); return { rgb: [(r >> 16) & 255, (r >> 8) & 255, r & 255], a: 255 }; }
+        it.getComma(); const g = d2i(yield* it.getExpression()); it.getComma(); const b = d2i(yield* it.getExpression()); it.getRightParen();
+        const cl = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+        return { rgb: [cl(r), cl(g), cl(b)], a: 255 };
+      },
+      raw$s: (f) => {
+        const it = f.interp;
+        it.getLeftParen();
+        if (f.isStringArg()) { const s = f.getString$s(); it.getRightParen(); return decodeColor(s, null); }
+        const r = d2i(it.getExpression$s());
+        if (it.nextToken() === RP) { it.getRightParen(); return { rgb: [(r >> 16) & 255, (r >> 8) & 255, r & 255], a: 255 }; }
+        it.getComma(); const g = d2i(it.getExpression$s()); it.getComma(); const b = d2i(it.getExpression$s()); it.getRightParen();
+        const cl = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+        return { rgb: [cl(r), cl(g), cl(b)], a: 255 };
+      }
+    };
+    const colorSetter = (key) => ({
+      raw: function* (f, M) { const { im, roi } = cur(f, M); const c = yield* roiColorArg.raw(f); put(M, im, roi, { [key]: roiColorField(c) }); return null; },
+      raw$s: (f, M) => { const { im, roi } = cur(f, M); const c = roiColorArg.raw$s(f); put(M, im, roi, { [key]: roiColorField(c) }); return null; }
+    });
+    // Roi.getStrokeWidth: the line width of a line selection, the stroke width of the others (0 = the default 1-pixel outline)
+    const strokeWidthOf = (roi) => (isLineRoi(roi) || roi.type === 'angle' ? (roi.width > 0 ? roi.width : 0) : (roi.strokeWidth > 0 ? roi.strokeWidth : (roi.width > 0 ? roi.width : 0)));
+    const isLineKind = (roi) => isLineRoi(roi) || roi.type === 'angle';
+    // Roi.setProperty("key"[, value]): "if (key.contains(" ")) interp.error("Keys contain a space")"; value "1" by default
+    const setProperty = (f, M, key, value) => {
+      if (key.indexOf(' ') >= 0) { f.interp.error('Keys contain a space'); return null; }
+      const { im, roi } = cur(f, M);
+      const props = Object.assign({}, roi.props || {});
+      if (value === null || value === '') delete props[key]; else props[key] = value;
+      if (Object.keys(props).length > 256) { f.interp.error(M.tr('err.macRoiProps')); return null; }
+      put(M, im, roi, { props });
+      return null;
+    };
+    const splineAnchors = (polyline) => (f, a, M) => {
+      const x = a[0], y = a[1];
+      if (y.length !== x.length) f.interp.error('Arrays are not the same length');
+      const im = img(f, M);
+      const S = root.IJSelOps;
+      const pts = x.map((v, i) => [Math.fround(v), Math.fround(y[i])]);
+      let roi = { type: polyline ? 'polyline' : 'polygon', points: pts };
+      // PolygonRoi.fitSpline(): 200 points (polyline) / 200 points closed (polygon) through the anchors; the anchors are kept
+      if (S && typeof S.fitSpline === 'function') {
+        try { const r = S.fitSpline(roi, { anchors: true }); if (r && r.roi) roi = r.roi; else if (r && r.points) roi = r; } catch (err) { console.error('[advanced-studio] fit spline', err); }
+      }
+      roi = Object.assign({}, roi, { splineAnchors: pts.map((p) => [p[0], p[1]]) });
+      setSelection(M, im.docId, roi);
+      return null;
+    };
     return {
       size: { sig: '', sync: (f, a, M) => { const im = img(f, M); const roi = selectionOf(M, im.docId); return roi ? roiSize(roi) : 0; } },
-      contains: { sig: 'nn', sync: (f, a, M) => { const { roi } = cur(f, M); if (!isAreaRoi(roi)) return 0; return root.IJRoi.contains(roi, a[0], a[1]) ? 1 : 0; } },
-      getBounds: { sig: 'vvvv', sync: (f, a, M) => { const { roi } = cur(f, M); const b = roiBounds(roi); a[0].setValue(b.x); a[1].setValue(b.y); a[2].setValue(b.w); a[3].setValue(b.h); return null; } },
+      // "int x = (int)Math.round(getFirstArg()); … roi.contains(x, y)": the pixel (x, y) is inside
+      contains: { sig: 'nn', sync: (f, a, M) => {
+        const { roi } = cur(f, M);
+        const x = jround(a[0]), y = jround(a[1]);
+        if (roi.type === 'point') return pointRoiContains(roi, x, y) ? 1 : 0;
+        if (!isAreaRoi(roi)) return 0;
+        return root.IJRoi.contains(roi, x + 0.5, y + 0.5) ? 1 : 0;
+      } },
+      getBounds: { sig: 'vvvv', sync: (f, a, M) => { const { roi } = cur(f, M); const b = ijBounds(roi); a[0].setValue(b.x); a[1].setValue(b.y); a[2].setValue(b.w); a[3].setValue(b.h); return null; } },
       getFloatBounds: { sig: 'vvvv', sync: (f, a, M) => {
         const { roi } = cur(f, M);
         let x0, y0, x1, y1;
@@ -4169,32 +5671,159 @@
         a[0].setValue(x0); a[1].setValue(y0); a[2].setValue(x1 - x0); a[3].setValue(y1 - y0);
         return null;
       } },
-      getCoordinates: { sig: 'VV', sync: (f, a, M) => { const { roi } = cur(f, M); const v = vertices(f, M, roi); a[0].setArray(v.xs.map((x) => Variable.num(x))); a[1].setArray(v.ys.map((y) => Variable.num(y))); return null; } },
-      getName: { sig: '', sync: (f, a, M) => { const im = img(f, M); const roi = selectionOf(M, im.docId); return roi && typeof roi.name === 'string' ? roi.name : ''; } },
-      setName: { sig: 's', sync: (f, a, M) => { const { im, roi } = cur(f, M); setSelection(M, im.docId, Object.assign({}, roi, { name: a[0] })); return null; } },
+      getCoordinates: { sig: 'VV', sync: (f, a, M) => { const { roi } = cur(f, M); const v = vertices(f, M, roi); arrays(a, v.xs, v.ys); return null; } },
+      // Roi.getContainedFloatPoints: the pixels of an area (their top-left corners), the points of a point selection, and along a
+      // line one point per pixel step of its length (Line.getContainedFloatPoints / PolygonRoi.getContainedFloatPoints)
+      getContainedPoints: { sig: 'VV', sync: (f, a, M) => { const { roi } = cur(f, M); const p = containedPoints(roi); arrays(a, p.xs, p.ys); return null; } },
+      getFeretPoints: { sig: 'VV', sync: (f, a, M) => {
+        const { roi } = cur(f, M);
+        const T = root.IJRoiTools;
+        const fv = T && typeof T.feretValues === 'function' ? T.feretValues(roi, 1, 1) : null;
+        const pts = fv && (fv.points || (Array.isArray(fv) && fv.length >= 16 ? fv.slice(8, 16) : null));
+        const flat = pts ? (Array.isArray(pts[0]) ? [].concat(...pts) : pts) : [0, 0, 0, 0, 0, 0, 0, 0];
+        arrays(a, [flat[0], flat[2], flat[4], flat[6]], [flat[1], flat[3], flat[5], flat[7]]);
+        return null;
+      } },
+      getName: { sig: '', sync: (f, a, M) => { const { roi } = cur(f, M); return typeof roi.name === 'string' ? roi.name : ''; } },
+      setName: { sig: 's', sync: (f, a, M) => { const { im, roi } = cur(f, M); put(M, im, roi, { name: a[0] }); return null; } },
       getType: { sig: '', sync: (f, a, M) => {
-        const im = img(f, M); const roi = selectionOf(M, im.docId);
+        const { roi } = cur(f, M);
+        // Roi.getTypeAsString in lower case ("Straight Line" → "line"); EllipseRoi / RotatedRectRoi / Arrow name their class
+        if (roi.ellipse) return 'freehand';
+        if (roi.rotRect) return 'rotated rectangle';
+        if (roi.arrow) return 'arrow';
+        if (roi.type === 'rect' && roi.text && typeof roi.text === 'object') return 'text';   // TextRoi: "Text"
         return ['rectangle', 'oval', 'polygon', 'freehand', 'traced', 'line', 'polyline', 'freeline', 'angle', 'composite', 'point'][roiType(roi)] || '';
       } },
-      move: { sig: 'nn', sync: (f, a, M) => { const { im, roi } = cur(f, M); const b = roiBounds(roi); setSelection(M, im.docId, root.IJRoi.translate(roi, a[0] - b.x, a[1] - b.y)); return null; } },
+      move: { sig: 'nn', sync: (f, a, M) => { const { im, roi } = cur(f, M); const b = roiBounds(roi); setSelection(M, im.docId, root.IJRoi.translate(roi, jround(a[0]) - b.x, jround(a[1]) - b.y)); return null; } },
       translate: { sig: 'nn', sync: (f, a, M) => { const { im, roi } = cur(f, M); setSelection(M, im.docId, root.IJRoi.translate(roi, a[0], a[1])); return null; } },
       remove: { sig: '', sync: (f, a, M) => { const im = img(f, M); setSelection(M, im.docId, null); return null; } },
       selectNone: { sig: '', sync: (f, a, M) => { const im = img(f, M); setSelection(M, im.docId, null); return null; } },
-      setStrokeColor: { sig: 's', sync: (f, a, M) => { const { im, roi } = cur(f, M); setSelection(M, im.docId, Object.assign({}, roi, { stroke: a[0] })); return null; } },
-      setFillColor: { sig: 's', sync: (f, a, M) => { const { im, roi } = cur(f, M); setSelection(M, im.docId, Object.assign({}, roi, { fill: a[0] })); return null; } },
-      getStrokeColor: { sig: '', sync: (f, a, M) => { const { roi } = cur(f, M); return typeof roi.stroke === 'string' ? roi.stroke : ''; } },
-      getFillColor: { sig: '', sync: (f, a, M) => { const { roi } = cur(f, M); return typeof roi.fill === 'string' ? roi.fill : ''; } },
-      setStrokeWidth: { sig: 'n', sync: (f, a, M) => { const { im, roi } = cur(f, M); setSelection(M, im.docId, Object.assign({}, roi, { width: a[0] })); return null; } },
-      getStrokeWidth: { sig: '', sync: (f, a, M) => { const { roi } = cur(f, M); return roi.width > 0 ? roi.width : 0; } },
+      setStrokeColor: colorSetter('stroke'),
+      setFillColor: colorSetter('fill'),
+      getStrokeColor: { sig: '', sync: (f, a, M) => { const { roi } = cur(f, M); return ijColorString(roiColorOf(roi.stroke)); } },
+      getFillColor: { sig: '', sync: (f, a, M) => { const { roi } = cur(f, M); return ijColorString(roiColorOf(roi.fill)); } },
+      setStrokeWidth: { sig: 'n', sync: (f, a, M) => {
+        const { im, roi } = cur(f, M);
+        put(M, im, roi, isLineKind(roi) ? { width: a[0] } : { strokeWidth: a[0] });
+        return null;
+      } },
+      getStrokeWidth: { sig: '', sync: (f, a, M) => { const { roi } = cur(f, M); return strokeWidthOf(roi); } },
+      // display-only stroke settings of ImageJ's canvas (no meaning for the pixels a macro reads)
+      setMinStrokeWidth: { sig: 'n', sync: (f, a, M) => { cur(f, M); return null; } },
+      setUnscalableStrokeWidth: { sig: 'n', sync: (f, a, M) => { const { im, roi } = cur(f, M); put(M, im, roi, isLineKind(roi) ? { width: a[0] } : { strokeWidth: a[0] }); return null; } },
+      setAntiAlias: { sig: 'b', sync: (f, a, M) => { cur(f, M); return null; } },
+      // a text selection only (TextRoi); the Studio's text selections are drawn as annotations, so nothing to change here
+      // "if (roi instanceof TextRoi) ((TextRoi)roi).setFontSize((int)getArg())": with any other selection the argument is NOT read
+      // (the jar then evaluates "(12)" as a statement of its own and prints it); the Studio has no text selection
+      setFontSize: { sig: null, sync: (f, a, M) => { cur(f, M); return null; } },
+      setJustification: { sig: null, sync: (f, a, M) => { cur(f, M); return null; } },
       setPosition: { sig: 'n?nn', sync: (f, a, M) => {
         const { im, roi } = cur(f, M);
         const position = a.length === 3 ? { c: d2i(a[0]), z: d2i(a[1]), t: d2i(a[2]) } : { c: 0, z: d2i(a[0]), t: 0 };
-        setSelection(M, im.docId, Object.assign({}, roi, { position }));
+        put(M, im, roi, { position });
         return null;
       } },
       getPosition: { sig: 'vvv', sync: (f, a, M) => { const { roi } = cur(f, M); const p = roi.position || { c: 0, z: 0, t: 0 }; a[0].setValue(p.c); a[1].setValue(p.z); a[2].setValue(p.t); return null; } },
+      // PointRoi.getPointPosition(i): the stack position of point i (0 = not set)
+      getPointPosition: { sig: 'n', sync: (f, a, M) => {
+        const { roi } = cur(f, M);
+        if (roi.type !== 'point') f.interp.error('Point selection required');
+        const i = d2i(a[0]);
+        const pp = Array.isArray(roi.pointPositions) ? roi.pointPositions : null;
+        return pp && i >= 0 && i < pp.length && Number.isInteger(pp[i]) ? pp[i] : 0;
+      } },
+      getGroup: { sig: '', sync: (f, a, M) => { const { roi } = cur(f, M); return roi.group | 0; } },
+      setGroup: { sig: 'n', sync: (f, a, M) => {
+        const { im, roi } = cur(f, M);
+        const g = d2i(a[0]);
+        if (g < 0 || g > 255) f.interp.error('Invalid group: ' + g);
+        put(M, im, roi, { group: g });
+        return null;
+      } },
+      getDefaultGroup: { sig: '', sync: () => STATICS.roiDefaultGroup },
+      setDefaultGroup: { sig: 'n', sync: (f, a, M) => {
+        const g = d2i(a[0]);
+        if (g < 0 || g > 255) f.interp.error('Invalid group: ' + g);
+        STATICS.roiDefaultGroup = g;
+        M.write('roi.defaults', { group: g });
+        return null;
+      } },
+      // Functions: "String names = Roi.getGroupNames();" — the member reads no parentheses
+      getGroupNames: { sig: null, sync: () => (STATICS.groupNames !== null ? STATICS.groupNames : '') },
+      setGroupNames: { sig: 's', sync: (f, a) => { STATICS.groupNames = a[0]; return null; } },
+      getDefaultStrokeWidth: { sig: '', sync: () => STATICS.defaultStrokeWidth },
+      setDefaultStrokeWidth: { sig: 'n', sync: (f, a, M) => { STATICS.defaultStrokeWidth = a[0]; M.write('roi.defaults', { strokeWidth: a[0] }); return null; } },
+      getProperty: { sig: 's', sync: (f, a, M) => { const { roi } = cur(f, M); const p = roi.props || {}; return Object.prototype.hasOwnProperty.call(p, a[0]) ? p[a[0]] : ''; } },
+      // Roi.getProperties: "key: value" lines in key order
+      getProperties: { sig: '', sync: (f, a, M) => {
+        const { roi } = cur(f, M);
+        const p = roi.props || {};
+        return Object.keys(p).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)).map((k) => k + ': ' + p[k] + '\n').join('');
+      } },
+      setProperty: {
+        raw: function* (f, M) {
+          const it = f.interp;
+          it.getLeftParen();
+          const key = yield* f.getString();
+          let value = '1';
+          if (it.nextToken() === COMMA) { it.getComma(); value = yield* f.getString(); }
+          it.getRightParen();
+          return setProperty(f, M, key, value);
+        },
+        raw$s: (f, M) => {
+          const it = f.interp;
+          it.getLeftParen();
+          const key = f.getString$s();
+          let value = '1';
+          if (it.nextToken() === COMMA) { it.getComma(); value = f.getString$s(); }
+          it.getRightParen();
+          return setProperty(f, M, key, value);
+        }
+      },
+      // Functions.roiClipboard (static): a copy of the selection, pasted onto the current image
+      copy: { sig: '', sync: (f, a, M) => { const { roi } = cur(f, M); STATICS.roiClipboard = JSON.parse(JSON.stringify(roi, (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v))); return null; } },
+      paste: { sig: '', sync: (f, a, M) => {
+        const im = img(f, M);
+        const c = STATICS.roiClipboard;
+        if (c) setSelection(M, im.docId, c.type === 'mask' ? Object.assign({}, c, { rle: Uint32Array.from(c.rle) }) : JSON.parse(JSON.stringify(c)));
+        return null;
+      } },
+      // PolygonRoi.getNonSplineFloatPolygon: the anchors of a fitted spline, else the vertices
+      getSplineAnchors: { sig: 'VV', sync: (f, a, M) => {
+        const { roi } = cur(f, M);
+        if (Array.isArray(roi.splineAnchors)) { arrays(a, roi.splineAnchors.map((p) => p[0]), roi.splineAnchors.map((p) => p[1])); return null; }
+        const v = vertices(f, M, roi);
+        arrays(a, v.xs, v.ys);
+        return null;
+      } },
+      setPolygonSplineAnchors: { sig: 'aa', sync: splineAnchors(false) },
+      setPolylineSplineAnchors: { sig: 'aa', sync: splineAnchors(true) },
       getDefaultColor: { sig: '', sync: (f, a, M) => colorName(M.colors.selection || [255, 255, 0]) }
     };
+  }
+  /* Roi.getContainedFloatPoints (1.54p): an area = the top-left corner of every pixel of its mask (row by row); a point selection =
+   * its points; a straight line = the points along it one pixel length apart, from (x1, y1); a segmented line = its vertices joined
+   * the same way. */
+  function containedPoints(roi) {
+    const xs = [], ys = [];
+    if (roi.type === 'point') { for (const p of roi.points) { xs.push(p[0] - PT_HALF); ys.push(p[1] - PT_HALF); } return { xs, ys }; }
+    if (roi.type === 'line' || roi.type === 'polyline' || roi.type === 'angle') {
+      const pts = roi.type === 'line' ? [[roi.x1, roi.y1], [roi.x2, roi.y2]] : roi.points;
+      for (let s = 1; s < pts.length; s++) {
+        const [x1, y1] = pts[s - 1], [x2, y2] = pts[s];
+        const dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy);
+        const n = Math.round(len);
+        const xinc = len > 0 ? dx / len : 0, yinc = len > 0 ? dy / len : 0;
+        let x = x1, y = y1;
+        for (let i = s === 1 ? 0 : 1; i < n; i++) { xs.push(Math.fround(x + (s === 1 ? 0 : 0))); ys.push(Math.fround(y)); x += xinc; y += yinc; }
+        if (n === 0 || s === pts.length - 1) { /* the end point is not a step of its own */ }
+      }
+      return { xs, ys };
+    }
+    const m = root.IJRoi.mask(roi);
+    for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) if (m.data[j * m.w + i]) { xs.push(m.x + i); ys.push(m.y + j); }
+    return { xs, ys };
   }
 
   // ---- Dialog.* (Functions.doDialog): the fields are built in the worker, shown by the page in one dialog.show ----
@@ -4203,7 +5832,15 @@
   // read past the last field is ImageJ's "Dialog error" (an IndexOutOfBoundsException).
   function dialogMembers() {
     const need = (f, M) => { if (!M.dialog) f.interp.error('No dialog created with Dialog.create()'); return M.dialog; };
-    const add = (M, field, kind) => { field.id = 'f' + M.dialog.fields.length; field.kind = kind; M.dialog.fields.push(field); return field; };
+    // a layout hint of the NEXT field (setInsets, addToSameRow) goes with it on the wire (FINISH.md §4.1)
+    const add = (M, field, kind) => {
+      const d = M.dialog;
+      field.id = 'f' + d.fields.length; field.kind = kind;
+      if (d.nextInsets) { field.insets = d.nextInsets; d.nextInsets = null; }
+      if (d.nextSameRow) { field.sameRow = true; d.nextSameRow = false; }
+      d.fields.push(field);
+      return field;
+    };
     const next = (f, M, kind) => {
       const d = need(f, M);
       let seen = 0;
@@ -4250,11 +5887,13 @@
         return null;
       } },
       addCheckbox: { sig: 'sn', sync: (f, a, M) => { need(f, M); add(M, { type: 'check', label: a[0], value: a[1] === 1 }, 'check'); return null; } },
+      // GenericDialog.addCheckboxGroup(rows, columns, labels, states): the boxes read back one by one, laid out in `columns`
       addCheckboxGroup: { sig: 'nnSa', sync: (f, a, M) => {
-        need(f, M);
+        const d = need(f, M);
         const labels = a[2], states = a[3];
         if (labels.length !== states.length) f.interp.error('labels.length!=states.length');
-        for (let i = 0; i < labels.length; i++) add(M, { type: 'check', label: labels[i], value: states[i] === 1.0 }, 'check');
+        const grid = { group: 'g' + d.fields.length, columns: Math.max(1, d2i(a[1])) };
+        for (let i = 0; i < labels.length; i++) add(M, { type: 'check', label: labels[i], value: states[i] === 1.0, grid }, 'check');
         return null;
       } },
       addRadioButtonGroup: { sig: 'sSnns', sync: (f, a, M) => {
@@ -4263,8 +5902,22 @@
         add(M, { type: 'radio', label: a[0], value: items.indexOf(a[4]) >= 0 ? a[4] : items[0], options: items.map((x) => ({ value: x, label: x })) }, 'radio');
         return null;
       } },
-      addMessage: { sig: 's?ns', sync: (f, a, M) => { need(f, M); add(M, { type: 'message', label: a[0] }, 'message'); return null; } },
-      addHelp: { sig: 's', sync: (f, a, M) => { need(f, M); return null; } },
+      // addMessage(text[, fontSize[, colour]]): "color = Colors.decode(colorName, Color.BLACK)"
+      addMessage: { sig: 's?ns', sync: (f, a, M) => {
+        need(f, M);
+        const fld = { type: 'message', label: a[0] };
+        if (a.length > 1) fld.fontSize = d2i(a[1]);
+        if (a.length > 2) fld.color = '#' + (decodeColor(a[2], null) || { rgb: [0, 0, 0] }).rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+        add(M, fld, 'message');
+        return null;
+      } },
+      // addHelp(url or HTML): the page shows the text, a URL opens only on the operator's click (never fetched by the macro)
+      addHelp: { sig: 's', sync: (f, a, M) => {
+        const d = need(f, M);
+        const s = a[0];
+        d.help = /^https?:\/\//i.test(s.trim()) ? { url: s.trim() } : { text: s };
+        return null;
+      } },
       addChoice: { sig: 'sS?s', sync: (f, a, M) => {
         need(f, M);
         const items = a[1];
@@ -4272,24 +5925,46 @@
         add(M, { type: 'choice', label: a[0], value: items.indexOf(def) >= 0 ? def : items[0], options: items.map((x) => ({ value: x, label: x })) }, 'choice');
         return null;
       } },
-      setInsets: { sig: 'nnn', sync: (f, a, M) => { need(f, M); return null; } },
-      addImage: { sig: 's', sync: (f, a, M) => { need(f, M); f.interp.error(M.tr('err.macNotInBrowser', { name: 'Dialog.addImage' })); return null; } },
-      addToSameRow: { sig: '', sync: (f, a, M) => { need(f, M); return null; } },
-      enableYesNoCancel: { sig: 'ss', sync: (f, a, M) => { f.interp.error(M.tr('err.macNotInBrowser', { name: 'Dialog.enableYesNoCancel' })); return null; } },
-      setLocation: { sig: 'nn', sync: (f, a, M) => { need(f, M); return null; } },
-      getLocation: { sig: 'vv', sync: (f, a, M) => { need(f, M); a[0].setValue(0); a[1].setValue(0); return null; } },
+      setInsets: { sig: 'nnn', sync: (f, a, M) => { const d = need(f, M); d.nextInsets = { top: d2i(a[0]), left: d2i(a[1]), bottom: d2i(a[2]) }; return null; } },
+      // addImage(path): IJ.openImage of a file of a granted folder (an open image's title shows that image); a URL is network access
+      addImage: { sig: 's', async: async (f, a, M) => {
+        need(f, M);
+        const s = a[0];
+        const V = VFSLIB();
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || (V && V.isUrl && V.isUrl(s))) throw macroError(M.tr('err.macNetwork'));
+        for (const id of M.order) { const im = M.images.get(id); if (im && im.title === s) { add(M, { type: 'image', src: { docId: id } }, 'image'); return null; } }
+        let bytes = null;
+        try { const r = resolveIn(M, s, openerBase()); bytes = await readAll(M, r.vpath || r); } catch (err) { if (err instanceof MacroCancel) throw err; bytes = null; }
+        if (!bytes) return null;   // IJ.openImage returned null: GenericDialog.addImage(null) adds nothing
+        const ext = (s.match(/\.([A-Za-z0-9]+)$/) || [])[1];
+        const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff' }[(ext || '').toLowerCase()] || 'application/octet-stream';
+        add(M, { type: 'image', src: { bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), mime } }, 'image');
+        return null;
+      } },
+      addToSameRow: { sig: '', sync: (f, a, M) => { need(f, M).nextSameRow = true; return null; } },
+      enableYesNoCancel: { sig: 'ss', sync: (f, a, M) => { const d = need(f, M); d.buttons = { kind: 'yesNoCancel', yes: a[0], no: a[1] }; return null; } },
+      setLocation: { sig: 'nn', sync: (f, a, M) => { need(f, M).loc = { x: d2i(a[0]), y: d2i(a[1]) }; return null; } },
+      getLocation: { sig: 'vv', sync: (f, a, M) => { const d = need(f, M); const l = d.loc || { x: 0, y: 0 }; a[0].setValue(l.x); a[1].setValue(l.y); return null; } },
       show: { sig: '', async: async (f, a, M) => {
         const d = need(f, M);
         const fields = d.fields.map((x) => {
           const o = { id: x.id, type: x.type, label: x.label, value: x.value };
-          for (const k of ['decimals', 'min', 'max', 'step', 'options', 'columns', 'units', 'pathKind']) if (x[k] !== undefined) o[k] = x[k];
+          for (const k of ['decimals', 'min', 'max', 'step', 'options', 'columns', 'units', 'pathKind', 'src', 'password', 'fontSize', 'color', 'bold', 'sameRow', 'insets', 'grid'])
+            if (x[k] !== undefined) o[k] = x[k];
           return o;
         });
-        const r = await M.rpc('dialog.show', { title: d.title, fields, cancel: d.cancel });
+        const spec = { title: d.title, fields, cancel: d.cancel };
+        if (d.help) spec.help = d.help;
+        // the wire name of §4.1: where the dialog stands in the Studio (never the page address)
+        if (d.loc) spec['location'] = d.loc;
+        if (d.buttons) spec.buttons = d.buttons;
+        const r = await M.rpc('dialog.show', spec);
         if (!r || r.cancelled) throw new MacroCancel('abort');
         // a Browse… of a path field granted a folder or a file: the worker can use it at once
         if (r && Array.isArray(r.grants) && M.vfs) for (const g of r.grants) { try { M.vfs.addGrant(g); } catch (err) { console.error('[advanced-studio] macro grant', err); } }
         d.values = (r && r.values) || {};
+        // Yes / No / Cancel: the button pressed (Cancel aborted above, as gd.wasCanceled does)
+        d.button = d.buttons ? (d.values.__button === 'no' ? 'no' : 'yes') : 'yes';
         for (const k of Object.keys(d.read)) d.read[k] = 0;
         return null;
       } },
@@ -4308,7 +5983,7 @@
       } },
       getImageChoice: { sig: '', sync: (f, a, M) => { const fld = next(f, M, 'choice'); const v = value(M, fld); const im = M.images.get(v); return im ? im.title : ''; } },
       getRadioButton: { sig: '', sync: (f, a, M) => String(value(M, next(f, M, 'radio'))) },
-      getYesNoCancel: { sig: '', sync: (f, a, M) => { need(f, M); return 'yes'; } }
+      getYesNoCancel: { sig: '', sync: (f, a, M) => { const d = need(f, M); return d.button || 'yes'; } }
     };
   }
   function dialogTitle(f) {
@@ -4896,7 +6571,7 @@
   /* the members that may wait for a backend or the operator (the others never suspend) */
   const FILE_SUSPENDS = Object.freeze({ open: true, openAsString: true, openAsRawString: true, openDialog: true, close: true, rename: true,
     copy: true, append: true, saveString: true, getLength: true, length: true, exists: true, isDirectory: true, isFile: true,
-    makeDirectory: true, mkdir: true, lastModified: true, dateLastModified: true, delete: true });
+    makeDirectory: true, mkdir: true, lastModified: true, dateLastModified: true, delete: true, openSequence: true });
 
   function fileMemberName(it) {
     it.getToken();
@@ -4974,10 +6649,13 @@
         return yield* f.hostHook(() => writeString(M, name === 'append' ? s + '\n' : s, p, name === 'append'));
       }
       case 'openSequence': {
-        yield* f.getFirstString();
-        if (it.nextToken() === COMMA) yield* f.getNextString();
+        const dir = yield* f.getFirstString();
+        let options = null;
+        if (it.nextToken() === COMMA) options = yield* f.getNextString();
         it.getRightParen();
-        it.error(M.tr('err.macRefused', { command: 'File.openSequence', reason: M.tr('err.macReasonSequence') }));
+        // FINISH.md §2.3 'open.sequence': FolderOpener of ij-macro-io.js
+        const v = yield* f.hostHook(() => (hasHook('open.sequence') ? runHook('open.sequence', { M, f, source: 'File.openSequence', path: dir, options }) : undefined));
+        if (v === undefined) it.error(M.tr('err.macRefused', { command: 'File.openSequence', reason: M.tr('err.macReasonSequence') }));
         return '';
       }
       default:
@@ -5007,13 +6685,6 @@
       case 'directory': it.getParens(); return MOUNT.lastDir !== null ? MOUNT.lastDir : '';
       case 'name': it.getParens(); return MOUNT.lastName !== null ? MOUNT.lastName : '';
       case 'nameWithoutExtension': it.getParens(); return MOUNT.lastName === null ? '' : V.nameWithoutExtension(MOUNT.lastName);
-      case 'openSequence': {
-        f.getFirstString$s();
-        if (it.nextToken() === COMMA) f.getNextString$s();
-        it.getRightParen();
-        it.error(M.tr('err.macRefused', { command: 'File.openSequence', reason: M.tr('err.macReasonSequence') }));
-        return '';
-      }
       default:
     }
     if (name.startsWith('setDefaultDir')) { MOUNT.defaultDir = V.addSeparator(norm(f.getStringArg$s())); return null; }
@@ -5336,13 +7007,20 @@
     try { image = await decodeFile(M, bytes, { name, kind, plane: opt.plane || undefined }); } catch (err) { return decodeFailure(M, err, r.vpath, name, ctx); }
     return showOpened(M, image, opt.noOrigin ? null : originOf(r, name, format), name, opt.plane ? false : undefined);
   }
+  /* The fileTypeOf results an 'open.type' hook is offered before the built-in branch (FINISH.md §2.3). */
+  const OTHER_TYPES = new Set(['GIF', 'BMP', 'DICOM', 'TIFF_AND_DICOM', 'PGM', 'FITS', 'AVI', 'RAW', 'OJJ', 'UNKNOWN']);
   /** Opener.open(path) 1.54p. ctx = { viaMacroRun } (F12). */
   async function openerOpen(f, M, raw, ctx) {
     const s = norm(raw);
     const V = needLib(M, s);
     if (V.isUrl(s)) throw macroError(M.tr('err.macNetwork'));
     if (s.endsWith('.jar') || s.endsWith('.class')) throw macroError(M.tr('err.macNotInBrowser', { name: 'open("' + s + '")' }));
-    if (BIO_EXT.test(s)) throw macroError(M.tr('err.macBioFormats'));
+    if (BIO_EXT.test(s)) {
+      // FINISH.md §2.3 'open.type' phase 'bio': .ome.tif / .lsm read by ij-macro-io.js; every other Bio-Formats name stays refused
+      const v = hasHook('open.type') ? await runHook('open.type', { M, f, phase: 'bio', path: s, ctx }) : undefined;
+      if (v !== undefined) return v;
+      throw macroError(M.tr('err.macBioFormats'));
+    }
     let r;
     try { r = resolveIn(M, s, openerBase()); } catch (e) { return fsFail(M, e, s); }
     const full = r.vpath;
@@ -5354,7 +7032,12 @@
       if (!st) return { st: null, head: null };
       return mp(M.vfs.read(full, { offset: 0, length: Math.min(132, st.size) }), (head) => ({ st, head }));
     }), () => ({ st: null, head: null }));
-    if (probe.st && probe.st.kind === 'dir') throw macroError(M.tr('err.macRefused', { command: 'open("' + s + '")', reason: M.tr('err.macReasonSequence') }));
+    if (probe.st && probe.st.kind === 'dir') {
+      // FINISH.md §2.3 'open.sequence': FolderOpener of ij-macro-io.js
+      const v = hasHook('open.sequence') ? await runHook('open.sequence', { M, f, source: 'open', path: s, r, ctx }) : undefined;
+      if (v !== undefined) return v;
+      throw macroError(M.tr('err.macRefused', { command: 'open("' + s + '")', reason: M.tr('err.macReasonSequence') }));
+    }
     if (!probe.st) {
       // Opener.open, case UNKNOWN of a missing file: the full path, or its name when longer than 64 characters
       let p = full;
@@ -5362,6 +7045,11 @@
       return errorBox(M, 'Opener', 'File not found:' + (p.length <= 64 ? ' \n' + p : ''), ctx);
     }
     const type = s.endsWith('.txt') ? 'JAVA_OR_TEXT' : fileTypeOf(probe.head, name);
+    // FINISH.md §2.3 'open.type' phase 'type': the readers of ij-macro-io.js get the types this file does not read itself first
+    if (OTHER_TYPES.has(type) && hasHook('open.type')) {
+      const v = await runHook('open.type', { M, f, phase: 'type', type, r, name, path: s, head: probe.head, size: probe.st.size, ctx });
+      if (v !== undefined) return v;
+    }
     switch (type) {
       case 'TIFF': return openImageFile(M, r, name, 'tiff', 'tiff', ctx);
       case 'JPEG': return openImageFile(M, r, name, 'picture', 'jpeg', ctx);
@@ -5793,12 +7481,27 @@
       if (v.openAll || v.virtual) throw macroError(M.tr('err.macRefused', { command: 'Raw...', reason: M.tr('err.macReasonSequence') }));
       if (!st || st.kind !== 'file') return errorBox(M, 'File>Import>Raw', 'File not found: ' + r.vpath, ctx);
       const bytes = await attempt(M, r.vpath, () => readAll(M, r.vpath), (code) => { throw macroError(javaIoText(code, r.vpath)); });
-      let image;
-      try { image = rawImage(bytes, o, name); } catch (err) {
-        if (err && err.code === 'IJ_UNSUPPORTED') throw macroError(M.tr('err.macNotInBrowser', { name: 'Raw... (' + o.type + (o.white && o.type !== '8-bit' ? ', white is zero' : '') + ')' }));
-        throw err;
+      // the planes are allocated for every image asked for (missing bytes read as zeros): charge them before the first one exists
+      const need = rawImageBytes(o);
+      let held = 0;
+      // a type no reader knows allocates nothing (refused below); every other one is charged here
+      if (need !== null) {
+        if (!Number.isSafeInteger(need)) throw macroError(M.tr('err.macFileTooLarge', { path: r.vpath }));
+        try { M.E.reserve(need); held = need; } catch (err) {
+          if (err && err.code === 'IJ_OVER_BUDGET') throw macroError(M.tr('err.macFileTooLarge', { path: r.vpath }));
+          throw err;
+        }
       }
-      return showOpened(M, image, originOf(r, name, 'raw'), name);
+      try {
+        let image;
+        try { image = rawImage(bytes, o, name); } catch (err) {
+          if (!(err && err.code === 'IJ_UNSUPPORTED')) throw err;
+          // FINISH.md §2.3 'raw.read': the FileInfo types of ij-macro-io.js (24-bit Integer, ARGB, ABGR, 1-bit, white is zero above 8-bit)
+          image = hasHook('raw.read') ? await runHook('raw.read', { M, bytes, settings: Object.assign({}, o), name }) : undefined;
+          if (image === undefined) throw macroError(M.tr('err.macNotInBrowser', { name: 'Raw... (' + o.type + (o.white && o.type !== '8-bit' ? ', white is zero' : '') + ')' }));
+        }
+        return await showOpened(M, image, originOf(r, name, 'raw'), name);
+      } finally { if (held) M.E.release(held); }
     },
     /* Commands.save → FileSaver.save: a TIFF opened from a granted folder and still titled with its file name is replaced in place. */
     async save(f, M, req, ctx) {
@@ -6016,6 +7719,15 @@
     if (o.n < 1) o.n = 1;
     return o;
   }
+  /* The bytes rawImage allocates, as the engine counts them (null when the type is not one rawImage reads). */
+  /* The bytes of the planes the import allocates, rawImage's types and the 'raw.read' ones of ij-macro-io.js alike (24-bit Integer → 32-bit float,
+   * ARGB / ABGR → RGB, 1-bit → 8-bit; "white is zero" keeps the type's own planes): charged before the first plane exists. */
+  function rawImageBytes(o) {
+    const out = { '8-bit': 1, '16-bit Signed': 2, '16-bit Unsigned': 2, '32-bit Signed': 4, '32-bit Unsigned': 4, '32-bit Real': 4, '64-bit Real': 4,
+      '24-bit RGB': 3, '24-bit RGB Planar': 3, '24-bit BGR': 3, '24-bit Integer': 4, '32-bit ARGB': 3, '32-bit ABGR': 3, '1-bit Bitmap': 1 }[o.type];
+    if (!out) return null;
+    return o.width * o.height * o.n * out;
+  }
   /* ImageReader: the planes of the file, missing bytes read as zeros; 16-bit signed + 32768 (GRAY16_SIGNED), 32/64-bit as float. */
   function rawImage(bytes, o, name) {
     const W = o.width, H = o.height, N = W * H;
@@ -6031,7 +7743,7 @@
     const planes = rgb ? [[], [], []] : [[]];
     for (let k = 0; k < o.n; k++) {
       const base = o.offset + k * (imageBytes + o.gap);
-      const avail = (i, w) => base + i + w <= bytes.length;
+      const avail = (i, w) => base + i >= 0 && base + i + w <= bytes.length;
       if (rgb) {
         const R = new Uint8Array(N), G = new Uint8Array(N), B = new Uint8Array(N);
         for (let i = 0; i < N; i++) {
@@ -6081,8 +7793,12 @@
   /** A `status: 'file'` reply of run() (FILES.md §9.3). */
   async function runFileOp(f, M, file, ctx) {
     const op = file && typeof file.op === 'string' ? file.op : '';
-    if (FILE_OPS.indexOf(op) < 0 || !Object.prototype.hasOwnProperty.call(FILE_OP_IMPL, op)) throw ijError('IJ_INTERNAL', 'file op ' + op);
+    if (FILE_OPS.indexOf(op) < 0) throw ijError('IJ_INTERNAL', 'file op ' + op);
     if (typeof file.error === 'string' && file.error) throw macroError(file.error);
+    // a FILE_OPS name whose extension (ij-macro-io.js) is not there: the command is refused by its name, never "Unrecognized"
+    if (!Object.prototype.hasOwnProperty.call(FILE_OP_IMPL, op)) {
+      throw macroError(M.tr('err.macRefused', { command: typeof file.name === 'string' && file.name ? file.name : op, reason: M.tr('err.macReasonNotYet') }));
+    }
     return FILE_OP_IMPL[op](f, M, file, ctx);
   }
 
@@ -6120,7 +7836,16 @@
       return saveTiffTo(M, im, path, ctx);
     }
     if (format.indexOf('jpeg') !== -1 || format.indexOf('jpg') !== -1) { path = updateExt(path, '.jpg'); return run('saveJpeg'); }
-    if (format.indexOf('gif') !== -1) throw macroError(M.tr('err.macSaveFormat', { format: 'gif' }));
+    // FINISH.md §2.3 'save.format': the writers of ij-macro-io.js; without one the format is refused as before
+    const otherFormat = async (x) => {
+      if (hasHook('save.format')) {
+        const v = await runHook('save.format', { M, f, format: x, format0: String(format0), path, ctx,
+          run: (op, p) => runFileOp(f, M, { op, pathText: p, values: {}, name: String(format0), options: p === null ? null : 'save=' + p }, ctx) });
+        if (v !== undefined) return v;
+      }
+      throw macroError(M.tr('err.macSaveFormat', { format: x }));
+    };
+    if (format.indexOf('gif') !== -1) return otherFormat('gif');
     if (format.indexOf('text image') !== -1) {
       path = updateExt(path, path !== null && (path.endsWith('.csv') || path.endsWith('.CSV')) ? '.csv' : '.txt');
       return run('saveTextImage');
@@ -6131,9 +7856,9 @@
     }
     if (format.indexOf('zip') !== -1) { path = updateExt(path, '.zip'); return run('saveZip'); }
     if (format.indexOf('raw') !== -1) return run('saveRaw');
-    for (const x of ['avi', 'bmp', 'fits']) if (format.indexOf(x) !== -1) throw macroError(M.tr('err.macSaveFormat', { format: x }));
+    for (const x of ['avi', 'bmp', 'fits']) if (format.indexOf(x) !== -1) return otherFormat(x);
     if (format.indexOf('png') !== -1) { path = updateExt(path, '.png'); return run('savePng'); }
-    if (format.indexOf('pgm') !== -1) throw macroError(M.tr('err.macSaveFormat', { format: 'pgm' }));
+    if (format.indexOf('pgm') !== -1) return otherFormat('pgm');
     if (format.indexOf('lut') !== -1) { path = updateExt(path, '.lut'); return run('saveLut'); }
     if (format.indexOf('results') !== -1 || format.indexOf('measurements') !== -1 || format.indexOf('table') !== -1) return run('saveResults');
     if (format.indexOf('selection') !== -1 || format.indexOf('roi') !== -1) { path = updateExt(path, '.roi'); return run('saveSelection'); }
@@ -6458,7 +8183,7 @@
 
   // Test hooks (pure helpers and the run registry): not part of the contract.
   root.IJMacroRuntime = Object.freeze({
-    resolveCall, freeMemoryText, optionFor, logApply, logText, parseJavaDouble, fileTypeOf, javaDate, macroScan,
+    resolveCall, freeMemoryText, optionFor, logApply, logText, parseJavaDouble, fileTypeOf, javaDate, macroScan, builtinStatus,
     uniqueTitleOf: (titles, name) => uniqueTitle({ images: new Map(titles.map((t, i) => [i, { title: t, hidden: false }])) }, name),
     mount: () => Object.assign({}, MOUNT),
     runs: () => Array.from(RUNS.keys()),

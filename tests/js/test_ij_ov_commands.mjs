@@ -593,6 +593,8 @@ await test('every command talks to documented extension-API members only (a reco
       return (...a) => { called.push(String(name)); if (name === 'state') return state; if (name === 'tr') return String(a[0]); return Promise.resolve(null); };
     } });
     await c.run(api);
+    // OverlayCommands.options: with no image the dialog sets the defaults of the next overlay (WindowManager.getCurrentImage() may be null)
+    if (c.id === 'ovOptions') { assert.equal(called[0], 'state'); assert.ok(called.includes('dialog'), 'ovOptions asks for its defaults'); continue; }
     assert.deepEqual(called, ['state'], c.id + ': without an image it only asks for the state');
   }
   t.close();

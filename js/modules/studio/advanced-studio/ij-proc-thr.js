@@ -102,6 +102,35 @@
     }
   });
 
+  // Auto Threshold's "Use stack histogram" (Fiji): one level from the histogram of every slice of the channel (inside a selection's mask),
+  // the same counts the plane op reads summed over the planes; ignore black / white drop the end bins of the sum.
+  R.define('autoThresholdStackLevel', {
+    kind: 'compute', version: 1, stack: 'whole', rgb: 'gray', bitDepths: [8, 16], channels: 'one',
+    validate(p) { validateLevelParams(p); if (p.method === undefined) throw ijError('IJ_BAD_ARGS', 'method'); },
+    scratchBytes: (info) => (info.bitDepth === 16 ? 65536 * 8 * 4 : 4096),
+    async run(view, p, roi, io) {
+      const c = Number.isInteger(io.channel) ? io.channel : (view.active || 0);
+      const bd = view.bitDepth;
+      if (bd !== 8 && bd !== 16) throw ijError('IJ_THR_32BIT', 'Auto Threshold needs an 8-bit or a 16-bit image');
+      const ch = view.channels[c];
+      const planes = Array.isArray(ch.planes) && ch.planes.length ? ch.planes : [ch.data];
+      const mask = roi && io ? io.roiMask(roi) : null;
+      let counts = null;
+      for (let k = 0; k < planes.length; k++) {
+        const hs = dep('IJThreshold').histogram({ width: view.width, height: view.height, bitDepth: bd, data: planes[k] }, { maskBox: mask, histogram16: bd === 16 });
+        if (!counts) counts = Array.from(hs.counts); else for (let i = 0; i < counts.length; i++) counts[i] += hs.counts[i];
+        if ((k & 7) === 7) { io.check(); await io.tick(0.1 + 0.8 * (k + 1) / planes.length, 'op.autoThreshold'); }
+      }
+      if (p.ignoreBlack) counts[0] = 0;
+      if (p.ignoreWhite) counts[counts.length - 1] = 0;
+      const level = fijiLevel(counts, p.method, bd === 16, () => io.check());
+      io.check();
+      const top = bd === 16 ? 65535 : 255;
+      const o = objectRange(level, p.white !== false, top);
+      return { level, lower: o.lower, upper: o.upper, bitDepth: bd, top };
+    }
+  });
+
   function validateLevel(p, top) {
     if (!Number.isInteger(p.level) || p.level < -1 || p.level > top) throw ijError('IJ_BAD_ARGS', 'level');
     if (p.white !== undefined && typeof p.white !== 'boolean') throw ijError('IJ_BAD_ARGS', 'white');

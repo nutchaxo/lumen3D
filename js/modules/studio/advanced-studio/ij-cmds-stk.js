@@ -147,7 +147,7 @@
     const cal = info.calibration || {};
     const unit = cal.unit && cal.unit !== 'pixel' ? cal.unit : 'pixel';
     const fields = [num('output', 'output', 'dlg.stk.outputSpacing', cal.pixelDepth || 1, { integer: false, decimals: 3, min: 0.001, units: unit })];
-    if (line) fields.push(num('slice_count', 'slice', 'dlg.stk.sliceCount', 1, { min: 1 }));
+    if (line) fields.push(num('slice_count', 'slice_count', 'dlg.stk.sliceCount', 1, { min: 1 }));
     else fields.push(choice('start', 'start', 'dlg.stk.startAt', 'top', [{ value: 'top', labelKey: 'dlg.stk.top' }, { value: 'left', labelKey: 'dlg.stk.left' }, { value: 'bottom', labelKey: 'dlg.stk.bottom' }, { value: 'right', labelKey: 'dlg.stk.right' }]));
     fields.push(check('flip', 'flip', 'dlg.stk.flip', false), check('rotate', 'rotate', 'dlg.stk.rotate', false), check('avoid', 'avoid', 'dlg.stk.avoid', true));
     const v = await api.dialog({ title: api.tr('dlg.stk.resliceTitle'), okLabel: OK(api), fields });
@@ -255,8 +255,13 @@
         { value: 'text', labelKey: 'dlg.stk.fmtText' }, { value: 'label', labelKey: 'dlg.stk.fmtLabel' }]),
       num('starting', 'starting', 'dlg.stk.startingValue', 0, { integer: false, decimals: 3 }), num('interval', 'interval', 'dlg.stk.interval', 1, { integer: false, decimals: 3 }),
       num('x', 'x', 'dlg.stk.xLocation', 5), num('y', 'y', 'dlg.stk.yLocation', 20), num('font', 'font', 'dlg.stk.fontSize', 18, { min: 1 }),
-      str('text', 'text', 'dlg.stk.text', '', { visibleIf: (x) => x.format === 'text' }), str('range', 'range', 'dlg.stk.range', '1-' + n)] });
+      str('text', 'text', 'dlg.stk.text', '', { visibleIf: (x) => x.format === 'text' }), str('range', 'range', 'dlg.stk.range', '1-' + n),
+      // StackLabeler: " Use overlay" (the Studio always labels in an overlay, the pixels stay as they are) and " Use text tool font" (Edit › Options › Fonts…)
+      check('use', 'use', 'dlg.stk.useOverlay', true), check('useText', 'use_text', 'dlg.stk.useTextFont', false)] });
     if (!v) return;
+    const font = v.useText ? api.settings.get('edit.font') : null;
+    const bold = !!(font && /Bold/.test(String(font.style || '')));
+    const fontSize = font && Number.isFinite(font.size) && font.size > 0 ? font.size : v.font;
     const m = /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(String(v.range)) || /^\s*(\d+)\s*$/.exec(String(v.range));
     const first = clampInt(m ? m[1] : 1, 1, n), last = clampInt(m ? (m[2] === undefined ? m[1] : m[2]) : n, 1, n);
     const items = [];
@@ -269,7 +274,7 @@
         await api.setPosition(d0.nZ === 1 && d0.nT > 1 ? { t: k - 1 } : { z: k - 1 }, { docId: info.docId });
         label = api.label(info.docId);
       }
-      items.push({ kind: 'text', x: v.x, y: v.y, text: labelText(v.format, v, k - first, label), size: v.font, color: '#ffffff', background: null, bold: false, serif: false, align: 'left', tag: 'stk.label', position: { n: k } });
+      items.push({ kind: 'text', x: v.x, y: v.y, text: labelText(v.format, v, k - first, label), size: fontSize, color: '#ffffff', background: null, bold, serif: !!(font && font.font === 'Serif'), align: 'left', tag: 'stk.label', position: { n: k } });
     }
     if (v.format === 'label') await api.setPosition({ c: p0.c, z: p0.z, t: p0.t }, { docId: info.docId });
     api.annotations.remove(info.docId, { tag: 'stk.label' });
@@ -341,13 +346,22 @@
     const st = api.state();
     const info = st.doc;
     if (!info) return;
-    const r = await api.compute('stkStats', { rgbWeighted: api.settings.get('conv.weighted') === true }, { docId: info.docId, labelKey: 'op.stkStats' });
+    // Stack_Statistics: Analyzer.setMeasurements(measurements | LIMIT) — the thresholded pixels only, when the image has a threshold
+    const thr = st.threshold && st.threshold.docId === info.docId ? st.threshold : null;
+    const params = { rgbWeighted: api.settings.get('conv.weighted') === true };
+    if (thr) { params.limit = true; params.threshold = { lower: thr.lower, upper: thr.upper }; }
+    const r = await api.compute('stkStats', params, { docId: info.docId, labelKey: 'op.stkStats' });
     if (!r) return;
-    // the statistics columns carry the Results headings of the measurement columns (Mean, StdDev …), as Analyze › Measure's rows do
-    const row = { voxels: r.voxels, pctVolume: r.percentVolume, Mean: r.mean, StdDev: r.stdDev, Min: r.min, Max: r.max, Mode: r.mode };
-    if (r.calibrated) row.volume = r.volume;
-    if (r.median !== null && r.median !== undefined) row.Median = r.median;
-    api.addResults([row]);
+    // ImageJ's columns, in its order: Voxels, Volume(<unit>^3) (when pixelWidth·pixelHeight·pixelDepth != 1), %Volume, Mean, StdDev, Min, Max, Mode, Median
+    const cal = info.calibration || {};
+    const scale = (cal.pixelWidth || 1) * (cal.pixelHeight || 1) * (cal.pixelDepth || 1);
+    const row = { voxels: r.voxels };
+    const order = ['voxels'];
+    if (scale !== 1) { row.volume = r.volume; order.push('volume'); }
+    Object.assign(row, { pctVolume: r.percentVolume, Mean: r.mean, StdDev: r.stdDev, Min: r.min, Max: r.max, Mode: r.mode, Median: r.median === null || r.median === undefined ? NaN : r.median });
+    order.push('pctVolume', 'Mean', 'StdDev', 'Min', 'Max', 'Mode', 'Median');
+    const unit = cal.unit && cal.unit !== 'pixel' ? cal.unit : 'pixels';
+    api.addResults([row], { columnOrder: order, headings: { voxels: 'Voxels', volume: 'Volume(' + unit + '^3)', pctVolume: '%Volume' } });
   }
 
   // ── Animation
@@ -431,7 +445,13 @@
     await api.call('stk.insert', { dstId: v.destination, srcId: v.source, x: Math.trunc(v.x), y: Math.trunc(v.y) }, { labelKey: 'cmd.stackInsert', long: true });
   }
 
-  async function substack(api) {
+  /** SubstackMaker's range check of the plain-stack field ("a-b", "a-b-inc" or "a,b,c"), as makeSubstack reads it: false when it throws. */
+  function substackRangeOk(text) {
+    const s = String(text).trim();
+    if (/^\d+\s*-\s*\d+(\s*-\s*\d+)?$/.test(s)) return true;
+    return s.length > 0 && s.split(',').every((p) => /^\s*\d+\s*$/.test(p) || /^\s*\d+\s*-\s*\d+\s*$/.test(p));
+  }
+  async function substack(api, o) {
     const info = api.state().doc;
     if (!info) return;
     const d = dimsOf(info);
@@ -443,7 +463,12 @@
     const v = await api.dialog({ title: api.tr(multi ? 'dlg.stk.subsetTitle' : 'dlg.stk.substackTitle'), okLabel: OK(api), fields });
     if (!v) return;
     const params = multi ? { channels: String(v.channels), slices: String(v.slices), frames: String(v.frames) } : { slices: String(v.slices).trim() };
-    await api.run('stkSubstack', params, { docId: info.docId, noRoi: true, labelKey: 'op.stkSubstack', placement: 'tab' });
+    // SubstackMaker.makeSubstack: IJ.error("Substack Maker", "Invalid input string:  \n \n  \""+userInput+"\"") — the text a macro stops with
+    if (!multi && o && o.source === 'macro' && !substackRangeOk(params.slices)) {
+      throw Object.assign(new Error('substack'), { code: 'IJ_MACRO_OPTIONS', macroText: 'Invalid input string:  \n \n  "' + String(v.slices) + '"' });
+    }
+    // "Do not create substack": the slices are only deleted from the original
+    if (multi || !v.do) await api.run('stkSubstack', params, { docId: info.docId, noRoi: true, labelKey: 'op.stkSubstack', placement: 'tab' });
     if (!multi && v.delete) await api.run('stkDeleteRange', params, { docId: info.docId, noRoi: true, labelKey: 'op.stkSubstack' });
   }
 
@@ -641,7 +666,8 @@
     { id: 'hyperToHyper', menu: HYPER, order: 20, enabled: stackIdle, run: stackToHyperstack },
     { id: 'hyperToStack', menu: HYPER, order: 30, enabled: hyperOnly, run: hyperToStack },
     { id: 'hyperReduceDim', menu: HYPER, order: 40, enabled: hyperOnly, run: reduceDimensionality },
-    { id: 'hyperSubset', menu: HYPER, order: 50, enabled: hyperOnly, run: substack },
+    // Make Subset… is SubstackMaker too (IJ_Props.txt hyperstacks05): any stack
+    { id: 'hyperSubset', menu: HYPER, order: 50, enabled: stackIdle, run: substack },
     { id: 'hyperReorder', menu: HYPER, order: 60, enabled: hyperOnly, run: reorderHyperstack },
 
     { id: 'typeColor8', menu: TYPE, order: 40, enabled: (st) => idle(st) && isRgb(st.doc), run: eightBitColor },

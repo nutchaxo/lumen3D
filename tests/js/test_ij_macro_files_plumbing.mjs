@@ -96,9 +96,9 @@ function readPng(u8) {
 await test('loading: PACKAGE_PRE = language + file system, one importScripts call before ij-proc-macro.js; plugin.json lists ij-macro-vfs.js before ij-proc-macro.js', async () => {
   const t = await bootF();
   const A = t.IJApp;
-  deq(Array.from(A.PACKAGE_PRE.macro), ['ij-macro-lang.js', 'ij-macro-vfs.js', 'ij-macro-params.js', 'ij-macro-math.js']);
+  deq(Array.from(A.PACKAGE_PRE.macro), ['ij-macro-lang.js', 'ij-macro-vfs.js', 'ij-macro-params.js', 'ij-macro-math.js', 'ij-macro-io.js', 'ij-macro-gfx.js']);
   const mac = A.workerInit({ fileUrl: (f) => 'u:' + f }).packages.find((p) => p.pkg === 'macro');
-  deq(mac.pre, ['u:ij-macro-lang.js', 'u:ij-macro-vfs.js', 'u:ij-macro-params.js', 'u:ij-macro-math.js']);
+  deq(mac.pre, ['u:ij-macro-lang.js', 'u:ij-macro-vfs.js', 'u:ij-macro-params.js', 'u:ij-macro-math.js', 'u:ij-macro-io.js', 'u:ij-macro-gfx.js']);
   const w = await t.spawn();
   assert.equal(t.failedPackages().size, 0, 'no package failed');
   assert.equal(w.far.__vfsLoaded, true, 'the file system ran in the worker');
@@ -294,10 +294,12 @@ await test('E.decodeImage: TIFF (stack, one plane of it), 16-bit PNG (decode16, 
   const pgPix = await t.engine('doc.tile', { docId: pg.info.docId, channel: 0, level: 0, tx: 0, ty: 0 }, w);
   deq(Array.from(pgPix.data), Array.from({ length: n }, (_, i) => i * 4000), 'raw values, whatever the display range');
   deq([pg.info.unsaved, pg.info.file], [false, { dir: '/data/', name: 'g.png', format: 'png' }], 'clean, with its origin');
-  // an 8-bit PNG needs the browser's decoder: none in this worker
+  // an 8-bit PNG: ImageJ's own reader (IJPicture, ImageIO's rules: a grey PNG stays 8-bit with its values); a JPEG needs the browser
   const g8 = await t.engine('doc.import', { image: { name: 'g8', width: 2, height: 1, bitDepth: 8, channels: [{ data: Uint8Array.of(3, 9), name: 'C1', color: '#ffffff' }] } }, w);
   const png8 = await t.engine('plumb.encode', { docId: g8.docId || g8.info.docId, o: { format: 'png' } }, w);
-  await reject(t.engine('plumb.decode', { bytes: png8.bytes, kind: 'picture' }, w), 'IJ_IO_DECODE', 'no createImageBitmap / OffscreenCanvas');
+  const p8 = await t.engine('plumb.decode', { bytes: png8.bytes, name: 'g8.png', kind: 'picture' }, w);
+  deq([p8.shape.bitDepth, p8.shape.width, p8.shape.height, Array.from(p8.data[0])], [8, 2, 1, [3, 9]], 'an 8-bit grey PNG stays 8-bit');
+  await reject(t.engine('plumb.decode', { bytes: Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 0), kind: 'picture' }, w), 'IJ_IO_DECODE', 'a JPEG: no createImageBitmap / OffscreenCanvas here');
   // text image: 32-bit, header row dropped
   const tx = await t.engine('plumb.decode', { bytes: new TextEncoder().encode('x\ty\n1.5\t2\n3\t-4\n'), name: 'n.txt', kind: 'text', create: true }, w);
   deq([tx.shape.bitDepth, tx.shape.width, tx.shape.height, tx.info.unsaved], [32, 2, 2, true], 'a 32-bit image; not clean when the caller does not say so');

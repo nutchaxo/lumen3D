@@ -15,7 +15,7 @@ let passed = 0;
 async function test(name, fn) { try { await fn(); passed++; console.log('  ok  ' + name); } catch (e) { console.error('FAIL ' + name); throw e; } }
 const arr = (a) => Array.from(a);
 // values built in the page's realm: compare them as JSON
-const deq = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)), m);
+const deq = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)), m || ("got " + JSON.stringify(a)));
 const ndeq = (a, b, m) => assert.notDeepEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)), m);
 
 // the particle image of the goldens: 72 x 56, 8 particles
@@ -520,9 +520,10 @@ await test('Plot Profile of a rectangle (column / row average), Edit › Options
   await t.runCommand('optPlots', null);
   const spec = lastSpec(t);
   assert.equal(spec.title, 'Plot Defaults');
-  deq(spec.fields.map((x) => x.id), ['fixedScale', 'ymin', 'ymax', 'vertical', 'interpolate']);
-  deq(spec.fields.map(label), ['Fixed y-axis scale', 'Minimum Y:', 'Maximum Y:', 'Vertical', 'Interpolate']);
-  deq(spec.fields.map((x) => x.value), [false, 0, 0, false, true]);
+  // ImageJ 1.54p PlotDialog-era Edit › Options › Plots: size, font, ticks, auto-close, list, then Profiler's fields, then live
+  deq(spec.fields.map((x) => x.id), ['width', 'height', 'font', 'drawTicks', 'autoClose', 'list', 'fixedScale', 'ymin', 'ymax', 'vertical', 'interpolate', 'live']);
+  deq(spec.fields.map(label), ['Width (pixels):', 'Height (pixels):', 'Font size:', 'Draw ticks', 'Auto-close', 'List values', 'Fixed y-axis scale', 'Minimum Y:', 'Maximum Y:', 'Vertical', 'Interpolate', 'Live profile']);
+  deq(spec.fields.slice(6).map((x) => x.value), [false, 0, 0, false, true, false]);
   await t.runCommand('optPlots', { fixedScale: true, ymin: 200, ymax: 10, vertical: true, interpolate: false });
   assert.equal(t.settings.get('ana.fixedScale'), true);
   deq([t.settings.get('ana.ymin'), t.settings.get('ana.ymax')], [10, 200], 'the limits are put in order');
@@ -708,9 +709,11 @@ await test('Edit › Options › Input/Output: copy / save headers and row numbe
   await t.runCommand('optInputOutput', null);
   const spec = lastSpec(t);
   assert.equal(spec.title, 'I/O Options');
-  deq(spec.fields.filter((x) => x.type !== 'message').map((x) => x.id), ['ext', 'copyHeaders', 'copyRowNumbers', 'saveHeaders', 'saveRowNumbers']);
-  deq(spec.fields.filter((x) => x.type !== 'message').map((x) => x.value), ['.csv', false, true, true, true]);
-  assert.equal(spec.fields[0].labelKey && EN.dlg.ana.ioExt, 'File extension for tables (.csv, .tsv or .txt):');
+  // IOOptions of ImageJ 1.54p: JPEG quality, GIF transparent index, table extension, use JFileChooser, Intel byte order, then the table switches
+  deq(spec.fields.filter((x) => x.type !== 'message').map((x) => x.id), ['jpeg', 'gif', 'ext', 'useFile', 'intel', 'copyHeaders', 'copyRowNumbers', 'saveHeaders', 'saveRowNumbers']);
+  const tableFields = ['ext', 'copyHeaders', 'copyRowNumbers', 'saveHeaders', 'saveRowNumbers'];
+  deq(tableFields.map((id) => spec.fields.find((x) => x.id === id).value), ['.csv', false, true, true, true]);
+  assert.equal(spec.fields.find((x) => x.id === 'ext').labelKey && EN.dlg.ana.ioExt, 'File extension for tables (.csv, .tsv or .txt):');
   await t.runCommand('analyzeParticles', { display: true, clear: true, summarize: false });
   await settle();
   // default: Save As CSV with headers and row numbers; the numbers are written with the table's precision

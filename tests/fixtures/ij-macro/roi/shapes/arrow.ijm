@@ -1,0 +1,10 @@
+setBatchMode(true);
+newImage("a","8-bit ramp",40,40,1);
+makeArrow(5,5,30,20,"filled");
+print(selectionType()+" "+Roi.getType); getLine(x1,y1,x2,y2,w); print(x1+","+y1+","+x2+","+y2+","+w);
+print(d2s(getValue("Length"),4)+" "+d2s(getValue("Angle"),4));
+getSelectionCoordinates(x,y); print(x.length);
+makeArrow(5,5,30,5,"notched double width=3 size=15");
+getLine(x1,y1,x2,y2,w); print(x1+","+y1+","+x2+","+y2+","+w+" "+Roi.getStrokeWidth);
+makeArrow(1,1,10,10,"open small red");
+print(Roi.getStrokeColor);

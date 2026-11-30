@@ -292,6 +292,10 @@
     return a.join('').replace(/^0+(?=\d)/, '');
   }
   function d2s(n, places) {
+    // the exact IJ.d2s (ij-1.54p.jar vector tests/fixtures/ij-macro/d2s-golden.json) lives in ij-proc-shared.js; this copy stays for a
+    // context that has not loaded it
+    const S = root.IJShared;
+    if (S && typeof S.d2s === 'function') return S.d2s(n, places);
     if (Number.isNaN(n)) return 'NaN';
     if (n === Infinity) return 'Infinity';
     if (n === -Infinity) return '-Infinity';
@@ -448,16 +452,46 @@
     return o.endsWith(' ') ? o : o + ' ';
   }
   const PROP_DIGITS = (o) => (Number(o) < 1 ? 7 : 4);
+  // String.replaceAll of Java on a literal word (none of the words below holds a regex metacharacter)
+  const replaceAllWord = (o, a, b) => o.split(a).join(b);
+  /** Rotator.showDialog in macro mode: " interpolate" → interpolation=Bilinear, else a missing interpolation= is None. */
+  function rotatorOptions(o) {
+    if (o.indexOf(' interpolate') !== -1) return replaceAllWord(o, ' interpolate', ' interpolation=Bilinear');
+    if (o.indexOf(' interpolation=') === -1) return o.trimEnd() + ' interpolation=None ';
+    return o;
+  }
+  /** Tools.parseDouble then (int): NaN → 0. */
+  const parseIntLenient = (t) => { const d = javaDouble(t); return d === null || Number.isNaN(d) ? 0 : (Number.isFinite(d) ? Math.trunc(d) : (d > 0 ? 2147483647 : -2147483648)); };
+  /** ParticleAnalyzer.updateMacroOptions: show=[Overlay Outlines] → show=Overlay; the pre-1.38 minimum= / maximum= pair → size=min-max (in pixels). */
+  function particleOptions(options) {
+    const o = replaceAllWord(options, 'show=[Overlay Outlines]', 'show=Overlay');
+    let index = o.indexOf('maximum=');
+    if (index === -1) return o;
+    index += 8;
+    const len = o.length;
+    while (index < len - 1 && o.charAt(index) !== ' ') index++;
+    if (index === len - 1) return o;
+    const min = parseIntLenient(getValue(o, 'minimum', '1')), max = parseIntLenient(getValue(o, 'maximum', '999999'));
+    return 'size=' + min + '-' + max + o.slice(index, len);
+  }
+  const particleOldMacro = (options) => { const o = replaceAllWord(options, 'show=[Overlay Outlines]', 'show=Overlay'); return particleOptions(o) !== o; };
+  // the jar's SubstackMaker sets the options twice from the ORIGINAL string, so only frames= becomes slices= (channels= is lost)
+  const substackOptions = (o) => (o.indexOf('slices=') === -1 ? o.split('frames=').join('slices=') : o);
   const PROJ = { 'Average Intensity': 'avg', 'Max Intensity': 'max', 'Min Intensity': 'min', 'Sum Slices': 'sum', 'Standard Deviation': 'sd', Median: 'median' };
   const DISPLAY = { Composite: 'composite', Color: 'color', Grayscale: 'gray' };
   const COLORS13 = same(['red', 'green', 'blue', 'magenta', 'cyan', 'yellow', 'orange', 'black', 'white', 'gray', 'lightgray', 'darkgray', 'pink']);
   const BIN_METHODS = same(['Default', 'Huang', 'Intermodes', 'IsoData', 'IJ_IsoData', 'Li', 'MaxEntropy', 'Mean', 'MinError', 'Minimum', 'Moments', 'Otsu', 'Percentile', 'RenyiEntropy', 'Shanbhag', 'Triangle', 'Yen']);
   const CZT = same(['channel', 'slice', 'frame']);
-  const ALL = 'stack';   // the Studio's "Process all channels" = PlugInFilterRunner's `stack` word in macro mode (INTEGRATION.md §5.3)
+  const ALL = 'stack';
+  // ij.plugin.Colors.getColors(): the colour items of Fonts / Point Tool / Arrow Tool (the Studio values are ImageJ's lower-case names)
+  const COLOR_ITEMS = { Red: 'red', Green: 'green', Blue: 'blue', Magenta: 'magenta', Cyan: 'cyan', Yellow: 'yellow', Orange: 'orange', Black: 'black', White: 'white',
+    Gray: 'gray', lightGray: 'lightgray', darkGray: 'darkgray', Pink: 'pink' };   // the Studio's "Process all channels" = PlugInFilterRunner's `stack` word in macro mode (INTEGRATION.md §5.3)
   const STACK_TO_BINARY = (cap) => dlg(cap, 'Convert Stack to Binary',
     { method: 'method', background: 'background', calculate: 'calculate', only: 'only', black: 'black', list: 'list', create: 'create' },
     // Thresholder.convertStackToBinary :90-97: setSmartRecording(method.equals("Default")) around each choice (the offered value)
-    { items: { method: BIN_METHODS, background: same(['Default', 'Dark', 'Light']) }, smartFields: { method: (o) => o === 'Default', background: (o) => o === 'Default' } });
+    // Thresholder.java:66-68: an old macro's "slice " is "only "
+    { rewrite: (o) => (o.indexOf('slice ') !== -1 ? replaceAllWord(o, 'slice ', 'only ') : o),
+      items: { method: BIN_METHODS, background: same(['Default', 'Dark', 'Light']) }, smartFields: { method: (o) => o === 'Default', background: (o) => o === 'Default' } });
   // ImageMath.getValue: digits = max(Analyzer precision (3), 1) for a fractional default, 0 for a whole one; Gamma's own dialog has 2
   const MATH = (cap, title) => dlg(cap, title, { value: 'value', all: ALL }, { setup: true, decimals: { value: (o) => (Number.isInteger(Number(o)) ? 0 : 3) } });
   const RADIUS = (cap, title) => dlg(cap, title, { radius: 'radius', all: ALL }, { setup: true });
@@ -507,7 +541,7 @@
   add('editFill', 'Fill', 'A');
   add('editInvert', 'Invert', 'A');
   add('editSelectAll', 'Select All', 'A');
-  add('editSelectNone', 'Select None', 'A');
+  add('editSelectNone', 'Select None', 'A', [], { noopWhenDisabled: true, notes: 'ImagePlus.deleteRoi on an image without a selection: nothing to remove, no error.' });
   add('editRestoreSelection', 'Restore Selection', 'A');
   add('editMakeInverse', 'Make Inverse', 'A');
   add('editAddToManager', 'Add to Manager', 'A');
@@ -518,9 +552,9 @@
   add('editPasteControl', 'Paste Control...', 'A');
   add('editDraw', 'Draw', 'A');
   add('selSpecify', 'Specify...', 'A', [dlg('Specify...#0', 'Specify',
-    { width: 'width', height: 'height', x: 'x', y: 'y', oval: 'oval', square: 'constrain', centered: 'centered' })]);
+    { width: 'width', height: 'height', x: 'x', y: 'y', oval: 'oval', square: 'constrain', centered: 'centered', scaled: 'scaled' })]);
   add('selToBoundingBox', 'To Bounding Box', 'A');
-  add('selEnlarge', 'Enlarge...', 'A', [dlg('Enlarge...#0', 'Enlarge Selection', { n: 'enlarge' })]);
+  add('selEnlarge', 'Enlarge...', 'A', [dlg('Enlarge...#0', 'Enlarge Selection', { n: 'enlarge', pixels: 'pixel' })]);
   add('selFitEllipse', 'Fit Ellipse', 'A');
   add('selConvexHull', 'Convex Hull', 'A');
   add('selCreateMask', 'Create Mask', 'A');
@@ -529,23 +563,30 @@
   add('selFitCircle', 'Fit Circle', 'A');
   add('selFitRectangle', 'Fit Rectangle', 'A');
   add('selInterpolate', 'Interpolate', 'A', [dlg(null, 'Interpolate', { interval: 'interval', smooth: 'smooth', adjust: 'adjust' })]);
-  add('selProperties', 'Properties... ', 'A', [dlg('Properties... #0', 'Properties ', { name: 'name', width: 'width' }, { smart: true })]);
+  // RoiProperties: smart recording only while name, position, group and fill are all empty / none (setSmartRecording at :213)
+  add('selProperties', 'Properties... ', 'A', [dlg('Properties... #0', 'Properties ',
+    { name: 'name', position: 'position', group: 'group', stroke: 'stroke', width: 'width', fill: 'fill', list: 'list' }, { smart: true })]);
   add('selScale', 'Scale... ', 'A', [dlg('Scale... #0', 'Scale Selection', { xscale: 'x', yscale: 'y', centered: 'centered' })]);
   // RoiRotator.showDialog reads the check before the angle (getNextBoolean, then getNextNumber)
   add('selRotate', 'Rotate...', 'A', [dlg('Rotate...#0', 'Rotate Selection', { angle: 'angle', aroundCenter: 'rotate' }, { recordOrder: ['aroundCenter', 'angle'] })]);
   add('selTranslate', 'Translate... ', 'A', [dlg('Translate... #0', 'Translate', { dx: 'x', dy: 'y' })]);
   add('selMakeBand', 'Make Band...', 'A', [dlg('Make Band...#0', 'Make Band', { size: 'band' })]);
-  add('selStraighten', 'Straighten...', 'A', [dlg('Straighten...#0', 'Straightener', { title: 'title', width: 'line' })]);
+  add('selStraighten', 'Straighten...', 'A', [dlg('Straighten...#0', 'Straightener', { title: 'title', width: 'line', process: 'process' })]);
   add('selLineToArea', 'Line to Area', 'A');
   add('selAreaToLine', 'Area to Line', 'A');
-  add('optAppearance', 'Appearance...', 'A', [dlg('Appearance...#0', 'Appearance', { interpolate: 'interpolate' })]);
+  // the keys of ImageJ's window and menu appearance have no meaning in the browser: accepted, nothing changes
+  add('optAppearance', 'Appearance...', 'A', [dlg('Appearance...#0', 'Appearance', { interpolate: 'interpolate' },
+    { ignored: ['open', 'black', 'no', 'use', 'auto', 'ij', '16-bit', 'menu', 'gui'] })]);
   add('optColors', 'Colors...', 'A', [dlg('Colors...#0', 'Colors', { foreground: 'foreground', background: 'background', selection: 'selection' },
     { items: { foreground: COLORS13, background: COLORS13, selection: COLORS13 } })]);
-  add('optConversions', 'Conversions...', 'A', [dlg('Conversions...#0', 'Conversion Options', { scale: 'scale', weighted: 'weighted', fullRange16: 'full' })]);
-  add('optMisc', 'Misc...', 'A', [dlg('Misc...#0', 'Miscellaneous Options', { divZero: 'divide' })]);
+  add('optConversions', 'Conversions...', 'A', [dlg('Conversions...#0', 'Conversion Options', { scale: 'scale', calibrate: 'calibrate', weighted: 'weighted', fullRange16: 'full' })]);
+  add('optMisc', 'Misc...', 'A', [dlg('Misc...#0', 'Miscellaneous Options', { divZero: 'divide' },
+    { ignored: ['use', 'hide', 'require', 'move', 'run', 'enhanced', 'reverse', 'non-blocking', 'debug'] })]);
   add('optInputOutput', 'Input/Output...', 'A', [dlg('Input/Output...#0', 'I/O Options',
-    { ext: 'file', copyHeaders: 'copy_column', copyRowNumbers: 'copy_row', saveHeaders: 'save_column', saveRowNumbers: 'save_row' })]);
-  add('optPlots', 'Plots...', 'A', [dlg('Plots...#0', 'Plot Defaults', { fixedScale: 'fixed', ymin: 'minimum', ymax: 'maximum', vertical: 'vertical', interpolate: 'interpolate' })]);
+    { jpeg: 'jpeg', gif: 'gif', ext: 'file', useFile: 'use_file', intel: 'save', copyHeaders: 'copy_column', copyRowNumbers: 'copy_row', saveHeaders: 'save_column', saveRowNumbers: 'save_row' },
+    { ignored: ['use', 'skip'] })]);
+  add('optPlots', 'Plots...', 'A', [dlg('Plots...#0', 'Plot Defaults', { width: 'width', height: 'height', font: 'font', drawTicks: 'draw_ticks', autoClose: 'auto-close',
+    list: 'list', fixedScale: 'fixed', ymin: 'minimum', ymax: 'maximum', vertical: 'vertical', interpolate: 'interpolate', live: 'live' })]);
 
   // ── Image
   add('typeBit8', '8-bit', 'A');
@@ -560,13 +601,16 @@
   add('adjustBC', 'Brightness/Contrast...', 'A');
   add('adjustThreshold', 'Threshold...', 'A');
   add('adjustSize', 'Size...', 'A', [dlg('Size...#0', 'Resize',
-    { width: 'width', height: 'height', depth: 'depth', time: 'time', constrain: 'constrain', average: 'average', interpolation: 'interpolation' }, { items: { interpolation: INTERP } })]);
-  add('adjustCanvasSize', 'Canvas Size...', 'A', [dlg('Canvas Size...#0', 'Resize Image Canvas', { width: 'width', height: 'height', position: 'position' },
+    { width: 'width', height: 'height', depth: 'depth', time: 'time', constrain: 'constrain', average: 'average', interpolation: 'interpolation' }, { items: { interpolation: INTERP },
+      // Resizer.java:130-133: options holding constrain and height= but no width= size the image to the height
+      post: (v, original) => { if (original.indexOf('constrain') !== -1 && original.indexOf('height=') !== -1 && original.indexOf('width=') === -1) v.__sizeToHeight = true; return v; } })]);
+  add('adjustCanvasSize', 'Canvas Size...', 'A', [dlg('Canvas Size...#0', 'Resize Image Canvas', { width: 'width', height: 'height', position: 'position', zero: 'zero' },
     { items: { position: { 'Top-Left': 'topLeft', 'Top-Center': 'topCenter', 'Top-Right': 'topRight', 'Center-Left': 'centerLeft', Center: 'center',
       'Center-Right': 'centerRight', 'Bottom-Left': 'bottomLeft', 'Bottom-Center': 'bottomCenter', 'Bottom-Right': 'bottomRight' } } })],
-  { notes: 'zero (Zero Fill) is not read: the Studio always fills the new area with zeros.' });
+  { notes: 'Without zero (Zero Fill) the new area takes the background colour (CanvasResizer: setGlobalBackgroundColor).' });
   add('adjustAutoThreshold', 'Auto Threshold', 'B', [dlg('Auto Threshold#0', 'Auto Threshold',
-    { method: 'method', ignoreBlack: 'ignore_black', ignoreWhite: 'ignore_white', white: 'white', setThreshold: 'setthreshold', showValues: 'show' },
+    { method: 'method', ignoreBlack: 'ignore_black', ignoreWhite: 'ignore_white', white: 'white', setThreshold: 'setthreshold', showValues: 'show', stack: 'stack',
+      useStack: 'use_stack_histogram' },
     { items: { method: same(['Try all', 'Default', 'Huang', 'Huang2', 'Intermodes', 'IsoData', 'Li', 'MaxEntropy', 'Mean', 'MinError(I)', 'Minimum', 'Moments', 'Otsu',
       'Percentile', 'RenyiEntropy', 'Shanbhag', 'Triangle', 'Yen']) } })]);
   add('adjustAutoLocalThreshold', 'Auto Local Threshold', 'B', [dlg('Auto Local Threshold#0', 'Auto Local Threshold',
@@ -579,21 +623,24 @@
   add('imageRename', 'Rename...', 'A', [dlg('Rename...#0', 'Rename', { name: 'title' })]);
   add('imageProperties', 'Properties...', 'A', [dlg('Properties...#0', null,
     { channels: 'channels', slices: 'slices', frames: 'frames', pixelWidth: 'pixel_width', pixelHeight: 'pixel_height', unit: 'unit', pixelDepth: 'voxel_depth',
-      frameInterval: 'frame' },
+      frameInterval: 'frame', origin: 'origin', invert: 'invert', global: 'global' },
     // ImageProperties: pixel sizes with 4 digits (7 below 1); the frame interval read with smart recording when it is 0
     { rewrite: (o) => o.replace(/ depth=/g, ' slices=').replace(/ interval=/g, ' frame='),
       decimals: { pixelWidth: PROP_DIGITS, pixelHeight: PROP_DIGITS, pixelDepth: PROP_DIGITS }, smartFields: { frameInterval: (o) => parseFloat(o) === 0 } })],
   { notes: 'unit= is ImageProperties\' legacy macro key (options holding "unit=" switch the dialog to a "Unit of length:" field). The per-axis unit '
-    + 'fields ("_"), origin, invert and global are not read.' });
+    + 'fields ("_") of the current dialog: the Studio dialog has the one unit field.' });
   add('imageScale', 'Scale...', 'A', [dlg('Scale...#0', 'Scale',
-    { xscale: 'x', yscale: 'y', zscale: 'z', width: 'width', height: 'height', depth: 'depth', interpolation: 'interpolation', average: 'average', process: 'process',
+    { xscale: 'x', yscale: 'y', zscale: 'z', width: 'width', height: 'height', depth: 'depth', interpolation: 'interpolation', fill: 'fill', average: 'average', process: 'process',
       newWindow: 'create', title: 'title' }, { items: { interpolation: INTERP }, rewrite: scalerOptions, smartFields: ['title'] })]);
   add('colorChannels', 'Channels Tool...', 'A');
   add('colorSplitChannels', 'Split Channels', 'A');
   add('colorMergeChannels', 'Merge Channels...', 'A', [dlg('Merge Channels...#0', 'Merge Channels',
     { c1: 'c1', c2: 'c2', c3: 'c3', c4: 'c4', c5: 'c5', c6: 'c6', c7: 'c7', createComposite: 'create', keep: 'keep', ignoreLuts: 'ignore' },
     { titles: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'], items: { c1: { '*None*': 'none' }, c2: { '*None*': 'none' }, c3: { '*None*': 'none' }, c4: { '*None*': 'none' },
-      c5: { '*None*': 'none' }, c6: { '*None*': 'none' }, c7: { '*None*': 'none' } } })],
+      c5: { '*None*': 'none' }, c6: { '*None*': 'none' }, c7: { '*None*': 'none' } },
+    // RGBStackMerge.mergeStacks in macro mode: every choice starts at *None*, create / keep / ignore off, red= green= blue= gray= are c1..c4
+    rewrite: (o) => replaceAllWord(replaceAllWord(replaceAllWord(replaceAllWord(o, 'red=', 'c1='), 'green=', 'c2='), 'blue=', 'c3='), 'gray=', 'c4='),
+    macroDefaults: { c1: 'none', c2: 'none', c3: 'none', c4: 'none', c5: 'none', c6: 'none', c7: 'none' } })],
   { notes: 'keep: the field exists only when a macro runs the command; without it the source images are closed, as RGBStackMerge does.' });
   add('colorArrangeChannels', 'Arrange Channels...', 'A', [dlg('Arrange Channels...#0', 'Arrange Channels', { order: 'new' })]);
   add('colorInvertLuts', 'Invert LUTs', 'A');
@@ -608,8 +655,9 @@
   add('transformFlipV', 'Flip Vertically', 'A');
   add('transformRotateRight', 'Rotate 90 Degrees Right', 'A');
   add('transformRotateLeft', 'Rotate 90 Degrees Left', 'A');
-  add('transformRotate', 'Rotate... ', 'A', [dlg('Rotate... #0', 'Rotate', { angle: 'angle', grid: 'grid', interpolation: 'interpolation', enlarge: 'enlarge' },
-    { items: { interpolation: INTERP } })]);
+  // Rotator.java:140-146 (" interpolate", no interpolation= = None) and :152 "Fill with background color"
+  add('transformRotate', 'Rotate... ', 'A', [dlg('Rotate... #0', 'Rotate', { angle: 'angle', grid: 'grid', interpolation: 'interpolation', fill: 'fill', enlarge: 'enlarge' },
+    { items: { interpolation: INTERP }, rewrite: rotatorOptions })]);
   add('transformTranslate', 'Translate...', 'A', [dlg('Translate...#0', 'Translate', { dx: 'x', dy: 'y', interpolation: 'interpolation' }, { items: { interpolation: INTERP } })]);
   add('transformBin', 'Bin...', 'A', [dlg('Bin...#0', 'Image Shrink', { xshrink: 'x', yshrink: 'y', zshrink: 'z', method: 'bin' },
     { items: { method: lowerOf(['Average', 'Median', 'Min', 'Max', 'Sum']) } })]);
@@ -635,14 +683,20 @@
     { method: 'method', bicubic: 'bicubic', fill: 'fill', name: 'name', title: 'title', use: 'use', keep: 'keep' },
     { items: { method: { 'Copy (center)': 'center', 'Copy (top-left)': 'topleft', 'Scale (smallest)': 'smallest', 'Scale (largest)': 'largest' }, fill: { Black: 'black', White: 'white' } } })]);
   add('stackToImages', 'Stack to Images', 'A');
-  add('stackReslice', 'Reslice [/]...', 'A', [dlg('Reslice [/]...#0', 'Reslice', { output: 'output', start: 'start', flip: 'flip', rotate: 'rotate', avoid: 'avoid' },
+  add('stackReslice', 'Reslice [/]...', 'A', [dlg('Reslice [/]...#0', 'Reslice', { output: 'output', start: 'start', slice_count: 'slice_count', flip: 'flip', rotate: 'rotate', avoid: 'avoid' },
     { items: { start: lowerOf(['Top', 'Left', 'Bottom', 'Right']) } })]);
   add('stackZProfile', 'Plot Z-axis Profile', 'A', [dlg('Plot Z-axis Profile#0', 'Profiler', { profile: 'profile' }, { items: { profile: { time: 'time', 'z-axis': 'z' } } })]);
   add('stackMeasure', 'Measure Stack...', 'A', [dlg(null, 'Measure Hyperstack', { channels: 'channels', slices: 'slices', frames: 'frames', order: 'order' },
     { items: { order: { 'czt (default)': 'czt', ctz: 'ctz', zct: 'zct', ztc: 'ztc', tcz: 'tcz', tzc: 'tzc' } } })]);
   add('stackLabel', 'Label...', 'A', [dlg('Label...#0', 'Label Stacks',
-    { format: 'format', starting: 'starting', interval: 'interval', x: 'x', y: 'y', font: 'font', text: 'text', range: 'range' },
-    { items: { format: { 0: '0', '0000': '0000', '00:00': '00:00', '00:00:00': '00:00:00', Text: 'text', Label: 'label' } }, decimals: { starting: 'text', interval: 'text' } })]);
+    { format: 'format', starting: 'starting', interval: 'interval', x: 'x', y: 'y', font: 'font', text: 'text', range: 'range', use: 'use', useText: 'use_text' },
+    // StackLabeler.java:67-75: interval=0 without format= is the Text format; an old macro's " slice=" is " range="
+    { rewrite: (o) => {
+      let r = o.indexOf(' slice=') !== -1 ? replaceAllWord(o, ' slice=', ' range=') : o;
+      if (o.indexOf('interval=0') !== -1 && o.indexOf('format=') === -1) r = r.trimEnd() + ' format=Text ';
+      return r;
+    },
+      items: { format: { 0: '0', '0000': '0000', '00:00': '00:00', '00:00:00': '00:00:00', Text: 'text', Label: 'label' } }, decimals: { starting: 'text', interval: 'text' } })]);
   add('stackStatistics', 'Statistics', 'A');
   add('stackStartAnimation', 'Start Animation [\\]', 'A');
   add('stackStopAnimation', 'Stop Animation', 'A');
@@ -658,7 +712,7 @@
   add('stackGroupedZ', 'Grouped Z Project...', 'A', [dlg('Grouped Z Project...#0', 'Z Project', { projection: 'projection', group: 'group' }, { items: { projection: PROJ } })]);
   add('stackInsert', 'Insert...', 'A', [dlg('Insert...#0', 'Stack Inserter', { source: 'source', destination: 'destination', x: 'x', y: 'y' })]);
   add('stackSubstack', 'Make Substack...', 'A', [dlg('Make Substack...#0', null,
-    { channels: 'channels', slices: 'slices', frames: 'frames', delete: 'delete', do: 'do_not' })]);
+    { channels: 'channels', slices: 'slices', frames: 'frames', delete: 'delete', do: 'do_not' }, { rewrite: substackOptions })]);
   add('stackMontageToStack', 'Montage to Stack...', 'A', [dlg('Montage to Stack...#0', 'Stack Maker', { columns: 'columns', rows: 'rows', border: 'border' })]);
   add('stackReduce', 'Reduce...', 'A', [dlg('Reduce...#0', 'Reduce Size', { reduction: 'reduction', reduce: 'reduce' })]);
   add('stackRemoveLabels', 'Remove Slice Labels', 'A', [], { noopWhenDisabled: true, notes: 'A single image has no slice label to remove (no error in ImageJ).' });
@@ -670,13 +724,16 @@
     { smartFields: ['first', 'last', 'increment', 'border', 'fontSize'] })]);
   add('hyperNew', 'New Hyperstack...', 'A', [dlg('New Hyperstack...#0', 'New Hyperstack...',
     { name: 'name', type: 'type', display: 'display', width: 'width', height: 'height', channels: 'channels', slices: 'slices', frames: 'frames', label: 'label' },
-    { items: { type: { '8-bit': '8', '16-bit': '16', '32-bit': '32', RGB: 'rgb' }, display: DISPLAY } })]);
+    // HyperStackMaker.showDialog: "if (options!=null && options.contains("title=")) Macro.setOptions(options.replace("title=", "name="))"
+    { rewrite: (o) => (o.indexOf('title=') !== -1 ? replaceAllWord(o, 'title=', 'name=') : o), items: { type: { '8-bit': '8', '16-bit': '16', '32-bit': '32', RGB: 'rgb' }, display: DISPLAY } })]);
   add('hyperToHyper', 'Stack to Hyperstack...', 'A', [dlg('Stack to Hyperstack...#0', 'Convert to HyperStack',
     { order: 'order', channels: 'channels', slices: 'slices', frames: 'frames', display: 'display' },
     { items: { order: { 'xyczt(default)': 'xyczt', xyctz: 'xyctz', xyzct: 'xyzct', xyztc: 'xyztc', xytcz: 'xytcz', xytzc: 'xytzc' }, display: DISPLAY } })]);
   add('hyperToStack', 'Hyperstack to Stack', 'A', [], { noopWhenDisabled: true, notes: 'HyperStackConverter.convertHSToStack leaves an image that is no hyperstack as it is.' });
   add('hyperReduceDim', 'Reduce Dimensionality...', 'A', [dlg('Reduce Dimensionality...#0', 'Reduce', { channels: 'channels', slices: 'slices', frames: 'frames', keep: 'keep' })]);
-  add('hyperSubset', 'Make Subset...', 'A', [dlg('Make Subset...#0', null, { channels: 'channels', slices: 'slices', frames: 'frames' })]);
+  // IJ_Props.txt hyperstacks05: "Make Subset..." is SubstackMaker, the class of Make Substack...
+  add('hyperSubset', 'Make Subset...', 'A', [dlg('Make Subset...#0', null, { channels: 'channels', slices: 'slices', frames: 'frames', delete: 'delete', do: 'do_not' },
+    { rewrite: substackOptions })]);
   add('hyperReorder', 'Re-order Hyperstack ...', 'B', [dlg('Re-order Hyperstack ...#0', null, { c: 'channels', z: 'slices', t: 'frames' },
     { items: { c: { 'Channels (c)': 'c', 'Slices (z)': 'z', 'Frames (t)': 't' }, z: { 'Channels (c)': 'c', 'Slices (z)': 'z', 'Frames (t)': 't' },
       t: { 'Channels (c)': 'c', 'Slices (z)': 'z', 'Frames (t)': 't' } } })]);
@@ -686,14 +743,19 @@
   add('procSharpen', 'Sharpen', 'A');
   add('procFindEdges', 'Find Edges', 'A');
   add('procFindMaxima', 'Find Maxima...', 'A', [dlg('Find Maxima...#0', 'Find Maxima...',
-    { prominence: 'prominence', strict: 'strict', excludeEdges: 'exclude', light: 'light', output: 'output' },
-    { items: { output: { 'Single Points': 'single', 'Maxima Within Tolerance': 'tolerance', 'Segmented Particles': 'segmented', 'Point Selection': 'points', List: 'list', Count: 'count' } } })]);
+    { prominence: 'prominence', strict: 'strict', excludeEdges: 'exclude', aboveLower: 'above', light: 'light', output: 'output' },
+    // MaximumFinder.java:124-127 and :225: an old macro's noise= is the prominence, and its "strict" was "exclude edge maxima"
+    { rewrite: (o) => (o.indexOf('noise=') >= 0 ? replaceAllWord(o, 'noise=', 'prominence=') : o),
+      post: (v, original) => { if (original.indexOf('noise=') >= 0) v.strict = !!v.excludeEdges; return v; },
+      items: { output: { 'Single Points': 'single', 'Maxima Within Tolerance': 'tolerance', 'Segmented Particles': 'segmented', 'Point Selection': 'points', List: 'list', Count: 'count' } } })]);
   add('procEnhanceContrast', 'Enhance Contrast...', 'A', [dlg('Enhance Contrast...#0', 'Enhance Contrast',
     { saturated: 'saturated', normalize: 'normalize', entire: 'update', equalize: 'equalize', classic: null, processAll: 'process_all', useStack: 'use' },
     { rewrite: (o) => o.split('normalize_all').join('process_all') })],
   { notes: 'classic: ImageJ takes the classic equalization from the Alt key, run("…") passes it as alt.' });
   add('procSubtractBackground', 'Subtract Background...', 'A', [dlg('Subtract Background...#0', 'Subtract Background...',
-    { radius: 'rolling', light: 'light', create: 'create', sliding: 'sliding', noSmooth: 'disable', all: ALL }, { setup: true })]);
+    { radius: 'rolling', light: 'light', separate: 'separate', create: 'create', sliding: 'sliding', noSmooth: 'disable', all: ALL },
+    // BackgroundSubtracter.java:85-87: "white" was the word of "light background"
+    { setup: true, rewrite: (o) => replaceAllWord(o, 'white', 'light') })]);
   add('procImageCalculator', 'Image Calculator...', 'A', [dlg('Image Calculator...#0', 'Image Calculator',
     { image1: 'image1', op: 'operation', image2: 'image2', allChannels: ALL, channel1: null, channel2: null, create: 'create', float32: '32-bit' },
     { items: { op: { Add: 'add', Subtract: 'subtract', Multiply: 'multiply', Divide: 'divide', AND: 'and', OR: 'or', XOR: 'xor', Min: 'min', Max: 'max', Average: 'average',
@@ -752,19 +814,25 @@
     { setup: true, rewrite: (o) => (o.startsWith('v=') ? 'code=' + o : o) })]);
   add('fftForward', 'FFT', 'A');
   add('fftInverse', 'Inverse FFT', 'A');
-  add('fftOptions', 'FFT Options...', 'A', [dlg('FFT Options...#0', 'FFT Options', { fftWindow: 'fft', rawPs: 'raw' })]);
+  add('fftOptions', 'FFT Options...', 'A', [dlg('FFT Options...#0', 'FFT Options', { fftWindow: 'fft', rawPs: 'raw' },
+    { unread: ['complex', 'do'], unreadText: { key: 'err.macOptionNotYet' }, ignored: ['fast', 'reuse'] })]);
   add('fftBandpass', 'Bandpass Filter...', 'A', [dlg('Bandpass Filter...#0', 'FFT Bandpass Filter',
     { large: 'filter_large', small: 'filter_small', stripes: 'suppress', tolerance: 'tolerance', autoscale: 'autoscale', saturate: 'saturate', displayFilter: 'display', all: 'process' },
     { items: { stripes: lowerOf(['None', 'Horizontal', 'Vertical']) } })],
   { notes: 'all = FFTFilter\'s "Process entire stack" (key process).' });
   add('fftSwapQuadrants', 'Swap Quadrants', 'A');
   add('filterConvolve', 'Convolve...', 'A', [dlg('Convolve...#0', 'Convolver...', { kernel: 'text1', normalize: 'normalize', all: ALL }, { setup: true })]);
-  add('filterGaussian', 'Gaussian Blur...', 'A', [dlg('Gaussian Blur...#0', 'Gaussian Blur...', { sigma: 'sigma', scaled: 'scaled', all: ALL }, { setup: true })]);
+  // GaussianBlur.java:81-102 / UnsharpMask.java:64-79: an old macro's radius= (gaussian=) is 2.5 sigma
+  add('filterGaussian', 'Gaussian Blur...', 'A', [dlg('Gaussian Blur...#0', 'Gaussian Blur...', { sigma: 'sigma', scaled: 'scaled', all: ALL }, { setup: true,
+    rewrite: (o) => (o.indexOf('radius=') >= 0 ? replaceAllWord(o, 'radius=', 'sigma=') : o),
+    post: (v, original) => { if (original.indexOf('radius=') >= 0 && typeof v.sigma === 'number') v.sigma /= 2.5; return v; } })]);
   add('filterMedian', 'Median...', 'A', [RADIUS('Median...#0', 'Median...')]);
   add('filterMean', 'Mean...', 'A', [RADIUS('Mean...#0', 'Mean...')]);
   add('filterMinimum', 'Minimum...', 'A', [RADIUS('Minimum...#0', 'Minimum...')]);
   add('filterMaximum', 'Maximum...', 'A', [RADIUS('Maximum...#0', 'Maximum...')]);
-  add('filterUnsharp', 'Unsharp Mask...', 'A', [dlg('Unsharp Mask...#0', 'Unsharp Mask...', { sigma: 'radius', weight: 'mask', all: ALL }, { setup: true })]);
+  add('filterUnsharp', 'Unsharp Mask...', 'A', [dlg('Unsharp Mask...#0', 'Unsharp Mask...', { sigma: 'radius', weight: 'mask', all: ALL }, { setup: true,
+    rewrite: (o) => (o.indexOf('gaussian=') >= 0 ? replaceAllWord(o, 'gaussian=', 'radius=') : o),
+    post: (v, original) => { if (original.indexOf('gaussian=') >= 0 && typeof v.sigma === 'number') v.sigma /= 2.5; return v; } })]);
   add('filterVariance', 'Variance...', 'A', [RADIUS('Variance...#0', 'Variance...')]);
   add('filterTopHat', 'Top Hat...', 'A', [dlg('Top Hat...#0', 'Top Hat...', { radius: 'radius', light: 'light', dontSubtract: "don't", all: ALL }, { setup: true })]);
   add('pluginsFrangi', 'Frangi Vesselness', 'B', [dlg('Frangi Vesselness#0', 'Frangi Vesselness', { doGauss: 'doGauss', spacing: 'spacingString', scales: 'scaleString' })],
@@ -773,9 +841,14 @@
   // ── Analyze
   add('analyzeMeasure', 'Measure', 'A');
   add('analyzeParticles', 'Analyze Particles...', 'A', [dlg('Analyze Particles...#0', 'Analyze Particles',
-    { size: 'size', circularity: 'circularity', show: 'show', display: 'display', exclude: 'exclude', clear: 'clear', holes: 'include', summarize: 'summarize',
+    { size: 'size', pixelUnits: 'pixel', circularity: 'circularity', show: 'show', display: 'display', exclude: 'exclude', clear: 'clear', holes: 'include', summarize: 'summarize',
       overlay: 'overlay', manager: 'add', composite: 'composite', record: 'record' },
-    { items: { show: { Nothing: 'nothing', Overlay: 'overlay', 'Overlay Masks': 'overlayMasks', Outlines: 'outlines', 'Bare Outlines': 'bareOutlines', Ellipses: 'ellipses',
+    { rewrite: particleOptions,
+      // ParticleAnalyzer.showDialog: in macro mode the size, circularity and show choice start from their defaults, not the last values; an
+      // old macro's minimum= / maximum= are pixels (unitSquared = 1)
+      macroDefaults: { size: '0-Infinity', circularity: '0.00-1.00', show: 'nothing' },
+      post: (v, original) => { if (particleOldMacro(original) && v.pixelUnits !== undefined) v.pixelUnits = true; return v; },
+      items: { show: { Nothing: 'nothing', Overlay: 'overlay', 'Overlay Masks': 'overlayMasks', Outlines: 'outlines', 'Bare Outlines': 'bareOutlines', Ellipses: 'ellipses',
       Masks: 'masks', 'Count Masks': 'countMasks' } },
     // ParticleAnalyzer.java:366-405: size, circularity and show are read with smart recording while they hold their defaults
     smartFields: { size: (o) => o === '0-Infinity', circularity: (o) => o === '0.00-1.00', show: (o) => o === 'nothing' } })]);
@@ -788,14 +861,16 @@
       ellipse: 'fit', shape: 'shape', feret: "feret's", intDen: 'integrated', median: 'median', skewness: 'skewness', kurtosis: 'kurtosis', areaFraction: 'area_fraction',
       stackPos: 'stack', limit: 'limit', labels: 'display', invertY: 'invert', scientific: 'scientific', addToOverlay: 'add', nanEmpty: 'nan',
       redirectOn: null, redirectDoc: 'redirect', redirectChannel: null, decimals: 'decimal' },
-    { titles: ['redirectDoc'], items: { redirectDoc: { None: null } },
+    // Analyzer.java:166-170: both legacy words are rewritten from the ORIGINAL options, so "slice " wins when both are present
+    { rewrite: (o) => (o.indexOf('slice ') !== -1 ? replaceAllWord(o, 'slice ', 'stack ') : (o.indexOf('circularity ') !== -1 ? replaceAllWord(o, 'circularity ', 'shape ') : o)),
+      titles: ['redirectDoc'], items: { redirectDoc: { None: null } },
       // ImageJ's one "Redirect to:" choice is the Studio's switch + image: redirect=None turns redirection off, an image title turns it on
       derive: { redirectOn: (options) => { const v = getValue(options, 'redirect', null); return v === null ? undefined : v !== 'None'; } },
       recordText: { redirectDoc: (values, text) => (values.redirectOn ? text : 'None') } })]);
   add('analyzeHistogram', 'Histogram', 'A', [dlg(null, 'Histogram', { bins: 'bins', useRange: 'use', xMin: 'x_min', xMax: 'x_max', yMax: 'y_max' })]);
   add('analyzePlotProfile', 'Plot Profile', 'A');
   // ScaleDialog: the aspect ratio is read with smart recording when it is 1
-  add('analyzeSetScale', 'Set Scale...', 'A', [dlg('Set Scale...#0', 'Set Scale', { measured: 'distance', known: 'known', aspect: 'pixel', unit: 'unit', remove: null, scale: null },
+  add('analyzeSetScale', 'Set Scale...', 'A', [dlg('Set Scale...#0', 'Set Scale', { measured: 'distance', known: 'known', aspect: 'pixel', unit: 'unit', remove: null, global: 'global', scale: null },
     { smartFields: { aspect: (o) => Number(o) === 1 } })],
     { notes: 'remove: ImageJ removes the scale with distance=0 or known=0 (its "Click to Remove Scale" button has no key).' });
   add('analyzeColocalization', 'Colocalization...', 'D', [dlg(null, null,
@@ -853,6 +928,9 @@
   file('macInstall', 'Install...', fspec('install', 'open', 'Install Macros'));
   file('macRun', 'Run...', fspec('runMacro', 'open', 'Run Macro or Script...'));
   add('macEdit', 'Edit...', 'D');
+  // Studio-only rows of the macro page (PE): the Run… code box and the Macro Tools window of the installed set
+  add('macRunCode', 'Run code...', 'D', [dlg(null, null, { code: null })]);
+  add('macTools', 'Macro Tools', 'D');
   refused('macStartup', 'Startup Macros...', 'err.macReasonStartup');
   refused('macRecord', 'Record...', 'err.macReasonRecorder');
   refused('macRemoveInstalled', 'Remove Installed Macros', 'err.macReasonInstalled');
@@ -876,6 +954,74 @@
   add('windowPrevious', 'Previous Image', 'D');
   add('helpAbout', 'About Advanced view...', 'D');
   add('helpShortcuts', 'Keyboard shortcuts...', 'D');
+
+  // Second ImageJ names of a Studio command (IJ_Props.txt 1.54p: two menu entries, one plug-in): resolved to the command, with its dialogs
+  //   new02 "Hyperstack..." = hyperstacks01 "New Hyperstack..." (HyperStackMaker); transform03 "Flip Z" = stacks › tools "Reverse" (StackReverser)
+  const ALIASES = { 'Hyperstack...': 'hyperNew', 'Flip Z': 'stackReverse' };
+  
+
+  // ── Rows of the finish phase (DOCS/studio-advanced/macros/FINISH.md, fixed command ids). A row may carry `pending: '<package>'` while its
+  // command is not registered: run() then answers that the command is not in the Studio yet (never "Unrecognized command").
+  // Edit › Options and Image › Zoom (PE, ij-app.js)
+  add('optLineWidth', 'Line Width...', 'A', [dlg('Line Width...#0', 'Default Line Width', { line: 'line' })]);
+  add('optFreshStart', 'Fresh Start', 'A', [], { noopWhenDisabled: 'always' });
+  // ij.plugin.Memory: "Maximum memory:", "Parallel threads:", "Keep multiple undo buffers", "Run GC on status bar click"
+  add('optMemory', 'Memory & Threads...', 'A', [dlg(null, 'Memory (ImageJ)', { maximum: 'maximum', parallel: 'parallel', keep: 'keep', run: 'run' })], { noopWhenDisabled: 'always',
+    notes: 'ij.plugin.Memory: the heap and the thread count are the browser\'s; accepted and ignored.' });
+  // SimpleCommands("reset") (Plugins › Utilities › Reset…): "Reset:" Locks / Clipboard / Undo; Edit › Options › Reset… (with the trailing space,
+  // the preferences at the next start) is refused below
+  add('optReset', 'Reset...', 'A', [dlg(null, null, { reset: 'reset' }, { items: { reset: same(['Locks', 'Clipboard', 'Undo']) } })], { noopWhenDisabled: 'always' });
+  // Fiji's Plugins › Utilities › Collect Garbage (not in the jar nor in the Fiji capture of fiji-macro-keys.json): a Studio-named row
+  add('optCollectGarbage', 'Collect Garbage', 'D', [], { noopWhenDisabled: 'always', notes: 'Fiji: System.gc(); the browser collects by itself.' });
+  add('viewZoomOriginal', 'Original Scale', 'A');
+  add('viewZoomSet', 'Set... ', 'A', [dlg('Set... #0', 'Set Zoom', { zoom: 'zoom', x: 'x', y: 'y', width: 'width', height: 'height' })]);
+  add('viewMaximize', 'Maximize', 'A', [], { noopWhenDisabled: 'always' });
+  add('fileTextWindow', 'Text Window', 'A');
+  // NewPlugin("text+dialog") 1.54p: "Name:", "Width:", "Height:", "Menu Bar", "Monospaced Font"
+  add('fileTextWindowDialog', 'Text Window...', 'A', [dlg(null, null, { name: 'name', width: 'width', height: 'height', menu: 'menu', monospaced: 'monospaced' })]);
+  // Image › Overlay (PB, ij-cmds-ov.js)
+  add('ovFlatten', 'Flatten', 'A', []);
+  add('ovLabels', 'Labels...', 'A', [dlg('Labels...#0', null, { color: 'color', fontSize: 'font', show: 'show', names: 'use', background: 'draw', bold: 'bold' },
+    { items: { color: same(['red', 'green', 'blue', 'magenta', 'cyan', 'yellow', 'orange', 'black', 'white', 'gray', 'lightgray', 'darkgray', 'pink']),
+      fontSize: same(['7', '8', '9', '10', '12', '14', '18', '24', '28', '36', '48', '72']) } })]);
+  add('ovListElements', 'List Elements', 'A', []);
+  add('ovMeasure', 'Measure Overlay', 'A', []);
+  add('ovOptions', 'Overlay Options...', 'A', [dlg('Overlay Options...#0', null, { stroke: 'stroke', width: 'width', fill: 'fill', setPositions: 'set' })]);
+  // PC's own commands (ij-cmds-edit.js, ij-cmds-sel.js, ij-cmds-geom.js)
+  add('editImageToResults', 'Image to Results', 'A');
+  add('editResultsToImage', 'Results to Image', 'A', [], { noopWhenDisabled: 'always' });
+  add('adjustCoordinates', 'Coordinates...', 'A', [dlg('Coordinates...#0', 'Selection Coordinates',
+    { x: 'x', y: 'y', z: 'z', left: 'left', right: 'right', top: 'top', bottom: 'bottom', front: 'front', back: 'back', xUnit: 'x_unit', yUnit: 'y_unit', zUnit: 'z_unit' },
+    { decimals: { x: 'text', y: 'text', z: 'text', left: 'text', right: 'text', top: 'text', bottom: 'text', front: 'text', back: 'text' },
+      // GenericDialog records what its DialogListener reads at OK (Coordinates.dialogItemChanged: the numbers), then turns the Recorder off:
+      // the unit fields read afterwards are never recorded
+      // (point mode: X, Y and Z of a stack; else Left … Bottom, Front and Back of a stack; the units are recorded as Stack.set?Unit lines)
+      recordOrder: ['x', 'y', 'z', 'left', 'right', 'top', 'bottom', 'front', 'back'] })]);
+  add('anaCalibrate', 'Calibrate...', 'A', [dlg('Calibrate...#0', 'Calibrate...',
+    { fn: 'function', unit: 'unit', text1: 'text1', text2: 'text2', global: 'global', show: 'show' },
+    // Calibrator.functions 1.54p, in the dialog's order
+    { items: { fn: same(['None', 'Straight Line', '2nd Degree Polynomial', '3rd Degree Polynomial', '4th Degree Polynomial', 'Exponential', 'Power', 'Log', 'Rodbard',
+      'Gamma Variate', 'y = a+b*ln(x-c)', 'Rodbard (NIH Image)', 'Exponential with Offset', 'Gaussian', 'Exponential Recovery', 'Pixel Inverter', 'Uncalibrated OD']) } })]);
+  add('optFonts', 'Fonts...', 'A', [dlg('Fonts...#0', 'Fonts', { font: 'font', style: 'style', just: 'just', color: 'color', bkgd: 'bkgd', size: 'size', angle: 'angle', antialiased: 'antialiased' },
+    { items: { font: same(['SansSerif', 'Serif', 'Monospaced']), style: same(['Plain', 'Bold', 'Italic', 'Bold+Italic']), just: same(['Left', 'Center', 'Right']),
+      color: COLOR_ITEMS, bkgd: Object.assign({ None: 'None' }, COLOR_ITEMS) },
+    // ij.plugin.frame.Fonts is a window, not a GenericDialog: the Recorder writes //run("Fonts...") with no options
+    recordOrder: [] })]);
+  add('optPointTool', 'Point Tool...', 'A', [dlg('Point Tool...#0', 'Point Tool', { type: 'type', color: 'color', size: 'size', label: 'label', show: 'show', counter: 'counter' },
+    { items: { type: { Hybrid: 'Hybrid', Cross: 'Crosshair', Dot: 'Dot', Circle: 'Circle' }, size: same(['Tiny', 'Small', 'Medium', 'Large', 'Extra Large', 'XXL', 'XXXL']),
+      color: COLOR_ITEMS } })]);
+  add('optWandTool', 'Wand Tool...', 'A', [dlg(null, 'Wand Tool', { mode: 'mode', tolerance: 'tolerance', smooth: 'smooth' },
+    { items: { mode: same(['Legacy', '4-connected', '8-connected']) } })]);
+  add('optArrowTool', 'Arrow Tool...', 'A', [dlg('Arrow Tool...#0', 'Arrow Tool', { width: 'width', size: 'size', color: 'color', style: 'style', outline: 'outline', double: 'double', keep: 'keep' },
+    { items: { style: same(['Filled', 'Notched', 'Open', 'Headless', 'Bar']), color: COLOR_ITEMS } })]);
+  add('optRoiDefaults', 'Roi Defaults...', 'A', [dlg('Roi Defaults...#0', 'ROI Defaults', { color: 'color', stroke: 'stroke', group: 'group', name: 'name' },
+    { items: { color: same(['white', 'black', 'red', 'green', 'blue', 'cyan', 'magenta', 'yellow', 'orange', 'pink', 'gray', 'lightgray', 'darkgray']) },
+    // RoiDefaultsDialog reads the Name text field itself (never getNextString): not recorded
+    recordOrder: ['color', 'stroke', 'group'] })]);
+  add('optRoundedRectTool', 'Rounded Rect Tool...', 'A', [dlg('Rounded Rect Tool...#0', 'Rounded Rectangle Tool', { stroke: 'stroke', corner: 'corner', color: 'color', fill: 'fill' })]);
+
+  // Second ImageJ names of a Studio command, continued: "Line Width... " (Image › Adjust, LineWidthAdjuster) sets the same line width
+  const ALIASES_FINISH = { 'Line Width... ': 'optLineWidth' };
 
   // IJ.convert (ij/IJ.java 1.54p): renamed commands that old macros still use
   const IJ_CONVERT = {
@@ -906,6 +1052,27 @@
     // File › Import: TextFileReader (TextWindow's OpenDialog), XY_Reader (TextReader.open), Raw (OpenDialog + ImportDialog 1.54p)
     { name: 'Text File... ', file: fspec('importTextFile', 'open', 'Open Text File...') },
     { name: 'XY Coordinates... ', file: fspec('importXY', 'open', 'Open Text Image...') },
+    // FolderOpener 1.54p: a GenericDialog whose directory field is dir= (an old macro's open= is rewritten to dir=); StackWriter likewise
+    { name: 'Image Sequence...', file: fspec('openSequence', 'dir', 'Dir', { altKeys: ['open'] }) },
+    { name: 'Image Sequence... ', file: fspec('saveSequence', 'dir', 'Dir', { altKeys: ['save'] }) },
+    // FileSaver.getPath("GIF" | "BMP" | "PGM" | "FITS") titles "Save as <type>"; AVI_Writer: SaveDialog("Save as AVI...")
+    { name: 'Gif...', file: fspec('saveGif', 'save', 'Save as Gif') },
+    { name: 'AVI... ', file: fspec('saveAvi', 'save', 'Save as AVI...') },
+    { name: 'BMP...', file: fspec('saveBmp', 'save', 'Save as BMP') },
+    { name: 'PGM...', file: fspec('savePgm', 'save', 'Save as PGM') },
+    { name: 'FITS...', file: fspec('saveFits', 'save', 'Save as FITS') },
+    // Bio-Formats on a TIFF / OME-TIFF only (the worker refuses any other file with err.macBioFormats): open= is the importer's path key
+    // ij-macro-io.js file operations with no Studio menu command (NextImageOpener, ListVirtualStack, FileInfoVirtualStack, AVI_Reader,
+    // BatchConverter, BatchMeasure); Process › Batch › Virtual Stack… has no implementation yet: runFileOp answers "not in the Studio yet"
+    { name: 'Open Next', file: fspec('openNext', 'none', 'Open Next') },
+    { name: 'Stack From List...', file: fspec('stackFromList', 'open', 'Open Image List') },
+    { name: 'TIFF Virtual Stack...', file: fspec('tiffVirtual', 'open', 'Open TIFF') },
+    { name: 'AVI...', file: fspec('importAvi', 'open', 'Select AVI File') },
+    { name: 'Convert...', file: fspec('batchConvert', 'none', 'Batch Convert') },
+    { name: 'Measure...', file: fspec('batchMeasure', 'dir', 'Choose a Folder') },
+    { name: 'Virtual Stack...', file: fspec('batchVirtualStack', 'none', 'Batch Process') },
+    { name: 'Bio-Formats Importer', file: fspec('bioFormats', 'open', 'Open') },
+    { name: 'Bio-Formats Windowless Importer', file: fspec('bioFormats', 'open', 'Open') },
     { name: 'Raw...', file: fspec('importRaw', 'open', 'Open Raw...', {
       gdTitle: 'Import>Raw...',
       extra: {
@@ -918,22 +1085,56 @@
     }) }
   ];
 
+  // IJ_Props.txt 1.54p open01…: File › Open Samples (downloaded from imagej.net)
+  const SAMPLE_NAMES = ['AuPbSn 40', 'Bat Cochlea Volume', 'Bat Cochlea Renderings', 'Blobs', 'Boats', 'Cardio (RGB DICOM)', 'Cell Colony', 'Clown',
+    'Confocal Series', 'CT (16-bit DICOM)', 'Dot Blot', 'Embryos', 'Fluorescent Cells', 'Fly Brain', 'Gel', 'HeLa Cells (48-bit RGB)', 'Image with Overlay',
+    'Leaf', 'Line Graph', 'Mitosis (5D stack)', 'MRI Stack', 'M51 Galaxy (16-bits)', 'Neuron (5 channels)', 'Nile Bend', 'Organ of Corti (4D stack)',
+    'Particles', 'T1 Head (16-bits)', 'T1 Head Renderings', 'TEM Filter', 'Tree Rings'];
+
+  // Commands of a later phase (FINISH.md §8): ImageJ / Fiji names the Studio does not have yet, refused with the reason, never "Unrecognized command"
+  const NOT_YET = {
+    filtGauss3d: 'Gaussian Blur 3D...', filtMedian3d: 'Median 3D...', filtMean3d: 'Mean 3D...', filtMin3d: 'Minimum 3D...', filtMax3d: 'Maximum 3D...',
+    filtVar3d: 'Variance 3D...', stackProject3d: '3D Project...', stackOrthoViews: 'Orthogonal Views', fftMath: 'FD Math...', fftCustom: 'Custom Filter...',
+    fftCircle: 'Make Circular Selection...', fftRedisplay: 'Redisplay Power Spectrum', shadowN: 'North', shadowNE: 'Northeast', shadowE: 'East',
+    shadowSE: 'Southeast', shadowS: 'South', shadowSW: 'Southwest', shadowW: 'West', shadowNW: 'Northwest', shadowDemo: 'Shadows Demo',
+    fijiSkeletonize: 'Skeletonize (2D/3D)', fiji3dObjects: '3D Objects Counter', fijiTemporalColor: 'Temporal-Color Code', fijiAnisoDiff: 'Anisotropic Diffusion 2D',
+    fijiBleach: 'Bleach Correction', anaPlotXY: 'Plot XY Profile', lutDisplay: 'Display LUTs', fftCircMasks: 'Show Circular Masks...', enhWindowLevel: 'Window/Level...',
+    enhColorBalance: 'Color Balance...', enhColorThreshold: 'Color Threshold...', lutEdit: 'Edit LUT...', anaSurfacePlot: 'Surface Plot...',
+    anaLineGraph: 'Analyze Line Graph', gelFirstLane: 'Select First Lane', gelNextLane: 'Select Next Lane', gelPlotLanes: 'Plot Lanes', gelReplotLanes: 'Re-plot Lanes',
+    gelLabelPeaks: 'Label Peaks', gelReset: 'Reset', gelOptions: 'Gel Analyzer Options...', anaCalibrationBar: 'Calibration Bar...', anaLabel: 'Label',
+    magicMontage: 'Magic Montage Tools',
+    // Image › Overlay › Add Image… and Edit › Selection › Image to Selection…: the Studio has no image overlay element yet
+    ovAddImage: 'Add Image...', selImageToSelection: 'Image to Selection...'
+  };
+  // the LUTs of Fiji 2.18 (luts/*.lut, the menu shows the file name with spaces for underscores) the Studio does not register
+  for (const n of ['5 ramps', '6 shades', 'Cyan Hot', 'Green Fire Blue', 'ICA', 'ICA2', 'ICA3', 'Magenta Hot', 'Orange Hot', 'Rainbow RGB', 'Red Hot', 'Thermal',
+    'Yellow Hot', 'blue orange icb', 'brgbcmyw', 'cool', 'edges', 'gem', 'glasbey', 'glasbey inverted', 'glasbey on dark', 'glow', 'mpl-inferno', 'mpl-magma',
+    'mpl-plasma', 'mpl-viridis', 'phase', 'physics', 'royal', 'sepia', 'smart', 'thal', 'thallium', 'unionjack']) NOT_YET['lutFiji_' + n.replace(/[^A-Za-z0-9]+/g, '_')] = n;
+  const NOT_YET_BY_NAME = new Map(Object.keys(NOT_YET).map((id) => [NOT_YET[id], id]));
+  // the file LUTs of Fiji 2.18 (luts/<stem>.lut) by file stem → their menu name (spaces for underscores): the registered ones and the not-yet ones
+  const LUT_FILES = new Map();
+  for (const n of ['16 colors', 'HiLo'].concat(Object.keys(NOT_YET).filter((id) => id.startsWith('lutFiji_')).map((id) => NOT_YET[id]))) LUT_FILES.set(n.split(' ').join('_'), n);
+  const LUT_FILES_CI = new Map();
+  for (const [k, v] of LUT_FILES) if (!LUT_FILES_CI.has(k.toLowerCase())) LUT_FILES_CI.set(k.toLowerCase(), v);
+
   // params: '$name' stands for the command name the macro wrote; without params the refusal carries { name }
   const REFUSED_NAMES = [
-    { exact: 'Bio-Formats Importer', key: 'err.macBioFormats' },
-    { exact: 'Bio-Formats Windowless Importer', key: 'err.macBioFormats' },
     { prefix: 'Bio-Formats', key: 'err.macBioFormats' },
     { exact: 'URL...', key: 'err.macNetwork' },
     { suffix: ' Macro Extensions', key: 'err.macExtensions' },
-    // FolderOpener / StackWriter map onto no Studio command (FILES.md F17)
-    { exact: 'Image Sequence...', key: 'err.macRefused', params: { command: '$name', reasonKey: 'err.macReasonSequence' } },
-    { exact: 'Image Sequence... ', key: 'err.macRefused', params: { command: '$name', reasonKey: 'err.macReasonSequence' } },
-    // formats the Studio has no exact writer for (FILES.md F18)
-    { exact: 'Gif...', key: 'err.macSaveFormat', params: { format: 'gif' } },
-    { exact: 'AVI... ', key: 'err.macSaveFormat', params: { format: 'avi' } },
-    { exact: 'BMP...', key: 'err.macSaveFormat', params: { format: 'bmp' } },
-    { exact: 'PGM...', key: 'err.macSaveFormat', params: { format: 'pgm' } },
-    { exact: 'FITS...', key: 'err.macSaveFormat', params: { format: 'fits' } }
+    // File › Open Samples (URLOpener: imagej.net) and the Help menu's web pages
+    ...SAMPLE_NAMES.map((n) => ({ exact: n, key: 'err.macNetwork' })),
+    ...['Update ImageJ...', 'Release Notes...', 'Documentation...', 'Installation...', 'Mailing List...', 'Dev. Resources...', 'Plugins...', 'Macros...',
+      'Macro Functions...', 'Examples', 'ImageJ Website...', 'ImageJ News...', 'Help on Menu Item'].map((n) => ({ exact: n, key: 'err.macNetwork' })),
+    // windows a macro cannot drive (IJ_Props.txt 1.54p utilities, shortcuts, macros, color; File menu)
+    ...['Control Panel...', 'Commands...', 'Search...', 'Monitor Events...', 'Monitor Memory...', 'Interactive Interpreter...', 'Color Picker...',
+      'Add Shortcut... ', 'Add Shortcut by Name... ', 'Remove Shortcut...', 'List Shortcuts', 'List Commands', 'About This Submenu...', 'About ImageJ...',
+      'Macro', 'Macro Tool', 'JavaScript', 'Plugin', 'Plugin Filter', 'Plugin Frame', 'Plugin Tool', 'Page Setup...', 'Print...']
+      .map((n) => ({ exact: n, key: 'err.macRefused', params: { command: '$name', reasonKey: 'err.macReasonWindow' } })),
+    // the computer, Java or ImageJ's own installation rather than an image
+    ...['Capture Screen', 'Capture Delayed...', 'Capture Image', 'ImageJ Properties', 'Threads', 'Benchmark', 'Compiler...', 'Compile and Run...', 'Proxy Settings...',
+      'DICOM...', 'Install... ', 'Refresh Menus', 'Quit', 'Image', 'Plugins', 'Macros', 'LUTs', 'Home', 'Temp', 'Reset... ']
+      .map((n) => ({ exact: n, key: 'err.macRefused', params: { command: '$name', reasonKey: 'err.macReasonSystem' } }))
   ];
 
   // IJ.noImage() in a macro: Interpreter.abort("There are no images open")
@@ -951,6 +1152,7 @@
   }
   const freezeSpec = (f) => {
     Object.freeze(f.dialog);
+    if (f.altKeys) Object.freeze(f.altKeys);
     if (f.extra) {
       for (const k of Object.keys(f.extra)) { if (f.extra[k].items) Object.freeze(f.extra[k].items); Object.freeze(f.extra[k]); }
       Object.freeze(f.extra);
@@ -966,33 +1168,48 @@
     for (const d of e.dialogs) {
       Object.freeze(d.keys);
       if (d.items) { for (const k of Object.keys(d.items)) Object.freeze(d.items[k]); Object.freeze(d.items); }
-      for (const k of ['decimals', 'smartFields', 'recordOrder', 'recordText']) if (d[k]) Object.freeze(d[k]);
+      for (const k of ['decimals', 'smartFields', 'recordOrder', 'recordText', 'unread', 'ignored', 'macroDefaults', 'derive']) if (d[k]) Object.freeze(d[k]);
       Object.freeze(d);
     }
     Object.freeze(e);
   }
   Object.freeze(T);
   Object.freeze(IJ_CONVERT);
+  Object.freeze(ALIASES);
+  Object.freeze(ALIASES_FINISH);
   for (const r of REFUSED_NAMES) { if (r.params) Object.freeze(r.params); Object.freeze(r); }
   Object.freeze(REFUSED_NAMES);
+  Object.freeze(NOT_YET);
 
   function lookup(name) {
     if (ACTIVE.has(name)) { const id = ACTIVE.get(name); return { id, entry: T[id] }; }
+    if (Object.prototype.hasOwnProperty.call(ALIASES, name) && T[ALIASES[name]]) { const id = ALIASES[name]; return { id, entry: T[id] }; }
+    if (Object.prototype.hasOwnProperty.call(ALIASES_FINISH, name)) { const id = ALIASES_FINISH[name]; return { id, entry: T[id] }; }
     if (FILE_BY_NAME.has(name)) return { file: FILE_BY_NAME.get(name), name };
     if (REFUSED.has(name)) return { refuse: { key: 'err.macRefused', params: { command: name, reasonKey: T[REFUSED.get(name)].refuse } } };
     return null;
   }
 
-  /** run("name") → { id, entry } (a class F entry carries entry.file) | { file, name } (FILE_NAMES) | { refuse } | null (ImageJ's
-   *  "Unrecognized command"). No case folding, no trimming. */
-  function resolve(name) {
+  /** run("name", options) → { id, entry } (a class F entry carries entry.file) | { file, name } (FILE_NAMES) | { refuse } | null (ImageJ's
+   *  "Unrecognized command"). No case folding, no trimming. `options` (the normalised options string, optional) only matters for the
+   *  commands that hand a macro over to another one (Edit › Selection › Rotate… / Translate…). */
+  function resolve(name, options) {
     if (typeof name !== 'string') return null;
+    // Selection.rotate / Selection.translate in a macro (Selection.java:86-95, :1070-1078): options naming the image's grid or interpolation run
+    // Image › Transform › Rotate… / Translate… instead of the selection command
+    if (typeof options === 'string') {
+      if (name === T.selRotate.name && (options.indexOf('grid=') !== -1 || options.indexOf('interpolat') !== -1)) return { id: 'transformRotate', entry: T.transformRotate };
+      if (name === T.selTranslate.name && options.indexOf('interpolation=') !== -1) return { id: 'transformTranslate', entry: T.transformTranslate };
+    }
     const direct = lookup(name);
     if (direct) return direct;
     if (Object.prototype.hasOwnProperty.call(IJ_CONVERT, name)) {
       const conv = lookup(IJ_CONVERT[name]);
       if (conv) return conv;
     }
+    // a renamed command (IJ.convert) that is refused under its new name (the samples: "Blobs (25K)" → "Blobs")
+    const conv = Object.prototype.hasOwnProperty.call(IJ_CONVERT, name) ? IJ_CONVERT[name] : null;
+    if (conv !== null) for (const r of REFUSED_NAMES) if (r.exact === conv && r.key === 'err.macNetwork') return { refuse: { key: r.key, params: { name: conv } } };
     for (const r of REFUSED_NAMES) {
       if ((r.exact !== undefined && name === r.exact) || (r.prefix !== undefined && name.startsWith(r.prefix)) || (r.suffix !== undefined && name.endsWith(r.suffix))) {
         const params = {};
@@ -1001,8 +1218,31 @@
         return { refuse: { key: r.key, params } };
       }
     }
+    if (NOT_YET_BY_NAME.has(name)) return { refuse: { key: 'err.macRefused', params: { command: name, reasonKey: 'err.macReasonNotYet' } } };
+    const lut = lutFileCommand(name);
+    if (lut !== null) {
+      const hit = lookup(lut);
+      if (hit) return hit;
+      return { refuse: { key: 'err.macRefused', params: { command: lut, reasonKey: 'err.macReasonNotYet' } } };
+    }
     return null;
   }
+  /** Executer.loadLut :211-235, reached when no command has the name: the file luts/<name>.lut is tried as name.replace(" ","_"), the name,
+   *  name.toLowerCase().replace(" ","_"), the name with an upper-case first letter, and "mpl-viridis" for "viridis". The Studio knows the
+   *  file LUTs of Fiji 2.18 by their menu names (the file name with spaces for underscores): → that menu name, or null. Desktop file
+   *  systems (Windows, macOS) find a file whatever the case of its name: an exact match first, then one that differs in case only. */
+  function lutFileCommand(name) {
+    if (!name) return null;
+    const stems = [name.split(' ').join('_'), name, name.toLowerCase().split(' ').join('_')];
+    const c0 = name.charAt(0);
+    if (c0 !== c0.toUpperCase() && c0 === c0.toLowerCase()) stems.push(c0.toUpperCase() + name.slice(1));
+    if (name.toLowerCase() === 'viridis') stems.push('mpl-viridis');
+    for (const s of stems) if (LUT_FILES.has(s)) return LUT_FILES.get(s);
+    for (const s of stems) { const k = s.toLowerCase(); if (LUT_FILES_CI.has(k)) return LUT_FILES_CI.get(k); }
+    return null;
+  }
+  /** The refusal of a table entry whose command is not registered (yet): ij-app.js asks for it when COMMANDS lacks the id. */
+  function notYetRefusal(name) { return { key: 'err.macRefused', params: { command: String(name), reasonKey: 'err.macReasonNotYet' } }; }
 
   /** IJ.updateExtension 1.54p with File.separator '/' (the macro sees virtual paths, FILES.md F5). */
   function updateExtension(path, extension) {
@@ -1020,9 +1260,9 @@
    * IJ.saveAs(imp, format, path) 1.54p as a plan (FILES.md §8.6): the format test order, the extension rules and the command it runs.
    *   { op: 'saveTiff', path }      IJ.saveAsTiff: path null ⇒ the "Save as TIFF" dialog; else '.tiff' kept, other extensions → '.tif'
    *   { op: 'saveJpeg', path }      JpegWriter.save at FileSaver.getJpegQuality() (path through updateExtension '.jpg'; null ⇒ JpegWriter's dialog)
-   *   { refuse }                    gif (GifWriter: no exact writer in the Studio, FILES.md F18)
    *   { command, path, options }    run(command, options): options = "save=<path>" ("save=[<path>]" with a space), null when path is null;
-   *                                 resolve(command) gives the class F entry, the FILE_NAMES spec or the format refusal (avi, bmp, fits, pgm)
+   *                                 resolve(command) gives the class F entry or the FILE_NAMES spec (gif, avi, bmp, fits, pgm: the file ops of
+   *                                 FINISH.md §3.3)
    *   { unsupported: { message }, command, path, options }   IJ.error(message) (no title: the message box, the macro goes on), then
    *                                 run(<lowercased format>, options), which ImageJ answers with "Unrecognized command"
    * '' as path is null (IJ.saveAs); a null format → null (IJ.saveAs returns).
@@ -1034,8 +1274,9 @@
     const has = (w) => f.indexOf(w) !== -1;
     if (has('tif')) return { op: 'saveTiff', path: p === null ? null : (p.endsWith('.tiff') ? p : updateExtension(p, '.tif')) };
     if (has('jpeg') || has('jpg')) return { op: 'saveJpeg', path: updateExtension(p, '.jpg') };
-    if (has('gif')) return { refuse: { key: 'err.macSaveFormat', params: { format: 'gif' } }, path: updateExtension(p, '.gif') };
     let command = null;
+    if (has('gif')) { p = updateExtension(p, '.gif'); command = 'Gif...'; }
+    else
     if (has('text image')) { p = updateExtension(p, p !== null && (p.endsWith('.csv') || p.endsWith('.CSV')) ? '.csv' : '.txt'); command = 'Text Image...'; }
     else if (has('text') || has('txt')) {
       if (p !== null && !p.endsWith('.xls') && !p.endsWith('.csv') && !p.endsWith('.tsv')) p = updateExtension(p, '.txt');
@@ -1088,6 +1329,7 @@
         if (p === null) p = getValue(opts, 'path', null);
         pathText = p;
       } else if (d.kind === 'dir') pathText = getValue(opts, title, null);
+      if (pathText === null && Array.isArray(spec.altKeys)) for (const k of spec.altKeys) { const p = getValue(opts, k, null); if (p !== null && p !== '') { pathText = p; break; } }
     }
     const out = { op: spec.op, key, pathText, values: {} };
     const vars = ctx && ctx.vars && typeof ctx.vars === 'object' ? ctx.vars : {};
@@ -1134,6 +1376,34 @@
     const covers = (d) => !!d && ids.every((id) => has(d.keys, id));
     if (covers(list[index])) return list[index];
     return list.find(covers) || null;
+  }
+
+  /**
+   * GenericDialog reads each component's own key, so one Studio field no DialogEntry names never blinds the others: the entry pickDialog
+   * finds, else a DialogEntry merged field by field — every field takes its key (and its items / decimals / smart rule) from the entry at
+   * the dialog's index when that entry names it, else from the first entry that does; the rules of the dialog as a whole (rewrite, derive,
+   * post, refuse, setup, unread, ignored, macroDefaults, smart, recordOrder) come from the entry at the index (else the one naming the most
+   * fields). A field no entry names stays unknown (its own ijKey, else a warning). null when the command has no DialogEntry at all.
+   */
+  function entryForFields(entry, index, fields) {
+    const whole = pickDialog(entry, index, fields);
+    if (whole) return whole;
+    const list = entry && Array.isArray(entry.dialogs) ? entry.dialogs.filter(Boolean) : [];
+    if (!list.length) return null;
+    const ids = fields.filter((f) => f && f.type !== 'message').map((f) => f.id);
+    const score = (d) => ids.filter((id) => has(d.keys, id)).length;
+    let base = list[index] && score(list[index]) > 0 ? list[index] : null;
+    if (!base) base = list.slice().sort((a, b) => score(b) - score(a))[0];
+    if (!base || score(base) === 0) return null;
+    const keys = {}, items = {}, decimals = {};
+    for (const id of ids) {
+      const src = has(base.keys, id) ? base : list.find((d) => has(d.keys, id));
+      if (!src) continue;
+      keys[id] = src.keys[id];
+      if (src.items && has(src.items, id)) items[id] = src.items[id];
+      if (src.decimals && has(src.decimals, id)) decimals[id] = src.decimals[id];
+    }
+    return Object.assign({}, base, { keys, items, decimals, merged: true });
   }
 
   // Interpreter variable lookups, from the variables the worker sent: { n } numeric (with its text s), { s } string
@@ -1262,13 +1532,21 @@
     if (!P || typeof P.collectFields !== 'function') throw new Error('headlessAnswer: IJViewPure is required');
     const fields = Array.isArray(spec.fields) ? spec.fields.filter((f) => f && typeof f === 'object') : [];
     const vars = c.vars && typeof c.vars === 'object' ? c.vars : {};
-    const de = pickDialog(c.entry, c.dialogIndex | 0, fields);
-    // the plugin's own Macro.setOptions before its dialog (Scaler, ImageProperties)
-    if (de && typeof de.rewrite === 'function') options = String(de.rewrite(options));
+    const de = entryForFields(c.entry, c.dialogIndex | 0, fields);
+    const original = options;
+    // the plugin's own Macro.setOptions before its dialog (Scaler, ImageProperties, GaussianBlur's radius=, MaximumFinder's noise=…)
+    if (de && typeof de.rewrite === 'function') options = String(de.rewrite(options, c));
     const title = de && typeof de.title === 'string' ? de.title : String(spec.title || '');
-    if (de && de.refuse) {
-      const name = (c.entry && c.entry.name) || String(spec.title || '');
-      return { ok: false, error: { text: tr('err.macRefused', { command: name, reason: tr(de.refuse) }) } };
+    const commandName = (c.entry && c.entry.name) || String(spec.title || '');
+    if (de && de.refuse) return { ok: false, error: { text: tr('err.macRefused', { command: commandName, reason: tr(de.refuse) }) } };
+    // a key ImageJ's dialog reads in this context that no Studio field can: refused rather than run with a different meaning
+    if (de && Array.isArray(de.unread)) {
+      for (const k of de.unread) {
+        if (getValue(options, k, null) !== null || isMatch(options, k)) {
+          return { ok: false, error: { text: de.unreadText ? tr(de.unreadText.key, Object.assign({ command: commandName, key: k }, de.unreadText.params || {}))
+            : tr('err.macOptionUnread', { command: commandName, key: k }) } };
+        }
+      }
     }
     const keyOfField = {}, unknown = [];
     for (const f of fields) {
@@ -1283,6 +1561,14 @@
     const raw = {}, explicit = new Set();
     const rawOf = (f, v) => (f.type === 'check' ? !!v : (v === undefined || v === null ? '' : (typeof v === 'number' ? String(v) : String(v))));
     for (const f of fields) if (f.type !== 'message') raw[f.id] = rawOf(f, f.value);
+    // what the plugin offers in macro mode instead of its remembered values (ParticleAnalyzer resets its statics when Macro.getOptions()!=null)
+    if (de && de.macroDefaults) {
+      for (const f of fields) {
+        if (f.type === 'message' || !has(de.macroDefaults, f.id)) continue;
+        const v = typeof de.macroDefaults[f.id] === 'function' ? de.macroDefaults[f.id](f, c) : de.macroDefaults[f.id];
+        if (v !== undefined) raw[f.id] = rawOf(f, v);
+      }
+    }
     const derive = de && de.derive ? de.derive : null;
     // doc fields first: a channel field lists the channels of the image its doc field names
     const order = fields.filter((f) => f.type === 'doc').concat(fields.filter((f) => f.type !== 'doc' && f.type !== 'message'));
@@ -1370,12 +1656,19 @@
         if (id !== undefined) return invalid(id, tr(v[id]));
       }
     }
-    return { ok: true, values: r.values, unknown };
+    let values = r.values;
+    // what the plugin does with the values after its dialog (GaussianBlur / UnsharpMask: "if (oldMacro) sigma /= 2.5"; MaximumFinder:
+    // "strictMode = oldMacro ? excludeOnEdges : strict")
+    if (de && typeof de.post === 'function') {
+      const v = de.post(Object.assign({}, values), original, options, c);
+      if (v && typeof v === 'object') values = v;
+    }
+    return { ok: true, values, unknown };
   }
 
   root.IJMacroOptions = Object.freeze(IJMacroOptions);
   /** The DialogEntry the Recorder folds a dialog's values with: headlessAnswer's rule (pickDialog) over the dialog's fields. */
-  const dialogEntryFor = (entry, index, spec) => pickDialog(entry, index, ((spec && spec.fields) || []).filter(Boolean));
-  root.IJMacroCmds = Object.freeze({ MACRO_COMMANDS: T, IJ_CONVERT, REFUSED_NAMES, FILE_NAMES, NO_IMAGE_TEXT, resolve, nameOf, headlessAnswer, pickDialog, dialogEntryFor,
+  const dialogEntryFor = (entry, index, spec) => entryForFields(entry, index, ((spec && spec.fields) || []).filter(Boolean));
+  root.IJMacroCmds = Object.freeze({ MACRO_COMMANDS: T, IJ_CONVERT, ALIASES, ALIASES_FINISH, NOT_YET, SAMPLE_NAMES, notYetRefusal, REFUSED_NAMES, FILE_NAMES, NO_IMAGE_TEXT, resolve, nameOf, headlessAnswer, pickDialog, entryForFields, dialogEntryFor,
     fileRequest, saveAsPlan, updateExtension, BATCH_FORMATS, BATCH_SNIPPETS, IJMacroOptions: root.IJMacroOptions });
 })(typeof self !== 'undefined' ? self : globalThis);

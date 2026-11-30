@@ -35,6 +35,11 @@
   const MEM = { smooth: false, adjust: false, bandSize: 15, translateX: 0, translateY: 0, xscale: 1.5, yscale: 1.5, angle: 15, aroundCenter: false };
 
   const needDoc = (api) => { const st = api.state(); return st.doc && st.roi ? st : null; };
+  // A point selection is stored at the centre of its pixel (ImageJ's PointRoi coordinate + 0.5); IJSelOps works in ImageJ's coordinates
+  // (Roi.getFloatPolygon), so the geometry commands hand it the points less 0.5 and applyResult puts a point result back.
+  const PT_HALF = 0.5;
+  const shiftPoints = (roi, d) => Object.assign({}, roi, { points: roi.points.map((p) => [p[0] + d, p[1] + d]) });
+  const geomDoc = (api) => { const st = needDoc(api); return st && st.roi.type === 'point' ? Object.assign({}, st, { roi: shiftPoints(st.roi, -PT_HALF) }) : st; };
 
   /* A composite (mask) selection is traced and rasterised again by Scale, Rotate and Interpolate: image-sized buffers, so it runs in the
    * worker; polygons and lines are cheap and stay on the page. */
@@ -47,26 +52,26 @@
   async function applyResult(api, res) {
     if (!res) return;
     if (res.unchanged) { api.toast('res.roiUnchanged'); return; }
-    api.setRoi(res.roi);
+    api.setRoi(res.roi && res.roi.type === 'point' && Array.isArray(res.roi.points) ? shiftPoints(res.roi, PT_HALF) : res.roi);
   }
 
   /* Edit > Selection > Fit Spline. */
   async function fitSpline(api) {
-    const st = needDoc(api);
+    const st = geomDoc(api);
     if (!st) return;
     await applyResult(api, IJSelOps.fitSpline(st.roi));
   }
 
   /* Edit > Selection > Fit Circle. */
   async function fitCircle(api) {
-    const st = needDoc(api);
+    const st = geomDoc(api);
     if (!st) return;
     await applyResult(api, IJSelOps.fitCircle(st.roi, st.doc.width, st.doc.height));
   }
 
   /* Edit > Selection > Fit Rectangle. */
   async function fitRectangle(api) {
-    const st = needDoc(api);
+    const st = geomDoc(api);
     if (!st) return;
     await applyResult(api, IJSelOps.fitRectangle(st.roi));
   }
@@ -88,18 +93,62 @@
     await applyResult(api, await transform(api, st, 'interpolate', { interval: v.interval, smooth: !!v.smooth, adjust: !!v.adjust }, () => IJSelOps.interpolate(st.roi, v.interval, !!v.smooth, !!v.adjust)));
   }
 
-  /* Edit > Selection > Properties… (RoiProperties): the name and, for a line, its width. "if (!isRange) roi.setName(name.length()>0?
-   * name:null)". */
-  async function properties(api) {
+  // ij.plugin.Colors.decode(name, null): the 13 colour names, "#rrggbb" or "#aarrggbb" (alpha first), anything else = none
+  const COLOR_NAMES = { black: '#000000', white: '#ffffff', red: '#ff0000', green: '#00ff00', blue: '#0000ff', yellow: '#ffff00', cyan: '#00ffff',
+    magenta: '#ff00ff', orange: '#ffc800', pink: '#ffafaf', gray: '#808080', lightgray: '#c0c0c0', darkgray: '#404040' };
+  /** Colors.decode → the Studio's '#rrggbb' / '#rrggbbaa' (alpha last), null for none or text that is no colour. */
+  function decodeColor(text) {
+    const t = String(text === undefined || text === null ? '' : text).trim();
+    const k = t.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(COLOR_NAMES, k)) return COLOR_NAMES[k];
+    let m = /^#([0-9a-f]{6})$/i.exec(t);
+    if (m) return '#' + m[1].toLowerCase();
+    m = /^#([0-9a-f]{2})([0-9a-f]{6})$/i.exec(t);
+    if (m) return '#' + m[2].toLowerCase() + m[1].toLowerCase();
+    return null;
+  }
+  /** Colors.colorToString: a colour name when it is one, else "#rrggbb" ("#aarrggbb" with alpha), "none" for no colour. */
+  function colorText(hex) {
+    if (typeof hex !== 'string') return 'none';
+    const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(hex);
+    if (!m) return 'none';
+    const rgb = '#' + m[1].toLowerCase();
+    if (m[2] && m[2].toLowerCase() !== 'ff') return '#' + m[2].toLowerCase() + m[1].toLowerCase();
+    for (const n of Object.keys(COLOR_NAMES)) if (COLOR_NAMES[n] === rgb) return n;
+    return rgb;
+  }
+  const parseLenient = (t) => { const d = typeof IJMacroOptions !== 'undefined' ? IJMacroOptions.javaDouble(String(t).trim()) : Number(String(t).trim()); return d === null || d === undefined ? NaN : d; };
+
+  /* Edit > Selection > Properties… (ij.gui.RoiProperties.showDialog, 1.54p): Name, Position ("none", a stack index or "c,z,t"), Group
+   * ("none" or 1–255), Stroke color, Width (not for a point selection), Fill color (not for a line or a point selection; a macro starts from
+   * "none"), List coordinates. Colours are Colors.decode texts; an unchanged Position / Group text leaves them as they were. */
+  async function properties(api, o) {
     const st = needDoc(api);
     if (!st) return;
     const roi = st.roi;
-    const isLine = roi.type === 'line' || roi.type === 'polyline';
-    const fields = [{ type: 'string', id: 'name', labelKey: 'dlg.sel.name', value: typeof roi.name === 'string' ? roi.name : '' }];
-    if (isLine) {
-      const w = roi.width === undefined ? 1 : roi.width;
-      fields.push({ type: 'number', id: 'width', labelKey: 'dlg.sel.width', value: w, min: 0, decimals: Number.isInteger(w) ? 0 : 1, step: 'any' });
+    const doc = st.doc;
+    const isLine = roi.type === 'line' || roi.type === 'polyline' || roi.type === 'angle';
+    const isPoint = roi.type === 'point';
+    const d = typeof api.dims === 'function' ? api.dims(doc.docId) : { nC: 1, nZ: 1, nT: 1, hyperstack: false };
+    const hyper = !!d.hyperstack || (d.nC || 1) > 1;
+    const pos = roi.position && typeof roi.position === 'object' ? roi.position : null;
+    let position = 'none';
+    if (pos) {
+      const c = pos.c | 0, z = pos.z | 0, t = pos.t | 0;
+      if (hyper || (c && (z || t)) || (z && t)) position = c + ',' + z + ',' + t;
+      else if (c || z || t) position = String(c || z || t);
     }
+    const group = Number.isInteger(roi.group) && roi.group > 0 ? String(roi.group) : 'none';
+    const strokeWidth = isLine ? (roi.width === undefined ? 1 : roi.width) : (typeof roi.strokeWidth === 'number' ? roi.strokeWidth : 0);
+    const mac = !!(o && o.source === 'macro');
+    const fields = [
+      { type: 'string', id: 'name', labelKey: 'dlg.sel.name', value: typeof roi.name === 'string' ? roi.name : '' },
+      { type: 'string', id: 'position', labelKey: hyper || position.indexOf(',') >= 0 ? 'dlg.sel.positionCzt' : 'dlg.sel.position', value: position },
+      { type: 'string', id: 'group', labelKey: 'dlg.sel.group', value: group },
+      { type: 'string', id: 'stroke', labelKey: isPoint ? 'dlg.sel.strokePoint' : 'dlg.sel.stroke', value: colorText(roi.stroke) }];
+    if (!isPoint) fields.push({ type: 'number', id: 'width', labelKey: 'dlg.sel.width', value: strokeWidth, min: 0, decimals: Number.isInteger(strokeWidth) ? 0 : 1, step: 'any' });
+    if (!isLine && !isPoint) fields.push({ type: 'string', id: 'fill', labelKey: 'dlg.sel.fill', value: mac ? 'none' : colorText(roi.fill) });
+    fields.push({ type: 'check', id: 'list', label: api.tr('dlg.sel.listCoordinates', { n: roiSize(roi) }), value: false });
     const v = await api.dialog({
       title: api.tr('dlg.sel.propertiesTitle'), fields,
       validate: (vals) => (typeof vals.name === 'string' && vals.name.length > 255 ? { name: 'dlg.sel.nameLong' } : null)
@@ -108,13 +157,56 @@
     const out = Object.assign({}, roi);
     if (roi.rle) out.rle = roi.rle.slice();
     if (v.name.length > 0) out.name = v.name; else delete out.name;
-    if (isLine) out.width = v.width;
+    if (!isPoint && typeof v.width === 'number' && v.width !== strokeWidth) { if (isLine) out.width = v.width; else out.strokeWidth = v.width; }
+    const stroke = decodeColor(v.stroke);
+    if (stroke) out.stroke = stroke; else delete out.stroke;
+    if (!isLine && !isPoint) { const fill = decodeColor(v.fill); if (fill) out.fill = fill.length === 7 ? fill + 'ff' : fill; else delete out.fill; }
+    // RoiProperties.setPosition / setGroup: only a changed text applies
+    const p2 = String(v.position).trim();
+    if (p2 !== position) {
+      if (p2 === 'none' || p2 === '0') delete out.position;
+      else {
+        const parts = p2.split(/[ ,]+/).filter(Boolean);
+        if (parts.length === 1) {
+          const n = parseLenient(parts[0]);
+          if (!Number.isNaN(n)) {
+            const k = Math.trunc(n);
+            // Roi.setPosition(n) on a plain stack: the slice; a series of frames: the frame (Roi.getPosition(c, z, t) reads 0, n, 0 / 0, 0, n)
+            out.position = (d.nZ || 1) === 1 && (d.nT || 1) > 1 ? { c: 0, z: 0, t: k } : { c: 0, z: k, t: 0 };
+          }
+        } else if (parts.length === 3) {
+          const q = parts.map(parseLenient);
+          if (q.every((x) => !Number.isNaN(x))) out.position = { c: Math.trunc(q[0]), z: Math.trunc(q[1]), t: Math.trunc(q[2]) };
+        }
+      }
+    }
+    const g2 = String(v.group).trim();
+    if (g2 !== group) {
+      if (g2 === 'none' || g2 === '0') delete out.group;
+      else { const g = parseLenient(g2); if (!Number.isNaN(g)) out.group = Math.max(0, Math.min(255, Math.trunc(g))); }
+    }
     api.setRoi(out);
+    if (v.list) listCoordinates(api, out, doc);
+  }
+  function roiSize(roi) {
+    if (Array.isArray(roi.points)) return roi.points.length;
+    if (roi.type === 'line') return 2;
+    if (roi.type === 'rect' || roi.type === 'oval') return 4;
+    return 0;
+  }
+  /** RoiProperties.listCoordinates: a table "XY_<name>" of the vertices (X, Y). */
+  function listCoordinates(api, roi, doc) {
+    let pts = [];
+    if (Array.isArray(roi.points)) pts = roi.points;
+    else if (roi.type === 'line') pts = [[roi.x1, roi.y1], [roi.x2, roi.y2]];
+    else if (roi.type === 'rect' || roi.type === 'oval') pts = [[roi.x, roi.y], [roi.x + roi.w, roi.y], [roi.x + roi.w, roi.y + roi.h], [roi.x, roi.y + roi.h]];
+    const name = 'XY_' + (roi.name || doc.name);
+    api.openTable(name, ['X', 'Y'], pts.map((q) => [q[0], q[1]]));
   }
 
   /* Edit > Selection > Scale…: "X scale factor:", "Y scale factor:", "Centered". */
   async function scale(api) {
-    const st = needDoc(api);
+    const st = geomDoc(api);
     if (!st) return;
     const v = await api.dialog({
       title: api.tr('dlg.sel.scaleTitle'),
@@ -130,7 +222,7 @@
 
   /* Edit > Selection > Rotate…: "Angle:" (degrees; negative = counter-clockwise), "Rotate around image center". */
   async function rotate(api) {
-    const st = needDoc(api);
+    const st = geomDoc(api);
     if (!st) return;
     const v = await api.dialog({
       title: api.tr('dlg.sel.rotateTitle'),
@@ -146,7 +238,7 @@
 
   /* Edit > Selection > Translate…: "X offset (pixels):", "Y offset (pixels):". */
   async function translate(api) {
-    const st = needDoc(api);
+    const st = geomDoc(api);
     if (!st) return;
     const v = await api.dialog({
       title: api.tr('dlg.sel.translateTitle'),

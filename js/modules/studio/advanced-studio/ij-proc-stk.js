@@ -250,6 +250,68 @@
   });
 
   // ------------------------------------------------------------------------------------------------
+  // Stack.swap(n1, n2) of a macro (Functions.doStack "swap": ImageStack.swap → the two slices trade places, labels with them)
+  //   args { a, b } — 1-based stack indices n = c + z·nC + t·nC·nZ + 1 (FINISH.md §7.3)
+  // ------------------------------------------------------------------------------------------------
+  R.define('stkSwap', {
+    kind: 'size', version: 1, stack: 'whole', rgb: 'whole', roi: 'ignore',
+    validate(params) { if (!params || !isInt(params.a) || !isInt(params.b) || params.a < 1 || params.b < 1) throw bad('slice'); },
+    scratchBytes: () => 0,
+    async run(view, params) {
+      const m = model(view);
+      // Functions.doStack: "if (n1<1||n1>size||n2<1||n2>size) interp.error("Argument out of range")" (the macro runtime checks first)
+      if (params.a > m.N || params.b > m.N) throw ijError('IJ_STK_BAD_LIST', 'Argument out of range');
+      const slices = sliceList(m);
+      const labels = labelList(m);
+      const a = params.a - 1, b = params.b - 1;
+      const tmp = slices[a]; slices[a] = slices[b]; slices[b] = tmp;
+      if (labels) { const l = labels[a]; labels[a] = labels[b]; labels[b] = l; }
+      return resultOf(m, { slices, labels, nC: m.nC, nZ: m.nZ, nT: m.nT, hyper: m.flag });
+    }
+  });
+
+  // ------------------------------------------------------------------------------------------------
+  // Subtract Background of an RGB image without "Separate colors" (BackgroundSubtracter.rollingBallBrightnessBackground): ColorProcessor.getHSB
+  // to bytes (H, S, B = (int)(hsb*255.0) of java.awt.Color.RGBtoHSB), the rolling ball (or paraboloid) on the brightness as on a ByteProcessor,
+  // setHSB back ((byte & 0xff)/255.0 as float → Color.HSBtoRGB). params = subtractBackground's + { n } (the 0-based slice; one slice is processed)
+  // ------------------------------------------------------------------------------------------------
+  R.define('subtractBackgroundHsb', {
+    kind: 'size', version: 1, stack: 'whole', rgb: 'whole', roi: 'ignore',
+    validate(p) {
+      if (!p || typeof p.radius !== 'number' || !(p.radius > 0.0001) || p.radius > 10000) throw bad('radius');
+      if (!isInt(p.n) || p.n < 0) throw bad('slice');
+    },
+    scratchBytes: (info) => info.width * info.height * 12,
+    async run(view, p, roi, io) {
+      const m = model(view);
+      if (!m.rgb) throw ijError('IJ_BAD_TYPE', 'RGB image expected');
+      if (p.n >= m.N) throw bad('slice');
+      const Bg = root.IJBg;
+      if (!Bg || typeof Bg.background !== 'function') throw ijError('IJ_BAD_ARGS', 'package bg');
+      const slices = sliceList(m);
+      const [R8, G8, B8] = slices[p.n];
+      const n = m.W * m.H, H = new Uint8Array(n), Sa = new Uint8Array(n), Br = new Uint8Array(n), hsb = [0, 0, 0];
+      for (let i = 0; i < n; i++) {
+        rgbToHsb(R8[i], G8[i], B8[i], hsb);
+        H[i] = Math.trunc(hsb[0] * 255.0) & 255; Sa[i] = Math.trunc(hsb[1] * 255.0) & 255; Br[i] = Math.trunc(hsb[2] * 255.0) & 255;
+      }
+      io.check();
+      // a ColorProcessor has no inverting LUT: invert = lightBackground
+      const invert = !!p.light;
+      const bg = await Bg.background(Br, m.W, m.H, { radius: p.radius, invert, presmooth: !p.disableSmoothing, sliding: !!p.sliding, correctCorners: p.correctCorners !== false },
+        { tick: (f) => io.tick(f * 0.9, 'op.subtractBackground'), check: () => io.check() });
+      const B2 = Bg.render(Br, bg, 8, invert, !!p.createBackground, m.W, { x: 0, y: 0, w: m.W, h: m.H });
+      const oR = new Uint8Array(n), oG = new Uint8Array(n), oB = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const q = hsbToRgb(Math.fround(H[i] / 255.0), Math.fround(Sa[i] / 255.0), Math.fround(B2[i] / 255.0));
+        oR[i] = q[0]; oG[i] = q[1]; oB[i] = q[2];
+      }
+      slices[p.n] = [oR, oG, oB];
+      return resultOf(m, { slices, labels: labelList(m), nC: m.nC, nZ: m.nZ, nT: m.nT, hyper: m.flag });
+    }
+  });
+
+  // ------------------------------------------------------------------------------------------------
   // Reduce   ij.plugin.StackReducer: keep every `factor`-th slice (a hyperstack reduces frames, or slices with `reduceZ`)
   // ------------------------------------------------------------------------------------------------
   R.define('stkReduce', {
@@ -533,6 +595,9 @@
       const slices = [], labels = [];
       const white = params.fill === 'white' ? WHITE(to, rgb) : 0;
       let k = 0;
+      let nOut = 0;
+      for (const v of vs) nOut += model(v).N;
+      io.reserve((nOut * (rgb ? 3 : 1) + (rgb ? 3 : 1)) * outW * outH * bytesOf(to));
       for (const v of vs) {
         const mm = model(v);
         for (let n = 0; n < mm.N; n++) {
@@ -635,6 +700,7 @@
       const vertical = !!params.vertical;
       const W = vertical ? Math.max(a.W, b.W) : a.W + b.W, H = vertical ? a.H + b.H : Math.max(a.H, b.H);
       const d = Math.max(a.N, b.N), C = ctorOf(a.bd), k = a.rgb ? 3 : 1;
+      io.reserve(d * k * W * H * bytesOf(a.bd));
       const slices = [];
       for (let i = 0; i < d; i++) {
         const out = [];
@@ -691,12 +757,16 @@
   // Insert   ij.plugin.StackInserter: a worker command (the destination keeps its identity and gets ONE undo step through E.commitPlanes)
   //   args { dstId, srcId, x, y } — slice i of the source is pasted into slice i of the destination (the last source slice serves the rest)
   // ------------------------------------------------------------------------------------------------
-  function insertPlanes(dst, src, x, y) {
+  function insertPlanes(dst, src, x, y, E) {
     const md = model(dst), ms = model(src);
     if (md.bd !== ms.bd || md.rgb !== ms.rgb) throw ijError('IJ_BAD_TYPE', 'the source and destination must be the same type');
     const out = [];
+    // a source clipped away entirely changes nothing: no copy of the destination
+    if (Math.min(ms.W, md.W - x) <= Math.max(0, -x) || Math.min(ms.H, md.H - y) <= Math.max(0, -y)) return out;
+    if (E) E.reserve(md.N * (md.rgb ? 3 : 1) * md.W * md.H * bytesOf(md.bd));
     // StackInserter: every slice of the destination gets slice i of the source, the last one beyond the end of a shorter source
     for (let i = 0; i < md.N; i++) {
+      if (E && (i & 7) === 7) E.check();
       const da = md.arrays(i), sa = ms.arrays(Math.min(i, ms.N - 1)), p = md.pos(i);
       for (let k = 0; k < da.length; k++) {
         const o = da[k].slice();
@@ -717,7 +787,7 @@
       async handler(args, E) {
         if (!args || !isInt(args.x) || !isInt(args.y)) throw bad('position');
         const dst = E.readDoc(args.dstId), src = E.readDoc(args.srcId);
-        const list = insertPlanes(dst, src, args.x, args.y);
+        const list = insertPlanes(dst, src, args.x, args.y, E);
         if (!list.length) throw bad('nothing to insert');
         return Object.assign({ docId: args.dstId }, await E.commitPlanes(args.dstId, list, { labelKey: 'cmd.stackInsert' }));
       }
@@ -906,7 +976,9 @@
     },
     scratchBytes: (info, params) => {
       const p = params || {};
-      return Math.ceil((info.width * (p.scale || 1)) * (p.columns || 1) * info.height * (p.scale || 1) * (p.rows || 1)) * bytesOf(info.bitDepth) * 3 + info.width * info.height * 8;
+      const sc = p.scale > 0 ? p.scale : 1, cols = p.columns || 1, rows = p.rows || 1, bo = p.border > 0 ? p.border : 0;
+      const mw = d2i(info.width * sc) * cols + (cols - 1) * bo, mh = d2i(info.height * sc) * rows + (rows - 1) * bo;
+      return mw * mh * bytesOf(info.bitDepth) * 3 + info.width * info.height * 8;
     },
     async run(view, params, roi, io) {
       const m = model(view);
@@ -928,6 +1000,7 @@
       const width = d2i(m.W * scale), height = d2i(m.H * scale);
       if (width < 1 || height < 1) throw bad('scale');
       const montageW = width * columns + (columns - 1) * border, montageH = height * rows + (rows - 1) * border;
+      if (montageW * montageH > 268435456 || montageW > 65535 || montageH > 65535) throw ijError('IJ_PICTURE_TOO_LARGE', 'montage');
       const K = rgbOut ? 3 : 1, C = rgbOut ? Uint8Array : ctorOf(bd);
       const disp0 = m.view.channels[0].display || { min: 0, max: 255, invert: false };
       const useFg = params.fg !== undefined && params.bg !== undefined;
@@ -1052,13 +1125,14 @@
 
   /** RGB Color of an image (ImageConverter.convertToRGB / RGBStackConverter / CompositeConverter). `params`:
    *  { slices, frames }  (of a composite: the dimensions converted, else the current plane), visible (the active channels of a composite). */
-  function toRgbSlices(m, params) {
+  function toRgbSlices(m, params, io) {
     if (m.rgb) throw ijError('IJ_BAD_TYPE', 'already RGB');
     const slices = [];
     // the display the operator saw (params.displays, set by the command or by displaySnapshot): display state is not journaled,
     // so a replay must not read the document's
     const disp = (c) => Object.assign({}, m.view.channels[c].display, Array.isArray(params.displays) && params.displays[c] ? params.displays[c] : {});
     if (m.nC === 1) {
+      if (io) io.reserve((m.N * 3 + 1) * m.W * m.H);
       for (let n = 0; n < m.N; n++) slices.push(Render.renderChannel(m.arrays(n)[0], m.bd, disp(0), m.W, m.H));
       return { slices, nZ: m.nZ, nT: m.nT };
     }
@@ -1066,6 +1140,7 @@
     const ts = params.frames !== false && m.nT > 1 ? range0(m.nT) : [m.cur.t];
     const mode = typeof params.mode === 'string' ? params.mode : m.view.mode;
     const active = Array.isArray(params.visible) ? params.visible : (Array.isArray(m.view.visible) ? m.view.visible : m.view.channels.map(() => true));
+    if (io) io.reserve((zs.length * ts.length * 3 + m.nC) * m.W * m.H);
     let first = true;
     for (const t of ts) for (const z of zs) {
       const list = [];
@@ -1084,8 +1159,8 @@
     }
     return { slices, nZ: zs.length, nT: ts.length };
   }
-  function rgbColorImage(m, params, inPlace) {
-    const r = toRgbSlices(m, params);
+  function rgbColorImage(m, params, inPlace, io) {
+    const r = toRgbSlices(m, params, io);
     const cal = m.calibration ? Object.assign({}, m.calibration) : m.calibration;
     const multi = m.nC > 1;
     let labels;
@@ -1106,12 +1181,12 @@
   R.define('stkRgbColor', {
     kind: 'newdoc', version: 1, stack: 'whole', rgb: false, roi: 'ignore', scratchBytes: (info) => info.width * info.height * 3 * Math.max(1, info.channels),
     resolve: displaySnapshot,
-    async run(view, params) { return [rgbColorImage(model(view), params || {}, false)]; }
+    async run(view, params, roi, io) { return [rgbColorImage(model(view), params || {}, false, io)]; }
   });
   R.define('stkRgbColorInPlace', {
     kind: 'size', version: 1, stack: 'whole', rgb: false, roi: 'ignore', scratchBytes: (info) => info.width * info.height * 3 * Math.max(1, info.channels),
     resolve: displaySnapshot,
-    async run(view, params) { return rgbColorImage(model(view), params || {}, true); }
+    async run(view, params, roi, io) { return rgbColorImage(model(view), params || {}, true, io); }
   });
 
   // ------------------------------------------------------------------------------------------------
@@ -1139,6 +1214,7 @@
       const C = ctorOf(to);
       const slices = [];
       if (m.rgb) {
+        io.reserve(m.N * m.W * m.H * bytesOf(to));
         // ImageConverter.convertToGray8: (int)(r*rw + g*gw + b*bw + 0.5) with the weights of Edit > Options > Conversions; 16 / 32 bits copy that
         for (let n = 0; n < m.N; n++) {
           const a = m.arrays(n);
@@ -1160,6 +1236,7 @@
         return resultOf(m, { slices, labels: labelList(m), nC: 1, nZ: m.nZ, nT: m.nT, hyper: m.flag, rgb: false, chans: [{ name: 'C1', color: '#ffffff' }], bd: to, active: 0 });
       }
       if (to === m.bd) return null;
+      io.reserve(m.N * m.W * m.H * bytesOf(to));
       for (let n = 0; n < m.N; n++) {
         const c = n % m.nC, r = params.ranges && params.ranges[c] ? params.ranges[c] : { min: view.channels[c].display.min, max: view.channels[c].display.max };
         const out = IJOps.convert({ width: m.W, height: m.H, bitDepth: m.bd, data: m.arrays(n)[0] }, to, { min: r.min, max: r.max, scale: params.scale !== false });
@@ -1235,6 +1312,7 @@
         const n = m.W * m.H, hsb = new Float32Array(3), lab = new Float32Array(3);
         const names = kind === 'rgb' ? ['Red', 'Green', 'Blue'] : kind === 'lab' ? ['L*', 'a*', 'b*'] : ['Hue', 'Saturation', 'Brightness'];
         const out = [];
+        if (kind !== 'rgb') io.reserve(m.N * 3 * n * (kind === 'hsb' ? 1 : 4));
         for (let k = 0; k < m.N; k++) {
           const a = m.arrays(k);
           if (kind === 'rgb') { out.push([a[0], a[1], a[2]]); continue; }
@@ -1492,6 +1570,7 @@
     validate(params) {
       if (!params || !(params.output > 0)) throw bad('output');
       if (params.start !== undefined && ['top', 'left', 'bottom', 'right'].indexOf(params.start) < 0) throw bad('start');
+      if (params.sliceCount !== undefined && params.sliceCount !== null && !(isInt(params.sliceCount) && params.sliceCount >= 1 && params.sliceCount <= 100000)) throw bad('sliceCount');
     },
     scratchBytes: (info) => info.width * info.height * info.channels * 8,
     async run(view, params, roi, io) {
@@ -1556,6 +1635,11 @@
       };
       // the stack(s) to cut: a hyperstack keeps its channels and frames (resliceHyperstack), a plain stack is one stack
       const nC = m.hyper ? m.nC : 1, nT = m.hyper ? m.nT : 1, nZin = m.hyper ? m.nZ : m.N;
+      {
+        const lenMax = isLine ? Math.max(Math.round(Math.hypot(x2 - x1, y2 - y1)), Math.abs(x2 - x1), Math.abs(y2 - y1)) + 1 : (start === 'top' || start === 'bottom' ? bx.w : bx.h);
+        const outDepth = zSpacing !== 1.0 ? Math.max(1, d2i(nZin * zSpacing)) : nZin;
+        io.reserve(nOut * lenMax * outDepth * bytesOf(m.bd) * K * nC * nT + nZin * lenMax * 4 + lenMax * nZin * bytesOf(m.bd));
+      }
       const results = [];   // [t][c] -> outs[k][i]
       for (let t = 0; t < nT; t++) for (let c = 0; c < nC; c++) {
         const perK = [];
@@ -1661,6 +1745,7 @@
     async run(view, params, roi, io) {
       const m = model(view);
       const r = medianCutOf(m, params);
+      io.reserve(m.N * m.W * m.H);
       const slices = [];
       for (let k = 0; k < m.N; k++) {
         const a = m.arrays(k), out = new Uint8Array(m.W * m.H);
@@ -1692,6 +1777,9 @@
         const nC = rgb ? 1 : a.channels, nZ = a.slices, nT = a.frames, NP = nZ * nT;
         const C = ctorOf(bd), COLORS = ['#ff0000', '#00ff00', '#0000ff', '#ffffff', '#00ffff', '#ff00ff', '#ffff00'];
         const k = rgb ? 3 : nC;
+        if (!rgb && nC > 64) throw bad('dimensions');
+        if (k * NP > 10000000) throw ijError('IJ_OVER_BUDGET', 'hyperstack');
+        E.reserve(k * NP * a.width * a.height * bytesOf(bd));
         const channels = [];
         for (let c = 0; c < k; c++) {
           const blank = new C(a.width * a.height);
@@ -1699,7 +1787,7 @@
           channels.push(rgb ? { name: RGB_CHANNELS[c].name, color: RGB_CHANNELS[c].color, planes } : { name: 'C' + (c + 1), color: nC > 1 && c < 7 ? COLORS[c] : '#ffffff', planes });
         }
         let labels;
-        if (a.label) { labels = []; for (let t = 0; t < nT; t++) for (let z = 0; z < nZ; z++) for (let c = 0; c < nC; c++) labels.push('"' + (c + 1) + ',' + (z + 1) + ',' + (t + 1) + '"'); }
+        if (a.label) { labels = []; for (let t = 0; t < nT; t++) for (let z = 0; z < nZ; z++) for (let c = 0; c < nC; c++) { labels.push('"' + (c + 1) + ',' + (z + 1) + ',' + (t + 1) + '"'); if ((labels.length & 65535) === 0) E.check(); } }
         const mode = nC > 1 ? (['composite', 'color', 'gray'].indexOf(a.display) >= 0 ? a.display : 'composite') : undefined;
         const image = { name: String(a.name || 'HyperStack'), width: a.width, height: a.height, bitDepth: bd, nZ, nT, rgb, labels,
           hyperstack: ((nC > 1 ? 1 : 0) + (nZ > 1 ? 1 : 0) + (nT > 1 ? 1 : 0)) >= 2, calibration: { pixelWidth: 1, pixelHeight: 1, pixelDepth: 1, unit: 'pixel' }, channels };

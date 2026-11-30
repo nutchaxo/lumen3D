@@ -14,7 +14,7 @@ import { fixture, toStackImage, fixturePlanes } from './ij_sweep_lib.mjs';
 
 let passed = 0;
 async function test(name, fn) { try { await fn(); passed++; console.log('  ok  ' + name); } catch (e) { console.error('FAIL ' + name); throw e; } }
-const deq = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)), m);
+const deq = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)), m || ("got " + JSON.stringify(a)));
 const walk = (el, fn) => { fn(el); for (const c of el.children || []) walk(c, fn); };
 const texts = (el, tag) => { const out = []; walk(el, (e) => { if (e.tagName === tag) out.push(e); }); return out; };
 const resultsRows = (t) => texts(t.panel('results'), 'TR').map((tr) => (tr.children || []).map((c) => c.textContent));
@@ -226,7 +226,7 @@ await test('Scale... of a stack: Z Scale, Depth, Process entire stack; Bin... of
   const S = fixture('stackproc', 'scale_stack').input;
   await addStack(t, S, 'sc');
   await t.runCommand('imageScale', null);
-  deq(lastSpec(t).fields.map((x) => x.id), ['xscale', 'yscale', 'zscale', 'width', 'height', 'depth', 'interpolation', 'average', 'process', 'newWindow', 'title']);
+  deq(lastSpec(t).fields.map((x) => x.id), ['xscale', 'yscale', 'zscale', 'width', 'height', 'depth', 'interpolation', 'fill', 'average', 'process', 'newWindow', 'title']);
   const n0 = (await t.docs()).length;
   await t.runCommand('imageScale', { xscale: 0.5, yscale: 0.5, zscale: 2, interpolation: 'bilinear', average: true, process: true, newWindow: true, title: 'out' });
   await sleep(100);

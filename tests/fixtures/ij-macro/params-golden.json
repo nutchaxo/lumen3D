@@ -2088,6 +2088,458 @@
       "program": ["1: var cs , ; initializeSciJavaParameters ( ) ;", "2: print ( \"ok\" ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: cs = \"org.scijava.command.DefaultCommandService [priority = 0.0]\" ;", "8: }"],
       "programNote": "the dump call sat on line 3 (left out)"
     },
+    "svc-StatusService": {
+      "source": "#@ StatusService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.app.StatusService", "declared": "StatusService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.app.DefaultStatusService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.app.DefaultStatusService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-OpService": {
+      "source": "#@ OpService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "net.imagej.ops.OpService", "declared": "OpService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["net.imagej.ops.DefaultOpService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"net.imagej.ops.DefaultOpService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-DatasetService": {
+      "source": "#@ DatasetService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "net.imagej.DatasetService", "declared": "DatasetService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["net.imagej.DefaultDatasetService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"net.imagej.DefaultDatasetService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-ConvertService": {
+      "source": "#@ ConvertService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.convert.ConvertService", "declared": "ConvertService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.convert.DefaultConvertService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.convert.DefaultConvertService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-DisplayService": {
+      "source": "#@ DisplayService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.display.DisplayService", "declared": "DisplayService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.display.DefaultDisplayService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.display.DefaultDisplayService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-ScriptService": {
+      "source": "#@ ScriptService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.script.ScriptService", "declared": "ScriptService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.script.DefaultScriptService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.script.DefaultScriptService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-PluginService": {
+      "source": "#@ PluginService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.plugin.PluginService", "declared": "PluginService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.plugin.DefaultPluginService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.plugin.DefaultPluginService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-ModuleService": {
+      "source": "#@ ModuleService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.module.ModuleService", "declared": "ModuleService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.module.DefaultModuleService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.module.DefaultModuleService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-PrefService": {
+      "source": "#@ PrefService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.prefs.PrefService", "declared": "PrefService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.prefs.DefaultPrefService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.prefs.DefaultPrefService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-IOService": {
+      "source": "#@ IOService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.io.IOService", "declared": "IOService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.io.DefaultIOService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.io.DefaultIOService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-ThreadService": {
+      "source": "#@ ThreadService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.thread.ThreadService", "declared": "ThreadService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.thread.DefaultThreadService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.thread.DefaultThreadService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-EventService": {
+      "source": "#@ EventService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.event.EventService", "declared": "EventService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.event.DefaultEventService [priority = 100000.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.event.DefaultEventService [priority = 100000.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-LogService": {
+      "source": "#@ LogService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.log.LogService", "declared": "LogService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.log.StderrLogService [priority = -100.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.log.StderrLogService [priority = -100.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-UIService": {
+      "source": "#@ UIService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.ui.UIService", "declared": "UIService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.ui.DefaultUIService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.ui.DefaultUIService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-CommandService": {
+      "source": "#@ CommandService sv\nprint(sv);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "sv", "type": "org.scijava.command.CommandService", "declared": "CommandService", "label": null, "widgetLabel": "Sv", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.command.DefaultCommandService [priority = 0.0]"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var sv , ; initializeSciJavaParameters ( ) ;", "2: print ( sv ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: sv = \"org.scijava.command.DefaultCommandService [priority = 0.0]\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-Logger": {
+      "source": "#@ Logger lg\nprint(lg);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "lg", "type": "org.scijava.log.Logger", "declared": "Logger", "label": null, "widgetLabel": "Lg", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.log.DefaultLogger@<hash>"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var lg , ; initializeSciJavaParameters ( ) ;", "2: print ( lg ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: lg = \"org.scijava.log.DefaultLogger@<hash>\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-Context": {
+      "source": "#@ Context ctx\nprint(ctx);\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "ctx", "type": "org.scijava.Context", "declared": "Context", "label": null, "widgetLabel": "Ctx", "description": null, "style": null, "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {},
+          "log": ["org.scijava.Context@<hash>"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var ctx , ; initializeSciJavaParameters ( ) ;", "2: print ( ctx ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: ctx = \"org.scijava.Context@<hash>\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
+    "svc-password-value": {
+      "source": "#@ String (style=\"password\") pw\nprint(pw); print(lengthOf(pw));\n",
+      "parsed": {
+        "error": null,
+        "warnings": [],
+        "inputs": [
+          {"name": "pw", "type": "java.lang.String", "declared": "String", "label": null, "widgetLabel": "Pw", "description": null, "style": "password", "min": null, "max": null, "softMin": null, "softMax": null, "stepSize": null, "choices": null, "columns": 6, "rows": null, "value": null, "persist": true, "persistKey": null, "required": true, "visibility": "NORMAL", "callback": null, "initializer": null, "autoFill": true, "ioType": "INPUT"}
+        ],
+        "outputs": [
+          {"name": "result", "type": "java.lang.Object"}
+        ],
+        "script": {"name": null, "label": null, "menuPath": null}
+      },
+      "runs": [
+        {
+          "inputs": {
+            "pw": {"value": "a b\"c", "javaType": "java.lang.String"}
+          },
+          "log": ["a b\"c", "5"],
+          "outputs": {"result": null},
+          "returnValue": null,
+          "error": null
+        }
+      ],
+      "program": ["1: var pw , ; initializeSciJavaParameters ( ) ;", "2: print ( pw ) ; print ( lengthOf ( pw ) ) ;", "5: function initializeSciJavaParameters ( ) {", "6: call ( \"net.imagej.legacy.plugin.IJ1MacroEngine.saveInterpreter\" ) ;", "7: pw = \"a b\\\"c\" ;", "8: }"],
+      "programNote": "the dump call sat on line 3 (left out)"
+    },
     "quote-escaping": {
       "source": "#@ String s\nprint(s); print(lengthOf(s));\n",
       "parsed": {

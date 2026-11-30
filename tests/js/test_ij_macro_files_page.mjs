@@ -235,8 +235,8 @@ async function openEditor(s) {
     'err.ioTableInvalid': 'This is not a tab or comma delimited text file.',
     'err.ioTableEmpty': 'The table is empty or invalid.',
     'op.macZip': 'Building the archive',
-    'dlg.mac.open': 'Open...', 'dlg.mac.save': 'Save...', 'dlg.mac.ijmFiles': 'ImageJ macros', 'dlg.mac.paused': 'Waiting for you…',
-    'dlg.mac.files.title': 'Files', 'dlg.mac.files.addFolder': 'Add folder...', 'dlg.mac.files.drop': 'or drop a folder here',
+    'dlg.mac.open': 'Open…', 'dlg.mac.save': 'Save…', 'dlg.mac.ijmFiles': 'ImageJ macros', 'dlg.mac.paused': 'Waiting for you…',
+    'dlg.mac.files.title': 'Files', 'dlg.mac.files.addFolder': 'Add folder…', 'dlg.mac.files.drop': 'or drop a folder here',
     'dlg.mac.files.empty': 'No folder yet. Macros can only use the folders you add here.',
     'dlg.mac.files.blockedHint': 'Chrome refuses some folders (a drive root, your user profile, system folders): choose a sub-folder.',
     'dlg.mac.files.browserNote': 'In this browser the folder is read as a copy: what macros write stays in the browser and comes back as a download, and folders must be chosen again at each visit.',
@@ -244,14 +244,14 @@ async function openEditor(s) {
     'dlg.mac.files.target': 'Write', 'dlg.mac.files.targetInplace': 'In the folder', 'dlg.mac.files.targetOverlay': 'Browser workspace',
     'dlg.mac.files.kindFolder': 'Folder', 'dlg.mac.files.kindFiles': 'Files', 'dlg.mac.files.kindDownloads': 'Downloads',
     'dlg.mac.files.stateReady': 'Ready', 'dlg.mac.files.statePrompt': 'Needs your permission', 'dlg.mac.files.stateStale': 'Choose again',
-    'dlg.mac.files.regrant': 'Allow again...', 'dlg.mac.files.rechoose': 'Choose again...', 'dlg.mac.files.remove': 'Remove', 'dlg.mac.files.chooseReadOnly': 'Choose read-only...',
+    'dlg.mac.files.regrant': 'Allow again…', 'dlg.mac.files.rechoose': 'Choose again…', 'dlg.mac.files.remove': 'Remove', 'dlg.mac.files.chooseReadOnly': 'Choose read-only…',
     'dlg.mac.files.writeRefused': 'Writing was refused for this folder: macros will read it and write to the browser workspace.',
-    'dlg.mac.files.aliases': 'Paths written in macros', 'dlg.mac.files.aliasRow': '{literal} → {name}', 'dlg.mac.files.aliasChoose': 'Choose the folder for {literal}...', 'dlg.mac.files.aliasLevel': 'Use for',
+    'dlg.mac.files.aliases': 'Paths written in macros', 'dlg.mac.files.aliasRow': '{literal} → {name}', 'dlg.mac.files.aliasChoose': 'Choose the folder for {literal}…', 'dlg.mac.files.aliasLevel': 'Use for',
     'dlg.mac.files.queue': 'This macro asks for {folders} folders and {files} files', 'dlg.mac.files.queuePick': 'Choose: {prompt}', 'dlg.mac.files.queueReady': '{n} ready', 'dlg.mac.files.queueClear': 'Clear',
     'dlg.mac.files.changes': '{n} changed files', 'dlg.mac.files.download': 'Download results', 'dlg.mac.files.downloadLink': 'Download {name}', 'dlg.mac.files.discard': 'Discard changes',
     'dlg.mac.files.discardConfirm': 'Discard the {n} changes made to {name}? They exist only in this browser.',
     'dlg.mac.files.storage': 'Browser storage: {used} used of {quota}',
-    'dlg.mac.pause.choose': 'Choose...', 'dlg.mac.pause.save': 'Save', 'dlg.mac.pause.saveName': 'File name:',
+    'dlg.mac.pause.choose': 'Choose…', 'dlg.mac.pause.save': 'Save', 'dlg.mac.pause.saveName': 'File name:',
     'dlg.mac.pause.confirmOverwrite': 'The macro wants to replace {path}.', 'dlg.mac.pause.confirmDelete': 'The macro wants to delete {path}.',
     'dlg.mac.pause.confirmRename': 'The macro wants to rename {path} to {to}.', 'dlg.mac.pause.confirmMkdir': 'The macro wants to create {path}, which already exists.',
     'dlg.mac.pause.allowRun': 'Allow for this run', 'dlg.mac.pause.refuse': 'Refuse (macro error)', 'dlg.mac.pause.abort': 'Abort',
@@ -940,7 +940,8 @@ let grantedId = null;
 {
   const src = fs.readFileSync(path.join(DIR, 'ij-cmds-macro.js'), 'utf8');
   for (const bad of ['fetch', 'XMLHttpRequest', 'sendBeacon', 'WebSocket', 'EventSource', 'importScripts', 'new Worker', 'window.open', 'E.fetch']) assert.ok(!src.includes(bad), 'ij-cmds-macro.js must not contain ' + bad);
-  assert.ok(!/\blocation\b/.test(src), 'no location');
+  // the page's address only (a dialog's `location` field — Dialog.setLocation — is its place on screen)
+  assert.ok(!/\b(?:window|document|self|globalThis|root|top|parent)\s*\.\s*location\b/.test(src) && !/\blocation\s*\.\s*(?:href|assign|replace|reload)\b/.test(src), 'no location');
   assert.ok(!/lumen3d-ij'/.test(src), 'the engine database is never opened here');
 }
 

@@ -273,14 +273,22 @@ await test('Find Maxima…: Point Selection, List and Count equal the finder on 
   const roi = t.shell.activeRoi;
   assert.equal(roi.type, 'point');
   same(roi.points.flat().map((v) => v - 0.5), exp.points, 'the point selection holds the maxima in ImageJ\'s order, at the pixel centres');
-  // List: a table window X, Y
+  // List: "Analyzer.resetCounter() … rt.show("Results")" (MaximumFinder): X, Y in the Results table, which is emptied first
+  await t.runCommand('procFindMaxima', Object.assign({ output: 'count' }, p));
   await t.runCommand('procFindMaxima', Object.assign({ output: 'list' }, p));
-  const win = [...t.shell.windows.floats.values()].find((x) => x.spec.title === EN.res.fmList);
-  assert.ok(win, 'a table window');
-  const cells = textOf(win.spec.content).split('|').filter((s) => /^\d+$/.test(s)).map(Number);
-  same(cells.slice(0, 4), exp.points.slice(0, 4), 'the first rows of the list');
-  assert.equal(cells.length, exp.points.length, 'one row per maximum');
-  assert.ok(/X\|Y/.test(textOf(win.spec.content).replace(/\|+/g, '|')), 'columns X and Y');
+  const win = [...t.shell.windows.floats.values()].find((x) => x.spec.title === 'Results');
+  assert.ok(win, 'the Results window');
+  assert.equal(EN.res.fmList === undefined || ![...t.shell.windows.floats.values()].some((x) => x.spec.title === EN.res.fmList), true, 'no table of its own');
+  // (the stand-in DOM keeps the children a `textContent = ''` would remove: the table rebuilt for the new columns is the last one)
+  const all = await until(() => { const x = textOf(win.spec.content).replace(/\|+/g, '|'); return /X\|Y/.test(x) ? x : null; }, 'the X, Y columns');
+  const txt = all.slice(all.lastIndexOf('X|Y'));
+  assert.ok(!/Count/.test(txt), 'no Count column in the new table');
+  const cells = txt.split('|').filter((s) => /^\d+$/.test(s)).map(Number);
+  // the row numbers 1..n come first in each row: keep the X, Y pairs
+  const xy = [];
+  for (let i = 0; i + 2 < cells.length; i += 3) xy.push(cells[i + 1], cells[i + 2]);
+  same(xy.slice(0, 4), exp.points.slice(0, 4), 'the first rows of the list');
+  assert.equal(xy.length, exp.points.length, 'one row per maximum');
   // Count: a Results row
   await t.runCommand('procFindMaxima', Object.assign({ output: 'count' }, p));
   const res = [...t.shell.windows.floats.values()].find((x) => x.spec.title === 'Results');

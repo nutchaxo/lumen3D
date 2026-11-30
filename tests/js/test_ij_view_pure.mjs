@@ -641,6 +641,58 @@ function makeGl() {
     disp.destroy();
     assert.equal(live.size, 0);
   }
+
+  // 4. the platform budget (an object { bytes }) minus the live 3D atlases bounds the tile cache
+  {
+    const { host } = makeEnv();
+    const svr = { vramBudget: () => ({ bytes: 512 * MiB, source: 'test' }), liveAtlasBytes: () => 400 * MiB };
+    const disp = D.create(host, { SVRManager: svr });
+    assert.equal(disp.getStats().budgetBytes, 112 * MiB);
+    disp.destroy();
+    assert.equal(live.size, 0);
+  }
+
+  // 5. a view whose overlay cannot be drawn does not stop the frame: tiles are still requested
+  {
+    const { host } = makeEnv();
+    const disp = D.create(host, {});
+    const prov = makeProvider(3000, 2000, 8);
+    disp.setImage(info(3000, 2000, 8, 1));
+    disp.setTileProvider(prov);
+    disp.setRois({ active: { type: 'polygon', points: [null] }, all: [{ type: 'polygon', points: [null, null] }], showAll: true });
+    await flush(6);
+    assert.ok(prov.calls.length > 0, 'tiles are requested although the overlay is malformed');
+    disp.destroy();
+    assert.equal(live.size, 0);
+  }
+
+  // 6. a request superseded by invalidate() that then fails is neither reported nor backed off
+  {
+    const { host } = makeEnv();
+    const errors = [];
+    const disp = D.create(host, { onTileError: (e) => errors.push(e) });
+    const calls = [];
+    let fail = true;
+    disp.setImage(info(500, 500, 16, 1));
+    disp.setTileProvider(async (c, L, tx, ty) => {
+      calls.push([c, L, tx, ty]);
+      if (fail) { await new Promise((r) => setTimeout(r, 150)); throw new Error('stale'); }
+      const t = P.tileTexels(L, tx, ty, 500, 500);
+      return mkTile(16, t.w, t.h);
+    });
+    await flush(2);
+    const n0 = calls.length;
+    assert.ok(n0 >= 1);
+    fail = false;
+    disp.invalidate([0]);
+    await new Promise((r) => setTimeout(r, 300));
+    await flush(6);
+    assert.equal(errors.length, 0, 'a superseded failure is not reported: ' + (errors[0] && errors[0].message));
+    assert.ok(calls.length > n0, 'the key is requested again at once');
+    assert.ok(disp.getStats().residentTiles > 0);
+    disp.destroy();
+    assert.equal(live.size, 0);
+  }
 }
 
 // ── popup / step helpers ──

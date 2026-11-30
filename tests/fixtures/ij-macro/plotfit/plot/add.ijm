@@ -1,0 +1,16 @@
+setBatchMode(true);
+Plot.create("P2", "time", "value");
+Plot.add("line", newArray(0, 1, 2), newArray(3, 1, 2));
+Plot.setColor("red");
+Plot.add("circle", newArray(0.5, 1.5), newArray(2, 2.5));
+Plot.add("bar", newArray(5, 6, 7));
+n = Plot.getNumObjects; print(n);
+Plot.setStyle(0, "blue,none,2.0,Line");
+Plot.addLegend("first\tsecond");
+Plot.addText("hello", 0.1, 0.2);
+Plot.setXYLabels("T", "V");
+Plot.setFrameSize(300, 200);
+Plot.show();
+Plot.getValues(x, y); print(x.length + " " + x[2] + " " + y[2]);
+Plot.getLimits(a, b, c, d); print(a + " " + b + " " + c + " " + d);
+Plot.getFrameBounds(fx, fy, fw, fh); print(fx + " " + fy + " " + fw + " " + fh);

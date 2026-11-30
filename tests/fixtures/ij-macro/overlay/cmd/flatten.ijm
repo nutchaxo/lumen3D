@@ -1,0 +1,14 @@
+setBatchMode(true);
+newImage("a", "8-bit black", 40, 30, 1);
+makeRectangle(5, 6, 10, 8); Overlay.addSelection("red");
+makeLine(2, 25, 30, 25); Overlay.addSelection("green");
+run("Select None");
+run("Flatten");
+print(getTitle() + " " + bitDepth() + " " + getWidth() + " " + getHeight() + " " + nImages);
+v = getPixel(5, 6); print(((v >> 16) & 255) + "," + ((v >> 8) & 255) + "," + (v & 255));
+v = getPixel(15, 14); print(((v >> 16) & 255) + "," + ((v >> 8) & 255) + "," + (v & 255));
+v = getPixel(16, 14); print(((v >> 16) & 255) + "," + ((v >> 8) & 255) + "," + (v & 255));
+v = getPixel(10, 10); print(((v >> 16) & 255) + "," + ((v >> 8) & 255) + "," + (v & 255));
+v = getPixel(10, 25); print(((v >> 16) & 255) + "," + ((v >> 8) & 255) + "," + (v & 255));
+n = 0; for (y = 0; y < 30; y++) for (x = 0; x < 40; x++) { v = getPixel(x, y); if (((v >> 16) & 255) > 128 && ((v >> 8) & 255) < 128) n++; } print("red " + n);
+n = 0; for (y = 0; y < 30; y++) for (x = 0; x < 40; x++) { v = getPixel(x, y); if (((v >> 8) & 255) > 128 && ((v >> 16) & 255) < 128) n++; } print("green " + n);

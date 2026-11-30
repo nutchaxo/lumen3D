@@ -47,6 +47,13 @@ import { ROOT } from './harness.mjs';
 
 export const DIR = path.join(ROOT, 'js', 'modules', 'studio', 'advanced-studio');
 export const EN = JSON.parse(fs.readFileSync(path.join(DIR, 'lang', 'en.json'), 'utf8'));
+// keys waiting in the plugin's lang-parts/<part>.json (merged into lang/*.json at integration; test_ij_commands.mjs reads them the same way)
+(function mergeLangParts() {
+  const dir = path.join(DIR, 'lang-parts');
+  if (!fs.existsSync(dir)) return;
+  const merge = (dst, src) => { for (const k of Object.keys(src)) { if (src[k] && typeof src[k] === 'object') { if (!dst[k] || typeof dst[k] !== 'object') dst[k] = {}; merge(dst[k], src[k]); } else if (dst[k] === undefined) dst[k] = src[k]; } };
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) { const part = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); if (part.en) merge(EN, part.en); }
+})();
 // A wave-3 package's own strings, { en, fr, es, nl }, as its lang-parts/<pkg>.json held them before they were merged into lang/*.json:
 // the key inventory of each package (tests/fixtures/ij-wave3/lang-keys.json) read out of the merged dictionaries, so the package tests keep
 // checking exactly their own keys (parity, tokens, translations).
@@ -104,7 +111,17 @@ export function loadViewModules(sandbox = {}) {
 }
 
 // ── a DOM good enough for the controller: every canvas context accepts any call ──
-const anyCtx = () => new Proxy({}, { get: (t, k) => (k in t ? t[k] : (typeof k === 'string' ? () => undefined : undefined)), set: (t, k, v) => { t[k] = v; return true; } });
+// a 2D context stand-in: drawing calls do nothing; text has a deterministic advance (0.56 em a character, the font's px size) and the pixels
+// read back are transparent, so a command that lays text out (Scale Bar, labels) runs under Node as with a font of that metric
+const anyCtx = () => {
+  const base = {
+    font: '10px sans-serif',
+    measureText(text) { const m = /(\d+(?:\.\d+)?)px/.exec(String(this.font)); const px = m ? Number(m[1]) : 10; return { width: String(text).length * px * 0.56, actualBoundingBoxAscent: px * 0.8, actualBoundingBoxDescent: px * 0.2 }; },
+    getImageData(x, y, w, h) { const W = Math.max(1, w | 0), H = Math.max(1, h | 0); return { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) }; },
+    createImageData(w, h) { const W = Math.max(1, w | 0), H = Math.max(1, h | 0); return { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) }; }
+  };
+  return new Proxy(base, { get: (t, k) => (k in t ? t[k] : (typeof k === 'string' ? () => undefined : undefined)), set: (t, k, v) => { t[k] = v; return true; } });
+};
 function fakeEl(tag) {
   const listeners = {};
   // children is read-only as in a real DOM (an HTMLCollection): code that assigns to it, or to its length, must fail here too
@@ -319,6 +336,8 @@ export async function boot(opts = {}) {
   });
   const page = { console: pageConsole, setTimeout, clearTimeout, MessageChannel, performance, TextEncoder, TextDecoder, AbortController, Blob, queueMicrotask };
   page.self = page;
+  // FINISH.md §6.5: IJMacroPage.run / abort / _internals exist only for a page loaded with this flag (the test loaders; never production)
+  page.__IJ_MACRO_TEST__ = true;
   page.navigator = { storage: { persist: async () => true, estimate: async () => ({ quota: 1e12, usage: 0 }) } };
   if (fsx) {
     const st = fsx.opfs && fsx.opfs.storage;

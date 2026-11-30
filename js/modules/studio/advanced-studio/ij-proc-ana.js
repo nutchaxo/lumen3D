@@ -510,7 +510,7 @@
     R.define('particleImage', {
       // 'whole': the op sees every plane; `params.planes` (plane indices t*nZ+z) = the slices of a stack to draw ("Process all N images?"), absent = the
       // plane on screen only, an image of one plane as before. RGB images are refused by ImageJ ("RGB images must be thresholded using Image>Adjust>Color Threshold").
-      kind: 'newdoc', version: 1, stack: 'whole', rgb: false, bitDepths: [8], channels: 'one', roi: 'mask',
+      kind: 'newdoc', version: 1, stack: 'whole', rgb: false, bitDepths: [8, 16, 32], channels: 'one', roi: 'mask',
       validate(params) {
         if (!params || SHOW_KINDS.indexOf(params.show) < 0) throw fail('IJ_BAD_ARGS', 'show');
         if (params.planes !== undefined && !(Array.isArray(params.planes) && params.planes.length >= 1 && params.planes.every((p) => Number.isInteger(p) && p >= 0))) throw fail('IJ_BAD_ARGS', 'planes');

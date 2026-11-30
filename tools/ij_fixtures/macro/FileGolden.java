@@ -29,7 +29,9 @@ public class FileGolden {
     static final long DEFAULT_MTIME = 1700000000000L;
     static final int CASE_TIMEOUT_S = 90;
     static final Set<String> TEXT_EXT = new HashSet<>(Arrays.asList("txt", "csv", "tsv", "xls", "ijm", "java", "html", "htm", "json", "md", "log"));
-    static final Set<String> PIXEL_EXT = new HashSet<>(Arrays.asList("tif", "tiff", "png", "gif", "bmp"));
+    static final Set<String> PIXEL_EXT = new HashSet<>(Arrays.asList("tif", "tiff", "png", "gif", "bmp", "pgm", "pnm", "ppm", "pbm", "fits", "fit", "fts", "avi", "dcm"));
+    /** Writers whose bytes the Studio reproduces exactly (formats corpus): their pixel entries also carry the file's own sha256. */
+    static final Set<String> EXACT_EXT = new HashSet<>(Arrays.asList("bmp", "pgm", "pnm", "ppm", "fits", "gif", "avi"));
 
     static File rootDir, markerFile;
     static String srcDir;   // 1.54p sources, for the dialog titles
@@ -328,11 +330,12 @@ public class FileGolden {
             if (TEXT_EXT.contains(ext)) b = new String(b, StandardCharsets.ISO_8859_1).replace("\r\n", "\n").getBytes(StandardCharsets.ISO_8859_1);
             String head = "{\"path\": " + q(rel) + ", \"size\": " + b.length + ", ";
             if (PIXEL_EXT.contains(ext) || ext.equals("jpg") || ext.equals("jpeg")) {
-                ij.ImagePlus imp = new ij.io.Opener().openImage(p.toString());
+                // an AVI is read without AVI_Reader's dialog (Opener.openImage shows it outside a macro, which a headless JVM refuses)
+                ij.ImagePlus imp = ext.equals("avi") ? ij.plugin.AVI_Reader.open(p.toString(), false) : new ij.io.Opener().openImage(p.toString());
                 if (imp == null) { rows.put(rel, head + "\"cmp\": \"bytes\", \"sha256\": " + q(sha(b)) + "}"); System.err.println("not decodable by the jar: " + rel); continue; }
                 String cmp = ext.startsWith("jp") ? "dims" : "pixels";
                 String[] d = ij.macro.FileProbe.describe(imp);
-                rows.put(rel, head + "\"cmp\": " + q(cmp) + ", \"pixels\": " + pixels(d, 0) + "}");
+                rows.put(rel, head + "\"cmp\": " + q(cmp) + ", \"pixels\": " + pixels(d, 0) + (EXACT_EXT.contains(ext) ? ", \"fileSha256\": " + q(sha(b)) : "") + "}");
             } else if (ext.equals("zip")) {
                 TreeMap<String, String> es = new TreeMap<>();
                 try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(b))) {

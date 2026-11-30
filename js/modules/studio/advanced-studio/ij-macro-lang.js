@@ -626,6 +626,7 @@ class StreamTokenizer {
 
   nextToken() {
     if (this.pushedBack) { this.pushedBack = false; return this.ttype; }
+    for (;;) {
     const ct = this.ct;
     this.sval = null;
     let c = this.peekc;
@@ -743,15 +744,15 @@ class StreamTokenizer {
           if (c < 0) return this.ttype = TT_EOF;
           prevc = c;
         }
-        return this.nextToken();
+        continue;
       } else if (c === 47 && this.slashSlashComments) {
         while ((c = this.read()) !== 10 && c !== 13 && c >= 0);
         this.peekc = c;
-        return this.nextToken();
+        continue;
       } else if ((ct[47] & CT_COMMENT) !== 0) {
         while ((c = this.read()) !== 10 && c !== 13 && c >= 0);
         this.peekc = c;
-        return this.nextToken();
+        continue;
       }
       this.peekc = c;
       return this.ttype = 47;
@@ -760,9 +761,10 @@ class StreamTokenizer {
     if ((ctype & CT_COMMENT) !== 0) {
       while ((c = this.read()) !== 10 && c !== 13 && c >= 0);
       this.peekc = c;
-      return this.nextToken();
+      continue;
     }
     return this.ttype = c;
+    }
   }
 }
 
@@ -1995,7 +1997,7 @@ class Interpreter {
     }
     this.getToken();
     if (this.token === EQUALS) v.setString(yield* this.getString());
-    else if (this.token === K_PLUS_EQUAL) v.setString(v.getString() + (yield* this.getString()));
+    else if (this.token === K_PLUS_EQUAL) { const rhs = yield* this.getString(); checkStringSize(this, String(v.getString()).length + String(rhs).length); v.setString(v.getString() + rhs); }
     else this.error("'=' or '+=' expected");
   }
 
@@ -2266,7 +2268,7 @@ class Interpreter {
     let str = yield* this.getStringTerm();
     for (;;) {
       this.getToken();
-      if (this.token === C('+')) str += yield* this.getStringTerm();
+      if (this.token === C('+')) { const t = yield* this.getStringTerm(); checkStringSize(this, str.length + String(t).length); str += t; }
       else { this.putTokenBack(); break; }
     }
     return str;
@@ -2884,7 +2886,7 @@ class Functions {
     let str = yield* this.interp.getStringTerm();
     for (;;) {
       this.interp.getToken();
-      if (this.interp.token === 43) str += yield* this.interp.getStringTerm();
+      if (this.interp.token === 43) { const t = yield* this.interp.getStringTerm(); checkStringSize(this.interp, str.length + String(t).length); str += t; }
       else { this.interp.putTokenBack(); break; }
     }
     return str;
@@ -4428,37 +4430,93 @@ function findMaxima1D(xx, tolerance, edgeMode) {
   return ret;
 }
 
-/* ---- Array.fourier: only what is verified against the oracle ----
- * FHT.fourier1D pads to a power of two and applies an optional window; only an array whose length is
- * already a power of two, with the "none" window, is reproduced (amplitudes sqrt(H[k]^2 + H[N-k]^2) / N =
- * sqrt(2) |X[k]| / N, DC |X[0]| / N, size/2 values). Anything else reports "not available". */
-function fourierAmplitudes(data) {
+/* ---- Array.fourier: FHT.fourier1D (ImageJ 1.54p, public domain), in float arithmetic as ImageJ runs it ----
+ * The data are copied into a float array padded with zeros to the next power of two (at least 2); a window w(x), z = (x+0.5)·2π/n
+ * (Hamming 0.54−0.46·cos z, Hann 1−cos z, flat-top 1−1.90796·cos z+1.07349·cos 2z−0.18199·cos 3z) multiplies the n data points, each
+ * product stored as a float; every point is then scaled by 1/Σw (1/n without a window), as a float. FHT.transform1D (dfht3: bit reversal,
+ * radix-4 first stages, then the butterflies with the float sin / cos tables) gives the Hartley transform H; the amplitudes are
+ * (float)sqrt(H[k]²+H[N−k]²) — (float)sqrt(H[0]²) for the DC term — N/2 values. Every float operation is rounded as Java's float is. */
+function fourier1D(data, windowType) {
+  const f = Math.fround;
   const n = data.length;
-  const re = Float64Array.from(data), im = new Float64Array(n);
-  for (let i = 1, j = 0; i < n; i++) {   // iterative radix-2 FFT: bit reversal, then butterflies
-    let bit = n >> 1;
-    for (; j & bit; bit >>= 1) j ^= bit;
-    j ^= bit;
-    if (i < j) { const t = re[i]; re[i] = re[j]; re[j] = t; }
+  let size = 2;
+  while (size < n) size *= 2;
+  const y = new Float32Array(size);
+  for (let x = 0; x < n; x++) y[x] = data[x];
+  let sum = 0;
+  if (windowType !== 'none') {
+    for (let x = 0; x < n; x++) {
+      const z = (x + 0.5) * (2 * Math.PI / n);
+      let w;
+      if (windowType === 'hamming') w = 0.54 - 0.46 * Math.cos(z);
+      else if (windowType === 'hann') w = 1. - Math.cos(z);
+      else w = 1. - 1.90796 * Math.cos(z) + 1.07349 * Math.cos(2 * z) - 0.18199 * Math.cos(3 * z);
+      y[x] = y[x] * w;
+      sum += w;
+    }
+  } else sum = n;
+  for (let x = 0; x < n; x++) y[x] = y[x] * (1. / sum);
+  fhtTransform1D(y);
+  const out = new Array(size / 2);
+  out[0] = f(Math.sqrt(f(y[0] * y[0])));
+  for (let x = 1; x < size / 2; x++) out[x] = f(Math.sqrt(f(f(y[x] * y[x]) + f(y[size - x] * y[size - x]))));
+  return out;
+}
+/* FHT.dfht3(x, 0, false, maxN) with initializeTables(maxN): C[i] = (float)cos(i·2π/N), S[i] = (float)sin(…) for i < N/4 (theta summed in
+ * double), bitrev[i] = the bit reversal of i over log2(N) bits. */
+function fhtTransform1D(x) {
+  const f = Math.fround;
+  const maxN = x.length;
+  let nLog2 = 0;
+  while ((1 << (nLog2 + 1)) <= maxN) nLog2++;
+  const q = maxN / 4;
+  const C = new Float32Array(Math.max(1, q)), S = new Float32Array(Math.max(1, q));
+  let theta = 0.0;
+  const dTheta = 2.0 * Math.PI / maxN;
+  for (let i = 0; i < q; i++) { C[i] = Math.cos(theta); S[i] = Math.sin(theta); theta += dTheta; }
+  const tmp = new Float32Array(maxN);
+  for (let i = 0; i < maxN; i++) {
+    let r = 0;
+    for (let b = 0; b <= nLog2; b++) if ((i & (1 << b)) !== 0) r |= (1 << (nLog2 - b - 1));
+    tmp[i] = x[r];
   }
-  for (let len = 2; len <= n; len <<= 1) {
-    const half = len >> 1, step = -2 * Math.PI / len;
-    for (let k = 0; k < half; k++) {
-      const wr = Math.cos(step * k), wi = Math.sin(step * k);
-      for (let i = k; i < n; i += len) {
-        const j = i + half;
-        const tr = re[j] * wr - im[j] * wi, ti = re[j] * wi + im[j] * wr;
-        re[j] = re[i] - tr; im[j] = im[i] - ti;
-        re[i] += tr; im[i] += ti;
+  x.set(tmp);
+  let gpSize = 2, numGps = maxN / 4;
+  for (let gpNum = 0; gpNum < numGps; gpNum++) {
+    const ad1 = gpNum * 4, ad2 = ad1 + 1, ad3 = ad1 + gpSize, ad4 = ad2 + gpSize;
+    const rt1 = f(x[ad1] + x[ad2]), rt2 = f(x[ad1] - x[ad2]), rt3 = f(x[ad3] + x[ad4]), rt4 = f(x[ad3] - x[ad4]);
+    x[ad1] = rt1 + rt3; x[ad2] = rt2 + rt4; x[ad3] = rt1 - rt3; x[ad4] = rt2 - rt4;
+  }
+  if (nLog2 > 2) {
+    gpSize = 4;
+    let numBfs = 2;
+    numGps = numGps / 2;
+    for (let stage = 2; stage < nLog2; stage++) {
+      for (let gpNum = 0; gpNum < numGps; gpNum++) {
+        const ad0 = gpNum * gpSize * 2;
+        let ad1 = ad0, ad2 = ad1 + gpSize, ad3 = ad1 + gpSize / 2, ad4 = ad3 + gpSize;
+        let rt1 = x[ad1];
+        x[ad1] = x[ad1] + x[ad2];
+        x[ad2] = rt1 - x[ad2];
+        rt1 = x[ad3];
+        x[ad3] = x[ad3] + x[ad4];
+        x[ad4] = rt1 - x[ad4];
+        for (let bfNum = 1; bfNum < numBfs; bfNum++) {
+          ad1 = bfNum + ad0; ad2 = ad1 + gpSize; ad3 = gpSize - bfNum + ad0; ad4 = ad3 + gpSize;
+          const cs = bfNum * numGps;
+          const r1 = f(f(x[ad2] * C[cs]) + f(x[ad4] * S[cs]));
+          const r2 = f(f(x[ad4] * C[cs]) - f(x[ad2] * S[cs]));
+          x[ad2] = x[ad1] - r1;
+          x[ad1] = x[ad1] + r1;
+          x[ad4] = x[ad3] + r2;
+          x[ad3] = x[ad3] - r2;
+        }
       }
+      gpSize *= 2;
+      numBfs *= 2;
+      numGps = numGps / 2;
     }
   }
-  const out = new Array(n / 2);
-  for (let k = 0; k < n / 2; k++) {
-    const mag = Math.sqrt(re[k] * re[k] + im[k] * im[k]) / n;
-    out[k] = Math.fround(k === 0 ? mag : mag * Math.SQRT2);
-  }
-  return out;
 }
 
 /* ---- Java String.format for Double arguments (java.util.Formatter) ---- */
@@ -4500,6 +4558,43 @@ function sciParts(a, prec) {
   let e10 = sd.exp;
   if (d.length > keep) { d = d.slice(0, keep); e10++; }
   return { mant: d.charAt(0) + (prec > 0 ? '.' + d.slice(1) : ''), e10 };
+}
+/* %a of a double: "0x1.<hex fraction>p<exponent>" (a subnormal without precision "0x0.<fraction>p-1022", zero "0x0.0p0"), NaN / Infinity
+ * as words. Without a precision the 13 fraction digits lose their trailing zeros (at least one stays); a precision 1-12 (0 counts as 1)
+ * rounds the fraction to that many hex digits, half to even, a carry going into the exponent, a subnormal first normalised, and the
+ * digits are padded to the precision; 13 and more keep the 13 digits and pad. */
+function hexFloat(v, prec) {
+  if (Number.isNaN(v)) return 'NaN';
+  if (!Number.isFinite(v)) return v > 0 ? 'Infinity' : '-Infinity';
+  const dv = new DataView(new ArrayBuffer(8));
+  dv.setFloat64(0, v);
+  const hi = dv.getUint32(0), lo = dv.getUint32(4);
+  const sign = (hi >>> 31) ? '-' : '';
+  const e = (hi >>> 20) & 0x7ff;
+  let frac = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo);
+  const MASK = (1n << 52n) - 1n;
+  const pad = (digits, p) => (p > digits.length ? digits + '0'.repeat(p - digits.length) : digits);
+  if (e === 0 && frac === 0n) return sign + '0x0.' + (prec > 0 ? '0'.repeat(prec) : '0') + 'p0';
+  const p = prec === 0 ? 1 : prec;
+  if (p < 0 || p >= 13) {
+    let digits = frac.toString(16).padStart(13, '0');
+    if (p < 0) { digits = digits.replace(/0+$/, ''); if (!digits) digits = '0'; } else digits = pad(digits, p);
+    return sign + (e === 0 ? '0x0.' + digits + 'p-1022' : '0x1.' + digits + 'p' + (e - 1023));
+  }
+  let exp = e - 1023;
+  if (e === 0) {
+    // a subnormal: the leading one becomes the implicit bit
+    let k = 51;
+    while (((frac >> BigInt(k)) & 1n) === 0n) k--;
+    exp = -1022 - (52 - k);
+    frac = (frac << BigInt(52 - k)) & MASK;
+  }
+  const drop = BigInt(52 - 4 * p);
+  let q = frac >> drop;
+  const rem = frac & ((1n << drop) - 1n), half = 1n << (drop - 1n);
+  if (rem > half || (rem === half && (q & 1n) === 1n)) q++;
+  if (q === 1n << BigInt(4 * p)) { q = 0n; exp++; }
+  return sign + '0x1.' + q.toString(16).padStart(p, '0') + 'p' + exp;
 }
 function expString(e10) {
   const ae = Math.abs(e10);
@@ -4585,9 +4680,17 @@ function javaFormat(fmt, params) {
       if (prec >= 0) body = body.substring(0, prec);
     } else if ('cdoxXtT'.indexOf(conv) >= 0)
       throw new JavaEx('java.util.IllegalFormatConversionException', conv + ' != java.lang.Double');
-    else if (lc === 'a')
-      throw new JavaEx('java.lang.UnsupportedOperationException', 'hexadecimal floating point (%a) is not available in the browser');
-    else throw new JavaEx('java.util.UnknownFormatConversionException', "Conversion = '" + conv + "'");
+    else if (lc === 'a') {
+      if (comma || paren) throw new JavaEx('java.util.FormatFlagsConversionMismatchException', 'Conversion = ' + conv + ', Flags = ' + (comma ? ',' : '('));
+      body = hexFloat(arg, prec);
+      if (Number.isFinite(arg)) {
+        if (body.charAt(0) !== '-' && (plus || space)) body = (plus ? '+' : ' ') + body;
+        if (zero && width > body.length) {
+          const at = body.indexOf('x') + 1;
+          body = body.slice(0, at) + '0'.repeat(width - body.length) + body.slice(at);
+        }
+      }
+    } else throw new JavaEx('java.util.UnknownFormatConversionException', "Conversion = '" + conv + "'");
     if (upper) body = body.toUpperCase();
     if (width > body.length) body = left ? body + ' '.repeat(width - body.length) : ' '.repeat(width - body.length) + body;
     out += body;
@@ -5098,6 +5201,7 @@ define('arr', K_ARRAY_FUNC, function* (f) {
     case 'sequence': case 'getSequence': {
       const n = toInt(yield* f.getArg());
       if (n < 0) { it.error('Negative array size'); return []; }
+      checkArraySize(it, n);
       const a = new Array(n);
       for (let i = 0; i < n; i++) a[i] = Variable.num(i);
       return a;
@@ -5121,9 +5225,14 @@ define('arr', K_ARRAY_FUNC, function* (f) {
       it.getLeftParen();
       const list = [];
       do {
-        if (f.isArrayArg()) { for (const v of yield* f.getArray()) list.push(v.clone()); }
+        if (f.isArrayArg()) {
+          const part = yield* f.getArray();
+          checkArraySize(it, list.length + part.length);
+          for (const v of part) list.push(v.clone());
+        }
         else if (f.isStringArg()) list.push(Variable.string(yield* f.getString()));
         else list.push(Variable.num(yield* it.getExpression()));
+        checkArraySize(it, list.length);
         it.getToken();
       } while (it.token === COMMA);
       return list;
@@ -5162,6 +5271,7 @@ define('arr', K_ARRAY_FUNC, function* (f) {
       const len1 = a1.length;
       const len2 = toInt(yield* f.getLastArg());
       if (len1 === 0 || len2 <= 0) { it.error('Cannot resample from or to zero-length'); return []; }
+      checkArraySize(it, len2);
       return resampleArray(a1.map((v) => v.getValue()), len2).map((x) => Variable.num(x));
     }
     case 'findMaxima': case 'findMinima': {
@@ -5189,12 +5299,7 @@ define('arr', K_ARRAY_FUNC, function* (f) {
         else if (!w.startsWith('no')) it.error("Invalid Fourier window '0'");
       }
       it.getRightParen();
-      const n = a.length;
-      if (windowType !== 'none' || n < 2 || (n & (n - 1)) !== 0) {
-        it.error('Function not available in the browser: Array.fourier (only the "none" window on a power-of-two length is reproduced)');
-        return [];
-      }
-      return fourierAmplitudes(a.map((v) => Math.fround(v.getValue()))).map((x) => Variable.num(x));
+      return fourier1D(a.map((v) => Math.fround(v.getValue())), windowType).map((x) => Variable.num(x));
     }
     case 'getVertexAngles': {
       it.getLeftParen();
@@ -6235,7 +6340,7 @@ Object.assign(Interpreter.prototype, {
     }
     this.getToken();
     if (this.token === EQUALS) v.setString(this.getString$s());
-    else if (this.token === K_PLUS_EQUAL) v.setString(v.getString() + (this.getString$s()));
+    else if (this.token === K_PLUS_EQUAL) { const rhs = this.getString$s(); checkStringSize(this, String(v.getString()).length + String(rhs).length); v.setString(v.getString() + rhs); }
     else this.error("'=' or '+=' expected");
   },
   doArrayAssignment$s() {
@@ -6376,7 +6481,7 @@ Object.assign(Interpreter.prototype, {
     let str = this.getStringTerm$s();
     for (;;) {
       this.getToken();
-      if (this.token === C('+')) str += this.getStringTerm$s();
+      if (this.token === C('+')) { const t = this.getStringTerm$s(); checkStringSize(this, str.length + String(t).length); str += t; }
       else { this.putTokenBack(); break; }
     }
     return str;
@@ -6784,7 +6889,7 @@ Object.assign(Functions.prototype, {
     let str = this.interp.getStringTerm$s();
     for (;;) {
       this.interp.getToken();
-      if (this.interp.token === 43) str += this.interp.getStringTerm$s();
+      if (this.interp.token === 43) { const t = this.interp.getStringTerm$s(); checkStringSize(this.interp, str.length + String(t).length); str += t; }
       else { this.interp.putTokenBack(); break; }
     }
     return str;
@@ -7628,6 +7733,7 @@ defineS('arr', K_ARRAY_FUNC, function (f) {
     case 'sequence': case 'getSequence': {
       const n = toInt(f.getArg$s());
       if (n < 0) { it.error('Negative array size'); return []; }
+      checkArraySize(it, n);
       const a = new Array(n);
       for (let i = 0; i < n; i++) a[i] = Variable.num(i);
       return a;
@@ -7651,9 +7757,14 @@ defineS('arr', K_ARRAY_FUNC, function (f) {
       it.getLeftParen();
       const list = [];
       do {
-        if (f.isArrayArg()) { for (const v of f.getArray$s()) list.push(v.clone()); }
+        if (f.isArrayArg()) {
+          const part = f.getArray$s();
+          checkArraySize(it, list.length + part.length);
+          for (const v of part) list.push(v.clone());
+        }
         else if (f.isStringArg()) list.push(Variable.string(f.getString$s()));
         else list.push(Variable.num(it.getExpression$s()));
+        checkArraySize(it, list.length);
         it.getToken();
       } while (it.token === COMMA);
       return list;
@@ -7692,6 +7803,7 @@ defineS('arr', K_ARRAY_FUNC, function (f) {
       const len1 = a1.length;
       const len2 = toInt(f.getLastArg$s());
       if (len1 === 0 || len2 <= 0) { it.error('Cannot resample from or to zero-length'); return []; }
+      checkArraySize(it, len2);
       return resampleArray(a1.map((v) => v.getValue()), len2).map((x) => Variable.num(x));
     }
     case 'findMaxima': case 'findMinima': {
@@ -7719,12 +7831,7 @@ defineS('arr', K_ARRAY_FUNC, function (f) {
         else if (!w.startsWith('no')) it.error("Invalid Fourier window '0'");
       }
       it.getRightParen();
-      const n = a.length;
-      if (windowType !== 'none' || n < 2 || (n & (n - 1)) !== 0) {
-        it.error('Function not available in the browser: Array.fourier (only the "none" window on a power-of-two length is reproduced)');
-        return [];
-      }
-      return fourierAmplitudes(a.map((v) => Math.fround(v.getValue()))).map((x) => Variable.num(x));
+      return fourier1D(a.map((v) => Math.fround(v.getValue())), windowType).map((x) => Variable.num(x));
     }
     case 'getVertexAngles': {
       it.getLeftParen();
@@ -7937,7 +8044,19 @@ async function drive(gen, ctx) {
       step = resume('next');
     } else if (isThenable(y)) {
       let v, failed = false, err;
-      try { v = await (ctx.abortPromise ? Promise.race([y, ctx.abortPromise]) : y); } catch (e) { failed = true; err = e; }
+      try {
+        if (ctx.signal) {
+          /* One pending call at a time listens for the abort; nothing outlives the call (a race against a run-long promise would keep every settled value reachable). */
+          const prevWake = ctx.wake;
+          try {
+            v = await new Promise((res, rej) => {
+              ctx.wake = () => res(ABORTED);
+              if (ctx.signal.aborted) res(ABORTED);
+              y.then(res, rej);
+            });
+          } finally { ctx.wake = prevWake; }
+        } else v = await y;
+      } catch (e) { failed = true; err = e; }
       sliceStart = Date.now();
       if (v === ABORTED || aborted()) step = resume('throw', new MacroCancel('abort'));
       else if (failed) step = resume('throw', err);
@@ -7952,14 +8071,11 @@ function runContext(opts, onAbortSet) {
   const host = opts.host || null;
   const onLog = typeof opts.onLog === 'function' ? opts.onLog : null;
   const signal = opts.signal || null;
-  return {
+  const ctx = {
     host,
     signal,
-    /* resolves with ABORTED when the signal fires, so a pending wait or host promise stops the macro at once */
-    abortPromise: signal ? new Promise((resolve) => {
-      if (signal.aborted) resolve(ABORTED);
-      else { const f = () => resolve(ABORTED); onAbortSet(f); signal.addEventListener('abort', f, { once: true }); }
-    }) : null,
+    /* set by drive() while it waits on a host promise; the abort listener calls it so the wait stops at once */
+    wake: null,
     sliceMs: typeof opts.sliceMs === 'number' ? opts.sliceMs : 50,
     fastPath: opts.fastPath !== false,
     syncLoops: opts.syncLoops === true,
@@ -7975,6 +8091,12 @@ function runContext(opts, onAbortSet) {
       if (host && typeof host.showMessage === 'function') return host.showMessage('Macro Error', text);
     },
   };
+  if (signal && !signal.aborted) {
+    const f = () => { if (ctx.wake) ctx.wake(); };
+    onAbortSet(f);
+    signal.addEventListener('abort', f, { once: true });
+  }
+  return ctx;
 }
 
 function errorOf(interp) {
@@ -8084,7 +8206,10 @@ async function run(source, opts) {
       try { interp.errorCount = 0; interp.ignoreErrors = false; interp.done = false; interp.error('Stack overflow'); } catch (e2) { /* the error is recorded */ }
       if (!interp.wasError) internal = 'Stack overflow';
     }
-    else if (e instanceof RangeError && /Invalid (string|array) length/.test(e.message)) internal = 'Out of memory';
+    else if (e instanceof RangeError && /Invalid (string|array) length/.test(e.message)) {
+      try { interp.errorCount = 0; interp.ignoreErrors = false; interp.done = false; interp.error('Out of memory'); } catch (e2) { /* the error is recorded */ }
+      if (!interp.wasError) internal = 'Out of memory';
+    }
     else internal = 'Internal error: ' + (e && e.message ? e.message : String(e));
   }
   if (signal && onAbort) signal.removeEventListener('abort', onAbort);

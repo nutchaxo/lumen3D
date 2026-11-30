@@ -438,6 +438,18 @@
 .ij-radio { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .ij-radio input { margin: 0; }
 .ij-dialog-error { color: var(--ij-danger-text); font-size: 12px; }
+/* Macro dialogs (FINISH.md §4.2): a line holds one field, or several with addToSameRow; a checkbox group lays its boxes on a grid; an
+ * image field shows the picture within the dialog; the help box keeps long text scrollable. */
+.ij-field-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+.ij-field-line > .ij-field { flex: 1 1 100%; min-width: 0; }
+.ij-field-line:has(> .ij-field--same-row) > .ij-field { flex: 1 1 0; }
+.ij-field-grid { display: grid; gap: 4px 16px; align-items: center; }
+.ij-dialog-image { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+.ij-help-text { max-width: min(560px, 80vw); max-height: 50vh; line-height: 1.45; }
+.ij-help-text h1, .ij-help-text h2, .ij-help-text h3 { margin: 6px 0; font-size: 14px; }
+.ij-help-text p, .ij-help-text ul, .ij-help-text ol { margin: 4px 0; }
+.ij-dialog-help { margin-right: auto; }
+.ij-tab-untitled, .ij-title-untitled { color: var(--ij-muted); font-style: italic; }
 .ij-dialog-note { margin: 0; color: var(--ij-warn-text); font-size: 12px; }
 /* a dialog with a preview leaves the image usable behind it: no dimming, the box alone takes the pointer */
 .ij-dialog-backdrop--clear { background: transparent; }
@@ -869,6 +881,17 @@
 .ij-mac-startup,
 .ij-mac-batch { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; height: 100%; }
 .ij-mac-rec-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--ij-muted); }
+/* A macro window (Editor, Log, Macro Error, text, Recorder, Startup, Batch) fills its window and follows the grip: the window content is a
+ * flex column, the extension panel takes the room left (one grid row that may shrink), the macro panel inside it fills that row. A panel
+ * opened with floating({ fill: true }) gets the same through .ij-window--fill. */
+.ij-window--fill > .ij-window-content,
+.ij-window-content:has(> .ij-panel-ext > :is(.ij-mac-editor, .ij-mac-logwin, .ij-mac-errwin, .ij-mac-textwin, .ij-mac-rec, .ij-mac-startup, .ij-mac-batch)) {
+  display: flex; flex-direction: column;
+}
+.ij-window--fill > .ij-window-content > .ij-panel-ext,
+.ij-panel-ext:has(> :is(.ij-mac-editor, .ij-mac-logwin, .ij-mac-errwin, .ij-mac-textwin, .ij-mac-rec, .ij-mac-startup, .ij-mac-batch)) {
+  flex: 1 1 auto; min-height: 0; box-sizing: border-box; grid-template-rows: minmax(0, 1fr);
+}
 .ij-mac-rec-mode:disabled { opacity: 0.7; }
 .ij-mac-rec-name,
 .ij-mac-rec-mode,

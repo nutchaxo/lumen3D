@@ -27,10 +27,10 @@ const f32 = Math.fround;
 
 // ─────────────────────────────────────────────────────────── Java number formatting
 await test('IJ.d2s / ResultsTable.d2s / Float.toString / parseDouble', () => {
-  // DecimalFormat HALF_EVEN on the exact value
+  // DecimalFormat HALF_EVEN on the exact value with decimals; HALF_UP at 0 places (ij-1.54p.jar, tests/fixtures/ij-macro/d2s-golden.json)
   assert.equal(J.d2s(0.125, 2), '0.12');
   assert.equal(J.d2s(0.375, 2), '0.38');
-  assert.equal(J.d2s(2.5, 0), '2');
+  assert.equal(J.d2s(2.5, 0), '3');
   assert.equal(J.d2s(3.5, 0), '4');
   assert.equal(J.d2s(123456.7890625, 6), '123456.789062', 'the exact tie of the text_encoder fixture goes to the even digit');
   assert.equal(J.d2s(2.675, 2), '2.67', 'the exact binary value of 2.675 is below the tie');

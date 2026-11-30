@@ -121,6 +121,14 @@ public class ParamGolden {
         add("service-log", "#@ LogService log\nprint(\"ok\");\n").run();
         add("service-context", "#@ Context ctx\nprint(\"ok\");\n").run();
         add("service-command", "#@ CommandService cs\nprint(\"ok\");\n").run();
+        // the toString text Fiji injects for every common service (finish phase, PC params-services): one case per service
+        for (String svc : new String[] { "StatusService", "OpService", "DatasetService", "ConvertService", "DisplayService", "ScriptService", "PluginService",
+                "ModuleService", "PrefService", "IOService", "ThreadService", "EventService", "LogService", "UIService", "CommandService" })
+            add("svc-" + svc, "#@ " + svc + " sv\nprint(sv);\n").run();
+        add("svc-Logger", "#@ Logger lg\nprint(lg);\n").run();
+        add("svc-Context", "#@ Context ctx\nprint(ctx);\n").run();
+        // style=password, Date and File[] in a GUI run are not observable headless (Fiji cancels them): the password value is injected as a String
+        add("svc-password-value", "#@ String (style=\"password\") pw\nprint(pw); print(lengthOf(pw));\n").run("pw", "a b\"c");
         add("quote-escaping", "#@ String s\nprint(s); print(lengthOf(s));\n").run("s", "a\"b\\c\nd\te\u00e9");
         add("quote-unicode-ctl", "#@ String s\nprint(lengthOf(s)); print(charCodeAt(s, 1));\n").run("s", "x\u0001y");
         add("number-format", "#@ Double a\n#@ Double b\n#@ Double c\n#@ Double d\n#@ Double f\n"

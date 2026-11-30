@@ -1,0 +1,2 @@
+/ijm-vfs-golden/b.tif
+/ijm-vfs-golden/a.tif

@@ -6,14 +6,14 @@
 //   • newImage stacks and hyperstacks: dimensions, display mode and channel colours of a composite, ImageJ's fills on every slice, the
 //     batch-mode image hidden, "label" refused (ImageJ draws text into the pixels);
 //   • setMetadata("Label") writes the engine's slice label (an undo step of the run), getMetadata reads it back;
-//   • Stack.setXUnit / setFrameInterval / setVoxelSize go through the package's calibration op; Stack.setDimensions / swap are refused.
+//   • Stack.setXUnit / setFrameInterval / setVoxelSize go through the package's calibration op; Stack.setDimensions re-reads the planes (stkToHyperstack), Stack.swap exchanges two images and their labels.
 //
 // Run: node tests/js/test_ij_macro_stacks.mjs
 import assert from 'node:assert/strict';
 import { rt, okRun } from './ij_macro_rt_support.mjs';
 
 const J = (x) => JSON.parse(JSON.stringify(x));
-const t = await rt();
+const t = await rt({ packages: ['multi', 'geom', 'roi', 'ana', 'stk'] });
 const doc = (id) => t.eng.inspectDoc(id);
 
 // ---- position
@@ -93,8 +93,13 @@ const doc = (id) => t.eng.inspectDoc(id);
   assert.equal(cal.pixelWidth, 0.5); assert.equal(cal.pixelHeight, 0.25); assert.equal(cal.pixelDepth, 2);
   assert.equal(cal.unit, 'µm'); assert.equal(cal.frameInterval, 3); assert.equal(cal.timeUnit, 'min');
   assert.ok(r.result.changedDocs.indexOf(id) >= 0);
-  r = await t.run('Stack.setDimensions(1, 3, 1);');
-  assert.equal(r.result.error.message, 'Stack.setDimensions is not available in the browser.');
+  // ImagePlus.setDimensions: a size that does not match falls back to 1, n, 1 (golden builtins stack/dimensions)
+  r = await t.run('Stack.setDimensions(3, 1, 1); Stack.getDimensions(w, h, c, z, t); print(c+" "+z+" "+t); Stack.setDimensions(2, 2, 2); Stack.getDimensions(w, h, c, z, t); print(c+" "+z+" "+t);');
+  assert.deepEqual(okRun(r, 'setDimensions'), ['3 1 1', '1 3 1']);
+  r = await t.run('Stack.setDimensions(1, 3, 1); setSlice(1); setPixel(0, 0, 11); setSlice(3); setPixel(0, 0, 33); Stack.swap(1, 3); setSlice(1); print(getPixel(0, 0)); setSlice(3); print(getPixel(0, 0)); setSlice(1); print(getMetadata("Label")+"|");');
+  assert.deepEqual(okRun(r, 'swap'), ['33', '11', '|']);
+  r = await t.run('Stack.swap(1, 4);');
+  assert.equal(r.result.error.message, 'Argument must be >=1 and <=3');
   r = await t.run('newImage("one", "8-bit black", 4, 4, 1); Stack.setDisplayMode("color");');
   assert.equal(r.result.error.message, 'Stack required');
   r = await t.run('newImage("rgb", "RGB black", 4, 4, 2); print(getSliceNumber()); setSlice(2); print(getSliceNumber()); Stack.getPosition(c, z, t); print(c+" "+z+" "+t);');

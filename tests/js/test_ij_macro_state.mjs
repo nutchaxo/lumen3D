@@ -36,7 +36,7 @@ await test('mirror: every image (opening order, hidden ones too) with the fields
   deq(Object.keys(m).sort(), ['colors', 'current', 'front', 'images', 'lineWidth', 'measurements', 'roiManager', 'selections', 'settings', 'tables', 'thresholdWindow', 'thresholds', 'tool', 'workspace'].sort());
   deq(m.images.map((i) => i.docId), [id, h], 'opening order, the hidden image included');
   const im = m.images[0];
-  deq(Object.keys(im).sort(), ['active', 'bitDepth', 'calibration', 'changes', 'display', 'docId', 'ephemeral', 'file', 'height', 'hidden', 'hyperstack', 'id', 'mode', 'nC', 'nT', 'nZ', 'pos', 'rgb', 'title', 'visible', 'width'].sort());
+  deq(Object.keys(im).sort(), ['active', 'bitDepth', 'calibration', 'changes', 'display', 'docId', 'ephemeral', 'file', 'height', 'hidden', 'hyperstack', 'id', 'mode', 'nC', 'nT', 'nZ', 'pos', 'props', 'rgb', 'title', 'visible', 'width'].sort());
   assert.equal(im.file, null, 'an image no file was opened into or saved from (FILES.md §5.5)');
   assert.equal(im.id, -1, 'the first image met is ImageJ id -1');
   assert.equal(m.images[1].id, -2);

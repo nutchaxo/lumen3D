@@ -695,7 +695,8 @@ function blobImage(W, H, seed) {
   assert.equal(pb.summary.count, 1, 'um² size limits are converted with the calibration (20 µm² = 80 px: the 100 px square stays, the 60 px one goes)');
   const d16 = await c.makeDoc(W, H, [img], { method: 'sum' });
   assert.equal(d16.info.bitDepth, 16);
-  assert.equal((await c.err('doc.particles', { docId: d16.id, channel: 0, opts: {} })).code, 'IJ_NOT_BINARY');
+  // ParticleAnalyzer: an unthresholded 16-bit image is refused with "A thresholded image or 8-bit binary image is required."
+  assert.equal((await c.err('doc.particles', { docId: d16.id, channel: 0, opts: {} })).code, 'IJ_PARTICLES_THRESHOLD');
   // cropToNew and duplicate
   const ct = await c.ok('doc.run', { docId: id, op: 'cropToNew', params: { name: 'piece' }, roi: rect, channel: 'all' });
   const piece = await c.ok('doc.info', { docId: ct.newDocIds[0] });

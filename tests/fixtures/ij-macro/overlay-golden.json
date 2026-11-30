@@ -1,0 +1,17 @@
+{
+  "cmd/flatten": {"log": ["a-1 24 40 30 2", "255,0,0", "255,0,0", "0,0,0", "0,0,0", "0,255,0", "red 36", "green 29"], "error": null},
+  "cmd/labelhs": {"log": ["4 \"1,1,1\"", "\"1,2,1\"", "1 2 1 3 255 0", "5"], "error": null},
+  "ov/basic": {"log": ["0", "1", "4", "0: 0 2 3 10 8", "1: 1 20 10 12 9", "2: 5 1 40 29 5", "3: 2 40 5 20 25", "0 1 -1 2", "0", "1", "0", "2", "1", "20 10 12 9", "3", "20 10 12 9", "Overlay[size=3  none]", "0", "Overlay[size=0  none]", "0", "[]"], "error": null},
+  "ov/draw": {"log": ["0", "0", "3", "0: 9 2 3 10 8", "1: 9 20 10 12 10", "2: 9 1 1 29 43", "4", "text 0 10 17 14", "5", "6"], "error": null},
+  "ov/errors1": {"log": ["0", "-1", "-1"], "error": {"message": "No overlay", "line": 6}},
+  "ov/errors2": {"log": [], "error": {"message": "No selection", "line": 3}},
+  "ov/errors3": {"log": ["0"], "error": {"message": "Index (3) is outside of the 0-0 range", "line": 6}},
+  "ov/errors4": {"log": [], "error": {"message": "Overlay clipboard empty", "line": 3}},
+  "ov/errors5": {"log": [], "error": {"message": "Unrecognized function name", "line": 4}},
+  "ov/measure": {"log": ["3", "80 26", "84 102", "30 62", "-1"], "error": null},
+  "ov/position": {"log": ["3", "3", "0", "3", "3", "7 8 5 5", "3 4 5 6", "9", "3 4 9 9"], "error": null},
+  "text/draw": {"log": ["9 11 11 8 16 200", "38 38", "0", "5 6 18"], "error": null},
+  "text/drawstr": {"log": ["10 10 39 12 16", "12 10 37 14 18", "18 10 31 19 26", "24 10 25 24 34", "c 89 25 24 34", "r 77 25 24 34"], "error": null},
+  "text/font": {"log": ["12 16 SansSerif 20 64", "24 32 Serif 37", "14 19 SansSerif 23", "10 14 Monospaced 38", "18 SansSerif"], "error": null},
+  "text/metrics": {"log": ["8 10 84 12 12 89 10", "9 12 104 12 14 111 12", "10 14 121 12 16 122 14", "11 15 120 12 17 128 15", "12 16 140 14 18 141 16", "13 18 145 14 20 153 18", "14 19 161 14 21 170 19", "16 21 179 17 23 187 21", "18 24 204 19 26 212 24", "20 26 223 19 28 232 26", "24 32 270 24 34 279 32", "28 37 320 28 39 333 37", "36 47 405 35 49 418 47", "48 62 546 47 64 561 62", "72 92 816 70 94 841 92"], "error": null}
+}

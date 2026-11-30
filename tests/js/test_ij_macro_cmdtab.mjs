@@ -87,7 +87,7 @@ for (const f of fs.readdirSync(DIR).filter((x) => /^ij-cmds-.*\.js$/.test(x) && 
     if (T[m[1]]) assert.ok(T[m[1]].cls === 'F' || T[m[1]].cls === 'B', f + ': ' + m[1] + ' uses a file picker but is not class F');
   }
 }
-assert.deepEqual(byCls('D'), ['analyzeColocalization', 'helpAbout', 'helpShortcuts', 'macEdit', 'windowLog', 'windowNext', 'windowPrevious', 'windowResults']);
+assert.deepEqual(byCls('D'), ['analyzeColocalization', 'helpAbout', 'helpShortcuts', 'macEdit', 'macRunCode', 'macTools', 'optCollectGarbage', 'windowLog', 'windowNext', 'windowPrevious', 'windowResults']);
 for (const id of byCls('D')) assert.equal(T[id].name, String(EN.cmd[id]).replace(/…/g, '...'), id + ': a class D name is the English Studio label');
 assert.deepEqual(byCls('C'), ['lut16Colors', 'lutHiLo', 'procRepeatCommand', 'windowRoiManager', 'zoomFit', 'zoomIn', 'zoomOut']);
 assert.equal(T.procRepeatCommand.name, 'Repeat Command');
@@ -97,7 +97,7 @@ assert.deepEqual(byCls('B'), ['adjustAutoLocalThreshold', 'adjustAutoThreshold',
 // ── names: trailing-space twins (PLAN §8.1) and the jar / Fiji tables
 const TWINS = { fileImportLut: 'LUT... ', fileSaveLut: 'LUT...', fileImportTextImage: 'Text Image... ', fileSaveTextImage: 'Text Image...', selProperties: 'Properties... ',
   imageProperties: 'Properties...', selScale: 'Scale... ', imageScale: 'Scale...', selRotate: 'Rotate...', transformRotate: 'Rotate... ', selTranslate: 'Translate... ',
-  transformTranslate: 'Translate...', fileSaveXY: 'XY Coordinates...', fileSaveResults: 'Results...', mathSet: 'Set...' };
+  transformTranslate: 'Translate...', fileSaveXY: 'XY Coordinates...', fileSaveResults: 'Results...', mathSet: 'Set...', viewZoomSet: 'Set... ' };
 for (const [id, n] of Object.entries(TWINS)) assert.equal(T[id].name, n, id + ' twin name');
 const IJ = fixture('ij-dialogs.json'), FJ = fixture('fiji-macro-keys.json');
 if (IJ) {
@@ -141,7 +141,7 @@ const R = (n) => J(C.resolve(n));
 assert.deepEqual(R('Gaussian Blur...'), { id: 'filterGaussian', entry: J(T.filterGaussian) });
 assert.equal(R('Rotate... ').id, 'transformRotate', 'the trailing-space twin is the transform');
 assert.equal(R('Rotate...').id, 'selRotate');
-assert.equal(R('Set... '), null, 'Image > Zoom > Set... is no Studio command');
+assert.equal(R('Set... ').id, 'viewZoomSet', 'Image > Zoom > Set... (the trailing-space twin of Process > Math > Set...)');
 assert.equal(R('gaussian blur...'), null, 'no case folding');
 assert.equal(R(' Gaussian Blur...'), null, 'no trimming');
 assert.equal(R('Gaussian Blur'), null);
@@ -168,8 +168,16 @@ assert.deepEqual(R('Open...'), { id: 'fileOpen', entry: J(T.fileOpen) }, 'a file
 assert.deepEqual(R('Tiff...'), { id: 'fileSaveTiff', entry: J(T.fileSaveTiff) });
 assert.deepEqual(R('Run...'), { id: 'macRun', entry: J(T.macRun) });
 assert.equal(R('Measurements...').id, 'fileImportResults', 'IJ.convert: Measurements... → Results... ');
-assert.deepEqual(R('Bio-Formats Importer').refuse.key, 'err.macBioFormats');
-assert.deepEqual(R('Bio-Formats Windowless Importer').refuse.key, 'err.macBioFormats');
+// Bio-Formats on a TIFF / OME-TIFF / LSM: a worker file op (ij-macro-io.js, which refuses any other file with err.macBioFormats)
+assert.equal(R('Bio-Formats Importer').file.op, 'bioFormats');
+assert.equal(R('Bio-Formats Windowless Importer').file.op, 'bioFormats');
+// the file operations of ij-macro-io.js with no Studio menu command, and the refusals of the commands a later phase brings
+for (const [n, op] of [['Image Sequence...', 'openSequence'], ['Image Sequence... ', 'saveSequence'], ['Gif...', 'saveGif'], ['BMP...', 'saveBmp'], ['PGM...', 'savePgm'],
+  ['FITS...', 'saveFits'], ['AVI... ', 'saveAvi'], ['AVI...', 'importAvi'], ['Open Next', 'openNext'], ['Stack From List...', 'stackFromList'],
+  ['TIFF Virtual Stack...', 'tiffVirtual'], ['Convert...', 'batchConvert'], ['Measure...', 'batchMeasure'], ['Virtual Stack...', 'batchVirtualStack']]) assert.equal(R(n).file.op, op, n);
+for (const n of ['Add Image...', 'Image to Selection...', 'Gaussian Blur 3D...', 'Orthogonal Views', 'Calibration Bar...', 'Label']) {
+  assert.deepEqual(R(n), { refuse: { key: 'err.macRefused', params: { command: n, reasonKey: 'err.macReasonNotYet' } } }, n);
+}
 assert.deepEqual(R('Bio-Formats Macro Extensions').refuse.key, 'err.macBioFormats', 'the Bio-Formats prefix comes first');
 assert.deepEqual(R('URL...').refuse.key, 'err.macNetwork');
 assert.deepEqual(R('Stack Macro Extensions').refuse.key, 'err.macExtensions');

@@ -1,0 +1,10 @@
+setBatchMode(true);
+newImage("a", "8-bit ramp", 64, 48, 1);
+makeRectangle(2, 3, 10, 8); Overlay.addSelection;
+makeOval(20, 10, 12, 9); Overlay.addSelection;
+makeLine(1, 40, 30, 45); Overlay.addSelection;
+run("Select None");
+Overlay.measure;
+print(nResults);
+for (i = 0; i < nResults; i++) print(getResult("Area", i) + " " + getResult("Mean", i));
+print(selectionType());

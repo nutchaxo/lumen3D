@@ -66,6 +66,9 @@
     return out.replace(/^0+(?=\d)/, '');
   }
   function d2s(n, decimalPlaces) {
+    // the exact IJ.d2s (DecimalFormat's digit rounding, HALF_UP at 0 places, the sign of -0) lives in ij-proc-shared.js
+    const S = typeof root !== 'undefined' && root && root.IJShared ? root.IJShared : null;
+    if (S && typeof S.d2s === 'function') return S.d2s(n, decimalPlaces);
     if (!isFinite(n)) return String(n);
     let places = decimalPlaces;
     if (places < 0) {

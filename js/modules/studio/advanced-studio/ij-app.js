@@ -272,6 +272,7 @@ const IJApp = (() => {
     IJ_NOTHING_TO_UNDO: 'err.noUndo',
     IJ_NOT_BINARY: 'err.not8bit',
     IJ_PARTICLES_THRESHOLD: 'dlg.ana.partNeedsThreshold',
+    IJ_PARTICLES_RGB: 'dlg.ana.partRgbThreshold',
     IJ_MODULE_MISSING: 'err.moduleMissing',
     IJ_STORAGE_QUOTA: 'err.storageFull',
     IJ_STORAGE_FAILED: 'err.storageFailed',
@@ -316,7 +317,8 @@ const IJApp = (() => {
   const PACKAGE_NAMES = WORKER_SCRIPTS.map((f) => PACKAGE_FILE_RX.exec(f)).filter((m) => m && m[1] !== 'shared').map((m) => m[1]);
   // Files the worker loads right before a package file, in the same try/catch (a failure of either withdraws the package): the macro
   // language is part of package `macro`, never a mandatory script.
-  const PACKAGE_PRE = Object.freeze({ macro: Object.freeze(['ij-macro-lang.js', 'ij-macro-vfs.js', 'ij-macro-params.js', 'ij-macro-math.js']) });
+  // ij-macro-io.js / ij-macro-gfx.js: worker-only extensions of the macro runtime (DOCS/studio-advanced/macros/FINISH.md §2.1)
+  const PACKAGE_PRE = Object.freeze({ macro: Object.freeze(['ij-macro-lang.js', 'ij-macro-vfs.js', 'ij-macro-params.js', 'ij-macro-math.js', 'ij-macro-io.js', 'ij-macro-gfx.js']) });
   const ESTIMATE_MIN_FRACTION = 1 / 64; // an image under budget/64 never needs the estimate round trip
   const PERSIST_MS = 1200;
   // The events api.on knows ('ext:<name>' = what a worker command posted), the settings with their defaults, the prefix each
@@ -345,6 +347,9 @@ const IJApp = (() => {
   const GRID_MEMORY_FRACTION = 0.5;     // a Split Channels grid warns about memory above this share of the engine's budget
   const PREVIEW_COMPUTE_PIXELS = 4e6;  // a compute preview runs at level 0 on a visible region of at most this
   const WORKER_READY_MS = 20000;
+  // the engine watchdog: a ping every pingMs while the engine is up; silent for hangMs (hangLongMs while a long step runs) = the operator is
+  // asked to wait or restart it; abortGraceMs after an Abort / Cancel with no answer = asked at once. Never killed unasked.
+  const WATCH = { pingMs: 5000, hangMs: 20000, hangLongMs: 60000, abortGraceMs: 3000 };
   const GIB = 1024 * 1024 * 1024;
 
   // ───────────────────────────── command registry ─────────────────────────────
@@ -381,7 +386,8 @@ const IJApp = (() => {
     // ── Edit
     cmd('editUndo', ['Edit'], Object.assign(sc('Ctrl+Z'), { repeatable: false, enabled: (st) => has(st) && !!st.canUndo, run: (a) => a.undo() })),
     cmd('editRedo', ['Edit'], Object.assign(sc('Ctrl+Shift+Z', ['Ctrl+Shift+Z', 'Ctrl+Y']), { enabled: (st) => has(st) && !!st.canRedo, run: (a) => a.redo() })),
-    cmd('editClear', ['Edit'], { enabled: hasArea, run: (a) => a.clearSel(false) }),
+    // a point selection reaches Filler, which refuses it with "Area selection required" (pointSelRefused)
+    cmd('editClear', ['Edit'], { enabled: (st) => hasArea(st) || (has(st) && !!st.roi && st.roi.type === 'point'), run: (a) => a.clearSel(false) }),
     cmd('editClearOutside', ['Edit'], { enabled: hasArea, run: (a) => a.clearSel(true) }),
     cmd('editFill', ['Edit'], { run: (a) => a.fillSel() }),
     cmd('editInvert', ['Edit'], Object.assign(sc('Shift+I'), { run: (a) => a.invert() })),
@@ -418,6 +424,18 @@ const IJApp = (() => {
     cmd('zoomOriginal', ['Image', 'Zoom'], { run: (a) => a.zoom100() }),
     cmd('zoomToSelection', ['Image', 'Zoom'], { enabled: hasArea, run: (a) => a.zoomToSelection() }),
     cmd('zoomFit', ['Image', 'Zoom'], { run: (a) => a.zoomFit() }),
+    // the rest of ImageJ's Image › Zoom (IJ_Props zoom03, 07, 08): Original Scale (the magnification the image opened with: the fitted view),
+    // Set… and Maximize (a view of the Studio is never a window of its own: nothing to maximize)
+    cmd('viewZoomOriginal', ['Image', 'Zoom'], { run: (a) => a.zoomFit() }),
+    cmd('viewZoomSet', ['Image', 'Zoom'], { run: (a) => a.zoomSet() }),
+    cmd('viewMaximize', ['Image', 'Zoom'], { run: (a) => a.nothing() }),
+    // Edit › Options: Line Width… (ij.plugin.Options "line"; Image › Adjust › Line Width… is the same width), Fresh Start, Memory & Threads…
+    // (the browser manages the memory and the threads: accepted, nothing changes), Plugins › Utilities › Reset… and Collect Garbage
+    cmd('optLineWidth', ['Edit', 'Options'], { enabled: (st) => !st.busy, run: (a) => a.lineWidthOptions() }),
+    cmd('optFreshStart', ['Edit', 'Options'], { enabled: (st) => !st.busy, run: (a) => a.freshStart() }),
+    cmd('optMemory', ['Edit', 'Options'], { enabled: (st) => !st.busy, run: (a) => a.memoryOptions() }),
+    cmd('optReset', ['Plugins', 'Utilities'], { enabled: (st) => !st.busy, run: (a) => a.resetOptions() }),
+    cmd('optCollectGarbage', ['Plugins', 'Utilities'], { enabled: (st) => !st.busy, run: (a) => a.nothing() }),
     cmd('lutApply', ['Image', 'LookupTables'], { enabled: (st) => has(st) && st.doc.bitDepth !== 32, run: (a) => a.applyLut() })
   ].concat(LUT_NAMES.map((name) => cmd('lut' + name.replace(/\s+/g, ''), ['Image', 'LookupTables'],
     { lut: name, run: (a) => a.setLut(name) })))
@@ -447,7 +465,8 @@ const IJApp = (() => {
 
       // ── Analyze
       cmd('analyzeMeasure', ['Analyze'], Object.assign(sc('m'), { run: (a) => a.measure() })),
-      cmd('analyzeParticles', ['Analyze'], { enabled: is8, run: (a) => a.particles() }),
+      // ParticleAnalyzer: DOES_ALL (a thresholded 16 / 32-bit image too; an RGB image answers ImageJ's Color Threshold message)
+      cmd('analyzeParticles', ['Analyze'], { run: (a) => a.particles() }),
       cmd('analyzeSummarize', ['Analyze'], { enabled: (st) => !st.busy && !!st.hasResults, run: (a) => a.summarize() }),
       cmd('analyzeDistribution', ['Analyze'], { enabled: (st) => !st.busy && !!st.hasResults, run: (a) => a.distribution() }),
       cmd('analyzeClearResults', ['Analyze'], { enabled: (st) => !!st.hasResults, run: (a) => a.clearResults() }),
@@ -482,7 +501,8 @@ const IJApp = (() => {
     adjustBC: 10, adjustThreshold: 20,
     imageInfo: 30, colorChannels: 40, stackProject: 100, imageCrop: 80, imageDuplicate: 90,
     transformFlipH: 10, transformFlipV: 20, transformRotateRight: 30, transformRotateLeft: 40,
-    zoomIn: 10, zoomOut: 20, zoomOriginal: 30, zoomToSelection: 40, zoomFit: 50,
+    zoomIn: 10, zoomOut: 20, zoomOriginal: 30, zoomToSelection: 40, zoomFit: 50, viewZoomOriginal: 25, viewZoomSet: 60, viewMaximize: 70,
+    optLineWidth: 60, optMemory: 70, optFreshStart: 200, optReset: 40, optCollectGarbage: 50,
     lutInvert: 10, lutApply: 20, lutFire: 30, lutGrays: 40, lutIce: 50, lutSpectrum: 60, lutRed: 80, lutGreen: 90, lutBlue: 100, lutCyan: 110,
     lutMagenta: 120, lutYellow: 130, lut16Colors: 150, lutHiLo: 160,
     binMask: 10, binErode: 20, binDilate: 30, binOpen: 40, binClose: 50, binFillHoles: 70,
@@ -507,7 +527,7 @@ const IJApp = (() => {
     'Analyze/Tools': { order: 110 }, 'Analyze/Colocalization': { order: 120, separatorBefore: true },
     'Analyze/LocalThickness': { order: 140 }, 'Analyze/Skeleton': { order: 150 },
     'Plugins/Macros': { order: 5 },
-    'Plugins/Analyze': { order: 10 }, 'Plugins/Analyze/CellCounter': { order: 10 }, 'Plugins/Process': { order: 20 }, 'Plugins/Utilities': { order: 30 }
+    'Plugins/Analyze': { order: 10 }, 'Plugins/Analyze/CellCounter': { order: 10 }, 'Plugins/Process': { order: 20 }, 'Plugins/New': { order: 25 }, 'Plugins/Utilities': { order: 30 }
   };
   for (const c of COMMANDS) {
     if (ORDER[c.id] !== undefined) c.order = ORDER[c.id];
@@ -701,7 +721,17 @@ const IJApp = (() => {
     resultsSeen: null,        // { arr, len, rev } of S.results last given a revision
     ijIds: new Map(),         // docId → ImageJ id (-1, -2, … in order of first registration; never reused in a mount)
     ijSeq: 0,
-    front: null               // the front non-image window ({ kind: 'table' | 'log' | 'text', title, win? }) until an image is activated
+    front: null,              // the front non-image window ({ kind: 'table' | 'log' | 'text' | 'plot', title, win? }) until an image is activated
+    plots: new Map(),         // id → { id, kind, spec, title, win, redraw } of the open plot windows (FINISH.md §5.2)
+    resultsDec: null,         // Results: per-column decimal places recorded as ResultsTable does ({ key: places }), null = none recorded
+    resultsOrder: null,       // Results: { order: [keys], headings: { key: header } } of rows added with a column order (FINISH.md §6.4)
+    props: new Map(),         // docId → { key: value } image properties a macro set (Property.set, setMetadata("Info", …))
+    valueCal: new Map(),      // docId → { function, coefficients, unit, zeroClip } (Analyze › Calibrate…)
+    rmOptions: { associate: true, centered: false },
+    cursor: null,             // { docId, x, y, inside } of the last pointer over a view (getCursorLoc)
+    mods: { shift: false, ctrl: false, meta: false, alt: false, left: false, capsLock: false },   // keys and button held (getCursorLoc flags)   // RoiManager "associate" (Prefs.showAllSliceOnly) and "centered" (restoreCentered)
+    localIds: new Map(),      // docId → ImageJ id of the batch images a run keeps in the worker only (image.adopt local: never registered here)
+    watchdog: null            // { timer, asking, abortAt } of the engine watchdog (the page side of a worker that stops answering)
   };
 
   // ───────────────────────────── extension registry ─────────────────────────────
@@ -817,15 +847,43 @@ const IJApp = (() => {
       if (typeof config.macro !== 'function') return config.macro;
       if (lc.options !== null) return config.macro(lc.options);
     }
-    if (typeof Dialog === 'undefined') return config.dismissId || null;
-    if (!lc) return Dialog.ask(config);
-    // the operator answers for the macro; the run's end (abort, crash) takes the question with it, answered as dismissed
+    if (!lc) return typeof Dialog === 'undefined' ? config.dismissId || null : Dialog.ask(config);
+    // the operator answers for the macro in a Studio modal of its own; the run's end (abort, crash) closes exactly that modal, answered as
+    // dismissed (the platform Dialog.close would close whatever platform question is on screen)
     const sig = S.lane.ctrl.signal;
     if (sig.aborted) return config.dismissId || null;
-    const onAbort = () => { if (typeof Dialog.close === 'function') Dialog.close(config.dismissId || null); };
-    sig.addEventListener('abort', onAbort);
     const resume = lanePause();
-    try { return await Dialog.ask(config); } finally { sig.removeEventListener('abort', onAbort); resume(); }
+    try {
+      const id = await chooseModal({ title: config.title, message: config.message, dismissId: config.dismissId,
+        buttons: (config.options || []).map((o) => ({ id: o.id, label: o.label, primary: !!o.primary, variant: o.variant || (o.danger ? 'danger' : undefined) })), signal: sig }).promise;
+      return id === null || id === undefined ? config.dismissId || null : id;
+    } finally { resume(); }
+  }
+  /**
+   * api.choose(spec) (FINISH.md §6.1): a question in a local Studio modal — IJWindows.choose of ij-view.js — with its own close(id) and the
+   * spec's AbortSignal. Without it (an older view file) the platform question stands in, closed by the same two ways.
+   * spec = { title, message, buttons: [{ id, label, primary?, variant? }], dismissId?, signal? } → { promise: Promise<id|null>, close(id) }
+   */
+  function chooseModal(spec) {
+    const sp = spec && typeof spec === 'object' ? spec : {};
+    if (!Array.isArray(sp.buttons) || !sp.buttons.length || !sp.buttons.every((b) => b && typeof b.id === 'string' && b.id)) throw extError('choose: buttons');
+    const clean = { title: String(sp.title === undefined || sp.title === null ? '' : sp.title), message: String(sp.message === undefined || sp.message === null ? '' : sp.message),
+      buttons: sp.buttons.map((b) => { const o = { id: b.id, label: String(b.label === undefined || b.label === null ? b.id : b.label) }; if (b.primary) o.primary = true; if (b.variant === 'danger') o.variant = 'danger'; return o; }) };
+    if (typeof sp.dismissId === 'string') clean.dismissId = sp.dismissId;
+    if (sp.signal) clean.signal = sp.signal;
+    const W = S.windows && typeof S.windows.choose === 'function' ? S.windows : (typeof IJWindows !== 'undefined' && IJWindows && typeof IJWindows.choose === 'function' ? IJWindows : null);
+    if (W) return W.choose(clean);
+    let settled = false, finish = null;
+    const promise = new Promise((resolve) => { finish = (v) => { if (!settled) { settled = true; resolve(v); } }; });
+    if (typeof Dialog === 'undefined' || !Dialog || typeof Dialog.ask !== 'function') { finish(clean.dismissId || null); return { promise, close() {} }; }
+    const close = (id) => { if (settled) return; if (typeof Dialog.close === 'function') Dialog.close(id === undefined ? clean.dismissId || null : id); };
+    const onAbort = () => close(clean.dismissId || null);
+    if (clean.signal) { if (clean.signal.aborted) { finish(clean.dismissId || null); return { promise, close() {} }; } clean.signal.addEventListener('abort', onAbort); }
+    Promise.resolve(Dialog.ask({ title: clean.title, message: clean.message, dismissId: clean.dismissId,
+      options: clean.buttons.map((b) => ({ id: b.id, label: b.label, primary: !!b.primary, danger: b.variant === 'danger' })) }))
+      .then((id) => finish(id === undefined ? null : id), () => finish(clean.dismissId || null))
+      .finally(() => { if (clean.signal) clean.signal.removeEventListener('abort', onAbort); });
+    return { promise, close };
   }
 
   // ───────────────────────────── errors ─────────────────────────────
@@ -878,7 +936,7 @@ const IJApp = (() => {
     const p = S.ctx.plugin;
     // A bootstrap built from the verified bytes when the host offers it; the on-disk file otherwise.
     const w = new Worker(typeof p.workerUrl === 'function' ? p.workerUrl('ij-worker.js') : p.assetUrl('ij-worker.js'));
-    const client = { w, pending: new Map(), nextId: 1, dead: false, ready: false, readyTimer: 0, gen: ++S.workerGen };
+    const client = { w, pending: new Map(), nextId: 1, dead: false, ready: false, readyTimer: 0, gen: ++S.workerGen, lastMsgAt: Date.now() };
     // The engine announces itself with 'ready'; a worker that never does (failed script load that
     // raised no error event, out of memory) would leave every call pending for ever.
     client.readyTimer = setTimeout(() => { if (!client.ready) onWorkerCrash(client, 'PLUGIN_SCRIPT_FAILED'); }, WORKER_READY_MS);
@@ -891,6 +949,72 @@ const IJApp = (() => {
     S.engineOps = null;
     w.postMessage({ init: Object.assign(workerInit(p), { budgetBytes: S.budgetBytes }) });
     S.worker = client;
+    watchStart(client);
+  }
+
+  // ── the engine watchdog (a worker that stops answering: a runaway loop of a macro, a step stuck in a browser API) ──
+  function watchStart(client) {
+    watchStop();
+    const w = { client, timer: 0, asking: null, pinging: false, abortTimer: 0 };
+    S.watchdog = w;
+    const arm = () => {
+      w.timer = setTimeout(() => { if (S.watchdog !== w) return; watchTick(w); if (S.watchdog === w && !client.dead) arm(); }, WATCH.pingMs);
+      if (w.timer && w.timer.unref) w.timer.unref();
+    };
+    arm();
+  }
+  function watchStop() {
+    const w = S.watchdog;
+    if (!w) return;
+    S.watchdog = null;
+    clearTimeout(w.timer); clearTimeout(w.abortTimer);
+    if (w.asking) { try { w.asking.close('wait'); } catch (_) { /* closed */ } }
+  }
+  /** The ping keeps a busy-but-alive engine quiet: the engine answers between bands, so only a synchronous stall leaves it silent. */
+  function watchTick(w) {
+    const client = w.client;
+    if (client.dead || !client.ready || S.worker !== client) return;
+    if (!w.pinging) {
+      w.pinging = true;
+      call('ping', {}).catch(() => {}).then(() => { w.pinging = false; });
+    }
+    const quiet = Date.now() - client.lastMsgAt;
+    let long = false;
+    for (const [, e] of client.pending) if (LONG_COMMANDS.has(e.cmd) || e.long) { long = true; break; }
+    if (quiet >= (long ? WATCH.hangLongMs : WATCH.hangMs)) watchAsk(w, quiet);
+  }
+  /** The question: Wait (another period) or Restart engine (the crash recovery: a new worker, then the offer to recover the last snapshot). */
+  async function watchAsk(w, quiet) {
+    const client = w.client;
+    if (w.asking || client.dead || S.worker !== client || S.watchdog !== w) return;
+    const names = [];
+    for (const id of S.unprotected) {
+      if (id === '*') { for (const d of S.order) if (S.docs.has(d) && names.indexOf(S.docs.get(d).name) < 0) names.push(S.docs.get(d).name); }
+      else if (S.docs.has(id)) names.push(S.docs.get(id).name);
+    }
+    const message = tr('watchdog.message', { s: Math.max(1, Math.round(quiet / 1000)) }) + (names.length ? '\n\n' + tr('watchdog.unprotected', { names: names.join(', ') }) : '');
+    let q;
+    try {
+      q = chooseModal({ title: tr('watchdog.title'), message, dismissId: 'wait',
+        buttons: [{ id: 'wait', label: tr('watchdog.wait'), primary: true }, { id: 'restart', label: tr('watchdog.restart'), variant: 'danger' }] });
+    } catch (err) { console.error('[advanced-studio] watchdog', err); return; }
+    w.asking = q;
+    let id = null;
+    try { id = await q.promise; } catch (_) { id = null; } finally { if (w.asking === q) w.asking = null; }
+    if (id === 'restart' && !client.dead && S.worker === client) { onWorkerCrash(client, 'IJ_WORKER_HUNG'); return; }
+    client.lastMsgAt = Date.now();
+  }
+  /** After an Abort / Cancel: an engine that says nothing within ABORT_GRACE_MS is offered the restart at once. */
+  function watchAfterAbort() {
+    const w = S.watchdog;
+    if (!w) return;
+    const client = w.client, t0 = Date.now();
+    clearTimeout(w.abortTimer);
+    w.abortTimer = setTimeout(() => {
+      if (S.watchdog !== w || client.dead) return;
+      if (client.lastMsgAt < t0 && client.pending.size) watchAsk(w, Date.now() - client.lastMsgAt);
+    }, WATCH.abortGraceMs);
+    if (w.abortTimer && w.abortTimer.unref) w.abortTimer.unref();
   }
 
   /** WORKER_SCRIPTS as the worker takes them: the mandatory scripts, then the packages (each loaded in its own try/catch, after its `pre` files). */
@@ -950,6 +1074,10 @@ const IJApp = (() => {
 
   function onWorkerMessage(client, m) {
     if (!m || client.dead) return;
+    // the engine is alive: a watchdog question on screen goes (answered Wait)
+    client.lastMsgAt = Date.now();
+    const wd = S.watchdog;
+    if (wd && wd.client === client && wd.asking) { try { wd.asking.close('wait'); } catch (_) { /* closed */ } }
     if (m.event) { onWorkerEvent(m, client); return; }
     const entry = client.pending.get(m.id);
     if (!entry) return;
@@ -1039,7 +1167,9 @@ const IJApp = (() => {
     if (S.loadAbort) S.loadAbort.abort();
     const c = S.worker;
     if (!c) return;
-    for (const [id, e] of c.pending) if (LONG_COMMANDS.has(e.cmd) || e.long) call('cancel', { targetId: id }).catch(() => {});
+    let asked = false;
+    for (const [id, e] of c.pending) if (LONG_COMMANDS.has(e.cmd) || e.long) { asked = true; call('cancel', { targetId: id }).catch(() => {}); }
+    if (asked) watchAfterAbort();
   }
 
   /** The worker died (crash, failed script load, out of memory): every document it held is gone from memory. */
@@ -1047,12 +1177,17 @@ const IJApp = (() => {
     if (client.dead) return;
     client.dead = true;
     clearTimeout(client.readyTimer);
+    if (S.watchdog && S.watchdog.client === client) watchStop();
     try { client.w.terminate(); } catch (_) { /* already gone */ }
     for (const [, e] of client.pending) e.reject(Object.assign(new Error('worker crashed'), { code: code || 'IJ_WORKER_CRASHED' }));
     client.pending.clear();
     // a macro run dies with the worker: its dialogs close, its start() rejects (the pending macro.run did), the lane ends
     if (S.worker === client && S.lane) { try { S.lane.ctrl.abort(); } catch (_) { /* aborted */ } }
     if (S.worker !== client || !S.mounted) return;
+    // The stored sessions belong to the crashed run: no meta write may reach them from here on, and Recover must see them as free.
+    clearTimeout(S.persistTimer); S.persistTimer = 0; S.persistDue = false;
+    for (const id of new Set([...S.order, ...S.docs.keys(), ...S.sessionKeys.keys()])) forgetDoc(id);
+    S.previewDocs.clear(); S.overlayDocs.clear(); S.displayPatch.clear();
     S.docs.clear(); S.order = []; S.activeId = null;
     S.unprotected.clear(); S.held.clear(); showWarning();
     endBusy();
@@ -1192,7 +1327,7 @@ const IJApp = (() => {
   /** The images the operator sees (a hidden one has no view, no tab, no menu entry and is no choice of a dialog). */
   const shownDocs = () => S.order.filter((id) => S.docs.has(id) && !S.hidden.has(id));
 
-  function snapshot() {
+  function snapshot(o) {
     const info = activeInfo();
     const u = info ? S.undo.get(info.docId) || { undo: 0, redo: 0 } : { undo: 0, redo: 0 };
     return {
@@ -1204,7 +1339,8 @@ const IJApp = (() => {
       dirty: info ? isDirty(info.docId) : false,
       hasResults: S.results.length > 0,
       canProject: !!(S.desc && S.desc.available),
-      docs: shownDocs().map((id) => S.docs.get(id)),
+      // WindowManager lists a batch-mode macro's hidden images to the commands it runs (Merge Channels, Image Calculator, Concatenate…)
+      docs: ((o && o.hidden) || (S.lane && S.lane.cmd) ? S.order.filter((id) => S.docs.has(id)) : shownDocs()).map((id) => S.docs.get(id)),
       threshold: activeThreshold(),
       activeChannel: info ? activeChannel(info) : 0,
       // stacks: what a command's `enabled` decides on (Next Slice needs a stack, Z Project needs slices, a hyperstack command a hyperstack…)
@@ -1715,9 +1851,18 @@ const IJApp = (() => {
       for (const id of S.order) if (S.sessionKeys.get(id) === key && S.annot.has(id) && S.annot.get(id).items.length) annotations[id] = { visible: S.annot.get(id).visible, items: S.annot.get(id).items };
       // `workspace`: every session open here, so resuming any one of them brings the others back with it (restoreSession)
       const msg = { key, layout, annotations, sync: syncState(), luts, ext: S.extData, workspace: keys };
+      // the image properties and value calibrations of this session's images (undo-neutral page state, as ImageJ keeps them on the ImagePlus)
+      const props = {}, valueCal = {};
+      for (const id of S.order) {
+        if (S.sessionKeys.get(id) !== key) continue;
+        if (S.props.has(id) && Object.keys(S.props.get(id)).length) props[id] = S.props.get(id);
+        if (S.valueCal.has(id)) valueCal[id] = S.valueCal.get(id);
+      }
+      msg.props = props; msg.valueCal = valueCal;
       if (key === primary) {
         msg.results = S.results;
-        msg.rois = S.roiList.map((r) => { const o = { name: r.name, docId: r.docId, roi: r.roi }; for (const k of ['stroke', 'width', 'fill']) if (r[k] !== undefined) o[k] = r[k]; return o; });
+        msg.resultsCols = { dec: S.resultsDec, order: S.resultsOrder };
+        msg.rois = S.roiList.map((r) => { const o = { name: r.name, docId: r.docId, roi: r.roi }; for (const k of RM_ENTRY_FIELDS) if (r[k] !== undefined) o[k] = r[k]; return o; });
         msg.measurements = S.measurements;
         msg.windows = persistedWindows();
       }
@@ -1859,7 +2004,10 @@ const IJApp = (() => {
       }
       if (!(res.newDocIds && res.newDocIds.length)) emit('doc', { docId, kind: ch.sizeChanged || ch.calibration ? 'size' : 'pixels' });
       if (res.newDocIds && res.newDocIds.length) await adoptNewDocs(res.newDocIds, docId, opt.placement);
-      return { newDocIds: res.newDocIds || [], changed: ch };
+      const back = { newDocIds: res.newDocIds || [], changed: ch };
+      // what the op printed (Process › Math › Macro: print() goes to the Log, IJ.log)
+      if (Array.isArray(res.log) && res.log.length) back.log = res.log.slice();
+      return back;
     });
   }
 
@@ -2207,12 +2355,14 @@ const IJApp = (() => {
    * declared (each right after the column it names, declaration order kept), then every other key in
    * first-seen order. A row property is the column's KEY; v1 columns use their header as key.
    */
-  function resultColumnsOf(rows) {
+  function resultColumnsOf(rows, order) {
     const used = new Set(), seen = [];
     for (const r of rows) for (const k of Object.keys(r)) if (!used.has(k)) { used.add(k); seen.push(k); }
     const cols = [];
     const push = (k) => { if (used.has(k) && !cols.includes(k)) cols.push(k); };
     push('Label');
+    // a command that writes its columns in its own order (FINISH.md §6.4: Stack Statistics' Voxels, Volume, %Volume, Mean …): first after Label
+    if (order && Array.isArray(order.order)) for (const k of order.order) push(k);
     // Stack position (Analyzer.saveResults adds STACK_POSITION after the statistics): Ch comes with Slice / Frame, behind the columns;
     // a multichannel image measured without it keeps the channel number right after the label
     const stackPos = used.has('Slice') || used.has('Frame');
@@ -2231,8 +2381,25 @@ const IJApp = (() => {
     for (const k of seen) push(k);
     return cols;
   }
-  const resultColumns = () => resultColumnsOf(S.results);
+  const resultColumns = () => resultColumnsOf(S.results, S.resultsOrder);
+  /** The Results table as ResultsTable holds it: `size` rows, the numeric / text columns by their displayed heading (Label apart). */
+  function resultsTableGet() {
+    const keys = resultColumns().filter((k) => k !== 'Label');
+    const headings = keys.map((k) => columnHeader(k));
+    const columns = {};
+    keys.forEach((k, i) => { columns[headings[i]] = S.results.map((r) => (Object.prototype.hasOwnProperty.call(r, k) ? r[k] : null)); });
+    const labels = S.results.some((r) => r.Label !== undefined) ? S.results.map((r) => (r.Label === undefined ? null : String(r.Label))) : null;
+    return { size: S.results.length, headings, columns, labels };
+  }
+  /** IJ.log of a Studio command: the macro package's Log window (ij-cmds-macro.js), nothing when the package is absent. */
+  function logFromCommand(lines) {
+    if (!Array.isArray(lines) || !lines.length) return;
+    try { if (typeof IJMacroPage !== 'undefined' && IJMacroPage && typeof IJMacroPage.appendLog === 'function') IJMacroPage.appendLog(lines.map(String)); }
+    catch (err) { console.error('[advanced-studio] log', err); }
+  }
   function columnHeader(key) {
+    // the heading a command gave its column with addResults({ headings }) (e.g. Volume(µm^3)), while its rows are in the table
+    if (S.resultsOrder && S.resultsOrder.headings && Object.prototype.hasOwnProperty.call(S.resultsOrder.headings, key)) return S.resultsOrder.headings[key];
     const e = EXTRA_COLUMNS.find((c) => c[0] === key);
     if (e) return e[1];
     // a column a macro made (setResult("X", …)): its key is 'mac:' + the heading
@@ -2261,12 +2428,28 @@ const IJApp = (() => {
   /* ResultsTable: "if ((int)value!=value && !Double.isNaN(value)) decimalPlaces[column] = (short)precision", decided as rows are added
    * (addValue: "if (counter<25)"): a column with a non-integer in its first 24 rows prints every cell with the precision. */
   function decimalColumn(rows, c) {
+    // the per-column record kept as ResultsTable keeps decimalPlaces[] (a macro's setResult at any row, rows deleted or sorted since)
+    if (rows === S.results && S.resultsDec && S.resultsDec[c] === true) return true;
     for (let i = 0, n = Math.min(rows.length, 24); i < n; i++) {
       const v = rows[i] && rows[i][c];
       if (typeof v === 'number' && v === v && Math.abs(v) < 2147483648 && Math.trunc(v) !== v) return true;
     }
     return false;
   }
+  /** ResultsTable.addValue: "if ((int)value!=value && !Double.isNaN(value) && counter<25)" sets the column's decimal places for good:
+   *  the rows S.results got from `from` on (the operator's Measure, a command's rows) mark their non-integer columns of rows 0–23. */
+  function noteResultDecimals(from) {
+    for (let i = Math.max(0, from), n = Math.min(S.results.length, 24); i < n; i++) {
+      const r = S.results[i];
+      if (!r) continue;
+      for (const k of Object.keys(r)) {
+        const v = r[k];
+        if (typeof v === 'number' && v === v && Math.abs(v) < 2147483648 && Math.trunc(v) !== v) { if (!S.resultsDec) S.resultsDec = {}; S.resultsDec[k] = true; }
+      }
+    }
+  }
+  /** The table emptied (Clear Results, a replace): its column records go with its rows. */
+  function forgetResultColumns() { S.resultsDec = null; S.resultsOrder = null; }
   /**
    * The table as text. mode 'save' = File › Save As (Edit › Options › Input/Output: "Save_column headers", "Save_row numbers"),
    * 'copy' = Edit › Copy ("Copy_column headers" off, "Copy_row numbers" on by default; TextPanel.copySelection puts the headers
@@ -2510,7 +2693,7 @@ const IJApp = (() => {
   function forgetDoc(id) {
     const key = S.sessionKeys.get(id);
     stopAnimation(id);
-    for (const m of [S.docs, S.activeCh, S.dstate, S.sel, S.prevSel, S.undo, S.cleanRev, S.revs, S.sessionKeys, S.sources, S.annot, S.annotDims, S.pos, S.posSync, S.labels, S.animOpts, S.thresholds]) m.delete(id);
+    for (const m of [S.docs, S.activeCh, S.dstate, S.sel, S.prevSel, S.undo, S.cleanRev, S.revs, S.sessionKeys, S.sources, S.annot, S.annotDims, S.pos, S.posSync, S.labels, S.animOpts, S.thresholds, S.props, S.valueCal]) m.delete(id);
     S.unprotected.delete(id); S.held.delete(id); S.hidden.delete(id); S.thrOverlays.delete(id);
     S.order = S.order.filter((x) => x !== id);
     S.roiList = S.roiList.filter((r) => r.docId !== id);
@@ -2677,7 +2860,30 @@ const IJApp = (() => {
         } catch (err) { console.error('[advanced-studio] reopen', err); }
       }
     }
-    if (Array.isArray(meta.results)) S.results = S.results.concat(meta.results);
+    if (Array.isArray(meta.results)) {
+      const had = S.results.length;
+      S.results = S.results.concat(meta.results);
+      const rc = meta.resultsCols;
+      if (!had && rc && typeof rc === 'object') {
+        if (rc.dec && typeof rc.dec === 'object') { S.resultsDec = {}; for (const k of Object.keys(rc.dec)) if (rc.dec[k] === true) S.resultsDec[k] = true; }
+        if (rc.order && Array.isArray(rc.order.order) && rc.order.order.every((k) => typeof k === 'string')) {
+          const hd = {};
+          if (rc.order.headings && typeof rc.order.headings === 'object') for (const k of Object.keys(rc.order.headings)) if (typeof rc.order.headings[k] === 'string') hd[k] = rc.order.headings[k];
+          S.resultsOrder = { order: rc.order.order.slice(), headings: hd };
+        }
+      }
+    }
+    for (const [field, map] of [['props', S.props], ['valueCal', S.valueCal]]) {
+      const src = meta[field];
+      if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
+      for (const id of Object.keys(src)) {
+        if (!S.docs.has(id) || (opt.ids && !opt.ids.includes(id))) continue;
+        try {
+          if (field === 'props') { const o = {}; for (const k of Object.keys(src[id] || {}).slice(0, 256)) if (typeof src[id][k] === 'string') o[k] = src[id][k]; map.set(id, o); }
+          else map.set(id, cleanValueCal(src[id]));
+        } catch (err) { console.error('[advanced-studio] ' + field + ' dropped', err); }
+      }
+    }
     if (Array.isArray(meta.rois)) {
       const known = new Set(S.roiList.map((r) => r.docId + '|' + r.name));
       for (const r of meta.rois) {
@@ -2686,7 +2892,7 @@ const IJApp = (() => {
         if (known.has(k)) continue;
         known.add(k);
         const entry = { name: r.name, docId: r.docId, roi: r.roi };
-        for (const s of ['stroke', 'width', 'fill']) if (r[s] !== undefined) entry[s] = r[s];
+        for (const s of RM_ENTRY_FIELDS) if (r[s] !== undefined) entry[s] = r[s];
         S.roiList.push(entry);
       }
     }
@@ -2698,7 +2904,8 @@ const IJApp = (() => {
         if (!rec || !Array.isArray(rec.items)) continue;
         try {
           const items = [];
-          for (const raw of rec.items.slice(0, ANNOTATIONS_MAX)) { try { items.push(Object.assign(cleanAnnotation(raw), { id: annotationId(raw, items) })); } catch (err) { console.error('[advanced-studio] annotation dropped', err); } }
+          const taken = new Set();
+          for (const raw of rec.items.slice(0, ANNOTATIONS_MAX)) { try { const it = Object.assign(cleanAnnotation(raw), { id: annotationId(raw, taken) }); taken.add(it.id); items.push(it); } catch (err) { console.error('[advanced-studio] annotation dropped', err); } }
           S.annot.set(id, { visible: rec.visible !== false, items });
           pushAnnotations(id, false);
         } catch (err) { console.error('[advanced-studio] annotations', err); }
@@ -3260,14 +3467,23 @@ const IJApp = (() => {
     try { setSelection(info.docId, IJRoi.inverse(roi, info.width, info.height), true); } catch (err) { reportError(err); }
   }
 
+  /** Filler.setup: a point selection is refused for Clear and Fill, IJ.error(title, "Area selection required"). */
+  function pointSelRefused(info) {
+    const roi = selOf(info.docId);
+    if (!roi || roi.type !== 'point') return false;
+    reportError(Object.assign(new Error('area selection required'), { code: 'IJ_SEL_NEEDS_AREA' }));
+    return true;
+  }
   function clearSel(outside) {
     const info = activeInfo();
     if (!info) return;
+    if (!outside && pointSelRefused(info)) return;
     return runOp(outside ? 'clearOutside' : 'clear', { value: fillValue(info, activeChannel(info), false) });
   }
   function fillSel() {
     const info = activeInfo();
     if (!info) return;
+    if (pointSelRefused(info)) return;
     return runOp('fill', { value: fillValue(info, activeChannel(info), true) });
   }
   const invert = () => runOp('invert', { fullRange: settingGet('conv.fullRange16') === true });
@@ -3302,7 +3518,23 @@ const IJApp = (() => {
       outside = b.x >= info.width || b.y >= info.height || b.x + b.w <= 0 || b.y + b.h <= 0;
     }
     const existing = shownDocs().map((id) => S.docs.get(id).name);
-    const defaultTitle = typeof IJEdit !== 'undefined' ? IJEdit.uniqueName(info.name, existing, DUP.made.has(info.docId)) : info.name.replace(/(-\d+)?$/, '') + '-1';
+    let defaultTitle = typeof IJEdit !== 'undefined' ? IJEdit.uniqueName(info.name, existing, DUP.made.has(info.docId)) : info.name.replace(/(-\d+)?$/, '') + '-1';
+    // Duplicator.getNewTitle: a plain stack copied one slice at a time is titled with the slice's short label — for the operator while
+    // "Duplicate stack" is off, for a macro only with the word "use" (legacyMacro = options.contains("duplicate") || !options.contains("use"))
+    if (plainStack) {
+      const lc = S.lane && S.lane.cmd;
+      const mopts = lc && typeof lc.options === 'string' ? lc.options : null;
+      const legacyMacro = mopts !== null && (mopts.indexOf('duplicate') >= 0 || mopts.indexOf('use') < 0);
+      const ticked = mopts !== null ? false : DUP.stack === true;
+      if (!ticked && !legacyMacro) {
+        // the labels as the engine holds them now (a macro's setMetadata("Label", …) changes them without the page reading them)
+        await loadLabels(info.docId);
+        const here0 = positionOf(info.docId);
+        const lab = sliceLabelAt(info.docId, here0, here0.c);
+        const short = lab && VP() ? VP().shortSliceLabel(lab) : lab;
+        if (short) defaultTitle = short;
+      }
+    }
     // Duplicator.showDialog (one channel): "Duplicate…" with "Ignore selection" when ANY selection is there, opened on the remembered value (in
     // 1.54p the `if (roiOutside) ignoreSelection = true` store is overwritten from staticIgnoreSelection before the dialog). A selection outside
     // the image is always ignored here, ticked or not: ImageJ's crop of it would be an empty 0×0 image. showHSDialog (several channels):
@@ -3402,6 +3634,8 @@ const IJApp = (() => {
     if (info && (info.nZ || 1) * (info.nT || 1) > 1 && hook && !S.failedPackages.has('stk')) return hook.zProject(apiFor('stk'));
     // the slab projection reads the site's dataset: never from a macro, refused before its dialog
     if (S.lane && S.lane.cmd) {
+      // ZProjector.run: "if (imp.getStackSize()==1) { IJ.error("Z Project", "Stack required"); return; }" — a macro's image that is not a stack
+      if (info) throw Object.assign(new Error('stack required'), { code: 'IJ_MACRO_OPTIONS', macroText: tr('err.macStackRequired') });
       throw Object.assign(new Error('macro refused'), { code: 'IJ_MACRO_OPTIONS',
         macroText: tr('err.macRefused', { command: S.lane.cmd.name, reason: tr('err.macReasonLibrary') }) });
     }
@@ -3422,6 +3656,82 @@ const IJApp = (() => {
     const v = activeView();
     if (!roi || !v || typeof IJRoi === 'undefined') return;
     v.zoomToRect(IJRoi.bounds(roi));
+  }
+
+  /** Image › Zoom › Set… (Zoom.setZoom with mag = -1): "Zoom:" in %, the centre, and the width / height of an area selection. */
+  async function zoomSetCommand() {
+    const info = activeInfo();
+    const v = activeView();
+    if (!info || !v) return;
+    const g = v.getView();
+    let x = Math.trunc(info.width / 2), y = Math.trunc(info.height / 2);
+    const roi = selOf(info.docId);
+    let area = false, srcW = 0, srcH = 0;
+    if (roi && typeof IJRoi !== 'undefined') {
+      const b = IJRoi.bounds(roi);
+      x = b.x + Math.trunc(b.w / 2); y = b.y + Math.trunc(b.h / 2);
+      area = isAreaRoi(roi);
+      if (area) { srcW = b.w; srcH = b.h; }
+    }
+    // "gd.addNumericField("Zoom:", ic.getMagnification() * 200, 0, 4, "%")": ImageJ offers twice the current magnification
+    const fields = [{ type: 'number', id: 'zoom', ijKey: 'zoom', labelKey: 'dlg.view.zoomPct', value: Math.round((g.zoom || 1) * 200), units: '%' },
+      { type: 'number', id: 'x', ijKey: 'x', labelKey: 'dlg.view.xCenter', value: x, decimals: 0 },
+      { type: 'number', id: 'y', ijKey: 'y', labelKey: 'dlg.view.yCenter', value: y, decimals: 0 }];
+    if (area) fields.push({ type: 'number', id: 'width', ijKey: 'width', labelKey: 'dlg.view.width', value: srcW, decimals: 0 },
+      { type: 'number', id: 'height', ijKey: 'height', labelKey: 'dlg.view.height', value: srcH, decimals: 0 });
+    const val = await dialog({ title: tr('dlg.view.setZoom'), okLabel: tr('dlg.ok'), fields });
+    if (!val) return;
+    const mag = Number(val.zoom) / 100;
+    if (!(mag > 0)) return;
+    const cx = Math.max(0, Math.trunc(Number(val.x))), cy = Math.max(0, Math.trunc(Number(val.y)));
+    const z = Math.max(1 / 32, Math.min(32, mag));
+    // the image pixel (x, y) at the centre of the view, at the magnification asked
+    if (typeof v.setView === 'function') v.setView({ zoom: z, ox: g.viewportWidth / 2 - (cx + 0.5) * z, oy: g.viewportHeight / 2 - (cy + 0.5) * z });
+    else if (typeof v.setZoom === 'function') v.setZoom(z);
+  }
+  /** Edit › Options › Line Width… (Options.lineWidth: "Default Line Width", "Line width:"). */
+  async function lineWidthCommand() {
+    const val = await dialog({ title: tr('dlg.opt.lineWidthTitle'), okLabel: tr('dlg.ok'), fields: [
+      { type: 'number', id: 'line', ijKey: 'line', labelKey: 'dlg.opt.lineWidth', value: S.lineWidth, decimals: 0 },
+      { type: 'message', id: 'lineHelp', labelKey: 'dlg.opt.lineWidthHelp' }] });
+    if (!val) return;
+    // "int width = (int)gd.getNextNumber(); Line.setWidth(width);" (Line.setWidth keeps 1 … 500)
+    const w = Math.max(1, Math.min(500, Math.trunc(Number(val.line)) || 1));
+    S.lineWidth = w;
+    if (S.shell && typeof S.shell.setLineWidth === 'function') S.shell.setLineWidth(w);
+    emitAction('lineWidth', { width: w });
+  }
+  /** Edit › Options › Fresh Start (Options.freshStart): every image closed, the Results cleared, the ROI Manager emptied, the Log cleared, Black
+   *  background on — unless the macro's options keep "images", "results" or "rois". */
+  async function freshStartCommand() {
+    const lc = S.lane && S.lane.cmd;
+    const o = lc && typeof lc.options === 'string' ? lc.options.toLowerCase() : '';
+    const keepImages = o.indexOf('images') >= 0, keepResults = o.indexOf('results') >= 0, keepRois = o.indexOf('rois') >= 0;
+    if (!keepImages) {
+      for (const id of S.order.slice()) if (S.docs.has(id)) await closeImage(id, { noAsk: !!lc });
+      // Commands.closeAll: "if (!Commands.closeAll()) return;" — the operator kept an image (Cancel at the save question)
+      if (S.order.some((id) => S.docs.has(id) && !S.hidden.has(id))) return;
+    }
+    if (!keepResults) clearResults();
+    if (!keepRois) { S.roiList = []; S.roiSelected.clear(); roiListChanged(); }
+    try { if (typeof IJMacroPage !== 'undefined' && IJMacroPage && typeof IJMacroPage.clearLog === 'function') IJMacroPage.clearLog(); } catch (err) { console.error('[advanced-studio] fresh start', err); }
+    writeSetting('thr.blackBackground', true);
+  }
+  /** Edit › Options › Memory & Threads… (ij.plugin.Memory): the browser sizes the memory and the threads; the dialog takes ImageJ's fields and
+   *  changes nothing. */
+  async function memoryCommand() {
+    const cores = typeof navigator !== 'undefined' && navigator && navigator.hardwareConcurrency > 0 ? navigator.hardwareConcurrency : 1;
+    await dialog({ title: tr('dlg.opt.memoryTitle'), okLabel: tr('dlg.ok'), fields: [
+      { type: 'number', id: 'maximum', ijKey: 'maximum', labelKey: 'dlg.opt.memoryMax', value: Math.round((S.budgetBytes || 0) / 1048576), decimals: 0, units: 'MB' },
+      { type: 'number', id: 'parallel', ijKey: 'parallel', labelKey: 'dlg.opt.memoryThreads', value: cores, decimals: 0 },
+      { type: 'check', id: 'keep', ijKey: 'keep', labelKey: 'dlg.opt.memoryKeepUndo', value: false },
+      { type: 'check', id: 'run', ijKey: 'run', labelKey: 'dlg.opt.memoryGc', value: true },
+      { type: 'message', id: 'memoryNote', labelKey: 'dlg.opt.memoryNote' }] });
+  }
+  /** Plugins › Utilities › Reset… (SimpleCommands "reset": Locks / Clipboard / Undo): nothing to unlock or free in the browser. */
+  async function resetCommand() {
+    await dialog({ title: tr('dlg.opt.resetTitle'), okLabel: tr('dlg.ok'), fields: [
+      { type: 'choice', id: 'reset', ijKey: 'reset', labelKey: 'dlg.opt.reset', value: 'Locks', options: ['Locks', 'Clipboard', 'Undo'].map((x) => ({ value: x, label: x })) }] });
   }
 
   function lutOf(info, ch) { const d = S.dstate.get(info.docId); return d && d.channels[ch] ? d.channels[ch] : null; }
@@ -3654,7 +3964,11 @@ const IJApp = (() => {
   }
   /** Results rows of one selection: one row, but a row per point of a multi-point selection. */
   async function measureRows(info, roi, channelIdx) {
-    const res = await call('doc.stats', Object.assign({ docId: info.docId, roi, channel: channelIdx, measurements: measuredKeys(roi) }, measureOptions(info, channelIdx)));
+    const mo = measureOptions(info, channelIdx);
+    // the measured image's value calibration (Analyze › Calibrate…): the redirect image's own when measuring through Redirect to
+    const vc = S.valueCal.get(mo.redirect ? mo.redirect.docId : info.docId);
+    if (vc) mo.valueCal = vc;
+    const res = await call('doc.stats', Object.assign({ docId: info.docId, roi, channel: channelIdx, measurements: measuredKeys(roi) }, mo));
     const list = res.rows || [res.row || res];
     return list.map((r) => toRow(r, info, roi, channelIdx));
   }
@@ -3668,7 +3982,10 @@ const IJApp = (() => {
   }
   function appendResults(rows) {
     if (hasSummary()) S.results = S.results.slice(0, -4);
+    if (!S.results.length) forgetResultColumns();
+    const from = S.results.length;
     S.results = S.results.concat(rows);
+    noteResultDecimals(from);
     scheduleToolRefresh('results');
     scheduleMetaPersist();
     refreshUi();
@@ -3698,7 +4015,7 @@ const IJApp = (() => {
     if (b) items.push({ kind: 'text', x: b.x + b.w / 2, y: b.y + b.h / 2 - 6, text: name, size: 12, color: '#ffffff', background: '#000000', align: 'center', tag: 'ana.measure' });
     annotationsApi.add(info.docId, items);
   }
-  function clearResults() { S.results = []; scheduleToolRefresh('results'); scheduleMetaPersist(); refreshUi(); }
+  function clearResults() { S.results = []; forgetResultColumns(); scheduleToolRefresh('results'); scheduleMetaPersist(); refreshUi(); }
 
   /** Analyzer.summarize: Mean, SD ("(sum2-sum*sum/n)/(n-1)"), Min, Max of every column; a missing cell counts as 0 (ImageJ's table). */
   function summarize() {
@@ -3952,6 +4269,12 @@ const IJApp = (() => {
   async function particles(popt) {
     const info = activeInfo();
     if (!info) return;
+    // ParticleAnalyzer.setup: "if (imp.getBitDepth()==24 && !isThresholdedRGB(imp))" — refused before the dialog (the Studio has no Color Threshold mask)
+    if (info.rgb) throw Object.assign(new Error('rgb'), { code: 'IJ_PARTICLES_RGB' });
+    // the words of a macro's options ImageJ reads with String.contains (ParticleAnalyzer.showDialog: "in_situ", "four"); never offered in the dialog
+    const lcOpts = S.lane && S.lane.cmd && typeof S.lane.cmd.options === 'string' ? S.lane.cmd.options : '';
+    const inSitu = lcOpts.indexOf('in_situ') >= 0;
+    const four = lcOpts.indexOf('four') >= 0;
     const cal = info.calibration || {};
     const pw = cal.pixelWidth > 0 ? cal.pixelWidth : 1, ph = cal.pixelHeight > 0 ? cal.pixelHeight : 1;
     const unit = cal.unit || 'pixel';
@@ -3975,6 +4298,9 @@ const IJApp = (() => {
     const opt = { display: !!v.display, exclude: !!v.exclude, clear: !!v.clear, holes: !!v.holes, summarize: !!v.summarize, overlay: !!v.overlay, manager: !!v.manager,
       composite: !!v.composite, record: !!v.record, show: PARTICLE_SHOW.includes(v.show) ? v.show : 'nothing' };
     settingSet('ana', 'ana.particles', Object.assign({ minSize: lim.minSize, maxSize: Number.isFinite(lim.maxSize) ? lim.maxSize : null, minCirc: lim.minCirc, maxCirc: lim.maxCirc, pixelUnits }, opt));
+    // "if (wandMode==Wand.FOUR_CONNECTED) options |= INCLUDE_HOLES;" and analyze(): "if (inSituShow && showChoice==NOTHING) showChoice = OUTLINES;"
+    if (four) opt.holes = true;
+    if (inSitu && opt.show === 'nothing') opt.show = 'outlines';
     // "if ((options&DISPLAY_SUMMARY)!=0) Analyzer.setMeasurements(Analyzer.getMeasurements()|AREA);"
     if (opt.summarize && !S.measurements.includes('area')) { S.measurements = S.measurements.concat('area'); saveMeasurements(); }
     // analyze(): "if (showOverlay && showChoice==NOTHING) showChoice = OVERLAY_OUTLINES;" — an Overlay choice builds the overlay, any other choice the image
@@ -4000,6 +4326,7 @@ const IJApp = (() => {
       const roi = isAreaRoi(selOf(info.docId)) ? selOf(info.docId) : null;
       const ch = activeChannel(info);
       const analysis = { minSize: lim.minSize, minCirc: lim.minCirc, maxCirc: lim.maxCirc, excludeEdges: opt.exclude, includeHoles: opt.holes };
+      if (four) analysis.four = true;
       if (Number.isFinite(lim.maxSize)) analysis.maxSize = lim.maxSize;
       // "if (showChoice==ELLIPSES) measurements |= ELLIPSE;"
       const groups = S.measurements.slice();
@@ -4044,7 +4371,7 @@ const IJApp = (() => {
         return r;
       });
       // "if (resetCounter && slice==1 && rt.size()>0) Analyzer.resetCounter()": the table is emptied before the first particle, shown or not
-      if (opt.clear) { S.results = []; ANA.sel.clear(); scheduleToolRefresh('results'); scheduleMetaPersist(); refreshUi(); }
+      if (opt.clear) { S.results = []; forgetResultColumns(); ANA.sel.clear(); scheduleToolRefresh('results'); scheduleMetaPersist(); refreshUi(); }
       if (intoTable) appendResults(rowsOut);
       if ((res.rows || []).length === 0 && opt.display) setStatus(tr('dlg.ana.partNone'));
       // ParticleAnalyzer.updateSliceSummary: Count, Total Area, Average Size, %Area, then the mean of every measured column. ImageJ reads the table
@@ -4109,7 +4436,16 @@ const IJApp = (() => {
             items.push({ kind: 'text', x: b.x + b.w / 2, y: b.y + b.h / 2 - 4, text: String(rowBase + i + 1), size: 9, color: '#ffffff', align: 'center', tag: 'ana.particles' });
           }
         });
-        annotationsApi.set(info.docId, items, { tag: 'ana.particles' });
+        // Items of other tags keep their place; the particles that do not fit are left out (numbers first) instead of failing the run.
+        const arec = S.annot.get(info.docId);
+        const room = Math.max(0, ANNOTATIONS_MAX - (arec ? arec.items.filter((it) => it.tag !== 'ana.particles').length : 0));
+        let fitting = items;
+        if (items.length > room) {
+          fitting = items.filter((it) => it.kind === 'roi');
+          if (fitting.length > room) fitting = fitting.slice(0, room);
+          setStatus(tr('warn.particleOverlayCapped', { shown: fitting.length, total: outlines.length }));
+        }
+        annotationsApi.set(info.docId, fitting, { tag: 'ana.particles' });
       }
       // the "Show:" image
       if (!overlayMode && opt.show !== 'nothing' && anaFailed) setStatus(tr('warn.packageFailed', { pkg: 'ana' }));
@@ -4118,7 +4454,22 @@ const IJApp = (() => {
         if (planeList) { const d = stackDims(info); imageParams.planes = planeList.map((p) => p.t * d.nZ + p.z); }
         const run = await call('doc.run', { docId: info.docId, op: 'particleImage', params: imageParams, roi, channel: ch });
         applyRunResult(info.docId, run);
-        if (run && run.newDocIds && run.newDocIds.length) {
+        if (run && run.newDocIds && run.newDocIds.length && inSitu) {
+          // in_situ: "imp.setStack(null, outputStack)" — the drawing takes the analysed image's place and title (calibration copied already)
+          const made = run.newDocIds[0], title = info.name;
+          await adoptNewDocs(run.newDocIds, info.docId);
+          // the image takes the drawing's pixels but not its look-up table (ImagePlus.setStack): the jar's in-situ Masks read 255 particles on 0
+          // with a normal table, and its in-situ drawings 255 marks on a 0 page (tests/fixtures/ij-macro/particles-golden.json)
+          if (S.docs.has(made)) {
+            if (opt.show === 'masks') await setDisplayExt(made, 0, { invert: false });
+            else if (opt.show === 'outlines' || opt.show === 'bareOutlines' || opt.show === 'ellipses') {
+              const inv = await call('doc.run', { docId: made, op: 'invert', params: { fullRange: false }, roi: null, channel: 0, noUndo: true });
+              applyRunResult(made, inv);
+            }
+          }
+          await closeImage(info.docId, { noAsk: true });
+          if (S.docs.has(made)) { await renameDoc(made, title, { exact: true }); await showDoc(made); }
+        } else if (run && run.newDocIds && run.newDocIds.length) {
           await adoptNewDocs(run.newDocIds, info.docId);
           // Outlines: "ip.drawString(s)" — the numbers are text items of the new image (the browser's font, not Java's)
           if (opt.show === 'outlines' && outlines.length) {
@@ -4636,8 +4987,8 @@ const IJApp = (() => {
     return n && n.__row ? n : null;
   }
   /** The text of a row as TextPanel searches it ("Find…": the displayed line, row number first). */
-  function rowLine(i) {
-    const cols = resultColumns();
+  function rowLine(i, columns) {
+    const cols = columns || resultColumns();
     return [String(i + 1)].concat(cols.map((c) => cellText(S.results[i], c))).join('\t');
   }
 
@@ -4653,7 +5004,7 @@ const IJApp = (() => {
     const wrap = h('div', { class: 'ij-table-wrap' }, table);
     // shownCols starts as null so the first render always builds the table, even an empty one
     // (no rows = no columns = '' would otherwise skip the build and leave tbody null).
-    let shown = 0, shownCols = null, tbody = null, firstRef = null, trs = [];
+    let shown = 0, shownCols = null, tbody = null, trs = [];
     function applySelection() {
       for (const tr of trs) {
         const on = ANA.sel.has(tr.__row);
@@ -4666,7 +5017,9 @@ const IJApp = (() => {
     function render() {
       const cols = resultColumns();
       const sig = cols.join('\u0001') + '|' + anaPrecision() + '|' + S.measurements.includes('nanEmpty');
-      if (sig !== shownCols || S.results.length < shown || (firstRef !== null && S.results[0] !== firstRef)) {
+      let replaced = sig !== shownCols || S.results.length < shown;
+      for (let i = 0, n = Math.min(shown, S.results.length); !replaced && i < n; i++) replaced = S.results[i] !== trs[i].__row;
+      if (replaced) {
         table.textContent = '';
         table.appendChild(h('thead', null, h('tr', null, [h('th', { text: ' ' })].concat(cols.map((c) => h('th', { text: columnHeader(c) }))))));
         tbody = h('tbody');
@@ -4674,7 +5027,6 @@ const IJApp = (() => {
         table.appendChild(tbody);
         shown = 0; shownCols = sig; trs = [];
       }
-      firstRef = S.results.length ? S.results[0] : null;
       const cap = Math.min(S.results.length, RESULTS_CAP);
       const frag = document.createDocumentFragment ? document.createDocumentFragment() : tbody;
       for (let i = shown; i < cap; i++) {
@@ -4731,8 +5083,9 @@ const IJApp = (() => {
 
     // TextPanel.find: "for (int i=first; i<iRowCount; i++) if (line.contains(s)) { setSelection(i, i); … }"; Find Next starts after the selection
     function findFrom(text, first) {
+      const cols = resultColumns();
       for (let i = first; i < S.results.length; i++) {
-        if (rowLine(i).indexOf(text) >= 0) {
+        if (rowLine(i, cols).indexOf(text) >= 0) {
           ANA.sel.clear(); ANA.sel.add(S.results[i]); ANA.origin = i;
           applySelection();
           if (trs[i] && typeof trs[i].scrollIntoView === 'function') trs[i].scrollIntoView({ block: 'nearest' });
@@ -4757,7 +5110,7 @@ const IJApp = (() => {
     }
 
     // File › Rename… / Duplicate… (TextPanel.rename / duplicate): the table becomes a window of its own
-    const stringRows = () => S.results.map((r) => resultColumns().map((c) => cellText(r, c)));
+    const stringRows = () => { const cols = resultColumns(); return S.results.map((r) => cols.map((c) => cellText(r, c))); };
     const titleOf = (name) => (name.endsWith('-1') || name.endsWith('-2') ? name.slice(0, -2) : name);
     function newTitle(old) { const t2 = titleOf(old), t3 = t2 + '-1'; return t3 === old ? t2 + '-2' : t3; }
     async function duplicate() {
@@ -4771,7 +5124,7 @@ const IJApp = (() => {
       if (!v || !String(v.title).trim() || String(v.title) === 'Results') return;
       // "if (title.equals("Results")) { … Analyzer.setResultsTable(null); Analyzer.resetCounter(); }" — the system table is empty afterwards
       openTable(String(v.title), resultColumns().map(columnHeader), stringRows());
-      S.results = []; ANA.sel.clear();
+      S.results = []; forgetResultColumns(); ANA.sel.clear();
       tableChanged();
     }
     // Results › Sort… (TextPanel.sort: "Column:" the headers after Label; ResultsTable.sort(column))
@@ -4895,7 +5248,7 @@ const IJApp = (() => {
         }
         if (v.oneRow) out.push(row);
       }
-      if (v.append) appendResults(out); else { S.results = out; scheduleToolRefresh('results'); scheduleMetaPersist(); refreshUi(); }
+      if (v.append) appendResults(out); else { S.results = out; forgetResultColumns(); noteResultDecimals(0); scheduleToolRefresh('results'); scheduleMetaPersist(); refreshUi(); }
     });
     openTool('results');
   }
@@ -5280,41 +5633,86 @@ const IJApp = (() => {
   }
 
   /** A plot window: spec of IJPlot (ij-view.js) + optional `text` (a note under the plot). → the window | null. */
-  function openPlot(spec) {
+  // the plot windows open on the page (FINISH.md §5.2): each keeps its spec, so Plot.getValues and a macro's later Plot.update read the
+  // numbers ImageJ's PlotWindow holds; bottom to top in opening order, the front one last
+  const PLOT_KINDS = new Set(['profile', 'zprofile', 'histogram', 'macro', 'other']);
+  function plotSpecCopy(spec) {
+    const out = Object.assign({}, spec);
+    if (Array.isArray(spec.series)) out.series = spec.series.map((x) => (x && typeof x === 'object' ? Object.assign({}, x, {
+      x: Array.isArray(x.x) || ArrayBuffer.isView(x.x) ? Array.from(x.x) : x.x, y: Array.isArray(x.y) || ArrayBuffer.isView(x.y) ? Array.from(x.y) : x.y }) : x));
+    for (const k of ['xRange', 'yRange', 'overlays', 'style']) if (spec[k] && typeof spec[k] === 'object') out[k] = JSON.parse(JSON.stringify(spec[k]));
+    return out;
+  }
+  function openPlot(spec, o) {
     if (!S.shell || !spec || typeof IJPlot === 'undefined') return null;
+    const kind = o && PLOT_KINDS.has(o.kind) ? o.kind : 'other';
     const canvas = h('canvas', { class: 'ij-plot', width: 360, height: 220 });
     const wrap = h('div', { class: 'ij-plot-wrap' }, canvas);
     let observer = null, drawn = false;
+    const id = 'plot-' + (++S.openCounter);
+    const rec = { id, kind, spec, title: spec.title ? String(spec.title) : tr('plot.title'), win: null, redraw: null };
     const redraw = () => {
       const dpr = typeof window !== 'undefined' && window.devicePixelRatio ? Math.max(1, Math.min(3, window.devicePixelRatio)) : 1;
       const w = Math.max(160, wrap.clientWidth || 360), hh = Math.max(120, wrap.clientHeight || 220);
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(hh * dpr);
       canvas.style.width = w + 'px'; canvas.style.height = hh + 'px';
       try {
-        IJPlot.draw(canvas, spec, Object.assign(plotTheme(canvas), { dpr, lut: (name) => { try { return IJLuts.get(name); } catch (_) { return null; } } }));
+        IJPlot.draw(canvas, rec.spec, Object.assign(plotTheme(canvas), { dpr, lut: (name) => { try { return IJLuts.get(name); } catch (_) { return null; } } }));
         drawn = true;
       } catch (err) { console.error('[advanced-studio] plot', err); }
     };
-    const csv = () => IJPlot.csvText(spec);
-    const title = spec.title ? String(spec.title) : tr('plot.title');
+    rec.redraw = redraw;
+    const csv = () => IJPlot.csvText(rec.spec);
+    const title = rec.title;
     const buttons = row(
-      btn(tr('hist.list'), () => openListWindow(title, csv().replace(/,/g, '\t'))),
-      btn(tr('res.copy'), () => copyText(csv().replace(/,/g, '\t'))),
-      btn(tr('plot.saveCsv'), async () => { try { await saveFile(safeName(title, '.csv'), 'text/csv', '.csv', 'CSV', async () => new Blob([csv()], { type: 'text/csv' })); } catch (err) { await reportError(err); } }),
+      btn(tr('hist.list'), () => openListWindow(rec.title, csv().replace(/,/g, '	'))),
+      btn(tr('res.copy'), () => copyText(csv().replace(/,/g, '	'))),
+      btn(tr('plot.saveCsv'), async () => { try { await saveFile(safeName(rec.title, '.csv'), 'text/csv', '.csv', 'CSV', async () => new Blob([csv()], { type: 'text/csv' })); } catch (err) { await reportError(err); } }),
       btn(tr('plot.savePng'), async () => {
         try {
-          await saveFile(safeName(title, '.png'), 'image/png', '.png', 'PNG', async () => new Promise((resolve, reject) =>
+          await saveFile(safeName(rec.title, '.png'), 'image/png', '.png', 'PNG', async () => new Promise((resolve, reject) =>
             canvas.toBlob((b) => (b ? resolve(b) : reject(Object.assign(new Error('png'), { code: 'IJ_PNG_FAILED' }))), 'image/png')));
         } catch (err) { await reportError(err); }
       }));
     const content = h('div', { class: 'ij-panel ij-plotwin' }, wrap, spec.text ? h('pre', { class: 'ij-info-pre', text: String(spec.text) }) : null, buttons);
-    const id = 'plot-' + (++S.openCounter);
-    const win = S.shell.windows.floating({ id, title, content, onClose: () => { if (observer) { try { observer.disconnect(); } catch (_) { /* gone */ } } syncWindowMenu(); } });
+    const win = S.shell.windows.floating({ id, title, content, onClose: () => {
+      if (observer) { try { observer.disconnect(); } catch (_) { /* gone */ } }
+      S.plots.delete(id);
+      if (S.front && S.front.win === win) S.front = null;
+      syncWindowMenu();
+    } });
+    rec.win = win;
+    S.plots.set(id, rec);
+    noteFront('plot', rec.title, win);
     syncWindowMenu();
     if (typeof ResizeObserver !== 'undefined') { observer = new ResizeObserver(() => { if (drawn) redraw(); }); observer.observe(wrap); }
     requestAnimationFrame(redraw);
     return win;
   }
+  const plotsApi = Object.freeze({
+    list: () => Array.from(S.plots.values()).map((r) => ({ id: r.id, title: r.title, kind: r.kind })),
+    get(idOrTitle) {
+      const key = String(idOrTitle === undefined || idOrTitle === null ? '' : idOrTitle);
+      let rec = S.plots.get(key) || null;
+      if (!rec) for (const r of S.plots.values()) if (r.title === key) rec = r;   // the front-most of that title
+      return rec ? { id: rec.id, title: rec.title, kind: rec.kind, spec: plotSpecCopy(rec.spec) } : null;
+    },
+    update(id, spec) {
+      const rec = S.plots.get(String(id));
+      if (!rec || !spec || typeof spec !== 'object') return false;
+      rec.spec = spec;
+      if (spec.title) rec.title = String(spec.title);
+      try { rec.redraw(); } catch (err) { console.error('[advanced-studio] plot', err); }
+      return true;
+    },
+    close(id) {
+      const rec = S.plots.get(String(id));
+      if (!rec || !rec.win || typeof rec.win.close !== 'function') return false;
+      try { rec.win.close(); } catch (err) { console.error('[advanced-studio] plot', err); }
+      S.plots.delete(rec.id);
+      return true;
+    }
+  });
 
   /** A table window: Copy (tab separated) and Save (CSV). Not kept across a reload. columns = [header], rows = [[value]] | [{ header: value }]. */
   function openTable(name, columns, rows) {
@@ -5538,7 +5936,8 @@ const IJApp = (() => {
     const ord = winOrder();
     ord.forEach((id, k) => {
       const info = S.docs.get(id);
-      if (info) list.push({ id: 'winImg' + id, menu: ['Window'], label: info.name + ' ' + imageSizeString(info.width * info.height * (info.channels || []).length * bytesPerPixel(info.bitDepth)), order: 60 + k / 1000, separatorBefore: k === 0,
+      // a blank title (a macro's rename(" ")) keeps its row readable: a muted placeholder while getTitle() still returns the blank
+      if (info) list.push({ id: 'winImg' + id, menu: ['Window'], label: (String(info.name || '').trim() ? info.name : tr('win.blankTitle')) + ' ' + imageSizeString(info.width * info.height * (info.channels || []).length * bytesPerPixel(info.bitDepth)), order: 60 + k / 1000, separatorBefore: k === 0,
         enabled: () => true, run: () => { S.opActivate = id; return showDoc(id); }, shortcut: null, keys: [], dynamic: true, repeatable: false });
     });
     // the macros of the installed set (MacroInstaller: Plugins › Macros, below a separator), rows of package `macro`
@@ -5810,7 +6209,11 @@ const IJApp = (() => {
     undo: () => undoRedo('undo'), redo: () => undoRedo('redo'), clearSel, fillSel, invert, selectAll, selectNone, restoreSelection, makeInverse, addToManager,
     convertType, openTool, showInfo, zProject, crop, duplicate, simpleOp, zoom, zoom100, zoomToSelection, zoomFit, applyLut, setLut, invertLut,
     convertToMask, binary, math, gaussian, rank, measure, particles, clearResults, setMeasurements, histogram, plotProfile, cycleImage, showAbout, showShortcuts,
-    summarize, distribution, showAll, putBehind, cascade, tile, syncWindows
+    summarize, distribution, showAll, putBehind, cascade, tile, syncWindows,
+    // Image › Zoom › Set… / Maximize, Edit › Options › Line Width… / Fresh Start / Memory & Threads…, Plugins › Utilities › Reset… / Collect Garbage
+    // (a view of the Studio is never a window of its own and the browser collects memory by itself: `nothing` accepts the command)
+    zoomSet: () => zoomSetCommand(), lineWidthOptions: () => lineWidthCommand(), freshStart: () => freshStartCommand(), memoryOptions: () => memoryCommand(),
+    resetOptions: () => resetCommand(), nothing: () => {}
   };
 
   // ───────────────────────────── extension API ─────────────────────────────
@@ -5896,18 +6299,42 @@ const IJApp = (() => {
     return { ok: true };
   }
 
+  /**
+   * api.addResults(rows, { show, replace, columnOrder, headings }): `columnOrder` (row keys) puts those columns first after Label, in that
+   * order, and `headings` gives their shown / saved / mirrored header, for as long as the table holds such rows (FINISH.md §6.4).
+   */
   function addResultRows(rows, o) {
-    if (!Array.isArray(rows) || !rows.length) return;
-    S.results = (o && o.replace ? [] : S.results).concat(rows.map((r) => Object.assign({}, r)));
+    if (!Array.isArray(rows)) return;
+    const opt = o || {};
+    // replace with no rows = Analyzer.resetCounter alone (Find Maxima › List without a maximum): the table is emptied
+    if (!rows.length) { if (opt.replace && S.results.length) clearResults(); return; }
+    if (opt.replace || !S.results.length) forgetResultColumns();
+    if (opt.columnOrder !== undefined) {
+      if (!Array.isArray(opt.columnOrder) || !opt.columnOrder.every((k) => typeof k === 'string' && k && k !== 'Label')) throw extError('addResults: columnOrder');
+      const headings = {};
+      if (opt.headings !== undefined) {
+        if (!opt.headings || typeof opt.headings !== 'object') throw extError('addResults: headings');
+        for (const k of Object.keys(opt.headings)) {
+          const v = opt.headings[k];
+          if (typeof v !== 'string' || !v || v.length > 255) throw extError('addResults: heading of ' + k);
+          headings[k] = v;
+        }
+      }
+      S.resultsOrder = { order: opt.columnOrder.slice(), headings };
+    }
+    const from = opt.replace ? 0 : S.results.length;
+    S.results = (opt.replace ? [] : S.results).concat(rows.map((r) => Object.assign({}, r)));
+    noteResultDecimals(from);
     scheduleToolRefresh('results');
     scheduleMetaPersist();
     refreshUi();
-    if (!o || o.show !== false) openTool('results');
+    if (opt.show !== false) openTool('results');
   }
 
-  async function renameDoc(docId, name) {
+  async function renameDoc(docId, name, o) {
     try {
-      const res = await call('doc.rename', { docId, name });
+      const exact = !!(o && o.exact);
+      const res = await call('doc.rename', exact ? { docId, name: String(name === undefined || name === null ? '' : name), exact: true } : { docId, name });
       if (res && res.info) S.docs.set(docId, res.info);
       if (S.shell) S.shell.updateInfo(viewInfo(docId));
       syncWindowMenu();
@@ -6055,7 +6482,9 @@ const IJApp = (() => {
     if (typeof key !== 'string' || !/^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/.test(key)) throw extError('settings.set: key');
     const prefix = key.slice(0, key.indexOf('.'));
     const own = pkg ? PKG_PREFIX[pkg] : undefined;
-    if (!(prefix === own || (pkg === 'edit' && CORE_SETTING_PREFIXES.indexOf(prefix) >= 0))) throw forbidden('settings.set: ' + key + ' is not a setting of package ' + String(pkg));
+    // Edit › Options › Input/Output (package ana) owns the JPEG quality the macro writers read (io.jpegQuality)
+    const shared = pkg === 'ana' && key === 'io.jpegQuality';
+    if (!(prefix === own || shared || (pkg === 'edit' && CORE_SETTING_PREFIXES.indexOf(prefix) >= 0))) throw forbidden('settings.set: ' + key + ' is not a setting of package ' + String(pkg));
     writeSetting(key, value);
   }
   /** Stores one preference (the caller has checked who may write it) and applies what it changes on screen. */
@@ -6087,15 +6516,42 @@ const IJApp = (() => {
     scheduleMetaPersist();
   }
 
+  // the fields of a ROI Manager entry besides name / image / selection (its style, plane, group and properties)
+  const RM_ENTRY_FIELDS = ['stroke', 'width', 'fill', 'position', 'group', 'props'];
+
+  // ── value calibration (Analyze › Calibrate…, ij.measure.Calibration.setFunction): FINISH.md §6.3 ──
+  // Analyze › Calibrate… function: IJValueCal (ij-analysis.js) holds CurveFitter / Calibration; the page keeps one per image
+  function cleanValueCal(cal) {
+    if (typeof IJValueCal === 'undefined') throw extError('valueCalibration: module');
+    try { return IJValueCal.clean(cal); } catch (err) { throw extError(err && err.message ? err.message : 'valueCalibration'); }
+  }
+  const valueCalApi = Object.freeze({
+    get(docId) { const c = S.valueCal.get(docId); return c ? JSON.parse(JSON.stringify(c)) : null; },
+    set(docId, cal) {
+      needDoc(docId);
+      if (cal === null || cal === undefined || cal.function === 'None') S.valueCal.delete(docId);
+      else S.valueCal.set(docId, cleanValueCal(cal));
+      scheduleMetaPersist();
+      scheduleToolRefresh('pixels');
+      emit('doc', { docId, kind: 'calibration' });
+      return true;
+    }
+  });
+
   // ── persistent annotations (PLAN-wave3 §2.5) ──
   const HEX6 = /^#[0-9a-fA-F]{6}$/;
   const HEX8 = /^#[0-9a-fA-F]{8}$/;
   const finiteNumber = (v) => typeof v === 'number' && isFinite(v);
 
+  // the plain nested fields a selection may carry (FINISH.md §5.3: ellipse, rotated rectangle, arrow, plane, properties): JSON values,
+  // copied so a journal entry, a mirror or an annotation never shares an object with the live selection
+  // nested plain fields of a selection (FINISH.md §5.3), deep-copied: the TextRoi of makeText, the spline anchors of a fitted polygon too
+  const ROI_NESTED = ['ellipse', 'rotRect', 'arrow', 'position', 'props', 'text', 'splineAnchors'];
   function cloneRoiPlain(roi) {
     const o = Object.assign({}, roi);
     if (roi.points) o.points = roi.points.map((p) => [p[0], p[1]]);
     if (roi.rle) o.rle = Array.from(roi.rle);
+    for (const k of ROI_NESTED) if (roi[k] && typeof roi[k] === 'object') o[k] = JSON.parse(JSON.stringify(roi[k]));
     return o;
   }
   function numberList(v, multiple, what) {
@@ -6122,7 +6578,8 @@ const IJApp = (() => {
       case 'roi':
         if (typeof IJRoi !== 'undefined') IJRoi.validate(raw.roi); else if (!raw.roi || typeof raw.roi !== 'object') throw extError('annotation roi');
         out.roi = cloneRoiPlain(raw.roi);
-        out.stroke = color(raw.stroke, 'stroke', true, false);
+        // ImageJ's Roi.setStrokeColor keeps an alpha (an overlay drawn half transparent): '#rrggbb' or '#rrggbbaa'
+        out.stroke = typeof raw.stroke === 'string' && HEX8.test(raw.stroke) ? raw.stroke : color(raw.stroke, 'stroke', true, false);
         out.width = nonNeg(raw.width, 'width', 0);
         out.fill = color(raw.fill, 'fill', true, true);
         if (raw.name !== undefined) { if (typeof raw.name !== 'string' || raw.name.length > 255) throw extError('annotation name'); out.name = raw.name; }
@@ -6167,13 +6624,15 @@ const IJApp = (() => {
       out.position = { c: p.c | 0, z: p.z | 0, t: p.t | 0 };
       if (p.n > 0) out.position.n = p.n;
     }
+    // an overlay element kept but not drawn (Overlay.hidden / Roi hidden state)
+    if (raw.hidden !== undefined) out.hidden = !!raw.hidden;
     return out;
   }
   /** The id of an item: the one it came with when it is free, else a new one. */
   function annotationId(raw, taken) {
     const id = raw && typeof raw.id === 'string' && raw.id && raw.id.length <= 64 ? raw.id : null;
     if (id) { const m = /^a(\d+)$/.exec(id); if (m) S.annotSeq = Math.max(S.annotSeq, Number(m[1])); }
-    if (id && !taken.some((t) => t.id === id)) return id;
+    if (id && !taken.has(id)) return id;
     return 'a' + (++S.annotSeq);
   }
   function annotRec(docId) {
@@ -6196,11 +6655,14 @@ const IJApp = (() => {
   }
   function prepareAnnotations(items, existing, tag) {
     if (!Array.isArray(items)) throw extError('annotations: items');
+    if (existing.length + items.length > ANNOTATIONS_MAX) throw extError('annotations: too many items');
     const fresh = [];
+    const taken = new Set(existing.map((t) => t.id));
     for (const raw of items) {
       const it = cleanAnnotation(raw);
       if (tag !== undefined) it.tag = tag;
-      it.id = annotationId(raw, existing.concat(fresh));
+      it.id = annotationId(raw, taken);
+      taken.add(it.id);
       fresh.push(it);
     }
     return fresh;
@@ -6473,6 +6935,19 @@ const IJApp = (() => {
   /** An image the page built: the arrays travel to the worker (doc.import), which keeps its baseline. */
   async function addDocExt(image, o) {
     const opt = o || {};
+    // image.rgba: an RGB image as one interleaved RGBA array (ImageData.data of a picture the page drew); the worker splits the planes
+    if (image && typeof image === 'object' && image.rgba !== undefined) {
+      if (!ArrayBuffer.isView(image.rgba) || image.rgba.BYTES_PER_ELEMENT !== 1) throw extError('addDoc: rgba');
+      const px = image.rgba.byteOffset === 0 && image.rgba.byteLength === image.rgba.buffer.byteLength ? image.rgba : image.rgba.slice();
+      const img = { name: image.name, width: image.width, height: image.height, rgba: px };
+      if (image.calibration) img.calibration = image.calibration;
+      const res = await call('doc.import', { image: img, provenance: opt.provenance, sessionKey: opt.sessionKey, hidden: !!opt.hidden }, [px.buffer]);
+      registerDoc(res.info, { clean: false, provenance: opt.provenance || null, sessionKey: opt.sessionKey || null });
+      if (opt.sessionKey) holdSessionLock(opt.sessionKey);
+      if (!res.info.hidden) await showDoc(res.info.docId, placementOf(opt.placement));
+      commitHook();
+      return res.info.docId;
+    }
     if (!image || typeof image !== 'object' || !Array.isArray(image.channels) || !image.channels.length) throw extError('addDoc: image');
     const transfer = [];
     // A stack image (API.md §3): a channel holds `planes` (nZ * nT arrays, pi = t * nZ + z) instead of one `data`
@@ -6681,11 +7156,19 @@ const IJApp = (() => {
       if (typeof p !== 'object' || ['c', 'z', 't', 'n'].some((k) => p[k] !== undefined && !(Number.isInteger(p[k]) && p[k] >= 0))) throw extError('roiManager: position');
       out.position = { c: p.c | 0, z: p.z | 0, t: p.t | 0 }; if (p.n > 0) out.position.n = p.n;
     }
+    // RoiManager.setGroup / Roi.setProperty (FINISH.md §3.1, §5.3): kept with the entry, persisted, handed back to the worker untouched
+    if (e.group !== undefined && e.group !== null) { if (!Number.isInteger(e.group) || e.group < 0 || e.group > 255) throw extError('roiManager: group'); out.group = e.group; }
+    if (e.props !== undefined && e.props !== null) {
+      if (typeof e.props !== 'object' || Array.isArray(e.props)) throw extError('roiManager: props');
+      const keys = Object.keys(e.props);
+      if (keys.length > 256 || !keys.every((k) => typeof e.props[k] === 'string')) throw extError('roiManager: props');
+      out.props = Object.assign({}, e.props);
+    }
     return out;
   }
   function roiListChanged() { refreshRois(); scheduleToolRefresh('rois'); scheduleMetaPersist(); }
   const roiManagerApi = Object.freeze({
-    list() { return S.roiList.map((r) => { const o = { name: r.name, docId: r.docId, roi: r.roi }; for (const k of ['stroke', 'width', 'fill', 'position']) if (r[k] !== undefined) o[k] = r[k]; return o; }); },
+    list() { return S.roiList.map((r) => { const o = { name: r.name, docId: r.docId, roi: r.roi }; for (const k of RM_ENTRY_FIELDS) if (r[k] !== undefined) o[k] = r[k]; return o; }); },
     add(entries) {
       const list = (Array.isArray(entries) ? entries : [entries]).map(roiEntryOf);
       for (const e of list) S.roiList.push(e);
@@ -6720,6 +7203,7 @@ const IJApp = (() => {
   }
   /** ImageJ's id of an image (getImageID): -1, -2, … in the order the page first met each image; never reused in a mount. */
   function ijIdOf(docId) {
+    if (S.localIds.has(docId)) return S.localIds.get(docId);
     let v = S.ijIds.get(docId);
     if (v === undefined) { v = -(++S.ijSeq); S.ijIds.set(docId, v); }
     return v;
@@ -6740,17 +7224,21 @@ const IJApp = (() => {
   }
   function resultsTable() {
     const rows = S.results;
-    const cols = resultColumnsOf(rows);
+    const cols = resultColumnsOf(rows, S.resultsOrder);
     const headings = [], columns = {};
+    let dec = null;
     for (const k of cols) {
       if (k === 'Label') continue;
       const head = columnHeader(k);
       if (Object.prototype.hasOwnProperty.call(columns, head)) continue;
       headings.push(head);
       columns[head] = rows.map((r) => tableCell(r[k]));
+      if (S.resultsDec && S.resultsDec[k] === true) (dec || (dec = {}))[head] = true;
     }
     const labels = cols.includes('Label') ? rows.map((r) => (r.Label === undefined || r.Label === null ? null : String(r.Label))) : null;
-    return { name: 'Results', size: rows.length, headings, columns, labels, rev: resultsRev() };
+    const t = { name: 'Results', size: rows.length, headings, columns, labels, rev: resultsRev() };
+    if (dec) t.dec = dec;
+    return t;
   }
   function checkTable(t, what) {
     if (!t || typeof t !== 'object' || !Array.isArray(t.headings) || !t.columns || typeof t.columns !== 'object' || !Number.isInteger(t.size) || t.size < 0) throw extError(what + ': table');
@@ -6774,7 +7262,10 @@ const IJApp = (() => {
     checkTable(t, 'results.replace');
     const existing = new Set();
     for (const r of S.results) for (const k of Object.keys(r)) existing.add(k);
+    const ord = S.resultsOrder;
     const keyOf = (head) => {
+      if (ord && ord.headings) for (const k of Object.keys(ord.headings)) if (ord.headings[k] === head) return k;
+      if (ord && ord.order.indexOf(head) >= 0 && existing.has(head)) return head;
       const extra = EXTRA_COLUMNS.find((c) => c[1] === head);
       if (extra) return extra[0];
       if (V1_HEADERS.has(head) || existing.has(head)) return head;
@@ -6789,6 +7280,11 @@ const IJApp = (() => {
       rows.push(r);
     }
     S.results = rows;
+    // the worker's per-column record (ResultsTable.decimalPlaces: setResult / Table.set at any row, kept after a delete or a sort)
+    S.resultsDec = null;
+    if (t.dec && typeof t.dec === 'object') t.headings.forEach((head, j) => { if (t.dec[head] === true) { if (!S.resultsDec) S.resultsDec = {}; S.resultsDec[keys[j]] = true; } });
+    // a command's column order holds while its columns are still there
+    if (ord && !(rows.length && ord.order.some((k) => keys.indexOf(k) >= 0))) S.resultsOrder = null;
     ANA.sel.clear();
     scheduleToolRefresh('results');
     scheduleMetaPersist();
@@ -6959,7 +7455,9 @@ const IJApp = (() => {
       calibration: { pixelWidth: num0(cal.pixelWidth, 1), pixelHeight: num0(cal.pixelHeight, 1), pixelDepth: num0(cal.pixelDepth, 1), unit: typeof cal.unit === 'string' && cal.unit ? cal.unit : 'pixel',
         xOrigin: num0(cal.xOrigin, 0), yOrigin: num0(cal.yOrigin, 0), zOrigin: num0(cal.zOrigin, 0), frameInterval: num0(cal.frameInterval, 0), fps: num0(cal.fps, 0),
         timeUnit: typeof cal.timeUnit === 'string' && cal.timeUnit ? cal.timeUnit : 'sec' },
-      display: (d ? d.channels : (info.channels || []).map((c) => c.display || {})).map((c) => ({ min: c.min, max: c.max, lut: typeof c.lut === 'string' ? c.lut : null, invert: !!c.invert }))
+      display: (d ? d.channels : (info.channels || []).map((c) => c.display || {})).map((c) => ({ min: c.min, max: c.max, lut: typeof c.lut === 'string' ? c.lut : null, invert: !!c.invert })),
+      // the image properties a macro set (Property.set, setMetadata("Info", …)): FINISH.md §3.2
+      props: Object.assign({}, S.props.get(id) || {})
     };
   }
   /** The file an image was opened from or saved to (FILES.md §10.2: virtual strings only), as a macro reads it (getInfo("image.directory")…). */
@@ -7038,6 +7536,13 @@ const IJApp = (() => {
     if (!Array.isArray(docIds)) throw extError('closeImages: ids');
     const closed = [];
     for (const id of docIds) {
+      if (!S.docs.has(id) && S.localIds.has(id)) {
+        // a batch image the page never registered: the engine's document goes, nothing on screen to update
+        S.localIds.delete(id);
+        try { await call('doc.close', { docId: id, discard: true }); } catch (err) { if (!err || err.code !== 'IJ_NO_DOC') console.error('[advanced-studio] macro close', err); }
+        closed.push(id);
+        continue;
+      }
       if (!S.docs.has(id)) continue;
       await closeImage(id, { noAsk: true });
       if (!S.docs.has(id)) closed.push(id);
@@ -7048,6 +7553,15 @@ const IJApp = (() => {
     if (!Array.isArray(docIds)) throw extError('showImages: ids');
     let last = null;
     for (const id of docIds) {
+      if (!S.docs.has(id) && S.localIds.has(id)) {
+        // a batch image the macro shows after all (setBatchMode(false), show): registered now, under the id the macro already holds
+        try {
+          const fresh = await call('doc.info', { docId: id });
+          S.ijIds.set(id, S.localIds.get(id));
+          S.localIds.delete(id);
+          registerDoc(fresh, { clean: false });
+        } catch (err) { console.error('[advanced-studio] macro show', err); continue; }
+      }
       const info = S.docs.get(id);
       if (!info) continue;
       if (info.ephemeral || S.hidden.has(id)) {
@@ -7061,7 +7575,12 @@ const IJApp = (() => {
     if (last !== null) await showDoc(last);
     syncWindowMenu();
   }
-  async function macroAdopt(docId) {
+  async function macroAdopt(docId, o) {
+    // a hidden batch image the worker keeps to itself (FINISH.md §1 batch-leak): an ImageJ id, no page document, no view, no mirror entry
+    if (o && o.local === true && !S.docs.has(docId)) {
+      if (!S.localIds.has(docId)) S.localIds.set(docId, -(++S.ijSeq));
+      return S.localIds.get(docId);
+    }
     const fresh = await call('doc.info', { docId });
     if (!S.docs.has(docId)) registerDoc(fresh, { clean: false });
     else S.docs.set(docId, fresh);
@@ -7154,6 +7673,7 @@ const IJApp = (() => {
       }
     } finally {
       if (S.lane === lane) S.lane = null;
+      S.localIds.clear();
       // an operator step still running (started while the run waited for him) keeps its progress line
       if (S.shell) S.shell.setProgress(S.busy ? { fraction: null, label: S.busyLabel, cancellable: true } : null);
       if (S.persistDue) { S.persistDue = false; persistMeta(); }
@@ -7187,7 +7707,8 @@ const IJApp = (() => {
     const nm = String(name);
     try {
       const opts = MO.normalize(options === undefined ? null : options);
-      const r = MC.resolve(nm);
+      // the options decide a hand-over (Edit › Selection › Rotate… / Translate… with grid= / interpolation= run Image › Transform)
+      const r = MC.resolve(nm, opts);
       if (!r) return unrecognizedOrInstalled(nm, out);
       if (r.refuse) {
         const p = r.refuse.params || {};
@@ -7202,13 +7723,18 @@ const IJApp = (() => {
         return Object.assign(out('file', ''), { current: cur, file: Object.assign(MC.fileRequest(spec, opts, { vars: opt.vars && typeof opt.vars === 'object' ? opt.vars : {} }), { name: nm, options: opts }) });
       }
       const c = COMMANDS.find((x) => x.id === r.id);
+      // a row of the table whose command is not registered: not in the Studio yet, never "Unrecognized command" (FINISH.md §8)
+      if (!c && r.entry && r.entry.pending && typeof MC.notYetRefusal === 'function') {
+        const ny = MC.notYetRefusal(nm);
+        return out('refused', tr(ny.key, Object.assign({}, ny.params, { reason: tr(ny.params.reasonKey) })));
+      }
       if (!c || c.dynamic) return unrecognizedOrInstalled(nm, out);
       if (c.pkg && S.failedPackages.has(c.pkg)) return out('disabled', tr('warn.packageFailed', { pkg: c.pkg }));
       const target = opt.current !== undefined && opt.current !== null && S.docs.has(opt.current) ? opt.current : S.activeId;
       if (target !== null && target !== undefined && target !== S.activeId && S.docs.has(target)) {
         if (S.hidden.has(target)) S.activeId = target; else await showDoc(target);
       }
-      const st = Object.assign(snapshot(), { busy: false });
+      const st = Object.assign(snapshot({ hidden: true }), { busy: false });
       let enabled = false;
       try { enabled = !!c.enabled(st); } catch (_) { enabled = false; }
       if (!enabled) {
@@ -7230,7 +7756,8 @@ const IJApp = (() => {
         REPEAT.next = null;
         REPEAT.run = rec;
         try {
-          const ret = await c.run(c.ext ? apiFor(c.pkg) : API, { alt: !!opt.alt, shift: !!opt.shift, source: 'macro' });
+          // macroOptions: the normalised option string (null = interactive), read by the commands whose ImageJ class reads Macro.getOptions()
+          const ret = await c.run(c.ext ? apiFor(c.pkg) : API, { alt: !!opt.alt, shift: !!opt.shift, source: 'macro', macroOptions: opts });
           // Image Calculator without `create`: the worker copies the result back into image 1 (RunReply.inPlace)
           if (ret && typeof ret === 'object' && ret.macroInPlace && typeof ret.macroInPlace === 'object') cmdRec.inPlace = ret.macroInPlace;
         } catch (err) { laneRecord(err); }
@@ -7342,6 +7869,515 @@ const IJApp = (() => {
     return true;
   }
 
+  // ── roiManager("…") commands of a macro (FINISH.md §3.1 rm.action): RoiManager.runCommand of 1.54p on the page's list ──
+  // The worker has written the list (rm.set) before it asks; `indices` = the selected entries (RoiManager.getIndexes: all of them when none).
+  // The reply is { ok:true, created? } or { ok:false, text } with ImageJ's message; every ok reply's mirror carries the list and selections.
+  const RM_NOT_YET = new Set(['label', 'interpolate rois']);
+  const JAVA_COLORS = [['red', 255, 0, 0], ['green', 0, 255, 0], ['blue', 0, 0, 255], ['magenta', 255, 0, 255], ['cyan', 0, 255, 255], ['yellow', 255, 255, 0],
+    ['orange', 255, 200, 0], ['black', 0, 0, 0], ['white', 255, 255, 255], ['gray', 128, 128, 128], ['lightgray', 192, 192, 192], ['darkgray', 64, 64, 64], ['pink', 255, 175, 175]];
+  /** Colors.colorToString: "none", the name of a java.awt.Color constant, else "#rrggbb" ("#aarrggbb" for a translucent colour). */
+  function colorToStringIJ(css) {
+    if (typeof css !== 'string' || !/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(css)) return 'none';
+    const r = parseInt(css.slice(1, 3), 16), g = parseInt(css.slice(3, 5), 16), b = parseInt(css.slice(5, 7), 16);
+    const a = css.length === 9 ? parseInt(css.slice(7, 9), 16) : 255;
+    if (a === 255) for (const [name, R, G, B] of JAVA_COLORS) if (R === r && G === g && B === b) return name;
+    const hx = (v) => v.toString(16).padStart(2, '0');
+    return '#' + (a === 255 ? '' : hx(a)) + hx(r) + hx(g) + hx(b);
+  }
+  /** Roi.getTypeAsString of a Studio selection. */
+  function roiTypeString(roi) {
+    switch (roi && roi.type) {
+      case 'rect': return 'Rectangle';
+      case 'oval': return 'Oval';
+      case 'polygon': return roi.traced ? 'Traced' : 'Polygon';
+      case 'freehand': return 'Freehand';
+      case 'polyline': return roi.freeline ? 'Freeline' : 'Polyline';
+      case 'angle': return 'Angle';
+      case 'line': return 'Straight Line';
+      case 'point': return 'Point';
+      case 'mask': return 'Composite';
+      default: return '';
+    }
+  }
+  /** OverlayCommands.listRois(rois): the "Overlay Elements of <title>" table (row numbers shown). */
+  function rmListTable(entries, title) {
+    const cols = ['Index', 'Name', 'Type', 'Group', 'X', 'Y', 'Width', 'Height', 'Points', 'Color', 'Fill', 'LWidth', 'Pos', 'C', 'Z', 'T'];
+    const columns = {};
+    for (const c of cols) columns[c] = [];
+    entries.forEach((e, i) => {
+      const roi = e.roi;
+      const b = IJRoi.bounds(roi);
+      const sw = Number(e.width) || 0;
+      const p = e.position || null;
+      let x = b.x, y = b.y;
+      if (roi.type === 'point' && Array.isArray(roi.points) && roi.points.length) { x = Math.round(Math.min(...roi.points.map((q) => q[0]))); y = Math.round(Math.min(...roi.points.map((q) => q[1]))); }
+      const pts = roi.type === 'rect' ? 4 : roi.type === 'line' ? 2 : Array.isArray(roi.points) ? roi.points.length : 0;
+      const vals = [i, e.name, roiTypeString(roi), e.group > 0 ? String(e.group) : 'none', x, y, b.w, b.h, pts, colorToStringIJ(e.stroke), colorToStringIJ(e.fill),
+        typeof IJAna !== 'undefined' && IJAna && typeof IJAna.d2s === 'function' ? IJAna.d2s(sw, sw === Math.trunc(sw) ? 0 : 1) : String(sw),
+        p ? (p.n | 0) : 0, p ? (p.c | 0) : 0, p ? (p.z | 0) : 0, p ? (p.t | 0) : 0];
+      cols.forEach((c, k) => columns[c].push(vals[k]));
+    });
+    return { name: 'Overlay Elements' + (title !== null ? ' of ' + title : ''), size: entries.length, headings: cols, columns, labels: null, rev: 0, showRowNumbers: true };
+  }
+  async function macroRmAction(x) {
+    const a = x || {};
+    const cmd = String(a.cmd === undefined || a.cmd === null ? '' : a.cmd).toLowerCase();
+    const no = (text) => ({ ok: false, text });
+    const docId = a.docId !== null && a.docId !== undefined && S.docs.has(a.docId) ? a.docId : S.activeId;
+    const info = docId !== null && docId !== undefined ? S.docs.get(docId) : null;
+    const all = S.roiList.slice();
+    const idx = Array.isArray(a.indices) ? a.indices.filter((i) => Number.isInteger(i) && i >= 0 && i < all.length) : [];
+    const picked = idx.length ? idx.map((i) => all[i]) : all;          // RoiManager.getIndexes / getSelectedRoisAsArray
+    const needImage = () => (info ? null : no('There are no images open.'));   // RoiManager.getImage
+    if (cmd === 'debug' || cmd === 'enable interrupts') return { ok: true };
+    if (RM_NOT_YET.has(cmd)) return no(tr('err.macRefused', { command: 'roiManager("' + cmd + '")', reason: tr('err.macReasonNotYet') }));
+    switch (cmd) {
+      case 'associate':      // Prefs.showAllSliceOnly = name.equals("true")
+        S.rmOptions.associate = String(a.arg) === 'true';
+        return { ok: true };
+      case 'centered':       // restoreCentered = name.equals("true")
+        S.rmOptions.centered = String(a.arg) === 'true';
+        return { ok: true };
+      case 'remove slice info': case 'remove channel info': case 'remove frame info': {
+        // RoiManager.removePositions: a "nnnn-" slice prefix leaves the name (getSliceNumber), the hyperstack position loses that axis
+        if (!picked.length) return { ok: true };
+        const axis = cmd === 'remove channel info' ? 'c' : cmd === 'remove frame info' ? 't' : 'z';
+        const changed = new Set(picked);
+        S.roiList = S.roiList.map((e) => {
+          if (!changed.has(e)) return e;
+          const out = Object.assign({}, e);
+          // RoiManager.getSliceNumber(String): "nnnn-yyyy-xxxx" (or the 5- and 6-digit forms); removePositions then drops "name.substring(5)"
+          const nm = String(e.name || '');
+          const sliceInName = (nm.length >= 14 && nm.charAt(4) === '-' && nm.charAt(9) === '-' && /^\d+$/.test(nm.slice(0, 4)))
+            || (nm.length >= 17 && nm.charAt(5) === '-' && nm.charAt(11) === '-' && /^\d+$/.test(nm.slice(0, 5)))
+            || (nm.length >= 20 && nm.charAt(6) === '-' && nm.charAt(13) === '-' && /^\d+$/.test(nm.slice(0, 6)));
+          if (sliceInName && Number(nm.slice(0, 4).replace(/-.*$/, '')) > 0) out.name = nm.substring(5);
+          if (e.position) {
+            const p = Object.assign({}, e.position);
+            // "if (roi.hasHyperStackPosition()) { … roi.setPosition(c, z, t); } else if (removeSlices) roi.setPosition(0);"
+            if (p.n > 0 && !(p.c > 0 || p.z > 0 || p.t > 0)) { if (axis === 'z') out.position = null; }
+            else { p[axis] = 0; out.position = p; }
+            if (out.position === null) delete out.position;
+          }
+          return out;
+        });
+        roiListChanged();
+        return { ok: true };
+      }
+      case 'list': {
+        const t = rmListTable(all, info ? info.name : null);
+        tablesApi.replace(t.name, t);
+        showMacroTable(t.name);
+        return { ok: true };
+      }
+      case 'add & draw': {
+        // RoiManager.addAndDraw: the image's selection is added, then IJ.run(imp, "Draw", "slice")
+        const n0 = needImage(); if (n0) return n0;
+        const roi = selOf(info.docId);
+        if (!roi) return no('The active image does not have a selection.');
+        const entry = Object.assign({ name: roiName(roi), docId: info.docId, roi: cloneRoi(roi) }, isStackInfo(info) && S.rmOptions.associate !== false ? currentRoiPosition(info) : {});
+        S.roiList.push(entry);
+        roiListChanged();
+        const ch = activeChannel(info);
+        await runExt('draw', { value: fillValue(info, ch, true), lineWidth: S.lineWidth > 1 ? S.lineWidth : 1, shape: roi }, { docId: info.docId, channel: ch, roi, labelKey: 'op.roiDraw' });
+        return { ok: true };
+      }
+      case 'draw': case 'fill': {
+        // RoiManager.drawOrFill: the selection deleted, the foreground colour; a line met in Fill mode turns every later entry into Draw
+        const n0 = needImage(); if (n0) return n0;
+        if (!picked.length) return { ok: true };
+        setSelection(info.docId, null, true);
+        const ch = activeChannel(info);
+        let m = cmd;
+        for (const item of picked) {
+          if (m === 'fill' && (item.roi.type === 'polyline' || item.roi.type === 'angle')) m = 'draw';
+          const plane = planeOfRoiPosition(info, item.position);
+          if (plane) movePlane(info.docId, plane, {});
+          const value = fillValue(info, ch, true);
+          const r = m === 'fill'
+            ? await runExt('fill', { value }, { docId: info.docId, channel: ch, roi: item.roi, labelKey: 'op.fill' })
+            : await runExt('draw', { value, lineWidth: item.width > 1 ? Math.round(item.width) : 1, shape: item.roi }, { docId: info.docId, channel: ch, roi: item.roi, labelKey: 'op.roiDraw' });
+          if (!r) break;
+        }
+        if (S.showAll) { S.showAll = false; refreshRois(); scheduleToolRefresh('rois'); }
+        return { ok: true };
+      }
+      case 'and': case 'or': case 'combine': case 'xor': {
+        const n0 = needImage(); if (n0) return n0;
+        const rois = picked.map((e) => e.roi);
+        // and / xor: "if (rois.length==1) error(…)"; combine: the one entry becomes the selection (macro), position and group dropped
+        if (rois.length === 1 && cmd !== 'or' && cmd !== 'combine') return no('More than one item must be selected, or none');
+        if (!rois.length) return { ok: true };
+        if (rois.length === 1) { setSelection(info.docId, cloneRoi(rois[0]), true); return { ok: true }; }
+        const op = cmd === 'combine' ? 'or' : cmd;
+        const res = await compute('roiSetOp', { op, rois }, { docId: info.docId, roi: null, channel: 0, labelKey: 'op.roiSetOp' });
+        if (res) setSelection(info.docId, res.roi || null, true);
+        return { ok: true };
+      }
+      case 'split': {
+        const n0 = needImage(); if (n0) return n0;
+        const sel = selOf(info.docId);
+        if (!sel || sel.type !== 'mask') return no('Image with composite selection required');
+        const res = await compute('roiSetOp', { op: 'split', rois: [sel] }, { docId: info.docId, roi: null, channel: 0, labelKey: 'op.roiSetOp' });
+        if (res && Array.isArray(res.rois)) for (const roi of res.rois) S.roiList.push({ name: roiName(roi), docId: info.docId, roi });
+        roiListChanged();
+        return { ok: true };
+      }
+      case 'multi plot': {
+        // RoiManager.multiPlot: one profile per entry in one plot window
+        const n0 = needImage(); if (n0) return n0;
+        if (!picked.length) return { ok: true };
+        const cal = info.calibration || {};
+        const xinc = cal.pixelWidth || 1;
+        const unit = !cal.unit || cal.unit === 'px' ? 'pixels' : cal.unit;
+        const named = ['#0000ff', '#00ff00', '#ff00ff', '#ff0000', '#00ffff', '#ffff00'];
+        const inc = 150.0 / picked.length;
+        const series = [];
+        for (let i = 0; i < picked.length; i++) {
+          let roi = picked[i].roi;
+          if (isAreaRoi(roi) && roi.type !== 'rect') roi = areaToLineRoi(roi);
+          const res = await profileExt(info.docId, roi, activeChannel(info));
+          const yv = Array.from(res.values);
+          const g = Math.trunc(i * inc).toString(16).padStart(2, '0');
+          series.push({ kind: 'line', x: yv.map((_, j) => j * xinc), y: yv, color: picked.length > named.length ? '#' + g + g + g : named[i], label: picked[i].name });
+        }
+        openPlot({ title: tr('roi.profilesTitle'), xLabel: tr('roi.distance', { unit }), yLabel: tr('roi.value'), series }, { kind: 'profile' });
+        if (picked.length > 1) setSelection(info.docId, null, true);
+        return { ok: true };
+      }
+      case 'multi crop': {
+        // RoiManager.multiCrop: ImagePlus.crop(rois) — one image per entry, its bounding rectangle, titled as the saved files (IJ.pad(x,4)+"-"+IJ.pad(y,4));
+        // saving them, or stacking them with "show", is the worker's (the page writes no file)
+        const n0 = needImage(); if (n0) return n0;
+        const created = [];
+        for (const e of picked) {
+          const b = IJRoi.bounds(e.roi);
+          const x0 = Math.max(0, b.x), y0 = Math.max(0, b.y), x1 = Math.min(info.width, b.x + b.w), y1 = Math.min(info.height, b.y + b.h);
+          if (x1 <= x0 || y1 <= y0) continue;
+          const pad = (v) => String(Math.trunc(v)).padStart(4, '0');
+          const res = await call('doc.duplicate', { docId: info.docId, roi: { type: 'rect', x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, name: pad(b.x) + '-' + pad(b.y) });
+          registerDoc(res.info, { clean: false, provenance: S.sources.get(info.docId) || null, sessionKey: S.sessionKeys.get(info.docId) || null });
+          refreshView(res.info.docId);
+          created.push(res.info.docId);
+        }
+        commitHook();
+        syncWindowMenu();
+        return { ok: true, created };
+      }
+      default:
+        return no('Unrecognized ROI Manager command: "' + cmd + '"');
+    }
+  }
+
+  // ── getImageInfo() / Image › Show Info text of a macro (FINISH.md §3.1 image.info): ij.plugin.ImageInfo.getImageInfo of 1.54p ──
+  const ijD2s = (n, d) => {
+    const SH = typeof IJShared !== 'undefined' && IJShared && typeof IJShared.d2s === 'function' ? IJShared : null;
+    if (SH) return SH.d2s(n, d);
+    if (typeof IJAna !== 'undefined' && IJAna && typeof IJAna.d2s === 'function') return IJAna.d2s(n, d);
+    return Number(n).toFixed(Math.max(0, d));
+  };
+  /** Tools.getDecimalPlaces(double): from Java's Double.toString of the value, at most 4, -2 for an exponent. */
+  function ijDecimalPlaces(n) {
+    if (Math.trunc(n) === n && Math.abs(n) < 2147483648 || Number.isNaN(n)) return 0;
+    const PAR = typeof IJMacroParams !== 'undefined' && IJMacroParams && typeof IJMacroParams.javaDoubleString === 'function' ? IJMacroParams : null;
+    let s = PAR ? PAR.javaDoubleString(n) : String(n);
+    if (s.indexOf('E') >= 0 || s.indexOf('e') >= 0) return -2;
+    while (s.endsWith('0')) s = s.slice(0, -1);
+    const i = s.indexOf('.');
+    if (i < 0) return 0;
+    return Math.min(4, s.length - i - 1);
+  }
+  const ijInfoD2s = (n) => ijD2s(n, ijDecimalPlaces(n));
+  /** ImageWindow.getImageSize: the image's bytes as "123K", "4.5MB", "12MB", "1.2GB". */
+  function ijImageSize(info) {
+    const d = stackDims(info);
+    const bpp = info.rgb ? 4 : bytesPerPixel(info.bitDepth);
+    const size = info.width * info.height * (info.rgb ? 1 : d.nC) * d.nZ * d.nT * bpp / 1024.0;
+    let s2, s3;
+    if (size < 1024.0) { s2 = ijD2s(size, 0); s3 = 'K'; }
+    else if (size < 10000.0) { s2 = ijD2s(size / 1024.0, 1); s3 = 'MB'; }
+    else if (size < 1048576.0) { s2 = ijD2s(Math.round(size / 1024.0), 0); s3 = 'MB'; }
+    else { s2 = ijD2s(size / 1048576.0, 1); s3 = 'GB'; }
+    if (s2.endsWith('.0')) s2 = s2.slice(0, -2);
+    return s2 + s3;
+  }
+  async function imageInfoText(docId, o) {
+    const info = needDoc(docId);
+    const opt = o || {};
+    const cal = info.calibration || {};
+    const d = stackDims(info);
+    const nC = info.rgb ? 1 : d.nC, nZ = d.nZ, nT = d.nT;
+    const stackSize = nC * nZ * nT;
+    const p = positionOf(docId);
+    const pw = cal.pixelWidth > 0 ? cal.pixelWidth : 1, ph = cal.pixelHeight > 0 ? cal.pixelHeight : 1, pd = cal.pixelDepth > 0 ? cal.pixelDepth : 1;
+    const rawUnit = typeof cal.unit === 'string' && cal.unit ? cal.unit : 'pixel';
+    // Calibration.scaled(): "pixelWidth!=1.0 || pixelHeight!=1.0 || pixelDepth!=1.0 || !unit.equals("pixel")"
+    const scaled = pw !== 1 || ph !== 1 || pd !== 1 || !(rawUnit === 'pixel' || rawUnit === 'pixels' || rawUnit === 'px');
+    // Calibration.getUnit / getUnits: "pixel" / "pixels" while not scaled; "micron" is written µm
+    // Calibration.setUnit: "um", "micron" and "microns" are written µm
+    const unit = rawUnit === 'micron' || rawUnit === 'microns' || rawUnit === 'um' ? 'µm' : rawUnit;
+    const units = unit === 'pixel' ? 'pixels' : (unit === 'inch' ? 'inches' : unit);
+    const props = Object.assign({}, S.props.get(docId) || {});
+    const vcal = S.valueCal.get(docId) || null;
+    let s = '';
+    s += 'Title: ' + info.name + '\n';
+    if (scaled) {
+      s += 'Width:  ' + ijInfoD2s(info.width * pw) + ' ' + units + ' (' + info.width + ')\n';
+      s += 'Height:  ' + ijInfoD2s(info.height * ph) + ' ' + units + ' (' + info.height + ')\n';
+      if (nZ > 1) s += 'Depth:  ' + ijInfoD2s(nZ * pd) + ' ' + units + ' (' + nZ + ')\n';
+      s += 'Size:  ' + ijImageSize(info) + '\n';
+      const xr = 1.0 / pw, yr = 1.0 / ph;
+      if (xr === yr) s += 'Resolution:  ' + ijInfoD2s(xr) + ' pixels per ' + unit + '\n';
+      else { s += 'X Resolution:  ' + ijInfoD2s(xr) + ' pixels per ' + unit + '\n'; s += 'Y Resolution:  ' + ijInfoD2s(yr) + ' pixels per ' + unit + '\n'; }
+    } else {
+      s += 'Width:  ' + info.width + ' pixels\n';
+      s += 'Height:  ' + info.height + ' pixels\n';
+      if (stackSize > 1) s += 'Depth:  ' + nZ + ' pixels\n';
+      s += 'Size:  ' + ijImageSize(info) + '\n';
+    }
+    if (stackSize > 1) s += 'Voxel size: ' + ijInfoD2s(pw) + 'x' + ijInfoD2s(ph) + 'x' + ijInfoD2s(pd) + ' ' + unit + '^3\n';
+    else s += 'Pixel size: ' + ijInfoD2s(pw) + 'x' + ijInfoD2s(ph) + ' ' + unit + '^2\n';
+    s += 'ID: ' + ijIdOf(docId) + '\n';
+    const ds = S.dstate.get(docId);
+    const chs = ds ? ds.channels : (info.channels || []).map((c) => c.display || {});
+    const ac = info.rgb ? 0 : (S.activeCh.get(docId) || 0);
+    const disp = chs[ac] || {};
+    const lutInfo = () => {
+      const name = typeof disp.lut === 'string' ? disp.lut : 'Grays';
+      let lut = (name === 'Grays' ? 'grayscale' : 'color') + ' LUT';
+      if (disp.invert) lut = 'inverting ' + lut;
+      return lut;
+    };
+    const displayRanges = () => {
+      let r = 'Display ranges\n';
+      for (let i = 0; i < Math.min(7, chs.length); i++) r += '  ' + (i + 1) + ': ' + ijInfoD2s(chs[i].min) + '-' + ijInfoD2s(chs[i].max) + '\n';
+      return r;
+    };
+    const bits = typeof info.bitDepthIJ === 'number' ? info.bitDepthIJ : (info.rgb ? 24 : info.bitDepth);
+    const pixelRange = async () => {
+      // ip.resetRoi(); ip.getStats(): the plane on screen, every pixel
+      const st = await call('doc.stats', { docId, roi: null, channel: ac, measurements: ['min', 'max'] });
+      const row = (st && (st.row || (st.rows && st.rows[0]))) || {};
+      return { min: Number(row.min), max: Number(row.max) };
+    };
+    if (bits === 8) {
+      s += 'Bits per pixel: 8 (' + lutInfo() + ')\n';
+      if (nC > 1) s += displayRanges();
+      else {
+        s += 'Display range: ' + Math.trunc(disp.min) + '-' + Math.trunc(disp.max) + '\n';
+        const pr = await pixelRange();
+        s += 'Pixel value range: ' + Math.trunc(pr.min) + '-' + Math.trunc(pr.max) + '\n';
+      }
+    } else if (bits === 16 || bits === 32) {
+      s += bits === 16 ? 'Bits per pixel: 16 (unsigned, ' + lutInfo() + ')\n' : 'Bits per pixel: 32 (float, ' + lutInfo() + ')\n';
+      if (nC > 1) s += displayRanges();
+      else {
+        let pvr = 'Pixel value range: ';
+        const calibrated = !!vcal;
+        const dash = bits === 32 || calibrated ? ' - ' : '-';
+        s += 'Display range: ';
+        if (bits === 32) s += ijInfoD2s(disp.min) + dash + ijInfoD2s(disp.max) + '\n';
+        else if (calibrated) {
+          pvr = 'Raw pixel value range: ';
+          const VC = typeof IJValueCal !== 'undefined' ? IJValueCal : null;
+          const cv = (v) => (VC ? VC.value(vcal, Math.trunc(v), bits) : v);
+          s += ijInfoD2s(cv(disp.min)) + dash + ijInfoD2s(cv(disp.max)) + '\n';
+        } else s += Math.trunc(disp.min) + dash + Math.trunc(disp.max) + '\n';
+        const pr = await pixelRange();
+        s += bits === 32 ? pvr + ijInfoD2s(pr.min) + dash + ijInfoD2s(pr.max) + '\n' : pvr + Math.trunc(pr.min) + dash + Math.trunc(pr.max) + '\n';
+      }
+    } else if (bits === 24) s += 'Bits per pixel: 32 (RGB)\n';
+    const interval = Number(cal.frameInterval) || 0, fps = Number(cal.fps) || 0;
+    if (stackSize > 1) {
+      const n = p.t * nC * nZ + p.z * nC + (info.rgb ? 0 : p.c) + 1;
+      const number = n + '/' + stackSize;
+      let label = sliceLabelAt(docId, p, p.c);
+      if (label && label.indexOf('\n') >= 0 && VP()) label = VP().shortSliceLabel(label);
+      label = label ? ' (' + label + ')' : '';
+      if (nT > 1 || interval > 0 || fps !== 0) {
+        s += 'Frame: ' + number + label + '\n';
+        if (fps !== 0) s += 'Frame rate: ' + (Math.abs(fps - Math.round(fps)) < 0.00001 ? ijD2s(fps, 0) : ijD2s(fps, 5)) + ' fps\n';
+        else s += 'Frame interval: ' + (Math.trunc(interval) === interval ? ijD2s(interval, 0) : ijD2s(interval, 5)) + ' ' + (cal.timeUnit || 'sec') + '\n';
+      } else s += 'Image: ' + number + label + '\n';
+      const hyper = !!info.hyperstack || (nC > 1 && (nZ > 1 || nT > 1));
+      if (hyper) {
+        if (nC > 1) s += '  Channel: ' + (p.c + 1) + '/' + nC + '\n';
+        if (nZ > 1) s += '  Slice: ' + (p.z + 1) + '/' + nZ + '\n';
+        if (nT > 1) s += '  Frame: ' + (p.t + 1) + '/' + nT + '\n';
+      }
+      if (nC > 1) {
+        if (!hyper) s += '  Channels: ' + nC + '\n';
+        // CompositeImage.getModeAsString: "composite" / "color" / "grayscale"
+        const mode = ds ? ds.mode : (info.mode || 'composite');
+        s += '  Composite mode: "' + (mode === 'grayscale' || mode === 'gray' ? 'grayscale' : mode === 'color' ? 'color' : 'composite') + '"\n';
+      }
+    }
+    const thr = thrEntry(docId, ac);
+    if (!thr) s += 'No threshold\n';
+    else {
+      let lower = thr.lower, upper = thr.upper, unc = '';
+      if (vcal && typeof IJValueCal !== 'undefined') { unc = ' (' + Math.trunc(lower) + '-' + Math.trunc(upper) + ')'; lower = IJValueCal.value(vcal, Math.trunc(lower), bits); upper = IJValueCal.value(vcal, Math.trunc(upper), bits); }
+      const mode = S.thrMode === 'bw' ? 'B&W' : S.thrMode === 'overunder' ? 'over/under' : 'red';
+      s += 'Threshold: ' + ijInfoD2s(lower) + '-' + ijInfoD2s(upper) + unc + ' (' + mode + ')\n';
+    }
+    // a shown image has a canvas: its magnification and ScaleToFit (false: the Studio's views zoom by steps); a batch image has none
+    const v = opt.batch !== true && !S.hidden.has(docId) && !info.ephemeral ? viewOf(docId) : null;
+    if (v) {
+      const mag = v.getView().zoom || 1;
+      if (mag !== 1) s += 'Magnification: ' + ijD2s(mag, 2) + '\n';
+      s += 'ScaleToFit: false\n';
+    }
+    if (vcal) {
+      s += ' \n';
+      s += 'Calibration function: ';
+      if (vcal.function === 'Uncalibrated OD') s += 'Uncalibrated OD\n';
+      else {
+        const VC = typeof IJValueCal !== 'undefined' ? IJValueCal : null;
+        const FL = ['y = a+bx', 'y = a+bx+cx^2', 'y = a+bx+cx^2+dx^3', 'y = a+bx+cx^2+dx^3+ex^4', 'y = a*exp(bx)', 'y = a*x^b', 'y = a*ln(bx)', 'y = d+(a-d)/(1+(x/c)^b)',
+          'y = b*(x-a)^c*exp(-(x-a)/d)', 'y = a+b*ln(x-c)', 'x = d+(a-d)/(1+(y/c)^b) [y = c*((x-a)/(d-x))^(1/b)]', 'y = a*exp(-bx) + c', 'y = a + (b-a)*exp(-(x-c)*(x-c)/(2*d*d))',
+          'y = a*(1-exp(-b*x)) + c', 'y = c*((x-a)/(d-x))^(1/b)'];
+        const ft = VC ? VC.fitTypeOf(vcal.function) : -1;
+        s += (ft >= 0 && ft < FL.length ? FL[ft] : vcal.function) + '\n';
+      }
+      const c = vcal.coefficients || [];
+      if (c.length) {
+        s += '  a: ' + ijD2s(c[0], 6) + '\n';
+        s += '  b: ' + ijD2s(c[1], 6) + '\n';
+        if (c.length >= 3) s += '  c: ' + ijD2s(c[2], 6) + '\n';
+        if (c.length >= 4) s += '  c: ' + ijD2s(c[3], 6) + '\n';
+        if (c.length >= 5) s += '  c: ' + ijD2s(c[4], 6) + '\n';
+      }
+      s += '  Unit: "' + vcal.unit + '"\n';
+    } else s += 'Uncalibrated\n';
+    const f = fileOriginOf(info);
+    if (f) s += 'Path: ' + f.dir + f.name + '\n';
+    const invertY = S.measurements.includes('invertY');
+    const zo = stackSize > 1 || Number(cal.zOrigin) ? ',' + ijInfoD2s(Number(cal.zOrigin) || 0) : '';
+    const origin = ijInfoD2s(Number(cal.xOrigin) || 0) + ',' + ijInfoD2s(Number(cal.yOrigin) || 0) + zo;
+    if (origin !== '0,0' || invertY) s += 'Coordinate origin:  ' + origin + '\n';
+    if (invertY) s += 'Inverted y coordinates\n';
+    // ImagePlus.getPropsInfo: the number of image properties (setProp) and their keys, "…" past 50 characters
+    const propKeys = Object.keys(props).filter((k) => k !== 'Info');
+    if (!propKeys.length) s += 'No properties\n';
+    else {
+      let i2 = '';
+      for (const k of propKeys) { if (i2.length > 50) { i2 += '...'; break; } i2 += ' ' + k; }
+      s += 'Properties: ' + propKeys.length + (i2.length > 1 ? ' (' + i2.slice(1) + ')' : '') + '\n';
+    }
+    const ar = S.annot.get(docId);
+    if (ar && ar.items.length) {
+      const n = ar.items.length;
+      s += 'Overlay: ' + n + ' selectable ' + (n === 1 ? 'element' : 'elements') + (ar.visible === false ? ' (hidden)' : '') + '\n';
+    } else s += 'No overlay\n';
+    if (opt.macro !== false) s += 'Macro is running' + (opt.batch === true || (opt.batch === undefined && (S.hidden.has(docId) || !!info.ephemeral)) ? ' in batch mode' : '') + '\n';
+    const roi = selOf(docId);
+    const yy = (y) => (invertY ? info.height - y : y);
+    if (!roi) { if (vcal) s += ' \n'; s += 'No selection\n'; }
+    else if (roi.rotRect) {
+      const q = roi.rotRect;
+      s += '\nRotated rectangle selection\n';
+      s += '  Length: ' + ijD2s(Math.hypot(q.x2 - q.x1, q.y2 - q.y1), 2) + '\n' + '  Width: ' + ijD2s(q.width, 2) + '\n';
+      s += '  X1: ' + ijD2s(q.x1, 2) + '\n  Y1: ' + ijD2s(q.y1, 2) + '\n  X2: ' + ijD2s(q.x2, 2) + '\n  Y2: ' + ijD2s(q.y2, 2) + '\n';
+    } else if (roi.ellipse) {
+      const q = roi.ellipse, major = Math.hypot(q.x2 - q.x1, q.y2 - q.y1);
+      s += '\nElliptical selection\n';
+      s += '  Major: ' + ijD2s(major, 2) + '\n  Minor: ' + ijD2s(major * q.aspectRatio, 2) + '\n';
+      s += '  X1: ' + ijD2s(q.x1, 2) + '\n  Y1: ' + ijD2s(q.y1, 2) + '\n  X2: ' + ijD2s(q.x2, 2) + '\n  Y2: ' + ijD2s(q.y2, 2) + '\n  Aspect ratio: ' + ijD2s(q.aspectRatio, 2) + '\n';
+    } else {
+      s += ' \n' + roiTypeString(roi) + ' Selection';
+      let points = null;
+      if (roi.type === 'point') { const np = (roi.points || []).length; points = ' (' + np + ' point' + (np > 1 ? 's)' : ')'); }
+      if (typeof roi.name === 'string' && roi.name) { s += ' ("' + roi.name + '")'; if (points) s += '\n ' + points; }
+      else if (points) s += points;
+      s += '\n';
+      if (roi.type === 'line') {
+        const cx = (x) => (x - (Number(cal.xOrigin) || 0)) * pw;
+        const cy = (y) => (invertY ? (info.height - y - (Number(cal.yOrigin) || 0)) : (y - (Number(cal.yOrigin) || 0))) * ph;
+        s += '  X1: ' + ijD2s(cx(roi.x1), 2) + '\n  Y1: ' + ijD2s(cy(roi.y1), 2) + '\n  X2: ' + ijD2s(cx(roi.x2), 2) + '\n  Y2: ' + ijD2s(cy(roi.y2), 2) + '\n';
+      } else {
+        // Roi.getFloatBounds: a point selection spans its points (max − min), every other one its pixel bounds
+        let r = IJRoi.bounds(roi);
+        if (roi.type === 'point' && Array.isArray(roi.points) && roi.points.length) {
+          // a Studio point sits at the centre of its pixel: ImageJ's PointRoi coordinate is 0.5 less
+          const xs = roi.points.map((q) => q[0] - 0.5), ys = roi.points.map((q) => q[1] - 0.5);
+          const x0 = Math.min(...xs), y0 = Math.min(...ys);
+          r = { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+        }
+        const dec = Number.isInteger(r.x) && Number.isInteger(r.y) && Number.isInteger(r.w) && Number.isInteger(r.h) ? 0 : 2;
+        if (scaled) {
+          s += '  X: ' + ijD2s((r.x - (Number(cal.xOrigin) || 0)) * pw, 2) + ' (' + ijD2s(r.x, dec) + ')\n';
+          s += '  Y: ' + ijD2s((invertY ? info.height - r.y - (Number(cal.yOrigin) || 0) : r.y - (Number(cal.yOrigin) || 0)) * ph, 2) + ' (' + ijD2s(yy(r.y), dec) + ')\n';
+          s += '  Width: ' + ijD2s(r.w * pw, 2) + ' (' + ijD2s(r.w, dec) + ')\n';
+          s += '  Height: ' + ijD2s(r.h * ph, 2) + ' (' + ijD2s(r.h, dec) + ')\n';
+        } else {
+          s += '  X: ' + ijD2s(r.x, dec) + '\n  Y: ' + ijD2s(yy(r.y), dec) + '\n  Width: ' + ijD2s(r.w, dec) + '\n  Height: ' + ijD2s(r.h, dec) + '\n';
+        }
+      }
+    }
+    // the Info property and the image properties come first, above a rule (getImageInfo)
+    let infoProperty = typeof props.Info === 'string' ? props.Info : null;
+    if (props.HideInfo === undefined) {
+      let ps = '';
+      for (const k of propKeys) {
+        if (k === 'UniqueName' || k === 'ShowInfo' || k === 'Slice_Label' || k === 'LUT') continue;
+        const val = props[k];
+        ps += val.length < 80 ? k + ': ' + val + '\n' : k + ': <' + val.length + ' characters>\n';
+      }
+      if (ps) infoProperty = infoProperty !== null ? ps + '\n' + infoProperty : ps;
+    }
+    return infoProperty !== null ? infoProperty + '--------------------------------------------\n' + s : s;
+  }
+
+  // ── view.geometry (FINISH.md §3.1): the zoom, the part of the image shown, the image pane, the last pointer, the screen ──
+  function macroViewGeometry(docId) {
+    const info = needDoc(docId);
+    const v = viewOf(docId);
+    const g = v ? v.getView() : null;
+    const zoom = g && g.zoom > 0 ? g.zoom : 1;
+    let src = { x: 0, y: 0, w: info.width, h: info.height };
+    if (v && typeof v.visibleRect === 'function') {
+      const r = v.visibleRect();
+      src = { x: Math.floor(r.x0), y: Math.floor(r.y0), w: Math.max(0, Math.ceil(r.x1) - Math.floor(r.x0)), h: Math.max(0, Math.ceil(r.y1) - Math.floor(r.y0)) };
+    }
+    let win = { x: 0, y: 0, w: g ? g.viewportWidth : info.width, h: g ? g.viewportHeight : info.height };
+    try {
+      const host = v && typeof v.host === 'object' ? v.host : null;
+      const el = host || (S.shell && S.shell.layout && typeof S.shell.layout.paneOf === 'function' ? S.shell.layout.paneOf(docId) : null);
+      if (el && typeof el.getBoundingClientRect === 'function' && S.appEl && typeof S.appEl.getBoundingClientRect === 'function') {
+        const a = S.appEl.getBoundingClientRect(), b = el.getBoundingClientRect();
+        win = { x: Math.round(b.left - a.left), y: Math.round(b.top - a.top), w: Math.round(b.width), h: Math.round(b.height) };
+      }
+    } catch (_) { /* no layout box: the viewport size alone */ }
+    const c = S.cursor && S.cursor.docId === docId ? S.cursor : null;
+    const m = S.mods;
+    // ImageJ getCursorLoc flags: 1 shift, 2 ctrl, 4 meta, 8 alt, 16 left button, 32 the cursor is in the image
+    let flags = (m.shift ? 1 : 0) | (m.ctrl ? 2 : 0) | (m.meta ? 4 : 0) | (m.alt ? 8 : 0) | (m.left ? 16 : 0);
+    if (c && c.inside) flags |= 32;
+    const scr = typeof screen !== 'undefined' && screen ? screen : null;
+    const ext = S.shell && S.shell.layout && typeof S.shell.layout.extent === 'function' ? S.shell.layout.extent() : null;
+    return { zoom, src, win, cursor: { x: c ? Math.floor(c.x) : 0, y: c ? Math.floor(c.y) : 0, flags },
+      screen: { w: scr && scr.width ? scr.width : (ext ? ext.w : 0), h: scr && scr.height ? scr.height : (ext ? ext.h : 0) }, capsLock: !!m.capsLock };
+  }
+
+  /** Property.set / setMetadata("Info", …) of a macro (FINISH.md §3.2 property.set): page state of the image (no undo step, kept with the
+   *  session meta), mirrored to the worker as images[i].props. value null deletes the key. */
+  const macroPropsApi = Object.freeze({
+    get: (docId) => Object.assign({}, S.props.get(docId) || {}),
+    set(docId, key, value) {
+      needDoc(docId);
+      if (typeof key !== 'string' || !key || key.length > 255) throw extError('property.set: key');
+      if (value !== null && typeof value !== 'string') throw extError('property.set: value');
+      const o = Object.assign({}, S.props.get(docId) || {});
+      if (value === null) delete o[key];
+      else {
+        if (!Object.prototype.hasOwnProperty.call(o, key) && Object.keys(o).length >= 256) throw extError('property.set: too many properties');
+        o[key] = value.length > 1048576 ? value.slice(0, 1048576) : value;
+      }
+      if (Object.keys(o).length) S.props.set(docId, o); else S.props.delete(docId);
+      scheduleMetaPersist();
+    }
+  });
+
   const MACRO_API = Object.freeze({
     start: macroStart,
     abort: macroAbort,
@@ -7366,6 +8402,10 @@ const IJApp = (() => {
     settings: macroSettingsApi,
     measurements: measurementsApi,
     colors: colorsApi,
+    properties: macroPropsApi,
+    rmAction: macroRmAction,
+    imageInfo: (docId, o) => imageInfoText(docId, o),
+    viewGeometry: (docId) => macroViewGeometry(docId),
     roiManagerShow(o) {
       S.showAll = !!(o && o.showAll);
       roiLabels = !!(o && o.labels);
@@ -7423,6 +8463,13 @@ const IJApp = (() => {
     closePanel: closePanelExt,
     on,
     annotations: annotationsApi,
+    // FINISH.md §6.1 / §5.2 / §6.3
+    choose: (spec) => chooseModal(spec),
+    plots: plotsApi,
+    valueCalibration: valueCalApi,
+    // the Results table, read only (SimpleCommands "rtoi": Results to Image), and IJ.log of a command
+    results: Object.freeze({ get: resultsTableGet }),
+    log: (lines) => logFromCommand(lines),
     settings: Object.freeze({ get: settingGet, set: (k, v) => settingSet(null, k, v) }),
     sessionData: Object.freeze({ get: (p) => sessionDataGet(null, p), set: (p, j) => sessionDataSet(null, p, j) }),
     commands: commandsExt,
@@ -7436,6 +8483,8 @@ const IJApp = (() => {
     setPending: setPendingExt,
     clearPending,
     addDoc: addDocExt,
+    // the engine's room as its last 'budget' event said (Infinity before the first): a page command that would draw a large picture asks first
+    freeBytes: () => (S.engineBudget > 0 ? Math.max(0, S.engineBudget - S.engineUsed) : Infinity),
     closeDoc: closeDocExt,
     view: viewExt,
     setTool: setToolExt,
@@ -7489,7 +8538,8 @@ const IJApp = (() => {
     for (const raw of spec.commands || []) {
       if (!raw || typeof raw.id !== 'string' || !/^[A-Za-z0-9]+$/.test(raw.id)) throw extError('extend: command id');
       if (known.has(raw.id)) throw extError('extend: duplicate command ' + raw.id);
-      if (!Array.isArray(raw.menu) || !raw.menu.length || raw.menu.length > 3 || !raw.menu.every((x) => typeof x === 'string' && x)) throw extError('extend: menu of ' + raw.id);
+      // an empty menu = a command a macro's run() names but no menu shows (another name of a listed command, a dialog form of one)
+      if (!Array.isArray(raw.menu) || raw.menu.length > 3 || !raw.menu.every((x) => typeof x === 'string' && x)) throw extError('extend: menu of ' + raw.id);
       if (raw.repeatable !== undefined && typeof raw.repeatable !== 'boolean') throw extError('extend: repeatable of ' + raw.id);
       if (raw.gesture !== undefined && typeof raw.gesture !== 'boolean') throw extError('extend: gesture of ' + raw.id);
       if (typeof raw.run !== 'function') throw extError('extend: run of ' + raw.id);
@@ -7610,6 +8660,16 @@ const IJApp = (() => {
     root.classList.add('ij-root');
     S.appEl = h('div', { class: 'ij-app' });
     root.appendChild(S.appEl);
+    // the keys and the button held over the Studio: what a tool macro's getCursorLoc and is("Caps Lock Set") read (view.geometry)
+    const noteMods = (e) => {
+      if (!e) return;
+      const m = S.mods;
+      m.shift = !!e.shiftKey; m.ctrl = !!e.ctrlKey; m.meta = !!e.metaKey; m.alt = !!e.altKey;
+      if (typeof e.getModifierState === 'function') m.capsLock = !!e.getModifierState('CapsLock');
+      if (e.type === 'pointerdown' && e.button === 0) m.left = true;
+      if (e.type === 'pointerup' || e.type === 'pointercancel') m.left = false;
+    };
+    for (const t of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'pointercancel', 'pointermove']) S.appEl.addEventListener(t, noteMods, true);
     S.mounted = true;
     S.firstCommitDone = false;
     // a fresh Studio open (not the way back from the Simple view): the macros' /tmp/ and dialog statics start again (FILES.md F13, F14)
@@ -7620,7 +8680,7 @@ const IJApp = (() => {
       S.shell = IJShell.create(S.appEl, {
         commands: S.menuList, getState: snapshot, t: shellT, menuGroups: GROUP_META,
         tools: TOOLS.map((t) => (t.separator ? t : { id: t.id, labelKey: t.labelKey, icon: t.icon, cursor: t.cursor, hidden: t.hidden, ext: t.ext })),
-        onCommand, onTool: (id) => { S.tool = id; emit('tool', id); emitAction('tool', { tool: id }); }, onToolPointer: onExtToolPointer, onCursor: syncCursor,
+        onCommand, onTool: (id) => { S.tool = id; emit('tool', id); emitAction('tool', { tool: id }); }, onToolPointer: onExtToolPointer, onCursor: (docId, x, y, sx, sy) => { S.cursor = x === null || x === undefined ? (S.cursor && S.cursor.docId === docId ? Object.assign({}, S.cursor, { inside: false }) : S.cursor) : { docId, x, y, inside: true }; syncCursor(docId, x, y, sx, sy); },
         onMenuOpen: (name) => { if (name === 'Window') syncWindowMenu(); }, onToolOptions, onWand: (x, y, mods) => wandAt(x, y, mods).catch((err) => reportError(err)),
         onRoi: (roi, o) => {
           const i = o && o.docId !== undefined && o.docId !== null ? S.docs.get(o.docId) : activeInfo();
@@ -7769,6 +8829,7 @@ const IJApp = (() => {
     cancelPending();
     REPEAT.run = null; REPEAT.next = null; REPEAT.nested = false;
     clearTimeout(S.persistTimer); clearTimeout(toolTimer); clearTimeout(S.previewTimer);
+    watchStop();
     if (S.loadAbort) S.loadAbort.abort();
     const w = S.worker;
     if (w && !w.dead) {
@@ -7798,14 +8859,17 @@ const IJApp = (() => {
     // the extension state belongs to the session that is gone (listeners are dropped here, not when the Simple view merely hides the page)
     S.listeners.clear(); S.annot.clear(); S.annotDims.clear(); S.hidden.clear(); S.pending = null; S.lastCommand = null; S.extData = {}; S.luts.clear();
     S.sync = { cursor: true, imageCoords: true, scaling: false, docs: new Set() }; S.syncing = false; S.metaWarned = false; S.lastActiveEmitted = null; S.engineUsed = 0;
-    S.thresholds.clear(); S.thrOverlays.clear(); S.macroTables.clear(); S.macroTableWins.clear(); S.ijIds.clear(); S.ijSeq = 0; S.resultsSeen = null; S.persistDue = false; S.lane = null; S.front = null;
+    S.thresholds.clear(); S.thrOverlays.clear(); S.macroTables.clear(); S.macroTableWins.clear(); S.ijIds.clear(); S.ijSeq = 0; S.resultsSeen = null; S.persistDue = false; S.lane = null; S.front = null; S.plots.clear(); S.resultsDec = null; S.resultsOrder = null; S.props.clear(); S.valueCal.clear();
     S.leaving = null; S.busy = false; S.unprotected.clear(); S.held.clear(); S.warnBudget = ''; S.warnLow = false;
     S.installed = []; S.opActivate = null; S.lastFile = null; S.stackCapture = null;
     for (const k of INSTALLED_GROUPS) delete GROUP_META[k];
     INSTALLED_GROUPS.clear();
   }
 
+  // a test loader (globalThis.__IJ_MACRO_TEST__, FINISH.md §6.5) may shorten the watchdog's periods; a production page has no such member
+  const TEST_HOOKS = (() => { try { return globalThis.__IJ_MACRO_TEST__ === true; } catch (_) { return false; } })();
   return {
+    ...(TEST_HOOKS ? { _test: Object.freeze({ watchdog: (o) => { for (const k of Object.keys(WATCH)) if (o && typeof o[k] === 'number' && o[k] > 0) WATCH[k] = o[k]; if (S.watchdog && !S.watchdog.client.dead) watchStart(S.watchdog.client); return Object.assign({}, WATCH); } }) } : {}),
     mount, unmount, release, canLeave, hasUnsavedWork,
     COMMANDS, TOOLS, LUT_NAMES, ERROR_KEYS, MEASURE_GROUPS,
     extend, EXT_API_MEMBERS, apiFor, WORKER_SCRIPTS, PACKAGE_NAMES, PACKAGE_PRE, MACRO_SETTING_KEYS, GROUP_META, ORDER, EXTRA_COLUMNS, resultColumnsOf, columnHeader,

@@ -31,16 +31,17 @@ let passed = 0;
 function test(name, fn) { try { fn(); passed++; console.log('  ok  ' + name); } catch (e) { console.error('FAIL ' + name); throw e; } }
 
 // ───────────────────────── helpers ─────────────────────────
-test('IJ.d2s: HALF_EVEN on the exact binary value, scientific for a negative count', () => {
+test('IJ.d2s: DecimalFormat rounding (HALF_UP at 0 places, HALF_EVEN on the exact binary value with decimals), scientific for a negative count', () => {
   assert.equal(OV.d2s(50, 0), '50');
-  assert.equal(OV.d2s(0.5, 0), '0');      // exact tie → even
+  // ij-1.54p.jar (tests/fixtures/ij-macro/d2s-golden.json): a tie at 0 places rounds away from zero
+  assert.equal(OV.d2s(0.5, 0), '1');
   assert.equal(OV.d2s(1.5, 0), '2');
-  assert.equal(OV.d2s(2.5, 0), '2');
+  assert.equal(OV.d2s(2.5, 0), '3');
   assert.equal(OV.d2s(0.125, 2), '0.12');  // 0.125 is exactly representable: tie → even
   assert.equal(OV.d2s(0.375, 2), '0.38');
   assert.equal(OV.d2s(0.15, 1), '0.1');    // 0.15 is a hair below the tie in binary: no tie
   assert.equal(OV.d2s(1.005, 2), '1.00');
-  assert.equal(OV.d2s(-2.5, 0), '-2');
+  assert.equal(OV.d2s(-2.5, 0), '-3');
   assert.equal(OV.d2s(12.3, 9), '12.300000000');
   assert.equal(OV.d2s(NaN, 2), 'NaN');
   assert.equal(OV.d2s(Infinity, 2), 'Infinity');

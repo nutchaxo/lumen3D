@@ -1,0 +1,15 @@
+setBatchMode(true);
+Color.setForeground("blue"); print(Color.foreground);
+Color.setBackground(1,2,3); print(Color.background);
+Color.setForeground(255,0,0); print(Color.foreground);
+print(Color.toString(255,0,128)); print(Color.toString(300,-1,2)); print(Color.toString(255,200,0));
+a=Color.toArray("orange"); print(a[0]+" "+a[1]+" "+a[2]);
+a=Color.toArray("#123456"); print(a[0]+" "+a[1]+" "+a[2]);
+a=Color.toArray("nonsense"); print(a[0]+" "+a[1]+" "+a[2]);
+a=Color.toArray("lightGray"); print(a[0]+" "+a[1]+" "+a[2]);
+newImage("a","8-bit black",4,4,1);
+Color.set("white"); fillRect(0,0,2,2); print(getPixel(0,0));
+Color.set(77); fillRect(2,2,1,1); print(getPixel(2,2));
+Color.setForegroundValue(100); print(getValue("color.foreground")); print(Color.foreground);
+Color.setBackgroundValue(20); print(getValue("color.background")); print(Color.background);
+print(getValue("rgb.foreground"));

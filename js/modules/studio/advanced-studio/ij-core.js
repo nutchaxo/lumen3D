@@ -356,7 +356,67 @@
         }
         default: throw badRoi('type');
       }
+      validateStyle(roi);
       return true;
+    }
+
+    /* The optional fields every package reads (FINISH.md §5.3): the shape records of EllipseRoi / RotatedRectRoi / a rounded
+     * rectangle / an Arrow, and the style of any selection (stroke / fill colour, stroke width, stack position, group, properties).
+     * Plain JSON only; an absent field is the ImageJ default. */
+    const COLOR_RX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
+    const ARROW_STYLES = ['filled', 'notched', 'open', 'headless', 'bar'];
+    const POINT_SIZES = ['tiny', 'small', 'medium', 'large', 'extra large', 'xxl', 'xxxl'];
+    const POINT_TYPES = ['hybrid', 'cross', 'dot', 'circle'];
+    function validateStyle(roi) {
+      const isInt = Number.isInteger;
+      // stroke / fill: '#rrggbb' / '#rrggbbaa' (or a colour word an older journal stored); never anything but a short string
+      for (const k of ['stroke', 'fill']) if (roi[k] !== undefined && roi[k] !== null && (typeof roi[k] !== 'string' || roi[k].length > 32)) throw badRoi(k);
+      if (roi.strokeWidth !== undefined && !(finite(roi.strokeWidth) && roi.strokeWidth >= 0)) throw badRoi('strokeWidth');
+      if (roi.position !== undefined && roi.position !== null) {
+        const p = roi.position;
+        if (typeof p !== 'object' || !['c', 'z', 't'].every((k) => isInt(p[k]) && p[k] >= 0)) throw badRoi('position');
+      }
+      if (roi.group !== undefined && !(isInt(roi.group) && roi.group >= 0 && roi.group <= 255)) throw badRoi('group');
+      if (roi.props !== undefined && roi.props !== null) {
+        if (typeof roi.props !== 'object' || Array.isArray(roi.props)) throw badRoi('props');
+        const keys = Object.keys(roi.props);
+        if (keys.length > 256) throw badRoi('props');
+        for (const k of keys) if (k.length > 255 || typeof roi.props[k] !== 'string' || roi.props[k].length > 65536) throw badRoi('props');
+      }
+      if (roi.cornerDiameter !== undefined && !(roi.type === 'rect' && isInt(roi.cornerDiameter) && roi.cornerDiameter >= 0)) throw badRoi('cornerDiameter');
+      if (roi.ellipse !== undefined && roi.ellipse !== null) {
+        const e = roi.ellipse;
+        const ar = e && (e.aspectRatio !== undefined ? e.aspectRatio : e.aspect);
+        if (typeof e !== 'object' || !['x1', 'y1', 'x2', 'y2'].every((k) => finite(e[k])) || !(finite(ar) && ar >= 0 && ar <= 1)) throw badRoi('ellipse');
+      }
+      if (roi.rotRect !== undefined && roi.rotRect !== null) {
+        const r = roi.rotRect;
+        if (typeof r !== 'object' || !['x1', 'y1', 'x2', 'y2'].every((k) => finite(r[k])) || !(finite(r.width) && r.width >= 0)) throw badRoi('rotRect');
+      }
+      if (roi.arrow !== undefined && roi.arrow !== null) {
+        const a = roi.arrow;
+        if (roi.type !== 'line' || typeof a !== 'object' || ARROW_STYLES.indexOf(a.style) < 0 || !(finite(a.headSize) && a.headSize >= 0)
+          || typeof a.double !== 'boolean' || typeof a.outline !== 'boolean') throw badRoi('arrow');
+      }
+      if (roi.pointSize !== undefined && POINT_SIZES.indexOf(roi.pointSize) < 0) throw badRoi('pointSize');
+      if (roi.pointType !== undefined && POINT_TYPES.indexOf(roi.pointType) < 0) throw badRoi('pointType');
+      void COLOR_RX;
+    }
+
+    /* Roi.getMask of a rounded rectangle (ShapeRoi of RoundRectangle2D.Float(x, y, w, h, d, d)): a pixel is inside when its centre
+     * is inside the box with each corner cut to the quarter ellipse of the corner diameter (clamped to the box, as Java2D does). */
+    function roundedInside(roi) {
+      const x0 = roi.x, y0 = roi.y, x1 = roi.x + roi.w, y1 = roi.y + roi.h;
+      const rx = Math.min(roi.cornerDiameter, roi.w) / 2, ry = Math.min(roi.cornerDiameter, roi.h) / 2;
+      return (px, py) => {
+        if (px < x0 || px >= x1 || py < y0 || py >= y1) return false;
+        if (!(rx > 0 && ry > 0)) return true;
+        const cx = px < x0 + rx ? x0 + rx : px > x1 - rx ? x1 - rx : px;
+        const cy = py < y0 + ry ? y0 + ry : py > y1 - ry ? y1 - ry : py;
+        if (cx === px || cy === py) return true;
+        const dx = (px - cx) / rx, dy = (py - cy) / ry;
+        return dx * dx + dy * dy <= 1 + EPS;
+      };
     }
 
     function isArea(roi) { return roi.type === 'rect' || roi.type === 'oval' || roi.type === 'polygon' || roi.type === 'freehand' || roi.type === 'mask'; }
@@ -478,6 +538,11 @@
       if (b.w === 0 || b.h === 0) return { x: b.x, y: b.y, w: b.w, h: b.h, data };
       switch (roi.type) {
         case 'rect': {
+          if (roi.cornerDiameter > 0) {
+            const inside = roundedInside(roi);
+            for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) if (inside(b.x + i + 0.5, b.y + j + 0.5)) data[j * b.w + i] = 1;
+            break;
+          }
           const x0 = roi.x, x1 = roi.x + roi.w, y0 = roi.y, y1 = roi.y + roi.h;
           for (let j = 0; j < b.h; j++) {
             const yc = b.y + j + 0.5;
@@ -506,16 +571,29 @@
           }
           break;
         case 'mask': {
+          // Row segments of each 1-run, restricted to the clipped box: cost follows the output, not the ROI.
+          const rw = roi.w;
+          if (!(rw > 0)) break;
+          const r0 = Math.max(0, b.y - roi.y), r1 = Math.min(roi.h, b.y + b.h - roi.y);   // source rows kept
+          const c0 = Math.max(0, b.x - roi.x), c1 = Math.min(rw, b.x + b.w - roi.x);      // source columns kept
+          if (r1 <= r0 || c1 <= c0) break;
           let pos = 0, bit = 0;
           for (let r = 0; r < roi.rle.length; r++) {
             const run = roi.rle[r];
-            if (bit) {
-              for (let k = pos; k < pos + run; k++) {
-                const i = roi.x + (k % roi.w) - b.x, j = roi.y + Math.floor(k / roi.w) - b.y;
-                if (i >= 0 && j >= 0 && i < b.w && j < b.h) data[j * b.w + i] = 1;
+            const end = pos + run;
+            if (bit && run > 0 && end > r0 * rw && pos < r1 * rw) {
+              let k = Math.max(pos, r0 * rw);
+              const kEnd = Math.min(end, r1 * rw);
+              while (k < kEnd) {
+                const row = Math.floor(k / rw), rowStart = row * rw;
+                const segEnd = Math.min(kEnd, rowStart + rw);
+                const a = Math.max(k - rowStart, c0), z = Math.min(segEnd - rowStart, c1);
+                if (z > a) data.fill(1, (roi.y + row - b.y) * b.w + (roi.x + a - b.x), (roi.y + row - b.y) * b.w + (roi.x + z - b.x));
+                k = segEnd;
               }
             }
-            pos += run; bit ^= 1;
+            pos = end; bit ^= 1;
+            if (pos >= r1 * rw) break;
           }
           break;
         }
@@ -527,7 +605,7 @@
      * floor(x), floor(y). Line / point: false (they enclose no area). */
     function contains(roi, x, y) {
       switch (roi.type) {
-        case 'rect': return x >= roi.x && x < roi.x + roi.w && y >= roi.y && y < roi.y + roi.h;
+        case 'rect': return roi.cornerDiameter > 0 ? roundedInside(roi)(x, y) : x >= roi.x && x < roi.x + roi.w && y >= roi.y && y < roi.y + roi.h;
         case 'oval': {
           const rx = roi.w / 2, ry = roi.h / 2;
           if (!(rx > 0 && ry > 0)) return false;
@@ -570,7 +648,7 @@
     function area(roi) {
       if (!isArea(roi)) return 0;
       if (roi.type === 'mask') { let s = 0; for (let i = 1; i < roi.rle.length; i += 2) s += roi.rle[i]; return s; }
-      if (roi.type === 'rect' && Number.isInteger(roi.x) && Number.isInteger(roi.y) && Number.isInteger(roi.w) && Number.isInteger(roi.h)) return roi.w * roi.h;
+      if (roi.type === 'rect' && !(roi.cornerDiameter > 0) && Number.isInteger(roi.x) && Number.isInteger(roi.y) && Number.isInteger(roi.w) && Number.isInteger(roi.h)) return roi.w * roi.h;
       const m = mask(roi);
       let s = 0;
       for (let i = 0; i < m.data.length; i++) s += m.data[i];
@@ -754,14 +832,20 @@
     }
 
     /* Alternating run lengths of 0/1 starting with a 0-run (possibly empty). */
-    function rleEncode(data) {
-      const runs = [];
-      let bit = 0, run = 0;
+    function rleEncode(data, cap) {
+      let n = 1, bit = 0;
       for (let i = 0; i < data.length; i++) {
         const b = data[i] ? 1 : 0;
-        if (b === bit) run++; else { runs.push(run); bit = b; run = 1; }
+        if (b !== bit) { n++; bit = b; if (cap !== undefined && n > cap) throw tooComplex('runs'); }
       }
-      runs.push(run);
+      const runs = new Uint32Array(n);
+      let at = 0, run = 0;
+      bit = 0;
+      for (let i = 0; i < data.length; i++) {
+        const b = data[i] ? 1 : 0;
+        if (b === bit) run++; else { runs[at++] = run; bit = b; run = 1; }
+      }
+      runs[at] = run;
       return runs;
     }
 
@@ -778,9 +862,8 @@
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
       const sub = new Uint8Array(bw * bh);
       for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) sub[y * bw + x] = maskData[(y + y0) * w + x + x0] ? 1 : 0;
-      const runs = rleEncode(sub);
-      if (runs.length > MAX_RUNS) throw tooComplex('runs');
-      return { type: 'mask', x: x0, y: y0, w: bw, h: bh, rle: Uint32Array.from(runs) };
+      const runs = rleEncode(sub, MAX_RUNS);
+      return { type: 'mask', x: x0, y: y0, w: bw, h: bh, rle: runs };
     }
 
     /* Complement of an ROI inside the w×h image, as a mask ROI. */
@@ -1950,7 +2033,7 @@
     }
 
     /* The images of an uncompressed TIFF: [ [plane] ] (grey) or [ [R, G, B] ] (RGB) per ImageJ image, in file order. */
-    function readImages(P) {
+    function readImages(P, opts) {
       const { bytes, le, ifds, desc, inFile } = P;
       const infos = ifds.map((t) => ifdInfo(P, t));
       const f = infos[0];
@@ -1966,6 +2049,7 @@
       const Ctor = bd === 8 ? Uint8Array : bd === 16 ? Uint16Array : Float32Array;
       if (ifds.length === 1 && images > 1 && f.planarConfig === 2) throw unsupported('planar stack');
       if (ifds.length === 1 && images > MAX_IMAGES) throw unsupported('images');
+      if (!(W > 0 && H > 0) || W * H * spp > 2147483647 || !Number.isSafeInteger(imageBytes)) throw unsupported('size');
 
       // the bytes of one image as `spp` strip groups: [[{ o, n }…] per sample], or one group for chunky data
       const runsOf = (info, offset) => {
@@ -2009,12 +2093,22 @@
         for (let i = 0, o = 0; i < W * H; i++, o += 3) { r[i] = buf[o]; g[i] = buf[o + 1]; b[i] = buf[o + 2]; }
         return [r, g, b];
       };
+      // Every run is checked against the file and the total against the caller's budget before any plane exists.
+      const single = ifds.length === 1 && images > 1;
+      const base = single ? infos[0].so[0] : 0;
+      let plan = null;
+      if (single) {
+        if (!(base >= 0) || base + images * imageBytes > bytes.length) throw unsupported('data out of file');
+      } else {
+        plan = infos.map((info) => runsOf(info, 0));
+        for (const groups of plan) for (const runs of groups) for (const r of runs) if (!inFile(r.o, r.n)) throw unsupported('data out of file');
+      }
+      if (opts && typeof opts.room === 'function') opts.room((single ? images : infos.length) * imageBytes);
       const out = [];
-      if (ifds.length === 1 && images > 1) {
-        const base = infos[0].so[0];
+      if (single) {
         for (let k = 0; k < images; k++) out.push(one([[{ o: base + k * imageBytes, n: imageBytes }]]));
       } else {
-        for (const info of infos) out.push(one(runsOf(info, 0)));
+        for (const groups of plan) out.push(one(groups));
       }
       return out;
     }
@@ -2029,7 +2123,8 @@
         const counts = nums(tc);
         let p = td.at;
         const end = td.at + td.bytesLen;
-        if (counts.length && counts[0] >= 4 && p + counts[0] <= end && dv.getUint32(p, le) === MAGIC) {
+        if (counts.length && counts[0] >= 12 && (counts[0] - 4) % 8 === 0 && p + counts[0] <= end && dv.getUint32(p, le) === MAGIC) {
+          try {
           const nTypes = (counts[0] - 4) / 8;
           const types = [];
           for (let i = 0; i < nTypes; i++) types.push({ type: dv.getUint32(p + 4 + i * 8, le), count: dv.getUint32(p + 8 + i * 8, le) });
@@ -2038,7 +2133,7 @@
           for (const t of types) {
             for (let k = 0; k < t.count; k++) {
               const n = counts[ci++];
-              if (n === undefined || p + n > end) throw unsupported('metadata');
+              if (n === undefined || p + n > end) throw unsupported('metadata');   // caught below: the block is dropped whole
               if (t.type === T_RANG) {
                 ranges = [];
                 for (let q = 0; q + 16 <= n; q += 16) ranges.push([dv.getFloat64(p + q, le), dv.getFloat64(p + q + 8, le)]);
@@ -2058,6 +2153,7 @@
               p += n;
             }
           }
+          } catch (e) { labels = ranges = luts = info = null; }
         }
       }
       return { labels, ranges, luts, info };
@@ -2098,7 +2194,8 @@
       const rgb = info0.spp === 3;
       const N = images.length;
       if (!N) throw unsupported('no image');
-      let c = parseInt(desc.channels, 10) || 1, z = parseInt(desc.slices, 10) || 1, t = parseInt(desc.frames, 10) || 1;
+      const pos = (v) => { const n = parseInt(v, 10); return n > 0 ? n : 1; };
+      let c = pos(desc.channels), z = pos(desc.slices), t = pos(desc.frames);
       if (c * z * t !== N) { c = 1; z = N; t = 1; }
       if (rgb && c > 1) { z = c * z; c = 1; }
       const nC = c, nZ = z, nT = t, NP = nZ * nT;
@@ -2163,12 +2260,12 @@
     }
 
     /* Uncompressed TIFF → stack image (see the header). Compressed → IJ_TIFF_UNSUPPORTED (IJLocalTiff takes those). */
-    function read(input, name) {
+    function read(input, name, opts) {
       const P = parse(input);
-      return assemble(P, readImages(P), name);
+      return assemble(P, readImages(P, opts), name);
     }
 
-    return { write, read, parse, ifdInfo, assemble, readMetadata, javaDouble, escapedLine, COMPOSITE_COLORS };
+    return { write, read, readImages, parse, ifdInfo, assemble, readMetadata, javaDouble, escapedLine, COMPOSITE_COLORS };
   })();
 
   // ---------------------------------------------------------------- IJOpRegistry

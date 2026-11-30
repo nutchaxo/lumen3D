@@ -370,7 +370,8 @@
       }
       case 'point': {
         r.setLineWidth(1);
-        for (const p of roi.points) { const x = jround(p[0]), y = jround(p[1]); r.moveTo(x, y); r.lineTo(x, y); }
+        // PointRoi.drawPixels: "(int)Math.round(x0+xpf[i])" of ImageJ's coordinate = the stored centre of the pixel less 0.5
+        for (const p of roi.points) { const x = jround(p[0] - 0.5), y = jround(p[1] - 0.5); r.moveTo(x, y); r.lineTo(x, y); }
         r.setLineWidth(lw0);
         return;
       }

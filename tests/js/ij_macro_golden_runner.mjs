@@ -113,6 +113,8 @@ export async function runCorpus(o) {
     if (why) { console.log('browser-only ' + name + ': ' + why); browserOnly++; continue; }
     const caseJson = fs.existsSync(path.join(dir, 'case.json')) ? JSON.parse(fs.readFileSync(path.join(dir, 'case.json'), 'utf8')) : {};
     const tree = fs.existsSync(path.join(dir, 'in')) ? readTree(path.join(dir, 'in'), '', caseJson, {}) : {};
+    // git keeps no empty folder: an input folder the jar saw empty is named in case.json `dirs`
+    for (const d of caseJson.dirs || []) tree[d.replace(/\/?$/, '/')] = {};
     const disk = folder(ROOT_NAME, tree);
     if (!root) root = await t.grantFolder(disk, { mode: 'allow' });
     else root.handle = disk.dir();

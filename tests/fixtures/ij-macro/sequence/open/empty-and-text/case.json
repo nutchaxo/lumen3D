@@ -1,1 +1,1 @@
-{ "gui": true }
+{ "gui": true, "dirs": ["empty"] }

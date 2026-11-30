@@ -202,9 +202,10 @@ function lumen_mig_ensure_dirs(): void {
 function lumen_mig_with_job_lock(string $base, callable $fn) {
     lumen_mig_ensure_dirs();
     $lp = lumen_mig_root() . "/$base.lock";
-    $lock = @fopen($lp, 'c');
+    // A directory at the lock path is no lock: Linux opens it read-only and flock() succeeds on it.
+    $lock = is_dir($lp) ? false : @fopen($lp, 'c');
     // A lock file the PHP user cannot write (left by another backend) still takes a lock on a read handle.
-    if ($lock === false) $lock = @fopen($lp, 'r');
+    if ($lock === false && !is_dir($lp)) $lock = @fopen($lp, 'r');
     if ($lock === false || !@flock($lock, LOCK_EX)) {
         if ($lock !== false) @fclose($lock);
         throw new LumenMigError('lock_unavailable', 503, basename($lp));

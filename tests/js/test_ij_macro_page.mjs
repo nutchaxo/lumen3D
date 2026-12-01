@@ -21,7 +21,7 @@ const done = (o) => Object.assign({ ok: true, aborted: false, exited: false, err
   // + the commands of the macro extras (EXTRAS.md §4.3), checked by test_ij_macro_extras_page.mjs
   // + FINISH.md (PE): Run… is a file picker, Run code… the code box, File › New › Text Window (and its dialog form), the Macro Tools window
   deq(Object.keys(byId).sort(), ['batchMacro', 'fileTextWindow', 'fileTextWindowDialog', 'macEdit', 'macInstall', 'macRecord', 'macRemoveInstalled', 'macRun', 'macRunCode',
-    'macStartup', 'macTools', 'mathMacro', 'optStartup', 'windowLog']);
+    'macStartup', 'macTools', 'magicMontage', 'mathMacro', 'optStartup', 'windowLog']);   // + Magic Montage Tools (PF-gel)
   deq(byId.macRun.menu, ['Plugins', 'Macros']); assert.equal(byId.macRun.order, 20);
   assert.equal(byId.macRun.gesture, true, 'Run… opens the file picker in the click');
   deq(byId.macRunCode.menu, ['Plugins', 'Macros']); assert.equal(byId.macRunCode.order, 21);

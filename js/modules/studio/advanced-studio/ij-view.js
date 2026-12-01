@@ -3202,6 +3202,8 @@ const IJShell = (() => {
         stage.focus({ preventScroll: true });
         const { sx, sy } = stagePoint(e);
         const p = view.screenToImage(sx, sy);
+        // observers (Orthogonal Views moves its crosshair on any click, whatever the tool does with it)
+        if (opts.onPointerObserve && e.button === 0 && !spaceDown) opts.onPointerObserve(docId, { type: 'down', x: p.x, y: p.y });
         const panning = e.button === 1 || spaceDown || tool === 'hand';
         if (panning && (e.button === 0 || e.button === 1)) {
           drag = { kind: 'pan', lx: e.clientX, ly: e.clientY, id: e.pointerId };
@@ -3300,6 +3302,7 @@ const IJShell = (() => {
         const p = view.screenToImage(sx, sy);
         readout(p.x, p.y);
         if (opts.onCursor) opts.onCursor(docId, p.x, p.y, sx, sy);
+        if (opts.onPointerObserve && (e.buttons & 1) && !spaceDown) opts.onPointerObserve(docId, { type: 'move', x: p.x, y: p.y });
         if (drag) {
           if (e.pointerId !== drag.id) return;
           switch (drag.kind) {

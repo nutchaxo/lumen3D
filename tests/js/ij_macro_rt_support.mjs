@@ -198,6 +198,8 @@ export async function rt(opts = {}) {
       case 'window.print': page.printed.push([a.title, a.text]); return {};
       case 'window.select': return { found: !!page.tables[a.title] || a.title === 'Log' };
       case 'window.close': page.closedWindows.push(a.title); return { closed: true };
+      // Stack.*OrthoViews: a page without Orthogonal Views running
+      case 'ortho.views': return { running: false, ids: [0, 0, 0], loc: [0, 0, 0] };
       case 'command.list': return { commands: [['Gaussian Blur...', 'filters'], ['Invert', 'core']] };
       case 'clipboard.copy': return { ok: true };
       case 'dialog.message': case 'error.show': page.dialogs.push([name, a]); return {};

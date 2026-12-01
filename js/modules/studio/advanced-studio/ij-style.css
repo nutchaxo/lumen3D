@@ -458,6 +458,12 @@
 .ij-panel { display: grid; gap: 8px; padding: 10px; min-width: 260px; }
 .ij-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .ij-panel .ij-field { grid-template-columns: 84px 1fr; }
+.ij-ct-band { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 3px; align-items: center; }
+.ij-ct-band .ij-ct-name { grid-column: 1 / -1; text-align: center; color: var(--ij-muted); }
+.ij-ct-band .ij-ct-plot { display: grid; gap: 0; }
+.ij-ct-band .ij-ct-plot canvas { width: 100%; display: block; }
+.ij-ct-band .ij-ct-slide { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 4ch; gap: 6px; align-items: center; }
+.ij-ct-band .ij-ct-slide .ij-readout { text-align: right; }
 .ij-hist,
 .ij-plot {
   width: 100%;

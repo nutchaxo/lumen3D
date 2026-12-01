@@ -153,9 +153,21 @@
       do { x++; if (x >= W) return null; } while (!inside(x, y));
       seedX = x;
     }
+    // Wand.LEGACY_MODE (tolerance 0 only): "fourConnected = !thresholdMode && !(isLine(x, y))" and "if (legacyMode) return; // don't care what we have got":
+    // the first edge found to the right is the selection, an inner hole included (what the gel analyzer's peaks rely on)
+    const legacy = o.legacy === true && !(o.tolerance > 0);
+    const thresholdMode = o.lower !== undefined && o.upper !== undefined;
+    const isLine = () => {
+      const r = 5, xmax = Math.min(W - 1, x + 2 * r), ymin = Math.max(0, startY - r), ymax = Math.min(H - 1, startY + r);
+      let area = 0, cnt = 0;
+      for (let xx = x; xx <= xmax; xx++) for (let yy = ymin; yy <= ymax; yy++) { area++; if (inside(xx, yy)) cnt++; }
+      return cnt / area < 0.25;
+    };
+    const fourTrace = legacy ? (!thresholdMode && !isLine()) : four;
     let first = true;
     for (;;) {
-      const insideSelected = traceEdge(x, y, four);
+      const insideSelected = traceEdge(x, y, fourTrace);
+      if (legacy) break;
       if (insideSelected) {
         if (first) break;
         if (xmin <= seedX && polygonContains(xs, ys, seedX, startY)) break;
@@ -1366,7 +1378,7 @@
       const c = channelOf(view, io);
       const img = { data: view.channels[c].data, width: view.width, height: view.height };
       io.check();
-      const pts = wandOutline(img, p.x, p.y, { tolerance: p.tolerance || 0, mode: p.connectivity, lower: p.lower, upper: p.upper });
+      const pts = wandOutline(img, p.x, p.y, { tolerance: p.tolerance || 0, mode: p.connectivity, lower: p.lower, upper: p.upper, legacy: p.legacy === true });
       io.check();
       return pts ? { points: pts } : null;
     }

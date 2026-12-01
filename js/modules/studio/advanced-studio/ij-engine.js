@@ -1725,7 +1725,7 @@ const IJEngine = (() => {
         // the file an image was opened from / saved to by a macro (FILES.md §10.2: virtual strings only)
         file: fileOf(doc),
         mode: doc.mode, active: doc.active, visible: doc.visible.slice(),
-        undoDepth: doc.undo.length, redoDepth: doc.redo.length, layoutRev: doc.layoutRev, hidden: !!doc.hidden, ephemeral: !!doc.ephemeral,
+        undoDepth: doc.undo.length, redoDepth: doc.redo.length, layoutRev: doc.layoutRev, hidden: !!doc.hidden, ephemeral: !!doc.ephemeral, volatile: !!doc.volatile,
         bytes, levels: levelCount(doc.width, doc.height), tileSize: TILE,
         unsaved: doc.savedRev !== doc.rev || !!doc.held, protected: !!(storageOn && doc.protected),
         loading: false, memory: { usedBytes: usedBytes(), budgetBytes }
@@ -4666,6 +4666,8 @@ const IJEngine = (() => {
           const doc = addDocFromImage(image, provenance, typeof opt.sessionKey === 'string' && opt.sessionKey ? opt.sessionKey : undefined, !!opt.hidden || opt.ephemeral === true);
           // o.ephemeral: the run's own image (the picture of a shown plot): hidden, closed by the page when the run ends, never stored
           if (opt.ephemeral === true && macroRun) { doc.hidden = true; doc.ephemeral = true; }
+          // o.volatile: a view the page keeps in step with another image (Orthogonal Views): shown, never stored, survives the end of a run
+          if (opt.volatile === true) { doc.ephemeral = true; doc.volatile = true; }
           doc.savedRev = opt.clean === true ? doc.rev : -1;
           markMeta(doc);
           E.release(bytes);
@@ -4742,18 +4744,22 @@ const IJEngine = (() => {
             }
             const covered = Math.min(bytes, reserved);
             if (bytes > covered) ensureRoom(bytes - covered);
-            const rec = newRecord(doc, (o && typeof o.labelKey === 'string' && o.labelKey) || 'commitPlanes');
-            rec.replayable = false;
-            rec.patches = items.map((it) => ({ c: it.c, pi: it.pi, rect: { x: 0, y: 0, w: doc.width, h: doc.height }, data: doc.channels[it.c].planes[it.pi] }));
+            // o.noUndo: a volatile view refreshed in place (no undo step, nothing for the journal)
+            const quiet = !!(o && o.noUndo === true) && doc.volatile === true;
+            let rec = null;
+            if (!quiet) {
+              rec = newRecord(doc, (o && typeof o.labelKey === 'string' && o.labelKey) || 'commitPlanes');
+              rec.replayable = false;
+              rec.patches = items.map((it) => ({ c: it.c, pi: it.pi, rect: { x: 0, y: 0, w: doc.width, h: doc.height }, data: doc.channels[it.c].planes[it.pi] }));
+            }
             for (const it of items) setPlane(doc, it.c, it.pi, it.data);
             E.release(bytes);
-            pushUndo(doc, rec);
+            if (rec) pushUndo(doc, rec);
             const pis = Array.from(new Set(items.map((it) => it.pi))).sort((x, y) => x - y);
             const chs = Array.from(new Set(items.map((it) => it.c))).sort((x, y) => x - y);
             doc.rev++;
             purgeTiles(doc.id, pis);
-            noteCommit(doc, null);
-            if (storageOn) snapshotNow(doc);
+            if (!quiet) { noteCommit(doc, null); if (storageOn) snapshotNow(doc); } else doc.savedRev = doc.rev;
             post({ event: 'invalidate', docId: doc.id, channels: chs, sizeChanged: false, planes: pis });
             finishMutation();
             return { changed: { channels: chs, sizeChanged: false, planes: pis } };

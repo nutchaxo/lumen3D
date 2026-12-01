@@ -89,9 +89,11 @@ for (const f of fs.readdirSync(DIR).filter((x) => /^ij-cmds-.*\.js$/.test(x) && 
 }
 assert.deepEqual(byCls('D'), ['analyzeColocalization', 'helpAbout', 'helpShortcuts', 'macEdit', 'macRunCode', 'macTools', 'optCollectGarbage', 'windowLog', 'windowNext', 'windowPrevious', 'windowResults']);
 for (const id of byCls('D')) assert.equal(T[id].name, String(EN.cmd[id]).replace(/…/g, '...'), id + ': a class D name is the English Studio label');
-assert.deepEqual(byCls('C'), ['lut16Colors', 'lutHiLo', 'procRepeatCommand', 'windowRoiManager', 'zoomFit', 'zoomIn', 'zoomOut']);
+// the file LUTs of Fiji 2.18 beyond 16 colors and HiLo are class C too (PF-shade)
+const FIJI_LUT_IDS = ['5 ramps', '6 shades', 'Cyan Hot', 'Green Fire Blue', 'ICA', 'ICA2', 'ICA3', 'Magenta Hot', 'Orange Hot', 'Rainbow RGB', 'Red Hot', 'Thermal', 'Yellow Hot', 'blue orange icb', 'brgbcmyw', 'cool', 'edges', 'gem', 'glasbey', 'glasbey inverted', 'glasbey on dark', 'glow', 'mpl-inferno', 'mpl-magma', 'mpl-plasma', 'mpl-viridis', 'phase', 'physics', 'royal', 'sepia', 'smart', 'thal', 'thallium', 'unionjack'].map((n) => 'lutFiji_' + n.replace(/[^A-Za-z0-9]+/g, '_'));
+assert.deepEqual(byCls('C'), ['lut16Colors', 'lutHiLo', 'procRepeatCommand', 'windowRoiManager', 'zoomFit', 'zoomIn', 'zoomOut'].concat(FIJI_LUT_IDS).sort());
 assert.equal(T.procRepeatCommand.name, 'Repeat Command');
-assert.deepEqual(byCls('B'), ['adjustAutoLocalThreshold', 'adjustAutoThreshold', 'analyzeDirectionality', 'colocColoc2', 'hyperReorder', 'ltComplete', 'pluginsCellCounter',
+assert.deepEqual(byCls('B'), ['adjustAutoLocalThreshold', 'adjustAutoThreshold', 'analyzeDirectionality', 'colocColoc2', 'fiji3dObjects', 'fiji3dOptions', 'fijiAnisoDiff', 'fijiBleach', 'fijiSkeletonize', 'fijiTemporalColor', 'hyperReorder', 'ltComplete', 'pluginsCellCounter',
   'pluginsFrangi', 'pluginsTubeness', 'procCLAHE', 'skelAnalyze']);
 
 // ── names: trailing-space twins (PLAN §8.1) and the jar / Fiji tables
@@ -101,7 +103,8 @@ const TWINS = { fileImportLut: 'LUT... ', fileSaveLut: 'LUT...', fileImportTextI
 for (const [id, n] of Object.entries(TWINS)) assert.equal(T[id].name, n, id + ' twin name');
 const IJ = fixture('ij-dialogs.json'), FJ = fixture('fiji-macro-keys.json');
 if (IJ) {
-  const fijiOnly = new Set(['16 colors', 'HiLo']);
+  // the file LUTs of Fiji 2.18 (luts/*.lut) are not ImageJ commands: Executer.loadLut finds them by file name
+  const fijiOnly = new Set(['16 colors', 'HiLo'].concat(FIJI_LUT_IDS.map((id) => T[id].name)));
   for (const [id, e] of Object.entries(T)) {
     if (e.cls === 'A' || e.cls === 'F' || (e.cls === 'E' && !['Recover...', 'Back to Simple view', 'Close Studio', 'Open from Library...', 'Redo', 'Remove Installed Macros'].includes(e.name))) {
       assert.ok(Object.prototype.hasOwnProperty.call(IJ.commands, e.name), id + ': "' + e.name + '" is no ImageJ 1.54p command');
@@ -175,7 +178,7 @@ assert.equal(R('Bio-Formats Windowless Importer').file.op, 'bioFormats');
 for (const [n, op] of [['Image Sequence...', 'openSequence'], ['Image Sequence... ', 'saveSequence'], ['Gif...', 'saveGif'], ['BMP...', 'saveBmp'], ['PGM...', 'savePgm'],
   ['FITS...', 'saveFits'], ['AVI... ', 'saveAvi'], ['AVI...', 'importAvi'], ['Open Next', 'openNext'], ['Stack From List...', 'stackFromList'],
   ['TIFF Virtual Stack...', 'tiffVirtual'], ['Convert...', 'batchConvert'], ['Measure...', 'batchMeasure'], ['Virtual Stack...', 'batchVirtualStack']]) assert.equal(R(n).file.op, op, n);
-for (const n of ['Add Image...', 'Image to Selection...', 'Gaussian Blur 3D...', 'Orthogonal Views', 'Calibration Bar...', 'Label']) {
+for (const n of ['Add Image...', 'Image to Selection...']) {
   assert.deepEqual(R(n), { refuse: { key: 'err.macRefused', params: { command: n, reasonKey: 'err.macReasonNotYet' } } }, n);
 }
 assert.deepEqual(R('Bio-Formats Macro Extensions').refuse.key, 'err.macBioFormats', 'the Bio-Formats prefix comes first');

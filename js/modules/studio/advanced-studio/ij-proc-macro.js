@@ -98,7 +98,9 @@
     // Plot.show: the plot window's pixels (the image the macro sees) and, at close(), the window itself
     'plot.pixels': Object.freeze({ interactive: false }),
     'plot.close': Object.freeze({ interactive: false }),
-    'image.flatten': Object.freeze({ interactive: true })
+    'image.flatten': Object.freeze({ interactive: true }),
+    // Stack.startOrthoViews and friends: the page runs the views (state / stop / set)
+    'ortho.views': Object.freeze({ interactive: false })
   });
 
   /** The closed list of run() file operations the worker executes (FILES.md §9.2): what a CmdResult `status: 'file'` may name. */
@@ -4061,18 +4063,26 @@
         return NaN;
       } },
       getStatistics: { sig: 'v?vvvvV', sync: (f, a, M) => { const { sd } = pos3(f, M); needStack(f, sd); stackStatistics(f, M, a); return NaN; } },
-      // Orthogonal Views is a later phase (FINISH.md §8): every member that would need its window is refused by name
-      startOrthoViews: { sig: '', sync: (f, a, M) => orthoLater(f, M, 'startOrthoViews') },
-      stopOrthoViews: { sig: '', sync: () => NaN },
-      getOrthoViewsID: { sig: '', sync: (f, a, M) => orthoLater(f, M, 'getOrthoViewsID') },
-      getOrthoViewsIDs: { sig: 'vvv', sync: (f, a, M) => orthoLater(f, M, 'getOrthoViewsIDs') },
-      setOrthoViews: { sig: 'nnn', sync: (f, a, M) => orthoLater(f, M, 'setOrthoViews') },
-      getOrthoViews: { sig: 'vvv', sync: (f, a, M) => orthoLater(f, M, 'getOrthoViews') }
+      // Orthogonal_Views.start / stop / getImageID / getImageIDs / setCrossLoc / getCrossLoc: the page owns the views (`ortho.views`)
+      startOrthoViews: { sig: '', async: async (f, a, M) => {
+        const r = await orthoRpc(M, 'state');
+        if (!r.running) await runCommand(f, M, 'Orthogonal Views', '');
+        return NaN;
+      } },
+      stopOrthoViews: { sig: '', async: async (f, a, M) => { await orthoRpc(M, 'stop'); return NaN; } },
+      getOrthoViewsID: { sig: '', async: async (f, a, M) => (await orthoRpc(M, 'state')).ids[0] },
+      getOrthoViewsIDs: { sig: 'vvv', async: async (f, a, M) => { const r = await orthoRpc(M, 'state'); a[0].setValue(r.ids[0]); a[1].setValue(r.ids[1]); a[2].setValue(r.ids[2]); return NaN; } },
+      setOrthoViews: { sig: 'nnn', async: async (f, a, M) => { await orthoRpc(M, 'set', { x: d2i(a[0]), y: d2i(a[1]), z: d2i(a[2]) }); return NaN; } },
+      getOrthoViews: { sig: 'vvv', async: async (f, a, M) => { const r = await orthoRpc(M, 'state'); a[0].setValue(r.loc[0]); a[1].setValue(r.loc[1]); a[2].setValue(r.loc[2]); return NaN; } }
     }, 'Unrecognized Stack function');
   }
-  function orthoLater(f, M, member) {
-    f.interp.error(M.tr('err.macRefused', { command: 'Stack.' + member, reason: M.tr('err.macReasonNotYet') }));
-    return NaN;
+  /* The Orthogonal Views of the page (ij-cmds-stk.js): { running, ids: [xy, yz, xz] ImageJ ids (0 without views), loc: [x, y, z] (0-based z) }.
+   * `stop` and `set` change the page; the images they close / the position they move reach this run's mirror with the reply. */
+  async function orthoRpc(M, action, args) {
+    await M.commitAll();
+    const r = await M.rpc('ortho.views', Object.assign({ action }, args || {}));
+    M.P = null;
+    return { running: !!(r && r.running), ids: r && Array.isArray(r.ids) ? r.ids : [0, 0, 0], loc: r && Array.isArray(r.loc) ? r.loc : [0, 0, 0] };
   }
   function metadataGet(M, im, type) {
     if (type.indexOf('info') >= 0) { const v = propsOf(M, im.docId).Info; return typeof v === 'string' ? v : ''; }

@@ -43,7 +43,8 @@ test('the commands are registered as frozen in PLAN-wave3 §1.2, with no shortcu
     assert.ok(!c.shortcut || c.shortcut.length === 0, id + ' has no shortcut');
     assert.notEqual(c.repeatable, false, id + ' is repeatable');
   }
-  assert.equal(t.IJApp.COMMANDS.filter((c) => c.pkg === 'enh').length, Object.keys(COMMANDS).length, 'no extra command');
+  // + the nine Process > Shadows commands of lane PF-shade (tests/js/test_ij_pf_shade.mjs checks them)
+  assert.equal(t.IJApp.COMMANDS.filter((c) => c.pkg === 'enh' && !/^shadow/.test(c.id)).length, Object.keys(COMMANDS).length, 'no extra command');
   // errors the package maps
   for (const [code, key] of [['IJ_ENH_CLAHE_SLOW_TOO_LARGE', 'err.enhClaheSlowTooLarge'], ['IJ_ENH_MASK_SIZE', 'err.enhMaskSize'], ['IJ_ENH_MASK_TYPE', 'err.enhMaskType']]) assert.equal(t.IJApp.errorKey({ code }), key, code);
   t.close();

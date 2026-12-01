@@ -79,7 +79,9 @@ test('the values follow ImageJ: grey / binary-only operations refuse RGB, filter
   const rgbOf = (n) => R.get(n).rgb;
   for (const n of ['edm', 'watershed', 'voronoi', 'ultimatePoints', 'skeletonize', 'segOutline', 'binary', 'binaryMedian', 'saltAndPepper', 'autoThreshold', 'autoLocalThreshold', 'coloc', 'analyzeSkeleton', 'fractalBoxCount']) assert.equal(rgbOf(n), false, n);
   for (const n of ['invert', 'math', 'math2', 'gaussian', 'rank', 'unsharpMask', 'convolve', 'filter3x3', 'rotate', 'translate', 'scaleInPlace', 'scaleNew', 'resize', 'bin', 'canvasSize', 'flipH', 'flipV', 'crop', 'rotate90', 'addNoise']) assert.equal(rgbOf(n), 'each', n);
-  for (const n of ['findMaxima', 'fft', 'createMask', 'wand', 'saturatedRange']) assert.equal(rgbOf(n), 'gray', n);
+  for (const n of ['findMaxima', 'createMask', 'wand', 'saturatedRange']) assert.equal(rgbOf(n), 'gray', n);
+  // FFT.newFHT: an RGB image is transformed through its HSB brightness, the inverse puts it back into hue and saturation
+  assert.equal(rgbOf('fft'), 'whole', 'fft');
   for (const n of ['invert', 'math', 'gaussian', 'rank', 'rotate', 'translate', 'binary', 'edm', 'unsharpMask', 'subtractBackground', 'flipH', 'scaleInPlace']) assert.equal(R.get(n).stack, 'ask', n);
   for (const n of ['crop', 'rotate90', 'canvasSize', 'rotateEnlarge', 'resize', 'convert']) assert.equal(R.get(n).stack, 'all', n);
   for (const n of ['bin', 'stackToMask', 'stackToMaskNew', 'particleImage', 'scaleNew', 'imageCalculator']) assert.equal(R.get(n).stack, 'whole', n);

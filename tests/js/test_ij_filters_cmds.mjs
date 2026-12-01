@@ -54,7 +54,8 @@ test('the commands are registered as frozen in PLAN-wave2 §1', async () => {
     if (want.shortcut) assert.ok(J(c.shortcut || []).includes(want.shortcut) || c.shortcut === want.shortcut, id + ' shortcut');
     else assert.ok(!c.shortcut || c.shortcut.length === 0, id + ' has no shortcut');
   }
-  assert.equal(t.IJApp.COMMANDS.filter((c) => c.pkg === 'filters').length, Object.keys(COMMANDS).length, 'no extra command');
+  // + the six 3D filters of package PF (tests/js/test_ij_pf_3d.mjs)
+  assert.equal(t.IJApp.COMMANDS.filter((c) => c.pkg === 'filters').length, Object.keys(COMMANDS).length + 6, 'no extra command');
   t.close();
 });
 

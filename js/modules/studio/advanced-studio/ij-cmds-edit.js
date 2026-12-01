@@ -404,7 +404,7 @@
   }
 
   // ═══════════════════════════════════════ look-up tables ═══════════════════════════════════════
-  const RESERVED_LUTS = () => IJLuts.names().concat([E().LUT_RGB332, E().LUT_REDGREEN]);
+  const RESERVED_LUTS = () => IJLuts.names().concat(IJLuts.fijiNames(), [E().LUT_RGB332, E().LUT_REDGREEN]);
   async function displayOf(api, docId) { const r = await api.call('edit.display', { docId }, { labelKey: 'op.lut' }); if (!r) throw ijError('IJ_EDIT_NO_DISPLAY'); return r; }
 
   /** LutLoader.createImage(cm): with no image open a LUT command makes a 256 x 32 ramp image whose colour model is the table. */

@@ -94,7 +94,7 @@
  *                                                    NOT kept across a reload (the About box says so); Results are
  *   openPlot(spec)                                   a plot window (see IJPlot, ij-view.js): series lines / bars /
  *                                                    points, an image layer, line overlays, PNG and CSV export
- *   openTool(id) → Promise<boolean>                  opens (or raises) a tool window: bc channels threshold results
+ *   openTool(id) → Promise<boolean>                  opens (or raises) a tool window: bc wl balance channels threshold results
  *                                                    roiManager summary; other ids reject. 'threshold' resolves once
  *                                                    its first automatic range is in state().threshold
  *   setDisplay(docId, channel, { min, max, lut, invert }) → Promise   the display of one channel (a LUT name, a range):
@@ -157,6 +157,7 @@
  *   setPending({ labelKey, commit() → Promise, cancel() }) / clearPending()   one transient state (a floating paste): commit
  *       runs before any other command, an image switch or Enter; cancel on Escape; the status bar shows labelKey
  *   setTool(id)   setThreshold(docId, channel, { lower, upper, dark }) → Promise   drives the Threshold window
+ *   setQuietThreshold(docId, channel, { lower, upper } | null)   the image's threshold with NO_LUT_UPDATE: kept for the Wand, no window, no overlay
  *   colorValue(docId, channel, 'foreground' | 'background') → number   ImageJ's setColor on a grey image (see colorValueOf)
  *   registerLut(name, Uint8Array(768)) → Promise   page + worker registry, kept in the session meta
  *   pickFile({ accept, multiple }) → Promise<File[] | null>    saveFile(suggestedName, mime, ext, descKey, produce) → Promise<boolean>
@@ -210,6 +211,9 @@ const IJApp = (() => {
 
   const LUT_NAMES = ['Grays', 'Red', 'Green', 'Blue', 'Cyan', 'Magenta', 'Yellow', 'Fire', 'Ice',
     'Spectrum', '16 Colors', 'HiLo'];
+  // the file LUTs of Fiji 2.18 beyond those two (PF-shade): menu names, command id 'lutFiji_<name with each run of non-alphanumerics as _>'
+  const FIJI_LUT_NAMES = typeof IJLuts !== 'undefined' && typeof IJLuts.fijiNames === 'function' ? IJLuts.fijiNames() : [];
+  const fijiLutId = (name) => 'lutFiji_' + name.replace(/[^A-Za-z0-9]+/g, '_');
   const AREA_TYPES = new Set(['rect', 'oval', 'polygon', 'freehand', 'mask']);
   const MEASURE_KEY = 'lumen3d.ij.measurements';
   // owner: P6 (wave 2) — MEASURE_GROUPS, COLUMNS, PARTICLE_COLUMNS, resultColumnsOf, setMeasurements,
@@ -323,7 +327,7 @@ const IJApp = (() => {
   const PERSIST_MS = 1200;
   // The events api.on knows ('ext:<name>' = what a worker command posted), the settings with their defaults, the prefix each
   // package owns in api.settings (PLAN-wave3 §1.1; the core keys belong to `edit`), ImageJ's colour names.
-  const EVENT_NAMES = new Set(['activeDoc', 'roi', 'doc', 'results', 'layout', 'tool', 'command', 'action', 'opened']);
+  const EVENT_NAMES = new Set(['activeDoc', 'roi', 'doc', 'results', 'layout', 'tool', 'command', 'action', 'opened', 'pointer']);
   const PREFS_KEY = 'lumen3d.ij.prefs';
   const SETTING_DEFAULTS = { 'conv.scale': true, 'conv.weighted': false, 'conv.fullRange16': false, 'misc.divZero': 'Infinity', 'colors.foreground': 'white',
     'colors.background': 'black', 'colors.selection': 'yellow', 'appearance.interpolate': false, 'appearance.useNames': false };
@@ -439,6 +443,7 @@ const IJApp = (() => {
     cmd('lutApply', ['Image', 'LookupTables'], { enabled: (st) => has(st) && st.doc.bitDepth !== 32, run: (a) => a.applyLut() })
   ].concat(LUT_NAMES.map((name) => cmd('lut' + name.replace(/\s+/g, ''), ['Image', 'LookupTables'],
     { lut: name, run: (a) => a.setLut(name) })))
+    .concat(FIJI_LUT_NAMES.map((name) => cmd(fijiLutId(name), ['Image', 'LookupTables'], { lut: name, run: (a) => a.setLut(name) })))
     .concat([
       cmd('lutInvert', ['Image', 'LookupTables'], { run: (a) => a.invertLut() }),
 
@@ -522,13 +527,20 @@ const IJApp = (() => {
     'Image/Type': { order: 10 }, 'Image/Adjust': { order: 20, separatorBefore: true }, 'Image/Color': { order: 60 }, 'Image/Stacks': { order: 70 }, 'Image/Stacks/Animation': { order: 150 }, 'Image/Stacks/Tools': { order: 160 }, 'Image/Hyperstacks': { order: 75 },
     'Image/Transform': { order: 110 }, 'Image/Zoom': { order: 120 }, 'Image/Overlay': { order: 125 },
     'Image/LookupTables': { order: 130, separatorBefore: true },
-    'Process/Noise': { order: 60 }, 'Process/Binary': { order: 70, separatorBefore: true }, 'Process/Math': { order: 80 },
+    'Process/Noise': { order: 60 }, 'Process/Shadows': { order: 65 }, 'Process/Binary': { order: 70, separatorBefore: true }, 'Process/Math': { order: 80 },
     'Process/FFT': { order: 85 }, 'Process/Filters': { order: 90 }, 'Process/Batch': { order: 95 },
-    'Analyze/Tools': { order: 110 }, 'Analyze/Colocalization': { order: 120, separatorBefore: true },
+    'Analyze/Tools': { order: 110 }, 'Analyze/Gels': { order: 105 }, 'Analyze/Colocalization': { order: 120, separatorBefore: true },
     'Analyze/LocalThickness': { order: 140 }, 'Analyze/Skeleton': { order: 150 },
     'Plugins/Macros': { order: 5 },
-    'Plugins/Analyze': { order: 10 }, 'Plugins/Analyze/CellCounter': { order: 10 }, 'Plugins/Process': { order: 20 }, 'Plugins/New': { order: 25 }, 'Plugins/Utilities': { order: 30 }
+    'Plugins/Analyze': { order: 10 }, 'Plugins/Analyze/CellCounter': { order: 10 }, 'Plugins/Skeleton': { order: 15 }, 'Plugins/Process': { order: 20 }, 'Plugins/New': { order: 25 }, 'Plugins/Utilities': { order: 30 }
   };
+  // Fiji lists luts/ by name, case ignored, with 16 colors first and HiLo among them: the commands take orders between lut16Colors (150) and
+  // lutHiLo (160) up to HiLo, then on from 160, on the same spacing
+  {
+    const sorted = ['16 colors', 'HiLo'].concat(FIJI_LUT_NAMES).sort((a, b) => { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; });
+    const k = sorted.indexOf('HiLo'), step = k > 0 ? 10 / k : 1;
+    sorted.forEach((n, i) => { if (n !== '16 colors' && n !== 'HiLo') ORDER[fijiLutId(n)] = Math.round((150 + i * step) * 1000) / 1000; });
+  }
   for (const c of COMMANDS) {
     if (ORDER[c.id] !== undefined) c.order = ORDER[c.id];
     if (SEPARATOR_ABOVE.has(c.id)) c.separatorBefore = true;
@@ -624,6 +636,64 @@ const IJApp = (() => {
       else slope = mid / (bcMath.range - pos);
       if (slope > 0) return { min: center - (0.5 * range) / slope, max: center + (0.5 * range) / slope };
       return { min, max };
+    }
+  };
+  // ContrastAdjuster.channelLabels / channelConstants: the Color Balance choice → the colour planes it acts on (4 red, 2 green, 1 blue)
+  const IJ_BALANCE_CHOICES = { Red: 4, Green: 2, Blue: 1, Cyan: 3, Magenta: 5, Yellow: 6, All: 7 };
+  /* ContrastAdjuster with integer sliders and a slider range per data range (PF-adjust: the B&C, W&L and Color Balance windows).
+   * setupNewImage :255-266, updateScrollBars :330-362, adjustMin/Max/Brightness/Contrast :392-470. `d` = { min, max } default range. */
+  bcMath.ij = {
+    sliderRange(d, min, max) {
+      const valueRange = Math.trunc(d.max - d.min);
+      let n = valueRange;
+      if (n > 640 && n < 1280) n = Math.trunc(n / 2);
+      else if (n >= 1280) n = Math.trunc(n / 5);
+      if (n < 256) n = 256;
+      if (n > 1024) n = 1024;
+      const displayRange = max - min;
+      if (valueRange >= 1280 && valueRange !== 0 && displayRange / valueRange < 0.25) n = Math.trunc(n * 1.6666);
+      return n;
+    },
+    brightnessPos(R, d, min, max) { return Math.trunc((1.0 - (min + (max - min) / 2.0 - d.min) / (d.max - d.min)) * R); },
+    contrastPos(R, d, min, max) {
+      const mid = R / 2;
+      let c = ((d.max - d.min) / (max - min)) * mid;
+      if (c > mid) c = R - ((max - min) / (d.max - d.min)) * mid;
+      return Math.trunc(c);
+    },
+    // adjustMin / adjustMax / adjustBrightness / adjustContrast of ContrastAdjuster on its (unrounded) `min` / `max` fields
+    adjust(R, d, f, kind, v) {
+      let min = f.min, max = f.max;
+      if (kind === 'min') { min = d.min + v * (d.max - d.min) / (R - 1.0); if (max > d.max) max = d.max; if (min > max) max = min; }
+      else if (kind === 'max') { max = d.min + v * (d.max - d.min) / (R - 1.0); if (min < d.min) min = d.min; if (max < min) min = max; }
+      else if (kind === 'brightness') { const r = bcMath.ij.brightnessRange(R, d, v, min, max); min = r.min; max = r.max; }
+      else { const r = bcMath.ij.contrastRange(R, d, v, min, max); min = r.min; max = r.max; }
+      return { min, max };
+    },
+    scaleDown(R, d, v) { if (v < d.min) v = d.min; if (v > d.max) v = d.max; return Math.trunc((v - d.min) * (R - 1.0) / (d.max - d.min)); },
+    minValue(R, d, pos) { return d.min + pos * (d.max - d.min) / (R - 1.0); },
+    brightnessRange(R, d, pos, min, max) {
+      const center = d.min + (d.max - d.min) * ((R - pos) / R), w = max - min;
+      return { min: center - w / 2.0, max: center + w / 2.0 };
+    },
+    contrastRange(R, d, pos, min, max) {
+      const center = min + (max - min) / 2.0, range = d.max - d.min, mid = R / 2;
+      const slope = pos <= mid ? pos / mid : mid / (R - pos);
+      return slope > 0 ? { min: center - (0.5 * range) / slope, max: center + (0.5 * range) / slope } : { min, max };
+    },
+    // updateLabels :288-323 → the digits of the min / max labels
+    digits(real, min, max) {
+      let digits = real ? 4 : 0;
+      if (real) {
+        const s = min < 0 || max < 0 ? 0.1 : 1.0, amin = Math.abs(min), amax = Math.abs(max);
+        if (amin > 99.0 * s || amax > 99.0 * s) digits = 3;
+        if (amin > 999.0 * s || amax > 999.0 * s) digits = 2;
+        if (amin > 9999.0 * s || amax > 9999.0 * s) digits = 1;
+        if (amin > 99999.0 * s || amax > 99999.0 * s) digits = 0;
+        if (amin > 9999999.0 * s || amax > 9999999.0 * s) digits = -2;
+        if ((amin > 0 && amin < 0.001) || (amax > 0 && amax < 0.001)) digits = -2;
+      }
+      return digits;
     }
   };
 
@@ -1319,6 +1389,7 @@ const IJApp = (() => {
   /** The engine knows (revision ≠ revision at the last save); the local count is the fallback. */
   function isDirty(docId) {
     const info = S.docs.get(docId);
+    if (info && info.volatile) return false;   // a view kept in step with another image (Orthogonal Views): nothing to save
     if (info && typeof info.unsaved === 'boolean') return info.unsaved;
     const rev = S.revs.get(docId);
     return rev !== undefined && rev !== S.cleanRev.get(docId);
@@ -1622,13 +1693,14 @@ const IJApp = (() => {
    * Display change of one channel: the display updates at once (uniforms), the worker is told
    * with at most one request in flight per document, the newest patch winning.
    */
-  function setChannelDisplay(docId, channel, patch) {
+  function setChannelDisplay(docId, channel, patch, opts) {
     const d = S.dstate.get(docId);
     if (!d || !d.channels[channel]) return;
     // An RGB image has ONE display range (ColorProcessor.setMinAndMax): the three colour planes move together
+    // (opts.planes: the Color Balance window names the colour planes itself, ColorProcessor.setMinAndMax(min, max, channels))
     const info = S.docs.get(docId);
     const range = patch && (patch.min !== undefined || patch.max !== undefined) ? Object.assign({}, patch.min !== undefined ? { min: patch.min } : null, patch.max !== undefined ? { max: patch.max } : null) : null;
-    const targets = info && info.rgb && range ? [0, 1, 2].filter((i) => d.channels[i]) : [channel];
+    const targets = opts && Array.isArray(opts.planes) && opts.planes.length ? opts.planes.filter((i) => d.channels[i]) : (info && info.rgb && range ? [0, 1, 2].filter((i) => d.channels[i]) : [channel]);
     for (const c of targets) {
       const part = c === channel ? patch : range;
       Object.assign(d.channels[c], part);
@@ -1848,7 +1920,7 @@ const IJApp = (() => {
     for (const [name, table] of S.luts) luts[name] = Array.from(table);
     for (const key of keys) {
       const annotations = {};
-      for (const id of S.order) if (S.sessionKeys.get(id) === key && S.annot.has(id) && S.annot.get(id).items.length) annotations[id] = { visible: S.annot.get(id).visible, items: S.annot.get(id).items };
+      for (const id of S.order) if (S.sessionKeys.get(id) === key && S.annot.has(id) && S.annot.get(id).items.length) annotations[id] = { visible: S.annot.get(id).visible, items: S.annot.get(id).items.filter((it) => it.tag !== 'ortho') };
       // `workspace`: every session open here, so resuming any one of them brings the others back with it (restoreSession)
       const msg = { key, layout, annotations, sync: syncState(), luts, ext: S.extData, workspace: keys };
       // the image properties and value calibrations of this session's images (undo-neutral page state, as ImageJ keeps them on the ImagePlus)
@@ -2625,7 +2697,7 @@ const IJApp = (() => {
     if (typeof IJLutFile === 'undefined' || typeof IJLutFile.parse !== 'function') throw IJFileKinds.error('IJ_IO_UNKNOWN_FORMAT');
     const parsed = IJLutFile.parse(bytes);
     const table = parsed && parsed.table ? parsed.table : parsed;
-    const reserved = IJLuts.names().concat(typeof IJEdit !== 'undefined' ? [IJEdit.LUT_RGB332, IJEdit.LUT_REDGREEN] : []);
+    const reserved = IJLuts.names().concat(IJLuts.fijiNames(), typeof IJEdit !== 'undefined' ? [IJEdit.LUT_RGB332, IJEdit.LUT_REDGREEN] : []);
     let name = String(base || 'LUT').trim().slice(0, 56) || 'LUT';
     if (name.charAt(0) === '#' || reserved.indexOf(name) >= 0) name += ' (LUT)';
     await registerLutExt(name, table);
@@ -3913,7 +3985,7 @@ const IJApp = (() => {
       if (!v) continue;
       const ch = activeChannel(info);
       const e = thrEntry(id, ch);
-      if (!e) continue;
+      if (!e || e.src === 'quiet') continue;   // ip.setThreshold(…, NO_LUT_UPDATE): nothing is painted
       v.setThresholdOverlay({ channel: ch, lower: e.lower, upper: e.upper, mode: S.thrMode });
       S.thrOverlays.add(id);
     }
@@ -4561,7 +4633,7 @@ const IJApp = (() => {
 
   // ───────────────────────────── tool windows ─────────────────────────────
 
-  const TOOL_WINDOWS = { bc: buildBC, channels: buildChannels, threshold: buildThreshold, results: buildResults, roiManager: buildRoiManager, summary: buildSummary, sync: buildSync };
+  const TOOL_WINDOWS = { bc: () => buildBC('bc'), wl: () => buildBC('wl'), balance: () => buildBC('balance'), channels: buildChannels, threshold: buildThreshold, results: buildResults, roiManager: buildRoiManager, summary: buildSummary, sync: buildSync };
 
   /** `o` = { width, height } of a window opened for the first time (a size the operator chose is kept by the shell). */
   function floatingWindow(id, titleKey, build, o) {
@@ -4587,8 +4659,10 @@ const IJApp = (() => {
   }
 
   function openTool(id) {
-    const titles = { bc: 'cmd.adjustBC', channels: 'cmd.colorChannels', threshold: 'cmd.adjustThreshold', results: 'win.results', roiManager: 'cmd.toolsRoiManager', summary: 'part.summaryTitle', sync: 'cmd.toolsSyncWindows' };
-    if ((id === 'bc' || id === 'channels' || id === 'threshold') && !activeInfo()) return;
+    const titles = { bc: 'cmd.adjustBC', wl: 'win.wl', balance: 'win.balance', channels: 'cmd.colorChannels', threshold: 'cmd.adjustThreshold', results: 'win.results', roiManager: 'cmd.toolsRoiManager', summary: 'part.summaryTitle', sync: 'cmd.toolsSyncWindows' };
+    if ((id === 'bc' || id === 'wl' || id === 'balance' || id === 'channels' || id === 'threshold') && !activeInfo()) return;
+    // one ContrastAdjuster at a time (ContrastAdjuster.run: a window of another kind is closed first)
+    for (const k of ['bc', 'wl', 'balance']) if (k !== id && (id === 'bc' || id === 'wl' || id === 'balance') && S.wins.has(k)) { const w = S.wins.get(k); if (w && typeof w.close === 'function') w.close(); }
     floatingWindow(id, titles[id], TOOL_WINDOWS[id]);
     if (id === 'results') noteFront('table', 'Results', null);
   }
@@ -4650,7 +4724,7 @@ const IJApp = (() => {
     try {
       if (typeof IJLuts !== 'undefined' && c) {
         const name = typeof c.lut === 'string' ? c.lut : '';
-        table = LUT_NAMES.includes(name) ? IJLuts.get(name) : IJLuts.fromColor(name || c.color || '#ffffff');
+        table = LUT_NAMES.includes(name) || FIJI_LUT_NAMES.includes(name) ? IJLuts.get(name) : IJLuts.fromColor(name || c.color || '#ffffff');
       }
     } catch (_) { table = null; }
     for (let i = 0; i < 256; i++) {
@@ -4675,38 +4749,70 @@ const IJApp = (() => {
 
   // ── Brightness / Contrast
 
-  function buildBC() {
+  /** mode: 'bc' (Brightness/Contrast), 'wl' (Window/Level: Level and Window sliders) or 'balance' (Color Balance: a colour choice, no Contrast
+   *  slider). One ContrastAdjuster class in ImageJ, one window builder here; the slider range follows the data range (bcMath.ij.sliderRange). */
+  function buildBC(mode) {
+    mode = mode || 'bc';
+    const wl = mode === 'wl', balance = mode === 'balance';
     const canvas = h('canvas', { class: 'ij-hist', width: 256, height: 80 });
     const lut = h('canvas', { class: 'ij-lutstrip', width: 256, height: 8 });
     const readout = h('div', { class: 'ij-readout' });
     let hist = null, def = { min: 0, max: 255 }, autoThr = 0, token = 0;
-    const R = bcMath.range;
+    let R = bcMath.range, balanceMask = 7;
+    const CH = bcMath.ij;
 
     const cur = () => { const i = activeInfo(); return i ? lutOf(i, activeChannel(i)) : null; };
-    const minS = slider(0, R, 1, 0, (p) => setRange(posToValue(p), null));
-    const maxS = slider(0, R, 1, R, (p) => setRange(null, posToValue(p)));
-    const briS = slider(0, R, 1, R / 2, (p) => { const c = cur(); if (!c) return; const r = bcMath.fromBrightness(p, c.min, c.max, def.min, def.max); setRange(r.min, r.max, 'b'); });
-    const conS = slider(0, R, 1, R / 2, (p) => { const c = cur(); if (!c) return; const r = bcMath.fromContrast(p, c.min, c.max, def.min, def.max); setRange(r.min, r.max, 'c'); });
-    const posToValue = (p) => def.min + (p / R) * (def.max - def.min);
-    const valueToPos = (v) => clamp(((v - def.min) / (def.max - def.min || 1)) * R, 0, R);
+    // ContrastAdjuster's own `min` / `max` fields: unrounded, the display range of a 8 / 16-bit image is their rounded copy
+    let ca = null;
+    const fields = () => {
+      const c = cur(), info = activeInfo();
+      if (!c) return null;
+      const rd = (v) => (info && (info.bitDepth === 8 || info.bitDepth === 16) ? Math.round(v) : v);
+      if (!ca || rd(ca.min) !== c.min || rd(ca.max) !== c.max) ca = { min: c.min, max: c.max };
+      return ca;
+    };
+    const adjustTo = (kind, p, key) => { const f = fields(); if (!f) return; const r = CH.adjust(R, def, f, kind, p); setRange(r.min, r.max, key, r); };
+    const minS = slider(0, R, 1, 0, (p) => adjustTo('min', p, 'min'));
+    const maxS = slider(0, R, 1, R, (p) => adjustTo('max', p, 'max'));
+    const briS = slider(0, R, 1, R / 2, (p) => adjustTo('brightness', p, 'b'));
+    const conS = slider(0, R, 1, R / 2, (p) => adjustTo('contrast', p, 'c'));
+    const posToValue = (p) => CH.minValue(R, def, p);
+    const valueToPos = (v) => CH.scaleDown(R, def, v);
+    const levelOut = h('span', { class: 'ij-readout' }), windowOut = h('span', { class: 'ij-readout' });
+    const colorPick = balance ? selectEl(Object.keys(IJ_BALANCE_CHOICES).map((k) => ({ value: k, label: k })), 'All', (k) => {
+      balanceMask = IJ_BALANCE_CHOICES[k];
+      const info = activeInfo();
+      // ContrastAdjuster.itemStateChanged on a composite: the choice also moves the channel of the image
+      if (info && !info.rgb && (info.channels || []).length > 1 && balanceMask !== 7) setDocDisplayMode(info.docId, { active: Math.min((info.channels || []).length - 1, [4, 2, 1, 3, 5, 6].indexOf(balanceMask)) });
+      refresh();
+    }) : null;
 
-    function setRange(min, max, source) {
+    function setRange(min, max, source, exact) {
       const info = activeInfo(), c = cur();
       if (!info || !c) return;
       let lo = min === null ? c.min : min, hi = max === null ? c.max : max;
+      if (!exact) { if (min !== null && lo > hi) hi = lo; if (max !== null && hi < lo) lo = hi; }
+      ca = { min: lo, max: hi };
       if (info.bitDepth === 8 || info.bitDepth === 16) { lo = Math.round(lo); hi = Math.round(hi); }
-      if (min !== null && lo > hi) hi = lo;
-      if (max !== null && hi < lo) lo = hi;
-      setChannelDisplay(info.docId, activeChannel(info), { min: lo, max: hi });
+      // Color Balance on an RGB image: only the colour planes the choice names move (ColorProcessor.setMinAndMax(min, max, channels))
+      if (balance && info.rgb && balanceMask !== 7) setChannelDisplay(info.docId, activeChannel(info), { min: lo, max: hi }, { planes: IJAdjust.balancePlanes(balanceMask).map((on, i) => (on ? i : -1)).filter((i) => i >= 0) });
+      else setChannelDisplay(info.docId, activeChannel(info), { min: lo, max: hi });
       sync(source);
     }
     function sync(skip) {
       const c = cur();
       if (!c) return;
-      if (skip !== 'min') minS.value = valueToPos(c.min);
-      maxS.value = valueToPos(c.max);
-      if (skip !== 'b') briS.value = bcMath.brightnessToPos(c.min, c.max, def.min, def.max);
-      if (skip !== 'c') conS.value = bcMath.contrastToPos(c.min, c.max, def.min, def.max);
+      const f = fields();
+      if (skip !== 'min') minS.value = valueToPos(f.min);
+      if (skip !== 'max') maxS.value = valueToPos(f.max);
+      if (skip !== 'b') briS.value = CH.brightnessPos(R, def, f.min, f.max);
+      if (skip !== 'c') conS.value = CH.contrastPos(R, def, f.min, f.max);
+      const info0 = activeInfo();
+      const digits = CH.digits(!!info0 && info0.bitDepth === 32, c.min, c.max);
+      const d2 = (v, dg) => (typeof IJShared !== 'undefined' && IJShared.d2s ? IJShared.d2s(v, dg) : String(v));
+      // updateLabels: Window / Level of the W&L window (ResultsTable.d2s), else the display range
+      levelOut.textContent = d2(c.min + (c.max - c.min) / 2.0, digits);
+      windowOut.textContent = d2(c.max - c.min, digits);
       readout.textContent = num(c.min) + ' – ' + num(c.max);
       drawHist(canvas, hist, { lines: [c.min, c.max] });
       const info = activeInfo(); if (info) lutStrip(lut, info, activeChannel(info));
@@ -4721,6 +4827,9 @@ const IJApp = (() => {
         hist = hh;
         def = info.bitDepth === 8 ? { min: 0, max: 255 } : { min: hh.min, max: hh.max };
         if (def.max <= def.min) def.max = def.min + 1;
+        const c0 = cur();
+        // setupNewImage: the sliders run 0..sliderRange, which follows the data range
+        if (c0) { R = CH.sliderRange(def, c0.min, c0.max); for (const s of [minS, maxS, briS, conS]) s.max = R; }
       } catch (err) { console.error('[advanced-studio] histogram', err); }
       sync();
     }
@@ -4730,7 +4839,7 @@ const IJApp = (() => {
       if (!info || !c) return;
       let bd = info.bitDepth;
       try { bd = dimsExt(info.docId).bitDepth; } catch (_) { /* the stored depth */ }
-      emitAction('bc', { op, min: c.min, max: c.max, bitDepth: bd, scope: scope === undefined ? null : scope }, info.docId);
+      emitAction('bc', { op, min: c.min, max: c.max, bitDepth: bd, scope: scope === undefined ? null : scope, rgb: !!info.rgb }, info.docId);
     };
     async function auto() {
       const info = activeInfo(), c = cur();
@@ -4746,11 +4855,32 @@ const IJApp = (() => {
     async function setDialog() {
       const c = cur();
       if (!c) return;
+      if (wl) {
+        // setWindowLevel :1020-1061: "Window Center (Level)" and "Window Width"; min = level − window/2, max = level + window/2
+        const windowV = c.max - c.min, levelV = c.min + windowV / 2.0;
+        const w = await dialog({ title: tr('bc.setWl'), okLabel: tr('dlg.ok'), fields: [
+          { type: 'number', id: 'level', label: tr('bc.level'), value: levelV, step: 'any' }, { type: 'number', id: 'window', label: tr('bc.window'), value: windowV, step: 'any' }] });
+        if (w) {
+          const lo = Number(w.level) - Number(w.window) / 2.0, hi = Number(w.level) + Number(w.window) / 2.0;
+          if (hi >= lo) { setRange(lo, hi); bcRecord('set'); }
+        }
+        return;
+      }
       const v = await dialog({ title: tr('bc.set'), okLabel: tr('dlg.ok'), fields: [
         { type: 'number', id: 'min', label: tr('bc.min'), value: c.min, step: 'any' }, { type: 'number', id: 'max', label: tr('bc.max'), value: c.max, step: 'any' }] });
       if (v) { setRange(Number(v.min), Number(v.max)); bcRecord('set'); }
     }
     async function applyClick() {
+      const info = activeInfo();
+      // ContrastAdjuster.apply :633-651: a composite in Color Balance does nothing; an RGB image bakes the colour planes' ranges (applyRGB)
+      if (balance && info && !info.rgb && (info.channels || []).length > 1) return;
+      if (info && info.rgb) {
+        const c = cur();
+        if (!c) return;
+        await runOp('rgbBalance', {}, { all: true });
+        bcRecord('apply');
+        return;
+      }
       // the Process Stack? answer of Apply LUT is what ImageJ records ("slice" / "stack")
       const cap = { answer: undefined };
       S.stackCapture = cap;
@@ -4758,8 +4888,10 @@ const IJApp = (() => {
       if (cap.answer === null) return;
       bcRecord('apply', cap.answer === 'all' ? 'stack' : (cap.answer === 'current' ? 'slice' : null));
     }
-    const el = h('div', { class: 'ij-panel ij-bc' }, canvas, lut, readout,
-      labelled(tr('bc.min'), minS), labelled(tr('bc.max'), maxS), labelled(tr('bc.brightness'), briS), labelled(tr('bc.contrast'), conS),
+    const el = h('div', { class: 'ij-panel ij-bc ij-bc--' + mode }, canvas, lut, readout,
+      ...(wl ? [labelled(tr('bc.level'), briS), h('div', { class: 'ij-readout' }, levelOut), labelled(tr('bc.window'), conS), h('div', { class: 'ij-readout' }, windowOut)]
+        : [labelled(tr('bc.min'), minS), labelled(tr('bc.max'), maxS), labelled(tr('bc.brightness'), briS), ...(balance ? [] : [labelled(tr('bc.contrast'), conS)]),
+          ...(balance ? [labelled(tr('bc.colorChoice'), colorPick)] : [])]),
       row(btn(tr('bc.auto'), () => { auto().then((ok) => { if (ok) bcRecord('auto'); }); }), btn(tr('bc.reset'), () => { autoThr = 0; setRange(def.min, def.max); bcRecord('reset'); }),
         btn(tr('bc.setBtn'), setDialog), btn(tr('bc.apply'), () => applyClick())));
     return { el, update(kind) { if (kind === 'display') sync(); else if (kind === 'doc' || kind === 'pixels') refresh(); } };
@@ -4795,7 +4927,7 @@ const IJApp = (() => {
             if (d.mode === 'composite') emitAction('channels', { op: 'active', active: vis.map((x) => (x !== false ? '1' : '0')).join('') }, info.docId);
             else emitAction('channels', { op: 'channel', channel: i + 1 }, info.docId);
           }),
-          selectEl(LUT_NAMES.map((n) => ({ value: n, label: n })).concat([{ value: '', label: '—' }]), typeof d.channels[i].lut === 'string' && LUT_NAMES.includes(d.channels[i].lut) ? d.channels[i].lut : '',
+          selectEl(LUT_NAMES.concat(FIJI_LUT_NAMES).map((n) => ({ value: n, label: n })).concat([{ value: '', label: '—' }]), typeof d.channels[i].lut === 'string' && (LUT_NAMES.includes(d.channels[i].lut) || FIJI_LUT_NAMES.includes(d.channels[i].lut)) ? d.channels[i].lut : '',
             (n) => { if (n) setChannelDisplay(info.docId, i, { lut: n }); })));
       });
     }
@@ -6133,8 +6265,9 @@ const IJApp = (() => {
     if (id === 'wand') {
       dialog({ title: tr('tool.wand'), okLabel: tr('dlg.ok'), fields: [
         { type: 'number', id: 'tolerance', labelKey: 'dlg.roi.wandTolerance', value: S.wand.tolerance, min: 0, step: 'any' },
-        { type: 'radio', id: 'mode', labelKey: 'dlg.roi.wandMode', value: String(S.wand.mode), options: [{ value: '8', labelKey: 'dlg.roi.wand8' }, { value: '4', labelKey: 'dlg.roi.wand4' }] }] })
-        .then((v) => { if (v) S.wand = { tolerance: Math.max(0, Number(v.tolerance)), mode: String(v.mode) === '4' ? 4 : 8 }; });
+        // Wand Tool options of ImageJ: Legacy | 4-connected | 8-connected (PF-gel: the gel analyzer's peaks are measured with the legacy wand)
+        { type: 'radio', id: 'mode', labelKey: 'dlg.roi.wandMode', value: S.wand.legacy ? 'legacy' : String(S.wand.mode), options: [{ value: 'legacy', labelKey: 'dlg.roi.wandLegacy' }, { value: '8', labelKey: 'dlg.roi.wand8' }, { value: '4', labelKey: 'dlg.roi.wand4' }] }] })
+        .then((v) => { if (v) S.wand = { tolerance: Math.max(0, Number(v.tolerance)), mode: String(v.mode) === '4' ? 4 : 8, legacy: String(v.mode) === 'legacy' }; });
       return;
     }
     if (id !== 'line') return;
@@ -6177,6 +6310,7 @@ const IJApp = (() => {
     if (S.failedPackages.has('roi')) { setStatus(tr('warn.packageFailed', { pkg: 'roi' })); return null; }
     const ch = activeChannel(info);
     const params = { x, y, tolerance: S.wand.tolerance, connectivity: S.wand.mode };
+    if (S.wand.legacy && !(S.wand.tolerance > 0)) params.legacy = true;   // Wand.LEGACY_MODE, ignored with a tolerance
     const thr = thresholdFor(info, ch);
     if (thr) { params.lower = thr.lower; params.upper = thr.upper; }
     const res = await compute('wand', params, { docId: info.docId, channel: ch, roi: null, labelKey: 'op.wand' });
@@ -6398,7 +6532,7 @@ const IJApp = (() => {
     setOptions: (opts, o) => setAnimationOptions(stackDocId(o), opts)
   });
 
-  const TOOL_IDS = ['bc', 'channels', 'threshold', 'results', 'roiManager', 'summary', 'sync'];
+  const TOOL_IDS = ['bc', 'wl', 'balance', 'channels', 'threshold', 'results', 'roiManager', 'summary', 'sync'];
 
   /** api.openTool(id): opens (or raises) a tool window; for 'threshold' it resolves once S.threshold holds the first automatic range. */
   async function openToolExt(id) {
@@ -6907,7 +7041,8 @@ const IJApp = (() => {
     if (S.failedPackages.has(pkg)) throw Object.assign(new Error('package failed'), { code: 'IJ_MODULE_MISSING' });
     // a passive command (the macro bridge's reply) answers at once: no busy state, no progress, nothing re-read
     if (spec.passive === true) {
-      if (pkg !== 'macro') throw forbidden('call: ' + cmd + ' is a passive command, reserved to package macro');
+      // the one other passive command: the refresh of the Orthogonal Views, driven by pointer events — it must neither take the busy state nor be refused while a macro holds the lane
+      if (pkg !== 'macro' && !(pkg === 'stk' && cmd === 'stk.orthoBuild')) throw forbidden('call: ' + cmd + ' is a passive command, reserved to package macro');
       return call(cmd, args || {}, opt.transfer);
     }
     const label = opt.labelKey ? tr(opt.labelKey) : tr('op.working');
@@ -7011,6 +7146,17 @@ const IJApp = (() => {
   }
 
   /** api.setThreshold: the Threshold window, opened for this image and channel, takes the range (and the polarity). */
+  /** ImageProcessor.setThreshold(lower, upper, NO_LUT_UPDATE): the image keeps the range (the Wand reads it) but no window opens and no overlay is painted. null clears it. */
+  function setQuietThresholdExt(docId, channel, o) {
+    const info = S.docs.get(docId);
+    if (!info || !Number.isInteger(channel) || !(info.channels || [])[channel]) throw extError('setQuietThreshold: image or channel');
+    if (o === null || o === undefined) { dropThrEntry(docId, channel); return; }
+    const lower = Number(o.lower), upper = Number(o.upper);
+    if (!isFinite(lower) || !isFinite(upper) || lower > upper) throw extError('setQuietThreshold: range');
+    const m = S.thresholds.get(docId);
+    if (m && m.has(channel) && m.get(channel).src !== 'quiet') m.delete(channel);
+    setThrEntry(docId, channel, { lower, upper, dark: false }, 'quiet');
+  }
   async function setThresholdExt(docId, channel, o) {
     const info = S.docs.get(docId);
     if (!info || S.hidden.has(docId) || !Number.isInteger(channel) || !(info.channels || [])[channel]) throw extError('setThreshold: image or channel');
@@ -7767,7 +7913,9 @@ const IJApp = (() => {
       try { await exec; } finally { if (lane.cmd === cmdRec) lane.cmd = null; if (lane.cmdDone === exec) lane.cmdDone = null; }
       const created = S.order.filter((id) => S.docs.has(id) && !before.has(id));
       const closed = Array.from(before).filter((id) => !S.docs.has(id));
-      const current = created.length ? created[created.length - 1] : (target !== null && target !== undefined && S.docs.has(target) ? target : (S.activeId === undefined ? null : S.activeId));
+      // a volatile view (Orthogonal Views) never becomes the macro's current image: ImageJ leaves the stack current
+      const madeCurrent = created.filter((id) => !(S.docs.get(id) && S.docs.get(id).volatile));
+      const current = madeCurrent.length ? madeCurrent[madeCurrent.length - 1] : (target !== null && target !== undefined && S.docs.has(target) ? target : (S.activeId === undefined ? null : S.activeId));
       const extra = { created, closed, current };
       if (cmdRec.cancelled) return out('cancelled', 'Macro canceled', extra);
       if (cmdRec.error) {
@@ -8221,7 +8369,7 @@ const IJApp = (() => {
       s += 'Threshold: ' + ijInfoD2s(lower) + '-' + ijInfoD2s(upper) + unc + ' (' + mode + ')\n';
     }
     // a shown image has a canvas: its magnification and ScaleToFit (false: the Studio's views zoom by steps); a batch image has none
-    const v = opt.batch !== true && !S.hidden.has(docId) && !info.ephemeral ? viewOf(docId) : null;
+    const v = opt.batch !== true && !S.hidden.has(docId) && (!info.ephemeral || info.volatile) ? viewOf(docId) : null;
     if (v) {
       const mag = v.getView().zoom || 1;
       if (mag !== 1) s += 'Magnification: ' + ijD2s(mag, 2) + '\n';
@@ -8489,6 +8637,7 @@ const IJApp = (() => {
     view: viewExt,
     setTool: setToolExt,
     setThreshold: setThresholdExt,
+    setQuietThreshold: setQuietThresholdExt,
     colorValue: colorValueOf,
     registerLut: registerLutExt,
     pickFile: pickFileExt,
@@ -8680,7 +8829,7 @@ const IJApp = (() => {
       S.shell = IJShell.create(S.appEl, {
         commands: S.menuList, getState: snapshot, t: shellT, menuGroups: GROUP_META,
         tools: TOOLS.map((t) => (t.separator ? t : { id: t.id, labelKey: t.labelKey, icon: t.icon, cursor: t.cursor, hidden: t.hidden, ext: t.ext })),
-        onCommand, onTool: (id) => { S.tool = id; emit('tool', id); emitAction('tool', { tool: id }); }, onToolPointer: onExtToolPointer, onCursor: (docId, x, y, sx, sy) => { S.cursor = x === null || x === undefined ? (S.cursor && S.cursor.docId === docId ? Object.assign({}, S.cursor, { inside: false }) : S.cursor) : { docId, x, y, inside: true }; syncCursor(docId, x, y, sx, sy); },
+        onCommand, onTool: (id) => { S.tool = id; emit('tool', id); emitAction('tool', { tool: id }); }, onToolPointer: onExtToolPointer, onPointerObserve: (docId, ev) => emit('pointer', Object.assign({ docId }, ev)), onCursor: (docId, x, y, sx, sy) => { S.cursor = x === null || x === undefined ? (S.cursor && S.cursor.docId === docId ? Object.assign({}, S.cursor, { inside: false }) : S.cursor) : { docId, x, y, inside: true }; syncCursor(docId, x, y, sx, sy); },
         onMenuOpen: (name) => { if (name === 'Window') syncWindowMenu(); }, onToolOptions, onWand: (x, y, mods) => wandAt(x, y, mods).catch((err) => reportError(err)),
         onRoi: (roi, o) => {
           const i = o && o.docId !== undefined && o.docId !== null ? S.docs.get(o.docId) : activeInfo();
@@ -8874,6 +9023,6 @@ const IJApp = (() => {
     COMMANDS, TOOLS, LUT_NAMES, ERROR_KEYS, MEASURE_GROUPS,
     extend, EXT_API_MEMBERS, apiFor, WORKER_SCRIPTS, PACKAGE_NAMES, PACKAGE_PRE, MACRO_SETTING_KEYS, GROUP_META, ORDER, EXTRA_COLUMNS, resultColumnsOf, columnHeader,
     // pure helpers, exposed for tests
-    imageSizeString, planLevels, mapRange, mvox, projectionProgress, outputBitDepth, bcMath, measurementKeys, errorKey, snapshotOf: (st) => st, workerInit, distributionHistogram, distributionDefaultColumn, COLUMNS, PARTICLE_COLUMNS
+    imageSizeString, planLevels, mapRange, mvox, projectionProgress, outputBitDepth, bcMath, recordText: (text) => emitAction('recordText', { text: String(text) }), measurementKeys, errorKey, snapshotOf: (st) => st, workerInit, distributionHistogram, distributionDefaultColumn, COLUMNS, PARTICLE_COLUMNS
   };
 })();

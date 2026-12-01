@@ -37,7 +37,33 @@
     try { v = api.settings.get(key); } catch (_) { v = undefined; }
     return typeof v === 'boolean' ? v : dflt;
   }
-  const fftOptions = (api) => ({ fftWindow: setting(api, 'fft.fftWindow', true), rawPs: setting(api, 'fft.rawPs', false) });
+  const fftOptions = (api) => ({ fftWindow: setting(api, 'fft.fftWindow', true), rawPs: setting(api, 'fft.rawPs', false), complex: setting(api, 'fft.complex', false), doTransform: setting(api, 'fft.doTransform', false) });
+  // FFT.doForwardTransform: "if (!(iDisplayFHT || iDisplayComplex || iDisplayRawPS)) iDisplayFFT = true"
+  async function forward(api, o) {
+    const st = api.state();
+    if (!st.doc) return;
+    const params = { fftWindow: o.fftWindow || !(o.rawPs || o.complex), rawPs: !!o.rawPs, complex: !!o.complex, sourceRev: st.doc.rev };
+    await api.run('fft', params, { docId: st.doc.docId, channel: st.activeChannel, labelKey: 'op.fft', placement: 'splitRight' });
+  }
+  const FD_KINDS = ['fft', 'fdmath'];
+  const fdMetaOf = (info) => { const m = info && info.provenance && info.provenance.fft; return m && FD_KINDS.indexOf(m.kind) >= 0 ? m : null; };
+  // the documents a spectrum is rebuilt from (see ij-proc-fft.js, "the FHT of a frequency-domain image")
+  function leafIds(meta, out) {
+    const list = out || [];
+    if (!meta) return list;
+    if (meta.kind === 'fdmath') { leafIds(meta.a, list); leafIds(meta.b, list); }
+    else if (meta.sourceDocId !== undefined && list.indexOf(meta.sourceDocId) < 0) list.push(meta.sourceDocId);
+    return list;
+  }
+  function sourcesOf(st, meta) {
+    const ids = leafIds(meta);
+    for (const id of ids) if (!(st.docs || []).some((d) => d.docId === id)) throw err('IJ_FFT_SOURCE_CHANGED');
+    return ids;
+  }
+  const isPow2 = (n) => { let i = 2; while (i < n) i *= 2; return i === n; };
+  const customSide = (w, h) => { const m = Math.max(w, h); let i = 2; while (i < 1.5 * m) i *= 2; return i; };
+  // CircularRoiMaker.saveRadius: the radius of the operator's last run
+  const CIRCLE = { last: 0 };
 
   // ---- the hue wheel of the orientation map and of the colour wheel ----------------------------------------
   // Index 0 is black (a pixel without an orientation); 1..255 run through the hues (Java's Color.HSBtoRGB, s = b = 1).
@@ -167,10 +193,8 @@
       async run(api) {
         const st = api.state();
         if (!st.doc) return;
-        const o = fftOptions(api);
         // FFT.java:275-276: with no other spectrum asked for, the FFT window is always made
-        const params = { fftWindow: o.fftWindow || !o.rawPs, rawPs: o.rawPs, sourceRev: st.doc.rev };
-        await api.run('fft', params, { docId: st.doc.docId, channel: st.activeChannel, labelKey: 'op.fft', placement: 'splitRight' });
+        await forward(api, fftOptions(api));
       }
     },
     {
@@ -179,12 +203,23 @@
         const st = api.state();
         const info = st.doc;
         if (!info) return;
-        const meta = info.provenance && info.provenance.fft;
+        // FFT.run("inverse"): "if (imp.getStackSize()==2) doComplexInverseTransform()" — silently nothing unless slice 1 is labelled "Real"
+        if ((info.nZ || 1) * (info.nT || 1) === 2 && !fdMetaOf(info)) {
+          const fc = info.provenance && info.provenance.fftComplex;
+          if (!fc && info.label !== 'Real') return;
+          // name = WindowManager.getUniqueName(imp.getTitle().substring(10)); a padded image is cropped by Duplicator ("DUP_" + title)
+          const taken = (st.docs || []).map((d) => d.name);
+          let name = typeof IJEdit !== 'undefined' && IJEdit.uniqueName ? IJEdit.uniqueName(info.name.substring(10), taken, false) : info.name.substring(10) + '-1';
+          const ow = fc ? fc.origW || 0 : 0, oh = fc ? fc.origH || 0 : 0;
+          if (ow > 0 && oh > 0 && !(ow === info.width && oh === info.height) && !(isPow2(ow) && ow === oh)) name = 'DUP_' + name;
+          await api.run('fftInverseComplex', { name, origW: ow, origH: oh }, { docId: info.docId, noRoi: true, labelKey: 'op.inverseFft', placement: 'splitRight' });
+          return;
+        }
+        const meta = fdMetaOf(info);
         // FFT.run: "if (fht==null && arg.equals("inverse")) IJ.error("FFT", "Frequency domain image required")"
-        if (!meta || meta.kind !== 'fft') throw err('IJ_FFT_NOT_FD');
-        const source = (st.docs || []).find((d) => d.docId === meta.sourceDocId);
-        if (!source) throw err('IJ_FFT_SOURCE_CHANGED');
-        const res = await api.run('inverseFft', {}, { docId: info.docId, docIds: [info.docId, source.docId], noRoi: true, labelKey: 'op.inverseFft', placement: 'splitRight' });
+        if (!meta) throw err('IJ_FFT_NOT_FD');
+        const ids = sourcesOf(st, meta);
+        const res = await api.run('inverseFft', {}, { docId: info.docId, docIds: [info.docId].concat(ids), noRoi: true, labelKey: 'op.inverseFft', placement: 'splitRight' });
         if (!res || !res.newDocIds || !res.newDocIds.length) return;
         // FFT.doMasking: "No pixels have been set to 0 (black) or 255 (white) so filtering will not be done." (an 8-bit spectrum
         // whose mean is no longer the one FFT stored)
@@ -195,7 +230,7 @@
       }
     },
     {
-      id: 'fftOptions', menu: ['Process', 'FFT'], order: 40, enabled: (st) => !st.busy,
+      id: 'fftOptions', menu: ['Process', 'FFT'], order: 40, long: true, enabled: (st) => !st.busy,
       async run(api) {
         const o = fftOptions(api);
         const v = await api.dialog({
@@ -203,12 +238,18 @@
           fields: [
             { type: 'message', id: 'display', labelKey: 'dlg.fft.display' },
             { type: 'check', id: 'fftWindow', labelKey: 'dlg.fft.fftWindow', value: o.fftWindow },
-            { type: 'check', id: 'rawPs', labelKey: 'dlg.fft.rawPs', value: o.rawPs }
+            { type: 'check', id: 'rawPs', labelKey: 'dlg.fft.rawPs', value: o.rawPs },
+            { type: 'check', id: 'complex', labelKey: 'dlg.fft.complex', value: o.complex },
+            { type: 'check', id: 'doTransform', labelKey: 'dlg.fft.doTransform', value: o.doTransform }
           ]
         });
         if (!v) return;
         api.settings.set('fft.fftWindow', !!v.fftWindow);
         api.settings.set('fft.rawPs', !!v.rawPs);
+        api.settings.set('fft.complex', !!v.complex);
+        api.settings.set('fft.doTransform', !!v.doTransform);
+        // FFT.run("options"): "if (iDoFFT) arg="fft"" — the transform is made with the boxes just ticked
+        if (v.doTransform && api.state().doc) await forward(api, { fftWindow: !!v.fftWindow, rawPs: !!v.rawPs, complex: !!v.complex });
       }
     },
     {
@@ -250,6 +291,136 @@
       }
     },
     {
+      id: 'fftRedisplay', menu: ['Process', 'FFT'], order: 30, long: true, enabled: idle,
+      async run(api) {
+        const st = api.state();
+        const info = st.doc;
+        if (!info) return;
+        // FFT.redisplayPowerSpectrum: "Frequency domain image required" without the FHT property
+        const meta = fdMetaOf(info);
+        if (!meta) throw err('IJ_FFT_NOT_FD');
+        const ids = sourcesOf(st, meta);
+        const ps = await api.compute('fftPowerSpectrum', {}, { docId: info.docId, docIds: [info.docId].concat(ids), noRoi: true, labelKey: 'op.fftPowerSpectrum' });
+        if (!ps) return;
+        await api.run('fftRedisplay', { ps: ps.ps }, { docId: info.docId, noRoi: true, labelKey: 'op.fftRedisplay' });
+      }
+    },
+    {
+      id: 'fftCustom', menu: ['Process', 'FFT'], order: 60, long: true, enabled: idle,
+      async run(api) {
+        const st = api.state();
+        const info = st.doc;
+        if (!info) return;
+        const docs = st.docs || [];
+        // FFTCustomFilter.getFilter: "A filter (as an open image) is required."
+        if (docs.length < 2) throw err('IJ_FFT_NEED_FILTER');
+        const stackSize = info.nZ && info.nT ? info.nZ * info.nT : 1;
+        // filterIndex = 1: the second window of the list
+        const dflt = docs.find((d) => d.docId !== info.docId) || docs[1];
+        const v = await api.dialog({
+          title: api.tr('dlg.fft.customTitle'), okLabel: api.tr('dlg.ok'),
+          fields: [{ type: 'doc', id: 'filter', labelKey: 'dlg.fft.filter', value: dflt.docId }]
+            .concat(stackSize > 1 ? [{ type: 'check', id: 'processStack', labelKey: 'dlg.fft.processStack', value: false }] : [])
+        });
+        if (!v) return;
+        const now = api.state();
+        if (!now.doc || now.doc.docId !== info.docId) return;
+        const fdoc = (now.docs || []).find((d) => d.docId === v.filter);
+        if (!fdoc) return;
+        if (fdoc.docId === info.docId) throw err('IJ_FFT_FILTER_SAME');
+        if ((fdoc.nZ || 1) * (fdoc.nT || 1) > 1) throw err('IJ_FFT_FILTER_STACK');
+        if (fdMetaOf(info)) throw err('IJ_FFT_SPATIAL');
+        const side = customSide(info.width, info.height);
+        const prep = await api.compute('fftFilterPrep', { side }, { docId: fdoc.docId, channel: fdoc.active || 0, noRoi: true, labelKey: 'op.fftFilterPrep' });
+        if (!prep) return;
+        const opt = { docId: info.docId, channel: info.rgb ? 'all' : st.activeChannel, labelKey: 'op.fftCustom' };
+        if (stackSize > 1) opt.planes = v.processStack ? 'all' : 'current';
+        const stretched = stackSize === 1 || !!v.processStack;
+        const params = { side, filter: prep.data, isFloat: prep.isFloat };
+        // an RGB image is stretched by changing its pixels: the plane on screen when the run ends (ContrastEnhancer.stretchHistogram(imp, 0.0))
+        if (info.rgb && stretched) { const pos = api.position(info.docId); params.stretch = { z: pos.z, t: pos.t, single: stackSize === 1 }; }
+        const res = await api.run('fftCustom', params, opt);
+        if (!res) return;
+        if (info.rgb) return;
+        // run(): slice 1 -> ip.resetMinAndMax(); the last slice -> new ContrastEnhancer().stretchHistogram(imp, 0.0)
+        const ch = st.activeChannel;
+        const range = await api.compute('saturatedRange', { saturated: 0 }, { docId: info.docId, channel: ch, labelKey: 'op.saturatedRange' });
+        if (!range || !range.valid) return;
+        if (stretched) await api.setDisplay(info.docId, ch, { min: range.displayMin, max: range.displayMax });
+        else await api.setDisplay(info.docId, ch, info.bitDepth === 8 ? { min: 0, max: 255 } : { min: range.min, max: range.max });
+      }
+    },
+    {
+      id: 'fftMath', menu: ['Process', 'FFT'], order: 70, long: true, enabled: (st) => !st.busy && (st.nDocs || (st.docs || []).length) > 0,
+      async run(api) {
+        const st = api.state();
+        const docs = (st.docs || []).filter((d) => d.width === d.height && isPow2(d.width));
+        // FFTMath.showDialog: "Images must be a power of 2 size (256x256, 512x512, etc.)"
+        if (!docs.length) { if ((st.docs || []).length) throw err('IJ_FFT_MATH_POW2'); return; }
+        const names = (st.docs || []).map((d) => d.name);
+        // "if (WindowManager.getImage(title)!=null) title = WindowManager.getUniqueName(title)"
+        let dflt = 'Result';
+        for (let n = 1; names.indexOf(dflt) >= 0; n++) dflt = 'Result-' + n;
+        const good = (d) => docs.some((x) => x.docId === d.docId);
+        const v = await api.dialog({
+          title: api.tr('dlg.fft.mathTitle'), okLabel: api.tr('dlg.ok'),
+          fields: [
+            { type: 'doc', id: 'image1', labelKey: 'dlg.fft.image1', filter: good, value: docs[0].docId },
+            { type: 'choice', id: 'operation', labelKey: 'dlg.fft.operation', value: 'correlate', options: [
+              { value: 'correlate', labelKey: 'dlg.fft.opCorrelate' }, { value: 'convolve', labelKey: 'dlg.fft.opConvolve' }, { value: 'deconvolve', labelKey: 'dlg.fft.opDeconvolve' }] },
+            { type: 'doc', id: 'image2', labelKey: 'dlg.fft.image2', filter: good, value: docs[0].docId },
+            { type: 'string', id: 'title', labelKey: 'dlg.fft.result', value: dflt },
+            { type: 'check', id: 'inverse', labelKey: 'dlg.fft.doInverse', value: true }
+          ],
+          validate(x) { return typeof x.title === 'string' && x.title.trim() ? null : { title: 'dlg.fft.resultInvalid' }; }
+        });
+        if (!v) return;
+        const now = api.state();
+        const i1 = (now.docs || []).find((d) => d.docId === v.image1), i2 = (now.docs || []).find((d) => d.docId === v.image2);
+        if (!i1 || !i2) return;
+        const same = i1.docId === i2.docId;
+        const fd1 = fdMetaOf(i1), fd2 = same ? null : fdMetaOf(i2);
+        const leaves = sourcesOf(now, fd1).concat(fd2 ? sourcesOf(now, fd2) : []);
+        const ids = [i1.docId];
+        for (const id of (same ? [] : [i2.docId]).concat(leaves)) if (ids.indexOf(id) < 0) ids.push(id);
+        const params = { op: v.operation, inverse: !!v.inverse, title: v.title, same, fd1, fd2, channel2: i2.active || 0, weighted: api.settings.get('conv.weighted') === true };
+        await api.run('fdMath', params, { docId: i1.docId, channel: i1.active || 0, docIds: ids, noRoi: true, labelKey: 'op.fdMath', placement: 'splitRight' });
+      }
+    },
+    {
+      id: 'fftCircle', menu: ['Process', 'FFT'], order: 90, enabled: idle,
+      async run(api, o) {
+        const st = api.state();
+        const info = st.doc;
+        if (!info) return;
+        const w = info.width, h = info.height;
+        // CircularRoiMaker.run: radius = saveRadius (the operator's last, 0 = none) else width/4, then limited to half of both sides
+        let radius = CIRCLE.last > 0 && !(o && o.source === 'macro') ? CIRCLE.last : Math.trunc(w / 4);
+        if (radius > Math.trunc(w / 2)) radius = Math.trunc(w / 2);
+        if (radius > Math.trunc(h / 2)) radius = Math.trunc(h / 2);
+        const v = await api.dialog({
+          title: api.tr('dlg.fft.circleTitle'), okLabel: api.tr('dlg.ok'),
+          fields: [{ type: 'slider', id: 'radius', labelKey: 'dlg.fft.radius', value: radius, min: 0, max: Math.trunc(w / 2), step: 1 }]
+        });
+        if (!v) return;
+        const now = api.state();
+        if (!now.doc || now.doc.docId !== info.docId) return;
+        const r = v.radius;
+        CIRCLE.last = r;
+        // new OvalRoi(xcenter-r, ycenter-r, 2r, 2r) with xcenter = width/2 (integer division): a sub-pixel Roi has the integer bounds
+        // (int)x, (int)y, ceil(width), ceil(height), at least 1 — the frame OvalRoi.getMask rasterises
+        const xc = Math.trunc(w / 2), yc = Math.trunc(h / 2);
+        api.setRoi({ type: 'oval', x: Math.trunc(xc - r), y: Math.trunc(yc - r), w: Math.max(1, Math.ceil(2 * r)), h: Math.max(1, Math.ceil(2 * r)) }, { docId: info.docId });
+      }
+    },
+    {
+      id: 'fftCircMasks', menu: ['Process', 'Filters'], order: 180, separatorBefore: true, enabled: (st) => !st.busy,
+      async run(api) {
+        const made = await api.call('doc.fftMasks.create', {}, { labelKey: 'op.fftCircMasks' });
+        if (made && made.info) await api.adopt(made.info, { placement: 'tab' });
+      }
+    },
+    {
       id: 'analyzeDirectionality', menu: ['Analyze'], order: 130, long: true, enabled: idle,
       run: runDirectionality
     }
@@ -266,7 +437,13 @@
       IJ_FFT_NOT_FD: 'err.fftNotFd',
       IJ_FFT_NOT_SQUARE: 'err.fftNotSquare',
       IJ_DIR_TOO_SMALL: 'err.dirTooSmall',
-      IJ_DIR_NO_SIGNAL: 'err.dirNoSignal'
+      IJ_DIR_NO_SIGNAL: 'err.dirNoSignal',
+      IJ_FFT_MATH_POW2: 'err.fftMathPow2',
+      IJ_FFT_MATH_SIZE: 'err.fftMathSize',
+      IJ_FFT_NEED_FILTER: 'err.fftNeedFilter',
+      IJ_FFT_FILTER_SAME: 'err.fftFilterSame',
+      IJ_FFT_FILTER_STACK: 'err.fftFilterStack',
+      IJ_FFT_SPATIAL: 'err.fftSpatial'
     }
   });
 })();

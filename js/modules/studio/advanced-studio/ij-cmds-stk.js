@@ -174,6 +174,46 @@
       { docId: info.docId, noRoi: true, labelKey: 'op.stkZProject', placement: 'splitRight' });
   }
 
+  /** Image > Stacks > 3D Project... (ij.plugin.Projector): a rotating projection of the volume as a new stack. Like ImageJ the dialog also writes the
+   *  slice spacing it shows into the image's calibration (Projector.showDialog: `cal.pixelDepth = gd.getNextNumber()`). */
+  async function project3d(api) {
+    const st = api.state();
+    const info = st.doc;
+    if (!info) return;
+    const cal = info.calibration || {};
+    const d = dimsOf(info);
+    const dimsAbove = (d.nC > 1 ? 1 : 0) + (d.nZ > 1 ? 1 : 0) + (d.nT > 1 ? 1 : 0);
+    const hyper = dimsAbove >= 2 && (!!info.hyperstack || d.nC > 1);
+    // Calibration.getUnits()
+    const u = cal.unit === undefined || cal.unit === 'pixel' || cal.unit === 'px' ? 'pixels' : cal.unit === 'micron' ? 'microns' : cal.unit === 'inch' ? 'inches' : cal.unit;
+    // ip.isThreshold(): the transparency bounds start at the threshold the image holds
+    const th = st.threshold && st.threshold.docId === info.docId ? st.threshold : null;
+    const fields = [
+      choice('projection', 'projection', 'dlg.stk.prjMethod', 'brightest', [{ value: 'nearest', labelKey: 'dlg.stk.prjNearest' }, { value: 'brightest', labelKey: 'dlg.stk.prjBrightest' }, { value: 'mean', labelKey: 'dlg.stk.prjMean' }]),
+      choice('axis', 'axis', 'dlg.stk.prjAxis', 'y', [{ value: 'x', labelKey: 'dlg.stk.prjAxisX' }, { value: 'y', labelKey: 'dlg.stk.prjAxisY' }, { value: 'z', labelKey: 'dlg.stk.prjAxisZ' }]),
+      { type: 'number', id: 'slice', ijKey: 'slice', label: api.tr('dlg.stk.prjSpacing', { unit: u }), value: cal.pixelDepth > 0 ? cal.pixelDepth : 1, min: 0.001, step: 0.1, decimals: 2 },
+      num('initial', 'initial', 'dlg.stk.prjInitial', 0), num('total', 'total', 'dlg.stk.prjTotal', 360), num('rotation', 'rotation', 'dlg.stk.prjIncrement', 10),
+      num('lower', 'lower', 'dlg.stk.prjLower', th ? Math.trunc(th.lower) : 1), num('upper', 'upper', 'dlg.stk.prjUpper', th ? Math.trunc(th.upper) : 255),
+      num('opacity', 'opacity', 'dlg.stk.prjOpacity', 0), num('surface', 'surface', 'dlg.stk.prjSurface', 100), num('interior', 'interior', 'dlg.stk.prjInterior', 50),
+      check('interpolate', 'interpolate', 'dlg.stk.prjInterpolate', false)
+    ];
+    if (hyper && d.nT > 1) fields.push(check('all', 'all', 'dlg.stk.allTimePoints', false));
+    const v = await api.dialog({ titleKey: 'dlg.stk.prjTitle', okLabel: OK(api), fields });
+    if (!v) return;
+    const now = api.state();
+    if (!now.doc || now.doc.docId !== info.docId) return;
+    const pw = cal.pixelWidth > 0 ? cal.pixelWidth : 1;
+    if (v.slice !== cal.pixelDepth) {
+      await api.run('setCalibration', { pixelWidth: pw, pixelHeight: cal.pixelHeight > 0 ? cal.pixelHeight : pw, unit: cal.unit || 'pixel', pixelDepth: v.slice },
+        { docId: info.docId, noRoi: true, labelKey: 'cmd.imageProperties' });
+    }
+    const interval = v.slice / pw;
+    if (interval > 100) { api.error({ code: 'IJ_PRJ_SPACING' }); return; }
+    await api.run('stkProject3d', { method: v.projection, axis: v.axis, interval, initial: v.initial, total: v.total, rotation: v.rotation, lower: v.lower, upper: v.upper,
+      opacity: v.opacity, surface: 100 - v.surface, interior: 100 - v.interior, interpolate: !!v.interpolate, allFrames: !!v.all && hyper && d.nT > 1 && !info.rgb },
+    { docId: info.docId, labelKey: 'op.stkProject3d', placement: 'splitRight' });
+  }
+
   /** Plot Z-axis Profile (ij.plugin.ZAxisProfiler): the mean of the selection in every slice. */
   async function zProfile(api) {
     const st = api.state();
@@ -642,6 +682,8 @@
     { id: 'stackImagesToStack', menu: STK, order: 60, separatorBefore: true, long: true, enabled: (st) => !!st && !st.busy && docsOf(st).some((d) => nSl(d) === 1), run: imagesToStack },
     { id: 'stackToImages', menu: STK, order: 70, long: true, enabled: stackIdle, run: stackToImages },
     { id: 'stackReslice', menu: STK, order: 90, shortcut: '/', keys: ['/'], long: true, enabled: stackIdle, run: reslice },
+    { id: 'stackProject3d', menu: STK, order: 105, long: true, enabled: idle, run: project3d },
+    { id: 'stackOrthoViews', menu: STK, order: 95, shortcut: 'Shift+H', enabled: stackIdle, run: orthoViews },
     { id: 'stackZProfile', menu: STK, order: 110, enabled: stackIdle, run: zProfile },
     { id: 'stackMeasure', menu: STK, order: 120, long: true, enabled: stackIdle, run: measureStack },
     { id: 'stackLabel', menu: STK, order: 130, enabled: idle, run: labelStack },
@@ -681,6 +723,197 @@
     { id: 'colorMakeComposite', menu: ['Image', 'Color'], order: 44, enabled: (st) => idle(st) && (isRgb(st.doc) || (nSl(st.doc) >= 2 && nSl(st.doc) <= 8) || dimsOf(st.doc).nC > 1), run: makeComposite }
   ];
 
+  // ───────────────────────────── Image > Stacks > Orthogonal Views ─────────────────────────────
+  // ij.plugin.Orthogonal_Views (ImageJ 1.54p). The crosshair (x, y) and the slice of the stack are the state; the XZ and YZ pictures are two
+  // volatile Studio images (shown, never stored, ImageJ ids like any image) that the worker command `stk.orthoBuild` refreshes in place.
+  // A click or drag on any of the three images, a change of slice / frame / channel / display of the stack, or Stack.setOrthoViews moves them;
+  // running the command again on the stack, or closing one of the three images, ends it.
+  const OV = { api: null, src: null, xz: null, yz: null, x: 0, y: 0, offs: [], loop: null, again: false, stopping: false, prev: null, disp: null, titles: { xz: '', yz: '' }, sliceSet: false };
+  const OV_TAG = 'ortho';
+  const jround = (v) => Math.floor(v + 0.5);
+  const ovHyper = (i) => !!i && (!!i.hyperstack || (i.nC || 1) > 1);
+  const ovIsStack = (i) => !!i && (ovHyper(i) ? (i.nZ || 1) > 1 : nSl(i) > 1);
+  const ovCount = (i) => (ovHyper(i) ? (i.nZ || 1) : nSl(i));
+  /** The 0-based slice the plugin calls getSlice() - 1: z of a hyperstack, the stack index of a plain stack. */
+  function ovSlice(info, p) { return ovHyper(info) || (info.nZ || 1) > 1 ? p.z : p.t; }
+  const ovSliceMove = (info, z) => (ovHyper(info) || (info.nZ || 1) > 1 ? { z } : { t: z });
+  const ovInfo = (id) => { const st = OV.api ? OV.api.state() : null; return st && Array.isArray(st.docs) ? (st.docs.find((d) => d.docId === id) || null) : null; };
+  const ovAz = (info) => { const c = info.calibration; return c && c.pixelWidth > 0 ? (c.pixelDepth === undefined ? 1 : c.pixelDepth) / c.pixelWidth : 1; };
+
+  /** drawCross + updateCrosses: the crosshair lines of the three images. */
+  function ovCross(info, z) {
+    const az = ovAz(info), c = info.calibration || {};
+    const ay = c.pixelWidth > 0 && c.pixelHeight > 0 ? c.pixelHeight / c.pixelWidth : 1;
+    const arat = az, brat = az / ay, n = ovCount(info);
+    const rotate = ovRotate(), flip = ovFlip();
+    const cross = (w, h, px, py) => ({ kind: 'shapes', lines: [0, py, w, py, px, 0, px, h], stroke: '#ffff00', width: 0, tag: OV_TAG });
+    const out = { src: cross(info.width, info.height, OV.x, OV.y) };
+    const xzH = Math.max(1, jround(n * az));
+    out.xz = cross(info.width, xzH, OV.x, flip ? jround(arat * (n - z)) : jround(arat * z));
+    if (rotate) out.yz = cross(info.height, xzH, OV.y, flip ? jround(brat * (n - z)) : jround(brat * z));
+    else out.yz = cross(xzH, info.height, jround(arat * z), OV.y);
+    return out;
+  }
+  const ovRotate = () => !!(OV.api && OV.api.settings.get('stk.orthoRotateYZ'));
+  const ovFlip = () => !!(OV.api && OV.api.settings.get('stk.orthoFlipXZ'));
+
+  async function ovBuild() {
+    const api = OV.api, info = ovInfo(OV.src);
+    if (!info) return;
+    const asked = { x: OV.x, y: OV.y };
+    const r = await api.call('stk.orthoBuild', { docId: OV.src, x: OV.x, y: OV.y, rotate: ovRotate(), flip: ovFlip(), xzId: OV.xz, yzId: OV.yz }, { labelKey: 'op.stkOrtho' });
+    if (!r || OV.src === null) return;
+    // the worker clamps the crosshair into the image; a newer position (a click while this build ran) is kept for the next pass
+    if (OV.x === asked.x && OV.y === asked.y) { OV.x = r.x; OV.y = r.y; }
+    for (const key of ['xz', 'yz']) {
+      const part = r[key];
+      if (part.mismatch) {
+        // another size or type (the calibration or the YZ orientation changed): the old picture goes, the next pass makes a new one
+        const id = OV[key]; OV[key] = null;
+        OV.again = true;
+        if (id !== null) { OV.stopping = true; try { await api.closeDoc(id); } finally { OV.stopping = false; } }
+      } else if (part.info) {
+        OV[key] = part.info.docId;
+        await api.adopt(part.info, { placement: 'splitRight' });
+        OV.titles[key] = part.info.name;
+      }
+    }
+    if (OV.src === null) return;
+    const disp = r.display ? JSON.stringify(r.display) : null;
+    for (const key of ['xz', 'yz']) {
+      const id = OV[key];
+      if (id === null) continue;
+      if (r.titles[key] !== OV.titles[key]) { OV.titles[key] = r.titles[key]; await api.rename(id, r.titles[key]); }
+      if (disp !== null && disp !== OV.disp && !(r[key].info)) await api.setDisplay(id, 0, r.display);
+    }
+    OV.disp = disp;
+    const z = ovSlice(info, api.position(OV.src));
+    const c = ovCross(info, z);
+    for (const [key, id] of [['src', OV.src], ['xz', OV.xz], ['yz', OV.yz]]) if (id !== null && ovInfo(id)) api.annotations.set(id, [c[key]], { tag: OV_TAG });
+  }
+
+  /** One build at a time; a request that arrives while one runs makes it run again once (the last crosshair wins). */
+  function ovRefresh() {
+    if (OV.src === null) return Promise.resolve();
+    OV.again = true;
+    if (OV.loop) return OV.loop;
+    OV.loop = (async () => {
+      try { while (OV.again && OV.src !== null) { OV.again = false; await ovBuild(); } }
+      catch (err) { console.error('[advanced-studio] orthogonal views', err); await ovStop(); throw err; }
+      finally { OV.loop = null; }
+    })();
+    return OV.loop;
+  }
+
+  async function ovStop() {
+    const api = OV.api;
+    if (OV.src === null || OV.stopping) return;
+    const { src, xz, yz } = OV;
+    OV.prev = { id: src, x: OV.x, y: OV.y };
+    OV.src = OV.xz = OV.yz = null;
+    OV.again = false;
+    for (const off of OV.offs.splice(0)) { try { off(); } catch (_) { /* gone */ } }
+    OV.stopping = true;
+    try {
+      if (ovInfo(src)) { try { api.annotations.remove(src, { tag: OV_TAG }); } catch (err) { console.error('[advanced-studio] orthogonal views', err); } }
+      for (const id of [xz, yz]) if (id !== null && ovInfo(id)) await api.closeDoc(id);
+    } finally { OV.stopping = false; }
+  }
+
+  function ovOnPointer(ev) {
+    if (OV.src === null || (ev.type !== 'down' && ev.type !== 'move')) return;
+    const info = ovInfo(OV.src);
+    if (!info) return;
+    const az = ovAz(info), n = ovCount(info), flip = ovFlip();
+    const ix = Math.floor(ev.x), iy = Math.floor(ev.y);
+    let z = null;
+    if (ev.docId === OV.src) { OV.x = ix; OV.y = iy; }
+    else if (ev.docId === OV.xz) { OV.x = ix; z = jround(iy / az); }
+    else if (ev.docId === OV.yz) {
+      if (ovRotate()) { OV.y = ix; z = jround(iy / az); } else { OV.y = iy; z = jround(ix / az); }
+    } else return;
+    OV.x = Math.max(0, Math.min(info.width - 1, OV.x));
+    OV.y = Math.max(0, Math.min(info.height - 1, OV.y));
+    const run = async () => {
+      if (z !== null) {
+        const slice = flip ? n - z : z + 1;
+        if (slice >= 1 && slice <= n) await OV.api.setPosition(ovSliceMove(info, slice - 1), { docId: OV.src });
+      }
+      await ovRefresh();
+    };
+    run().catch((err) => console.error('[advanced-studio] orthogonal views', err));
+  }
+
+  async function ovStart(api, info) {
+    OV.api = api;
+    OV.src = info.docId; OV.xz = OV.yz = null; OV.disp = null; OV.titles = { xz: '', yz: '' };
+    OV.again = false; OV.sliceSet = false;
+    api.setRoi(null, { docId: info.docId });
+    // the crosshair starts at the centre of what is visible (or where it was when the views of this image were last stopped)
+    if (OV.prev && OV.prev.id === info.docId) { OV.x = OV.prev.x; OV.y = OV.prev.y; }
+    else {
+      const v = api.view(info.docId), r = v ? v.visibleRect() : { x0: 0, y0: 0, x1: info.width, y1: info.height };
+      OV.x = Math.floor(r.x0 + Math.floor((r.x1 - r.x0) / 2)); OV.y = Math.floor(r.y0 + Math.floor((r.y1 - r.y0) / 2));
+    }
+    // arrangeWindows: the first time, a stack on its first slice moves to the middle one
+    const p = api.position(info.docId), n = ovCount(info);
+    if (!OV.sliceSet && ovSlice(info, p) === 0) await api.setPosition(ovSliceMove(info, Math.floor(n / 2) - 1 < 0 ? 0 : Math.floor(n / 2) - 1), { docId: info.docId });
+    const refresh = () => { ovRefresh().catch(() => {}); };
+    OV.offs.push(api.on('pointer', ovOnPointer));
+    OV.offs.push(api.on('doc', (ev) => {
+      if (!ev || OV.src === null || OV.stopping) return;
+      if (ev.kind === 'closed' && (ev.docId === OV.src || ev.docId === OV.xz || ev.docId === OV.yz)) { ovStop().catch(() => {}); return; }
+      if (ev.docId !== OV.src) return;
+      if (ev.kind === 'position' || ev.kind === 'pixels' || ev.kind === 'display') refresh();
+      else if (ev.kind === 'size') {
+        // another size or calibration: the pictures are rebuilt from scratch at the same crosshair
+        const keep = { id: OV.src, x: OV.x, y: OV.y };
+        ovStop().then(() => { OV.prev = keep; const i = ovInfo(keep.id); return i && ovIsStack(i) ? ovStart(api, i) : null; }).catch(() => {});
+      }
+    }));
+    await ovRefresh();
+    // the new windows took the focus: the stack gets it back (ImageJ: imp.getWindow().toFront())
+    if (OV.src !== null && ovInfo(OV.src)) await api.adopt(ovInfo(OV.src));
+  }
+
+  async function orthoViews(api) {
+    const info = api.state().doc;
+    if (!info) return;
+    OV.api = api;
+    if (OV.src !== null && !ovInfo(OV.src)) await ovStop();
+    if (OV.src !== null) {
+      if (info.docId === OV.src) { await ovStop(); return; }
+      if (!ovIsStack(info)) return;
+      await ovStop();
+    }
+    if (!ovIsStack(info)) throw Object.assign(new Error('stack required'), { code: 'IJ_STK_NEEDS_STACK' });
+    await ovStart(api, info);
+  }
+
+  /** The macro side (ij-cmds-macro.js RPC `ortho.views`): { running, ids: [xy, yz, xz], loc: [x, y, z] }. */
+  async function ovRpc(a, x) {
+    const state = () => {
+      if (OV.src === null) return { running: false, ids: [0, 0, 0], loc: [0, 0, 0] };
+      const info = ovInfo(OV.src);
+      const z = info ? ovSlice(info, OV.api.position(OV.src)) : 0;
+      return { running: true, ids: [OV.src, OV.yz, OV.xz].map((d) => (d === null ? 0 : a.macro.ijId(d))), loc: [OV.x, OV.y, z] };
+    };
+    if (x.action === 'stop') await ovStop();
+    else if (x.action === 'set' && OV.src !== null) {
+      const info = ovInfo(OV.src);
+      if (info) {
+        OV.x = Math.max(0, Math.min(info.width - 1, x.x | 0)); OV.y = Math.max(0, Math.min(info.height - 1, x.y | 0));
+        // setCrossLoc: a slice outside the stack is ignored
+        const n = ovCount(info), slice = (x.z | 0) + 1;
+        if (slice >= 1 && slice <= n && slice !== ovSlice(info, OV.api.position(OV.src)) + 1) await OV.api.setPosition(ovSliceMove(info, slice - 1), { docId: OV.src });
+        OV.sliceSet = true;
+        await ovRefresh();
+      }
+    }
+    return state();
+  }
+  root.IJOrthoViews = { rpc: ovRpc, state: () => ({ src: OV.src, xz: OV.xz, yz: OV.yz, x: OV.x, y: OV.y }), reset: () => { OV.src = OV.xz = OV.yz = null; OV.prev = null; OV.sliceSet = false; OV.loop = null; } };
+
   // The hook of the page's Z Project command (ij-app.js stackProjectCommand): a stack projects here, a single plane keeps the figure's slab projection.
   root.IJStkCmds = { zProject, montage, labelText, ORDERS };
 
@@ -699,7 +932,11 @@
       IJ_STK_BAD_DIMENSIONS: 'err.stkBadDimensions',
       IJ_STK_RGB_ONE_CHANNEL: 'err.stkRgbOneChannel',
       IJ_STK_GROUP: 'err.stkGroup',
-      IJ_STK_BAD_SPACING: 'err.stkBadSpacing'
+      IJ_STK_BAD_SPACING: 'err.stkBadSpacing',
+      IJ_STK_ORTHO_Z: 'err.stkOrthoZ',
+      IJ_PRJ_SPACING: 'err.prj3dSpacing',
+      IJ_PRJ_HYPER_Z: 'err.prj3dHyperZ',
+      IJ_PRJ_DIV0: 'err.prj3dDiv0'
     },
     columns: [['voxels', 'Voxels', 'area'], ['volume', 'Volume', 'voxels'], ['pctVolume', '%Volume', 'volume']]
   });

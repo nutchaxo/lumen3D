@@ -983,17 +983,43 @@
     return { hist, pieces: total, piecesAll, side };
   }
 
-  if (!R) { root.IJFftPkg = { gaussFit, analyseHistogram, gradientHistogram, fourierHistogram, DIR_KD, DIR_KS, PIECE_MAX, fhtTables, dfht3, rc2DFHT, swapQuadrants, powerSpectrum, powerSpectrumMean, forwardFht, padToFloat, applyMask, tileMirror, filterLargeSmall, bandpassPlane, bandpassSide, stretchRange, floatToType, meanOf, fingerprint, MAX_PADDED }; return; }
+  if (!R) { root.IJFftPkg = { leafDocIds, fhtMath, complexOf, gaussFit, analyseHistogram, gradientHistogram, fourierHistogram, DIR_KD, DIR_KS, PIECE_MAX, fhtTables, dfht3, rc2DFHT, swapQuadrants, powerSpectrum, powerSpectrumMean, forwardFht, padToFloat, applyMask, tileMirror, filterLargeSmall, bandpassPlane, bandpassSide, stretchRange, floatToType, meanOf, fingerprint, MAX_PADDED }; return; }
 
   const defineOp = (name, spec) => R.define(name, spec);
 
+  /* FHT.getComplexTransform (FHT.java:472-486): FHTreal / FHTimag per row ("(a + b)*0.5f" and "(-a + b)*0.5f" in float), then both
+   * planes swapped. */
+  function complexOf(fht, n) {
+    const re = new Float32Array(n * n), im = new Float32Array(n * n);
+    for (let row = 0; row < n; row++) {
+      const base = row * n, offs = ((n - row) % n) * n;
+      for (let c = 0; c < n; c++) {
+        const a = fht[base + c], b = fht[offs + ((n - c) % n)];
+        re[base + c] = fround(a + b) * 0.5;
+        im[base + c] = fround(-a + b) * 0.5;
+      }
+    }
+    swapQuadrants(re, n, n, true);
+    swapQuadrants(im, n, n, true);
+    return { re, im };
+  }
+
+  /* ColorProcessor.getBrightness: the HSB value (0..1) of each pixel, as a float image. */
+  function brightnessPlane(R, G, B) {
+    const out = new Float32Array(R.length), hsb = [0, 0, 0];
+    for (let i = 0; i < out.length; i++) { rgbBrightnessHsb(R[i], G[i], B[i], hsb); out[i] = hsb[2]; }
+    return out;
+  }
+
   // ---- fft ------------------------------------------------------------------------------------------------
+  // version 2: an RGB image is transformed through its HSB brightness (FFT.newFHT) and its spectrum remembers the colours for the inverse; version 1
+  // transformed the grey value. A document restored with a version-1 spectrum (provenance.fft without `brightness`) still rebuilds that way.
   defineOp('fft', {
-    kind: 'newdoc', version: 1, stack: 'plane', rgb: 'gray', channels: 'one', roi: 'bounds', preview: false,
+    kind: 'newdoc', version: 2, stack: 'plane', rgb: 'whole', channels: 'one', roi: 'bounds', preview: false,
     validate(p) {
-      for (const k of ['fftWindow', 'rawPs']) if (p[k] !== undefined && typeof p[k] !== 'boolean') throw ijError('IJ_BAD_ARGS', k);
+      for (const k of ['fftWindow', 'rawPs', 'complex']) if (p[k] !== undefined && typeof p[k] !== 'boolean') throw ijError('IJ_BAD_ARGS', k);
       if (p.sourceRev !== undefined && p.sourceRev !== null && !isNum(p.sourceRev)) throw ijError('IJ_BAD_ARGS', 'sourceRev');
-      if (p.fftWindow === false && !p.rawPs) throw ijError('IJ_FFT_NO_OUTPUT', 'no output requested');
+      if (p.fftWindow === false && !p.rawPs && !p.complex) throw ijError('IJ_FFT_NO_OUTPUT', 'no output requested');
     },
     scratchBytes(info, params) {
       let rect;
@@ -1002,27 +1028,35 @@
       if (side > MAX_PADDED) return 0; // run() refuses it with IJ_FFT_TOO_LARGE
       const n = side * side;
       // fht + power spectrum (float) + 8-bit spectrum + the crop; the raw spectrum reuses the float one
-      return n * 4 * 2 + n + rect.w * rect.h * bytesOf(info.bitDepth);
+      return n * 4 * 2 + n + rect.w * rect.h * (info.rgb ? 16 : bytesOf(info.bitDepth)) + (params && params.complex ? n * 4 * 2 : 0);
     },
     async run(view, params, roi, io) {
-      const c = channelOfView(view, io);
+      const c = view.rgb ? 0 : channelOfView(view, io);
       if (!(c >= 0 && c < view.channels.length)) throw ijError('IJ_BAD_ARGS', 'channel');
       const rect = selectionRect(roi, view.width, view.height, io);
       const side = sideOf(rect.w, rect.h);
       if (side > MAX_PADDED) throw ijError('IJ_FFT_TOO_LARGE', 'padded side ' + side + ' exceeds ' + MAX_PADDED);
       const hk = hooksOf(io, 'op.fft');
-      const src = cropRect(view.channels[c].data, view.width, rect);
-      const fp = fingerprint(src, view.bitDepth, hk);
-      const f = await forwardFht(src, rect.w, rect.h, view.bitDepth, { check: hk.check, tick: (x) => hk.tick(0.6 * x) });
+      // FFT.newFHT: "ip2 = ((ColorProcessor)ip).getBrightness(); fht = new FHT(pad(ip2))" (a float image, the selection already cropped)
+      const bright = view.rgb;
+      const src = bright
+        ? brightnessPlane(cropRect(view.channels[0].data, view.width, rect), cropRect(view.channels[1].data, view.width, rect), cropRect(view.channels[2].data, view.width, rect))
+        : cropRect(view.channels[c].data, view.width, rect);
+      const srcDepth = bright ? 32 : view.bitDepth;
+      const fp = fingerprint(src, srcDepth, hk);
+      const f = await forwardFht(src, rect.w, rect.h, srcDepth, { check: hk.check, tick: (x) => hk.tick(0.6 * x) });
       const ps = await powerSpectrum(f.fht, f.side, { check: hk.check, tick: (x) => hk.tick(0.6 + 0.4 * x) });
+      // FHT.getComplexTransform, taken before the transform's memory goes
+      const cplx = params.complex ? complexOf(f.fht, f.side) : null;
       f.fht = null; // the transform is not needed any more: its memory goes before the copies below
       const fftWindow = params.fftWindow !== false;
       const prov = (kind) => Object.assign({}, view.provenance, {
-        fft: { kind, sourceDocId: view.id, sourceRev: isNum(params.sourceRev) ? params.sourceRev : null, channel: c, padded: f.side, origW: rect.w, origH: rect.h, crop: rect, bitDepth: view.bitDepth, fingerprint: fp }
+        fft: Object.assign({ kind, sourceDocId: view.id, sourceRev: isNum(params.sourceRev) ? params.sourceRev : null, channel: c, padded: f.side, origW: rect.w, origH: rect.h, crop: rect, bitDepth: bright ? 24 : view.bitDepth, fingerprint: fp },
+          bright ? { brightness: true } : null)
       });
       const cal = view.calibration ? Object.assign({}, view.calibration) : view.calibration;
       const out = [];
-      const chName = view.channels[c].name;
+      const chName = bright ? 'C1' : view.channels[c].name;
       if (params.rawPs) {
         // doForwardTransform: rawps = fht.getRawPowerSpectrum(); swapQuadrants(rawps); enhanceContrast(imp2) = "Enhance Contrast saturated=0.35"
         const raw = swapQuadrants(ps.fps, f.side, f.side, true, hk);
@@ -1032,6 +1066,16 @@
           // FFT.java:254-257: new ImagePlus("PS of "+fileName, rawps) has no calibration (only "FFT of" gets setCalibration)
           calibration: { pixelWidth: 1, pixelHeight: 1, unit: 'pixel' }, provenance: prov('ps'),
           channels: [{ name: chName, color: '#ffffff', data: raw, display: { min: r.min, max: r.max, lut: 'Grays', invert: false } }]
+        });
+      }
+      if (cplx) {
+        // FFT.java: "Complex of "+fileName, enhanceContrast = Enhance Contrast saturated=0.35 on the Real slice, no calibration
+        const r = await stretchRange(cplx.re, 0.35, floatMinMax(cplx.re, hk), { check: hk.check, tick: () => {} });
+        out.push({
+          name: 'Complex of ' + view.name, width: f.side, height: f.side, bitDepth: 32, nZ: 2, nT: 1, labels: ['Real', 'Imaginary'],
+          calibration: { pixelWidth: 1, pixelHeight: 1, unit: 'pixel' },
+          provenance: Object.assign({}, view.provenance, { fftComplex: { origW: rect.w, origH: rect.h } }),
+          channels: [{ name: chName, color: '#ffffff', planes: [cplx.re, cplx.im], display: { min: r.min, max: r.max, lut: 'Grays', invert: false } }]
         });
       }
       if (fftWindow) {
@@ -1044,63 +1088,173 @@
     }
   });
 
-  // ---- inverseFft -------------------------------------------------------------------------------------------
+  // ---- the FHT of a frequency-domain image ------------------------------------------------------------------
+  /* ImageJ keeps the FHT of a spectrum window in the image's "FHT" property. The Studio keeps how to rebuild it instead
+   * (provenance.fft, a tree): { kind:'fft', sourceDocId, channel, crop, bitDepth, fingerprint, padded… } = FFT of that plane;
+   * { kind:'img', sourceDocId, channel, bitDepth, n, fingerprint } = a plain n x n image FD Math transformed itself;
+   * { kind:'fdmath', op, a, b } = FHT.conjugateMultiply / multiply / divide of two such trees. A leaf whose source was
+   * edited or closed since (fingerprint) refuses with IJ_FFT_SOURCE_CHANGED. */
   const sourceChanged = () => ijError('IJ_FFT_SOURCE_CHANGED', 'the image the spectrum came from is gone or changed');
 
+  function leafDocIds(meta, out) {
+    const list = out || [];
+    if (!meta || typeof meta !== 'object') return list;
+    if (meta.kind === 'fdmath') { leafDocIds(meta.a, list); leafDocIds(meta.b, list); }
+    else if (meta.sourceDocId !== undefined && list.indexOf(meta.sourceDocId) < 0) list.push(meta.sourceDocId);
+    return list;
+  }
+
+  /* The plane an RGB image transforms as. FD Math: new FHT(ip) = ip.convertToFloat() = TypeConverter.convertRGBToFloat, the UNROUNDED
+   * (float)(r*rw + g*gw + b*bw) with the weights 1/3 (or the Conversions option's); the spectrum windows of an RGB image (the fft op) transform the
+   * rounded 8-bit grey value (asFloat false). */
+  function plainPlane(v, c, weighted, asFloat) {
+    if (!v.rgb) return v.channels[c].data;
+    const R = v.channels[0].data, G = v.channels[1].data, B = v.channels[2].data;
+    if (!asFloat) return root.IJStack.grayPlane(R, G, B, !!weighted);
+    const rw = weighted ? 0.299 : 0.3333333333333333, gw = weighted ? 0.587 : 0.3333333333333333, bw = weighted ? 0.114 : 0.3333333333333333;
+    const out = new Float32Array(R.length);
+    for (let i = 0; i < out.length; i++) out[i] = R[i] * rw + G[i] * gw + B[i] * bw;
+    return out;
+  }
+
+  async function rebuildLeaf(meta, io, hk) {
+    let src = null;
+    try { src = io.readDoc(meta.sourceDocId); } catch (e) { src = null; }
+    if (!src) throw sourceChanged();
+    const c = meta.channel;
+    if (meta.brightness) {
+      // the spectrum of an RGB image: its HSB brightness (version 2 of the fft op); `rgb` = the colour planes of the same rectangle, for the inverse
+      const rc = meta.crop;
+      if (!src.rgb || meta.bitDepth !== 24 || !rc || rc.x + rc.w > src.width || rc.y + rc.h > src.height) throw sourceChanged();
+      const rgb = [0, 1, 2].map((k) => cropRect(src.channels[k].data, src.width, rc));
+      const plane = brightnessPlane(rgb[0], rgb[1], rgb[2]);
+      if (fingerprint(plane, 32, hk) !== meta.fingerprint) throw sourceChanged();
+      const fb = await forwardFht(plane, rc.w, rc.h, 32, { check: hk.check, tick: () => {} });
+      return { fht: fb.fht, n: fb.side, orig: { w: rc.w, h: rc.h, bd: 24, padded: fb.padded }, quadSwap: false, rgb };
+    }
+    const asFloat = meta.kind === 'img' && !!src.rgb;
+    if (!(c >= 0 && c < (src.rgb ? 1 : src.channels.length)) || (asFloat ? 32 : src.bitDepth) !== meta.bitDepth) throw sourceChanged();
+    let rect;
+    if (meta.kind === 'img') {
+      if (src.width !== meta.n || src.height !== meta.n) throw sourceChanged();
+      rect = { x: 0, y: 0, w: meta.n, h: meta.n };
+    } else {
+      rect = meta.crop;
+      if (!rect || rect.x + rect.w > src.width || rect.y + rect.h > src.height) throw sourceChanged();
+    }
+    const data = cropRect(plainPlane(src, c, meta.weighted, asFloat), src.width, rect);
+    const bd = asFloat ? 32 : src.bitDepth;
+    if (fingerprint(data, bd, hk) !== meta.fingerprint) throw sourceChanged();
+    const f = await forwardFht(data, rect.w, rect.h, bd, { check: hk.check, tick: () => {} });
+    return { fht: f.fht, n: f.side, orig: meta.kind === 'fft' ? { w: rect.w, h: rect.h, bd: src.bitDepth, padded: f.padded } : null, quadSwap: false };
+  }
+
+  /* FHT.multiply(fht, conjugate) (FHT.java:580-605) and FHT.divide (:607-632). h2e / h2o are doubles: "(h2[a] + h2[b]) / 2" is a float
+   * sum divided by a float 2; the products with the float h1 are double; the result is cast to float (the typed-array store). */
+  function fhtMath(h1, h2, n, op) {
+    const out = new Float32Array(n * n);
+    for (let r = 0; r < n; r++) {
+      const rowMod = (n - r) % n;
+      for (let c = 0; c < n; c++) {
+        const colMod = (n - c) % n, i = r * n + c, j = rowMod * n + colMod;
+        if (op === 'deconvolve') {
+          let mag = fround(fround(h2[i] * h2[i]) + fround(h2[j] * h2[j]));
+          if (mag < 1e-20) mag = 1e-20;
+          const e = fround(h2[i] + h2[j]), o = fround(h2[i] - h2[j]);
+          out[i] = (h1[i] * e - h1[j] * o) / mag;
+        } else {
+          const e = fround(fround(h2[i] + h2[j]) / 2), o = fround(fround(h2[i] - h2[j]) / 2);
+          out[i] = op === 'correlate' ? h1[i] * e - h1[j] * o : h1[i] * e + h1[j] * o;
+        }
+      }
+    }
+    return out;
+  }
+
+  async function rebuildFht(meta, io, hk, cache) {
+    const key = JSON.stringify(meta);
+    if (cache.has(key)) return cache.get(key);
+    let r;
+    if (meta && meta.kind === 'fdmath') {
+      const a = await rebuildFht(meta.a, io, hk, cache), b = await rebuildFht(meta.b, io, hk, cache);
+      if (a.n !== b.n) throw ijError('IJ_FFT_MATH_SIZE', 'images must be the same size');
+      hk.check();
+      // result.quadrantSwapNeeded = true when the result is shown as a power spectrum; its FHT has no original size or depth
+      r = { fht: fhtMath(a.fht, b.fht, a.n, meta.op), n: a.n, orig: null, quadSwap: true };
+    } else if (meta && (meta.kind === 'fft' || meta.kind === 'img')) r = await rebuildLeaf(meta, io, hk);
+    else throw ijError('IJ_FFT_NOT_FD', 'frequency domain image required');
+    cache.set(key, r);
+    return r;
+  }
+
+  // ---- inverseFft -------------------------------------------------------------------------------------------
+  // version 2: the inverse of the spectrum of an RGB image is an RGB image (FFT.doInverseTransform case 24); the grey-value spectra of version 1 give 8 bits as before
   defineOp('inverseFft', {
-    kind: 'newdoc', version: 1, stack: 'plane', rgb: false, channels: 'one', roi: 'ignore', preview: false,
+    kind: 'newdoc', version: 2, stack: 'plane', rgb: false, channels: 'one', roi: 'ignore', preview: false,
     validate(p, info) {
-      if (info && Array.isArray(info.docs) && info.docs.length !== 1) throw ijError('IJ_FFT_SOURCE_CHANGED', 'the source image must be named');
+      if (info && Array.isArray(info.docs) && info.docs.length < 1) throw ijError('IJ_FFT_SOURCE_CHANGED', 'the source image must be named');
     },
     scratchBytes(info) {
-      const s = info.docs && info.docs[0];
-      if (!s) return 0;
-      const side = sideOf(s.width, s.height);
+      let side = 2;
+      for (const s of (info.docs || [])) side = Math.max(side, sideOf(s.width, s.height));
       if (side > MAX_PADDED) return 0;
       const n = side * side;
-      // fht (float) + the mask copy and its smoothing copy (bytes) + the cropped / converted output
-      return n * 4 + n * 2 + s.width * s.height * 8;
+      // fht (float) + its copy for the mask + the mask copy and its smoothing copy (bytes) + the cropped / converted output
+      return n * 8 + n * 2 + n * 8;
     },
     async run(view, params, roi, io) {
       const meta = view.provenance && view.provenance.fft;
-      if (!meta || meta.kind !== 'fft') throw ijError('IJ_FFT_NOT_FD', 'frequency domain image required');
-      const ids = io.docIds || [];
-      let src = null;
-      if (ids.length > 1 && ids[1] === meta.sourceDocId) { try { src = io.readDoc(ids[1]); } catch (e) { src = null; } }
-      if (!src) throw sourceChanged();
-      const c = meta.channel, rect = meta.crop;
-      if (!(c >= 0 && c < src.channels.length) || src.bitDepth !== meta.bitDepth || !rect || rect.x + rect.w > src.width || rect.y + rect.h > src.height) throw sourceChanged();
-      const side = sideOf(rect.w, rect.h);
-      if (side > MAX_PADDED) throw ijError('IJ_FFT_TOO_LARGE', 'padded side ' + side + ' exceeds ' + MAX_PADDED);
+      if (!meta || (meta.kind !== 'fft' && meta.kind !== 'fdmath')) throw ijError('IJ_FFT_NOT_FD', 'frequency domain image required');
       const hk = hooksOf(io, 'op.inverseFft');
-      const data = cropRect(src.channels[c].data, src.width, rect);
-      if (fingerprint(data, src.bitDepth, hk) !== meta.fingerprint) throw sourceChanged();
-      const f = await forwardFht(data, rect.w, rect.h, src.bitDepth, { check: hk.check, tick: (x) => hk.tick(0.4 * x) });
-      const fht = f.fht;
-      // doMasking: imp.getProcessor() of the edited power spectrum
-      const m = applyMask(fht, f.side, view.channels[0].data, view.width, view.height, view.bitDepth, hk);
+      const built = await rebuildFht(meta, io, { check: hk.check, tick: (x) => hk.tick(0.4 * x) }, new Map());
+      // doInverseTransform: "fht = fht.getCopy(); doMasking(fht)" — the edited spectrum masks a copy
+      const fht = built.fht.slice();
+      const n = built.n;
+      const m = applyMask(fht, n, view.channels[0].data, view.width, view.height, view.bitDepth, hk);
       await hk.tick(0.45);
       let notice = false;
       if (m.mode === 'none' && view.bitDepth === 8) {
-        // "if (bitDepth==8 && ip.powerSpectrumMean!=stats.mean) IJ.showMessage(...)": the mean of the spectrum as FFT stored it
-        notice = powerSpectrumMean(f.fht, f.side, hk) !== m.mean;
+        // "if (bitDepth==8 && ip.powerSpectrumMean!=stats.mean) IJ.showMessage(...)": the mean of the spectrum as FFT stored it (an FD Math result stores 0)
+        notice = (meta.kind === 'fft' ? powerSpectrumMean(built.fht, n, hk) : 0) !== m.mean;
       }
-      // fht.inverseTransform(); (quadrantSwapNeeded is never set); fht.resetMinAndMax()
-      if (m.mode === 'none' || m.mode === 'skip') { /* the masked array is the plain transform: nothing was multiplied */ }
-      await rc2DFHT(fht, true, f.side, { check: hk.check, tick: (x) => hk.tick(0.5 + 0.5 * x) });
+      await rc2DFHT(fht, true, n, { check: hk.check, tick: (x) => hk.tick(0.5 + 0.5 * x) });
+      if (built.quadSwap) swapQuadrants(fht, n, n, true, hk);   // "if (fht.quadrantSwapNeeded) fht.swapQuadrants()"
       const padRange = floatMinMax(fht, hk);
       let plane = fht;
-      if (f.padded) {
+      const orig = built.orig;
+      if (orig && orig.padded) {
         // fht.setRoi(0, 0, originalWidth, originalHeight); ip2 = fht.crop()
-        plane = new Float32Array(rect.w * rect.h);
-        for (let y = 0; y < rect.h; y++) plane.set(fht.subarray(y * f.side, y * f.side + rect.w), y * rect.w);
+        plane = new Float32Array(orig.w * orig.h);
+        for (let y = 0; y < orig.h; y++) plane.set(fht.subarray(y * n, y * n + orig.w), y * orig.w);
       }
-      const bd = src.bitDepth;
+      const w = orig ? orig.w : n, h = orig ? orig.h : n;
+      if (built.rgb) {
+        // case 24: "rgb = fht.rgb.duplicate(); rgb.setBrightness(ip2)": hue and saturation of the original, the brightness clamped to 0..1
+        const out = [new Uint8Array(w * h), new Uint8Array(w * h), new Uint8Array(w * h)], hsb = [0, 0, 0];
+        for (let i = 0; i < w * h; i++) {
+          rgbBrightnessHsb(built.rgb[0][i], built.rgb[1][i], built.rgb[2][i], hsb);
+          let b = plane[i];
+          if (b < 0) b = 0;
+          if (b > 1.0) b = 1.0;
+          const q = hsbToRgb(hsb[0], hsb[1], b);
+          out[0][i] = q[0]; out[1][i] = q[1]; out[2][i] = q[2];
+        }
+        const name0 = view.name.indexOf('FFT of ') === 0 ? view.name.substring(7) : view.name;
+        const prov = Object.assign({}, view.provenance);
+        delete prov.fft;
+        prov.fftInverse = { sourceDocId: meta.sourceDocId, mask: m.mode, notice };
+        return [{
+          name: 'Inverse FFT of ' + name0, width: w, height: h, bitDepth: 8, rgb: true,
+          calibration: view.calibration ? Object.assign({}, view.calibration) : view.calibration, provenance: prov,
+          channels: [['Red', '#ff0000'], ['Green', '#00ff00'], ['Blue', '#0000ff']].map(([nm, color], k) => ({ name: nm, color, data: out[k] }))
+        }];
+      }
+      // "int bitDepth = fht.originalBitDepth>0 ? fht.originalBitDepth : imp.getBitDepth()"
+      const bd = orig ? orig.bd : view.bitDepth;
       const data2 = floatToType(plane, bd, false, 0, 0);
       // The display range of the image ImageJ shows. 8-bit: TypeConverter.convertFloatToByte (TypeConverter.java:84-86) calls
       // bp.setPixels(0, fp) and then "bp.resetMinAndMax(); //don't take min&max from ip", ByteProcessor.resetMinAndMax =
       // setMinAndMax(0, 255) (ByteProcessor.java:476-477): 0..255. A 16-bit result takes its data range, a float one the padded range.
-      const sch = src.channels[c];
       let display;
       if (bd === 8) {
         display = { min: 0, max: 255 };
@@ -1111,19 +1265,376 @@
         const r = floatMinMax(data2, hk);
         display = r.max > r.min ? { min: r.min, max: r.max } : { min: 0, max: 65535 };
       }
-      display.lut = sch.display ? sch.display.lut : 'Grays';
-      display.invert = !!(sch.display && sch.display.invert);
+      // the colour model of the source image comes back ("ip2.setColorModel(fht.originalColorModel)"): the spectrum window's own is what the Studio has
+      const keep = view.channels[0].display;
+      display.lut = (keep && keep.lut) || 'Grays';
+      display.invert = !!(keep && keep.invert);
       const name = view.name.indexOf('FFT of ') === 0 ? view.name.substring(7) : view.name;
       const provenance = Object.assign({}, view.provenance);
       delete provenance.fft;
       provenance.fftInverse = { sourceDocId: meta.sourceDocId, mask: m.mode, notice };
       return [{
-        name: 'Inverse FFT of ' + name, width: rect.w, height: rect.h, bitDepth: bd,
+        name: 'Inverse FFT of ' + name, width: w, height: h, bitDepth: bd,
         calibration: view.calibration ? Object.assign({}, view.calibration) : view.calibration, provenance,
-        channels: [{ name: sch.name, color: sch.color, data: data2, display }]
+        channels: [{ name: view.channels[0].name, color: view.channels[0].color, data: data2, display }]
       }];
     }
   });
+
+  // ---- fftPowerSpectrum / fftRedisplay ------------------------------------------------------------------------
+  // FFT.redisplayPowerSpectrum: "ps = fht.getPowerSpectrum(); imp.setProcessor(null, ps)". A compute op rebuilds the spectrum (it reads
+  // the source images, which a size op cannot), the size op puts it in the image: whatever depth the image had becomes 8 bits.
+  defineOp('fftPowerSpectrum', {
+    kind: 'compute', version: 1, stack: 'plane', rgb: 'gray', channels: 'one',
+    validate() {},
+    scratchBytes(info) {
+      let side = 2;
+      for (const s of (info.docs || [])) side = Math.max(side, sideOf(s.width, s.height));
+      if (side > MAX_PADDED) return 0;
+      return side * side * 4 * 3;
+    },
+    async run(view, params, roi, io) {
+      const meta = view.provenance && view.provenance.fft;
+      if (!meta || (meta.kind !== 'fft' && meta.kind !== 'fdmath')) throw ijError('IJ_FFT_NOT_FD', 'frequency domain image required');
+      const hk = hooksOf(io, 'op.fftPowerSpectrum');
+      const built = await rebuildFht(meta, io, { check: hk.check, tick: (x) => hk.tick(0.6 * x) }, new Map());
+      const ps = await powerSpectrum(built.fht, built.n, { check: hk.check, tick: (x) => hk.tick(0.6 + 0.4 * x) });
+      io.transfer(ps.ps8.buffer);
+      return { n: built.n, ps: ps.ps8 };
+    }
+  });
+
+  defineOp('fftRedisplay', {
+    kind: 'size', version: 1, stack: 'whole', rgb: false,
+    validate(p) {
+      if (!ArrayBuffer.isView(p.ps) || p.ps.constructor.name !== 'Uint8Array' || !Number.isInteger(Math.sqrt(p.ps.length)) || p.ps.length < 4) throw ijError('IJ_BAD_ARGS', 'ps');
+    },
+    scratchBytes: (info, p) => (p && p.ps ? p.ps.length : 0) * 2,
+    async run(view, p, roi, io) {
+      const n = Math.sqrt(p.ps.length);
+      return {
+        width: n, height: n, bitDepth: 8,
+        channels: [{ data: p.ps.slice(), name: view.channels[0].name, color: '#ffffff', display: { min: 0, max: 255, lut: 'Grays', invert: false } }]
+      };
+    }
+  });
+
+  // ---- fdMath ---------------------------------------------------------------------------------------------------
+  const isPow2Square = (v) => v.width === v.height && v.width >= 2 && (v.width & (v.width - 1)) === 0;
+  const calScaled = (c) => (root.IJGeom && root.IJGeom.isScaled ? root.IJGeom.isScaled(c) : !!c && (c.pixelWidth !== 1 || c.pixelHeight !== 1 || (c.unit && c.unit !== 'pixel')));
+  const calEquals = (a, b) => (a.pixelWidth || 1) === (b.pixelWidth || 1) && (a.pixelHeight || 1) === (b.pixelHeight || 1) && (a.pixelDepth || 1) === (b.pixelDepth || 1) && (a.unit || 'pixel') === (b.unit || 'pixel');
+  const FD_OPS = ['correlate', 'convolve', 'deconvolve'];
+
+  // FFTMath.doMath: params { op, inverse, title, same, fd1, fd2, channel2 }; docIds [image1, image2?, + the sources of fd1 / fd2].
+  defineOp('fdMath', {
+    kind: 'newdoc', version: 1, stack: 'plane', rgb: 'whole', channels: 'one', roi: 'ignore', preview: false,
+    validate(p) {
+      if (FD_OPS.indexOf(p.op) < 0) throw ijError('IJ_BAD_ARGS', 'op');
+      if (p.weighted !== undefined && typeof p.weighted !== 'boolean') throw ijError('IJ_BAD_ARGS', 'weighted');
+      if (typeof p.inverse !== 'boolean') throw ijError('IJ_BAD_ARGS', 'inverse');
+      if (typeof p.title !== 'string' || !p.title || p.title.length > 255) throw ijError('IJ_BAD_ARGS', 'title');
+      if (p.same !== undefined && typeof p.same !== 'boolean') throw ijError('IJ_BAD_ARGS', 'same');
+      if (p.channel2 !== undefined && !Number.isInteger(p.channel2)) throw ijError('IJ_BAD_ARGS', 'channel2');
+    },
+    scratchBytes(info) {
+      const side = Math.max(2, sideOf(info.width, info.height));
+      if (side > MAX_PADDED) return 0;
+      return side * side * 4 * 6;
+    },
+    async run(view, p, roi, io) {
+      const hk = hooksOf(io, 'op.fdMath');
+      const c1 = view.rgb ? 0 : channelOfView(view, io);
+      const second = !p.same && io.docIds.length > 1 ? io.docIds[1] : null;
+      let v2 = view, c2 = c1;
+      if (second !== null) {
+        v2 = io.readDoc(second);
+        c2 = v2.rgb ? 0 : (Number.isInteger(p.channel2) && p.channel2 >= 0 && p.channel2 < v2.channels.length ? p.channel2 : (v2.active || 0));
+      }
+      if (!isPow2Square(view) || !isPow2Square(v2)) throw ijError('IJ_FFT_MATH_POW2', 'images must be a power of 2 size');
+      if (view.width !== v2.width) throw ijError('IJ_FFT_MATH_SIZE', 'images must be the same size');
+      const weighted = !!p.weighted;
+      const operand = (v, id, c, fd) => {
+        if (fd) return fd;
+        const bd = v.rgb ? 32 : v.bitDepth;
+        return { kind: 'img', sourceDocId: id, channel: c, bitDepth: bd, n: v.width, weighted, fingerprint: fingerprint(plainPlane(v, c, weighted, true), bd, hk) };
+      };
+      const a = operand(view, view.id, c1, p.fd1);
+      const b = second === null ? a : operand(v2, second, c2, p.fd2);
+      const meta = { kind: 'fdmath', op: p.op, a, b };
+      const built = await rebuildFht(meta, io, { check: hk.check, tick: (x) => hk.tick(0.5 * x) }, new Map());
+      const n = built.n;
+      let data;
+      const provenance = Object.assign({}, view.provenance);
+      delete provenance.fft; delete provenance.fftInverse;
+      if (p.inverse) {
+        data = built.fht;   // the result of the math is private to this run
+        await rc2DFHT(data, true, n, { check: hk.check, tick: (x) => hk.tick(0.5 + 0.5 * x) });
+        swapQuadrants(data, n, n, true, hk);
+      } else {
+        const ps = await powerSpectrum(built.fht, n, { check: hk.check, tick: (x) => hk.tick(0.5 + 0.5 * x) });
+        data = Float32Array.from(ps.ps8);
+        provenance.fft = meta;
+      }
+      const r = floatMinMax(data, hk);
+      // cal3 = cal1.scaled() ? cal1 : cal2; two different scaled calibrations: none
+      const cal1 = view.calibration, cal2 = v2.calibration;
+      let cal = calScaled(cal1) ? cal1 : cal2;
+      if (calScaled(cal1) && calScaled(cal2) && !calEquals(cal1, cal2)) cal = null;
+      const calibration = cal ? Object.assign({}, cal) : { pixelWidth: 1, pixelHeight: 1, pixelDepth: 1, unit: 'pixel' };
+      return [{
+        name: p.title, width: n, height: n, bitDepth: 32, calibration, provenance,
+        channels: [{ name: view.channels[c1].name, color: '#ffffff', data, display: { min: r.min, max: r.max, lut: 'Grays', invert: false } }]
+      }];
+    }
+  });
+
+  // ---- fftFilterPrep / fftCustom ---------------------------------------------------------------------------------
+  // FFTCustomFilter.getFilter + resizeFilter: the chosen image as an 8-bit (convertToByte(true)) or float filter, resized (nearest
+  // neighbour, ImageProcessor's default interpolation) to the transform's side. A compute op on the FILTER image.
+  const customSide = (w, h) => { const m = Math.max(w, h); let i = 2; while (i < 1.5 * m) i *= 2; return i; };
+
+  defineOp('fftFilterPrep', {
+    kind: 'compute', version: 1, stack: 'plane', rgb: 'gray', channels: 'one',
+    validate(p) { if (!Number.isInteger(p.side) || p.side < 2 || p.side > MAX_PADDED) throw ijError('IJ_BAD_ARGS', 'side'); },
+    scratchBytes: (info, p) => (p ? p.side * p.side * 5 : 0) + info.width * info.height * 4,
+    async run(view, p, roi, io) {
+      if (view.nZ * view.nT > 1) throw ijError('IJ_FFT_FILTER_STACK', 'the filter cannot be a stack');
+      const c = channelOfView(view, io), ch = view.channels[c], W = view.width, H = view.height, bd = view.bitDepth;
+      const src = ch.data, isFloat = bd === 32;
+      let px = src;
+      if (bd === 16) {
+        // TypeConverter.convertShortToByte: scale = 256.0/(max-min+1), value = (int)((v-min)*scale+0.5), clamped
+        const d = ch.display || {};
+        const lo = d.min !== undefined ? Math.trunc(d.min) : 0, hi = d.max !== undefined ? Math.trunc(d.max) : 65535;
+        const scale = 256.0 / (hi - lo + 1);
+        px = new Uint8Array(src.length);
+        for (let i = 0; i < src.length; i++) { let v = src[i] - lo; if (v < 0) v = 0; v = d2i(v * scale + 0.5); px[i] = v > 255 ? 255 : v; }
+      }
+      const side = p.side;
+      let out;
+      if (W !== side || H !== side) {
+        // ByteProcessor / FloatProcessor.resize(side, side) with no interpolation: pixels[width*(int)ys + (int)xs]
+        out = new (isFloat ? Float32Array : Uint8Array)(side * side);
+        const sx = W / 2.0, sy = H / 2.0, dc = side / 2.0, xScale = side / W, yScale = side / H;
+        for (let y = 0; y < side; y++) {
+          const ys = (y - dc) / yScale + sy, row = W * d2i(ys);
+          for (let x = 0; x < side; x++) out[y * side + x] = px[row + d2i((x - dc) / xScale + sx)];
+        }
+      } else out = px.slice();
+      io.transfer(out.buffer);
+      return { data: out, isFloat, side };
+    }
+  });
+
+  defineOp('fftCustom', {
+    kind: 'pixel', version: 1, stack: 'ask', rgb: 'whole', channels: 'one', roi: 'ignore', preview: false,
+    validate(p) {
+      if (!Number.isInteger(p.side) || p.side < 2 || p.side > MAX_PADDED) throw ijError('IJ_BAD_ARGS', 'side');
+      if (p.stretch !== undefined && p.stretch !== null && !(Number.isInteger(p.stretch.z) && Number.isInteger(p.stretch.t) && typeof p.stretch.single === 'boolean')) throw ijError('IJ_BAD_ARGS', 'stretch');
+      if (!ArrayBuffer.isView(p.filter) || p.filter.constructor.name !== (p.isFloat ? 'Float32Array' : 'Uint8Array') || p.filter.length !== p.side * p.side) throw ijError('IJ_BAD_ARGS', 'filter');
+    },
+    scratchBytes(info, p) { const s = p ? p.side : customSide(info.width, info.height); return s * s * 8 + info.width * info.height * 4; },
+    prepare(view, c, p, ctx) {
+      const bd = view.bitDepth;
+      const hk0 = ctx ? { check: () => ctx.check(), tick: (f) => ctx.tick(f, 'op.fftCustom') } : noHooks;
+      if (view.rgb) {
+        // the three colour planes are one image: the first channel to ask runs the whole filter, the others take their plane of it
+        let st = rgbRuns.get(view);
+        if (!st) { st = { promise: null }; rgbRuns.set(view, st); }
+        return {
+          apron: { x: 0, y: 0 },
+          whole: true,
+          async region() {
+            if (!st.promise) st.promise = customRgb(view, p, hk0);
+            return (await st.promise)[c];
+          }
+        };
+      }
+      return {
+        apron: { x: 0, y: 0 },
+        whole: true,
+        async region(full, rect) {
+          const W = full.width, H = full.height;
+          const side = customSide(W, H);
+          if (side !== p.side) throw ijError('IJ_BAD_ARGS', 'side');
+          const hk = hk0;
+          // newFHT: tileMirror(ip, size, size, rect.x, rect.y) with rect = the WHOLE image centred in the transform; the ip.crop() inside
+          // tileMirror is the selection's bounding rectangle when there is one
+          const sel = ctx && ctx.selection ? { x: ctx.selection.x, y: ctx.selection.y, w: ctx.selection.w, h: ctx.selection.h } : { x: 0, y: 0, w: W, h: H };
+          const rx = Math.round((side - W) / 2.0), ry = Math.round((side - H) / 2.0);
+          const tile = tileMirror(cropRect(full.data, W, sel), sel.w, sel.h, side, side, rx, ry, hk);
+          await rc2DFHT(tile, false, side, { check: hk.check, tick: (f) => hk.tick(0.05 + 0.4 * f) });
+          // customFilter: fht.swapQuadrants(filter); fht[i] *= filter (float) or (float)(fht[i]*(filter.get(i)/255.0)); swap back
+          const flt = swapQuadrants(p.filter, side, side, false);
+          if (p.isFloat) for (let i = 0; i < tile.length; i++) tile[i] = tile[i] * flt[i];
+          else for (let i = 0; i < tile.length; i++) tile[i] = tile[i] * (flt[i] / 255.0);
+          await rc2DFHT(tile, true, side, { check: hk.check, tick: (f) => hk.tick(0.5 + 0.4 * f) });
+          const padRange = floatMinMax(tile, hk);
+          const crop = new Float32Array(W * H);
+          for (let y = 0; y < H; y++) crop.set(tile.subarray((ry + y) * side + rx, (ry + y) * side + rx + W), y * W);
+          const range = (padRange.min === 0 && padRange.max === 0) ? floatMinMax(crop, hk) : padRange;
+          // convertToByte(true) / convertToShort(true): scaled by the display range of the crop, which is the padded array's
+          return floatToType(crop, bd, true, fround(range.min), fround(range.max));
+        }
+      };
+    }
+  });
+
+  /* java.awt.Color.RGBtoHSB / HSBtoRGB (float arithmetic), what ColorProcessor.getBrightness / setBrightness use. */
+  function rgbBrightnessHsb(r, g, b, out) {
+    let cmax = r > g ? r : g; if (b > cmax) cmax = b;
+    let cmin = r < g ? r : g; if (b < cmin) cmin = b;
+    const brightness = fround(cmax / 255.0);
+    const saturation = cmax !== 0 ? fround(fround(cmax - cmin) / fround(cmax)) : 0;
+    let hue;
+    if (saturation === 0) hue = 0;
+    else {
+      const redc = fround(fround(cmax - r) / fround(cmax - cmin)), greenc = fround(fround(cmax - g) / fround(cmax - cmin)), bluec = fround(fround(cmax - b) / fround(cmax - cmin));
+      if (r === cmax) hue = fround(bluec - greenc);
+      else if (g === cmax) hue = fround(fround(2.0 + redc) - bluec);
+      else hue = fround(fround(4.0 + greenc) - redc);
+      hue = fround(hue / 6.0);
+      if (hue < 0) hue = fround(hue + 1.0);
+    }
+    out[0] = hue; out[1] = saturation; out[2] = brightness;
+  }
+  function hsbToRgb(hue, saturation, brightness) {
+    const c = (v) => d2i(fround(fround(v * 255.0) + 0.5));
+    if (saturation === 0) { const v = c(brightness); return [v, v, v]; }
+    const h = fround(fround(hue - Math.floor(hue)) * 6.0);
+    const fr = fround(h - Math.floor(h));
+    const p = fround(brightness * fround(1.0 - saturation));
+    const q = fround(brightness * fround(1.0 - fround(saturation * fr)));
+    const t = fround(brightness * fround(1.0 - fround(saturation * fround(1.0 - fr))));
+    switch (d2i(h)) {
+      case 0: return [c(brightness), c(t), c(p)];
+      case 1: return [c(q), c(brightness), c(p)];
+      case 2: return [c(p), c(brightness), c(t)];
+      case 3: return [c(p), c(q), c(brightness)];
+      case 4: return [c(t), c(p), c(brightness)];
+      default: return [c(brightness), c(p), c(q)];
+    }
+  }
+  const rgbRuns = new WeakMap();
+
+  /* FFTCustomFilter.run on a ColorProcessor: newFHT filters ip.getBrightness() (HSB value, 0..1, the whole image whatever the selection), doInverseTransform
+   * puts it back with setBrightness (hue and saturation of the original, brightness clamped to 0..1); the last image of the run is then stretched by
+   * ContrastEnhancer.stretchHistogram(imp, 0.0): ColorProcessor.setMinAndMax(min, max) of the first and last occupied grey level (the weights 1/3),
+   * (int)(256.0*(v-min)/(max-min)) on each colour. `p.stretch` = { z, t, single }: the plane on screen when the run ends. ColorProcessor.setMinAndMax
+   * first calls reset(), which copies the snapshot back: a single image has one (PlugInFilterRunner takes it for Undo), so its table is applied to the
+   * ORIGINAL pixels and the filtered brightness is gone; the planes of a stack (no snapshot) keep the filtered pixels the table is applied to. */
+  async function customRgb(view, p, hk) {
+    const W = view.width, H = view.height, n = W * H;
+    const R = view.channels[0].data, G = view.channels[1].data, B = view.channels[2].data;
+    const side = customSide(W, H);
+    if (side !== p.side) throw ijError('IJ_BAD_ARGS', 'side');
+    const hsb = [0, 0, 0], bright = new Float32Array(n);
+    for (let i = 0; i < n; i++) { rgbBrightnessHsb(R[i], G[i], B[i], hsb); bright[i] = hsb[2]; }
+    const rx = Math.round((side - W) / 2.0), ry = Math.round((side - H) / 2.0);
+    const tile = tileMirror(bright, W, H, side, side, rx, ry, hk);
+    await rc2DFHT(tile, false, side, { check: hk.check, tick: (f) => hk.tick(0.05 + 0.4 * f) });
+    const flt = swapQuadrants(p.filter, side, side, false);
+    if (p.isFloat) for (let i = 0; i < tile.length; i++) tile[i] = tile[i] * flt[i];
+    else for (let i = 0; i < tile.length; i++) tile[i] = tile[i] * (flt[i] / 255.0);
+    await rc2DFHT(tile, true, side, { check: hk.check, tick: (f) => hk.tick(0.5 + 0.4 * f) });
+    const out = [new Uint8Array(n), new Uint8Array(n), new Uint8Array(n)];
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        rgbBrightnessHsb(R[i], G[i], B[i], hsb);
+        let b = tile[(ry + y) * side + rx + x];
+        if (b < 0) b = 0;
+        if (b > 1.0) b = 1.0;
+        const q = hsbToRgb(hsb[0], hsb[1], b);
+        out[0][i] = q[0]; out[1][i] = q[1]; out[2][i] = q[2];
+      }
+    }
+    if (p.stretch && p.stretch.z === view.z && p.stretch.t === view.t) {
+      const hist = new Int32Array(256);
+      const w3 = 0.3333333333333333;
+      for (let i = 0; i < n; i++) hist[(out[0][i] * w3 + out[1][i] * w3 + out[2][i] * w3 + 0.5) | 0]++;
+      let hmin = 0, hmax = 255;
+      while (hmin < 255 && hist[hmin] === 0) hmin++;
+      while (hmax > 0 && hist[hmax] === 0) hmax--;
+      if (hmax > hmin) {
+        const lut = new Uint8Array(256);
+        for (let i = 0; i < 256; i++) { let v = d2i(256.0 * (i - hmin) / (hmax - hmin)); if (v < 0) v = 0; if (v > 255) v = 255; lut[i] = v; }
+        const base = p.stretch.single ? [R, G, B] : out;
+        for (let k = 0; k < 3; k++) { const o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = lut[base[k][i]]; out[k] = o; }
+      }
+    }
+    return out;
+  }
+
+  // ---- Inverse FFT of a "Complex of …" stack ----------------------------------------------------------------------
+  /* FFT.doComplexInverseTransform / c2c2DFFT / cplxFHT (FFT.java): the Real and Imaginary slices (swapped) are turned into the FHT input row by row,
+   * inverse transformed twice, then the result is cut back to the original size (unpad) and its display range reset. params { name, origW, origH }. */
+  defineOp('fftInverseComplex', {
+    kind: 'newdoc', version: 1, stack: 'whole', rgb: false, channels: 'one', roi: 'ignore', preview: false,
+    validate(p) {
+      if (typeof p.name !== 'string' || !p.name || p.name.length > 4096) throw ijError('IJ_BAD_ARGS', 'name');
+      for (const k of ['origW', 'origH']) if (p[k] !== undefined && p[k] !== null && !Number.isInteger(p[k])) throw ijError('IJ_BAD_ARGS', k);
+    },
+    scratchBytes(info) { const n = info.width; return n * n * 4 * 8; },
+    async run(view, p, roi, io) {
+      const n = view.width;
+      if (view.nZ * view.nT !== 2 || view.height !== n || n < 2 || (n & (n - 1)) !== 0 || view.bitDepth !== 32) throw ijError('IJ_FFT_NOT_SQUARE', 'a 32-bit square power-of-2 Real / Imaginary stack is needed');
+      const hk = hooksOf(io, 'op.inverseFft');
+      const re = swapQuadrants(view.channels[0].planes[0], n, n, false), im = swapQuadrants(view.channels[0].planes[1], n, n, false);
+      const fht = new Float32Array(n * n);
+      const rowsFor = (imag) => {
+        for (let row = 0; row < n; row++) {
+          const base = row * n, offs = ((n - row) % n) * n;
+          for (let c = 0; c < n; c++) {
+            const l = offs + (n - c) % n;
+            fht[base + c] = imag ? fround(fround(im[base + c] + im[l]) + fround(re[base + c] - re[l])) * 0.5
+              : fround(fround(re[base + c] + re[l]) - fround(im[base + c] - im[l])) * 0.5;
+          }
+        }
+      };
+      rowsFor(false);
+      await rc2DFHT(fht, true, n, { check: hk.check, tick: (f) => hk.tick(0.5 * f) });
+      const reOut = fht.slice();
+      rowsFor(true);
+      await rc2DFHT(fht, true, n, { check: hk.check, tick: (f) => hk.tick(0.5 + 0.5 * f) });
+      let planes = [reOut, fht], w = n, h = n;
+      // unpad(): nothing for an unpadded spectrum or one that did not come from a padded image
+      const ow = p.origW || 0, oh = p.origH || 0;
+      if (ow > 0 && oh > 0 && !(ow === n && oh === n)) {
+        let i = 2;
+        while (i < ow) i *= 2;
+        if (!(i === ow && ow === oh)) {
+          planes = planes.map((a) => { const o = new Float32Array(ow * oh); for (let y = 0; y < oh; y++) o.set(a.subarray(y * n, y * n + ow), y * ow); return o; });
+          w = ow; h = oh;
+        }
+      }
+      const r = floatMinMax(planes[0], hk);
+      return [{
+        name: p.name, width: w, height: h, bitDepth: 32, nZ: 2, nT: 1, labels: ['Real', 'Imaginary'], calibration: { pixelWidth: 1, pixelHeight: 1, unit: 'pixel' },
+        provenance: {},
+        channels: [{ name: view.channels[0].name, color: '#ffffff', planes, display: { min: r.min, max: r.max, lut: 'Grays', invert: false } }]
+      }];
+    }
+  });
+
+  // ---- Show Circular Masks -------------------------------------------------------------------------------------
+  /* RankFilters.makeLineRadii (RankFilters.java:866-889). */
+  function lineRadii(radius) {
+    if (radius >= 1.5 && radius < 1.75) radius = 1.75;
+    else if (radius >= 2.5 && radius < 2.85) radius = 2.85;
+    const r2 = Math.trunc(radius * radius) + 1;
+    const kRadius = Math.trunc(Math.sqrt(r2 + 1e-10));
+    const kHeight = 2 * kRadius + 1;
+    const kernel = new Int32Array(2 * kHeight);
+    kernel[2 * kRadius] = -kRadius; kernel[2 * kRadius + 1] = kRadius;
+    for (let y = 1; y <= kRadius; y++) {
+      const dx = Math.trunc(Math.sqrt(r2 - y * y + 1e-10));
+      kernel[2 * (kRadius - y)] = -dx; kernel[2 * (kRadius - y) + 1] = dx;
+      kernel[2 * (kRadius + y)] = -dx; kernel[2 * (kRadius + y) + 1] = dx;
+    }
+    return { kernel, kHeight, kRadius };
+  }
+  const javaDouble = (r) => (Number.isInteger(r) ? r.toFixed(1) : String(r));
 
   // ---- bandpass ----------------------------------------------------------------------------------------------
   const STRIPES = ['none', 'horizontal', 'vertical'];
@@ -1298,9 +1809,40 @@
     });
   }
 
+  // Show Circular Masks (RankFilters.showMasks): a 150 x 150 float stack, one slice per radius 0.5, 1.0 ... 49.5; built here, never on the page.
+  if (typeof R.defineCommand === 'function') {
+    R.defineCommand('doc.fftMasks.create', {
+      pkg: 'fft', long: false,
+      async handler(a, E) {
+        const W = 150, H = 150, count = 99;
+        E.reserve(W * H * 4 * count);
+        const planes = [], labels = [];
+        for (let k = 1; k <= count; k++) {
+          const r = k * 0.5;
+          const { kernel, kHeight, kRadius } = lineRadii(r);
+          const px = new Float32Array(W * H);
+          const y0 = (H >> 1) - (kHeight >> 1);
+          for (let i = 0; i < kHeight; i++) {
+            const y = y0 + i;
+            for (let x = (W >> 1) + kernel[2 * i]; x <= (W >> 1) + kernel[2 * i + 1]; x++) px[y * W + x] = 1;
+          }
+          planes.push(px);
+          labels.push('radius=' + javaDouble(r) + ', size=' + (2 * kRadius + 1));
+          E.check();
+        }
+        const info = E.createDoc({
+          name: 'Masks', width: W, height: H, bitDepth: 32, nZ: count, nT: 1, labels,
+          channels: [{ name: 'C1', color: '#ffffff', planes, display: { min: 0, max: 1, lut: 'Grays', invert: false } }]
+        }, { provenance: {} });
+        return { info };
+      }
+    });
+  }
+
   root.IJFftPkg = {
     gaussFit, analyseHistogram, gradientHistogram, fourierHistogram, DIR_KD, DIR_KS, PIECE_MAX,
     fhtTables, dfht3, rc2DFHT, swapQuadrants, powerSpectrum, powerSpectrumMean, forwardFht, padToFloat, applyMask, tileMirror, filterLargeSmall,
-    bandpassPlane, bandpassSide, stretchRange, floatToType, meanOf, fingerprint, MAX_PADDED, STRIPES
+    bandpassPlane, bandpassSide, stretchRange, floatToType, meanOf, fingerprint, MAX_PADDED, STRIPES,
+    leafDocIds, fhtMath, customSide, lineRadii, complexOf
   };
 })(typeof self !== 'undefined' ? self : globalThis);

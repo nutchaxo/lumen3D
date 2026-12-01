@@ -810,7 +810,7 @@ await test('Find Commands: a search field over the commands, every word in the n
   type('gauss');
   assert.ok(names().includes('Gaussian Blur…'), names().join('|'));
   type('process gauss');
-  deq(names(), ['Gaussian Blur…'], 'a word may be part of the menu path');
+  deq(names(), ['Gaussian Blur 3D…', 'Gaussian Blur…'], 'a word may be part of the menu path');
   type('gauss nothing');
   assert.equal(names().length, 0);
   // matching is case-insensitive; the list is "Arrays.sort(commands)" (CommandFinder.java:472), a String sort that puts upper case before lower case

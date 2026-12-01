@@ -150,12 +150,10 @@ await test('M7: Exponential Recovery / Gamma Variate with the second minimizatio
   assert.deepEqual(await logOf(xy + 'Fit.doFit("Exponential Recovery",x,y); print(d2s(Fit.p(0),4)+" "+d2s(Fit.p(1),4)+" "+d2s(Fit.p(2),4)+" "+d2s(Fit.rSquared,4));'), ['-1.0373 -0.6884 0.8410 0.9998']);
   assert.deepEqual(await logOf(xy + 'Fit.doFit("Gamma Variate",x,y); print(d2s(Fit.p(0),4)+" "+d2s(Fit.p(1),4)+" "+d2s(Fit.p(2),4)+" "+d2s(Fit.p(3),4)+" "+d2s(Fit.rSquared,4));'), ['-101.3355 0.0000 75.8220 91.5113 0.9998']);
 });
-await test('M8: run() falls back on the LUT file names: "16_colors" runs, the Fiji LUTs of a later phase are refused by name, not "Unrecognized command"', async () => {
+await test('M8: run() falls back on the LUT file names: "16_colors" and the Fiji LUTs (package PF) run by their file names, not "Unrecognized command"', async () => {
   assert.deepEqual(await logOf('newImage("l","8-bit ramp",20,20,1); run("16_colors"); print("ok");'), ['ok']);
-  for (const [name, lut] of [['glasbey_on_dark', 'glasbey on dark'], ['viridis', 'mpl-viridis'], ['Glasbey', 'glasbey'], ['5_ramps', '5 ramps'], ['blue_orange_icb', 'blue orange icb'], ['Cyan_Hot', 'Cyan Hot']]) {
-    const r = await run('newImage("l","8-bit ramp",20,20,1); run("' + name + '");');
-    assert.equal(r.ok, false, name);
-    assert.ok(r.error.indexOf(lut) >= 0 && r.error.indexOf('Unrecognized') < 0, name + ': ' + r.error);
+  for (const name of ['glasbey_on_dark', 'viridis', 'Glasbey', '5_ramps', 'blue_orange_icb', 'Cyan_Hot']) {
+    assert.deepEqual(await logOf('newImage("l","8-bit ramp",20,20,1); run("' + name + '"); print("ok");'), ['ok'], name);
   }
   const u = await run('newImage("l","8-bit ramp",20,20,1); run("fire_x");');
   assert.equal(u.error, 'Unrecognized command: "fire_x"');

@@ -607,7 +607,10 @@ class Engine(unittest.TestCase):
                     real = dm._replace_retry
 
                     def crash(src, dst, *a, **k):
-                        if Path(src).name == ".bricks-incoming":
+                        # the rollback rename fails too: a crash that nothing can undo
+                        if Path(src).name in (".bricks-incoming", "bricks.v2-old"):
+                            if Path(src).name == "bricks.v2-old" and Path(dst).name != "bricks":
+                                return real(src, dst, *a, **k)
                             raise OSError("crash")
                         return real(src, dst, *a, **k)
                     dm._replace_retry = crash

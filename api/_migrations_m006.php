@@ -209,9 +209,14 @@ function lumen_m006_unit_put(array $plan, array $m, string $path, $key, string $
     if ($j === null) throw new LumenMigError('no_job', 404);
     lumen_mig_check_source($plan, $j, $path, false);
     if (($j['state'] ?? null) !== 'running') throw new LumenMigError('job_not_running', 409);
-    lumen_m006_store(lumen_mig_store_dir($plan['type'], $plan['folder'], LUMEN_M006), $unit, lumen_m006_validate_put($plan, $us, $unit, $body));
+    $job = lumen_mig_job_identity($j);
+    $valid = lumen_m006_validate_put($plan, $us, $unit, $body);
     unset($body);
-    $j = lumen_mig_mark_done($plan, $m, $path, [$ukey], 'browser');
+    // Store write and done mark share the job lock, and only for the job that was validated.
+    [$j] = lumen_mig_journal_edit($plan, $m, $path, function (array &$j) use ($plan, $unit, $valid, $ukey) {
+        lumen_m006_store(lumen_mig_store_dir($plan['type'], $plan['folder'], LUMEN_M006), $unit, $valid);
+        lumen_mig_apply_done($j, [$ukey], 'browser');
+    }, $job);
     $sm = lumen_mig_summary($j);
     return ['ok' => true, 'done' => $sm['done'], 'total' => $sm['total']];
 }
@@ -225,23 +230,41 @@ function lumen_m006_unit_put_many(array $plan, array $m, string $path, string $b
     if ($j === null) throw new LumenMigError('no_job', 404);
     lumen_mig_check_source($plan, $j, $path, false);
     if (($j['state'] ?? null) !== 'running') throw new LumenMigError('job_not_running', 409);
+    $job = lumen_mig_job_identity($j);
     $store = lumen_mig_store_dir($plan['type'], $plan['folder'], LUMEN_M006);
-    $results = []; $accepted = [];
+    $results = []; $valid = [];
     foreach ($entries as $i => [$key, $data]) {
         $entries[$i] = null;
         try {
             $unit = lumen_m006_parse($key);
             $ukey = lumen_m006_key($unit);
             if (!isset($us['unitBytes'][$ukey])) throw new LumenMigError('empty_unit', 409);
-            lumen_m006_store($store, $unit, lumen_m006_validate_put($plan, $us, $unit, $data));
-            $accepted[] = $ukey;
+            $bytes = lumen_m006_validate_put($plan, $us, $unit, $data);
+            $valid[] = [$unit, $ukey, $bytes, count($results), $key];
             $results[] = ['ok' => true, 'unit' => $key];
         } catch (LumenMigError $e) {
             $results[] = lumen_m005_unit_error($key, $e);
         }
         unset($data);
     }
-    if ($accepted) $j = lumen_mig_mark_done($plan, $m, $path, $accepted, 'browser');
+    if ($valid) {
+        // Every write and the done mark in one critical section, for the job that was validated.
+        [$j] = lumen_mig_journal_edit($plan, $m, $path, function (array &$j) use ($store, &$valid, &$results) {
+            $accepted = [];
+            foreach ($valid as $i => [$unit, $ukey, $bytes, $slot, $key]) {
+                $valid[$i] = null;
+                // One unit's failed store write is that unit's error row; the others are still journaled.
+                try {
+                    lumen_m006_store($store, $unit, $bytes);
+                } catch (LumenMigError $e) {
+                    $results[$slot] = lumen_m005_unit_error($key, $e);
+                    continue;
+                }
+                $accepted[] = $ukey;
+            }
+            if ($accepted) lumen_mig_apply_done($j, $accepted, 'browser');
+        }, $job);
+    }
     $sm = lumen_mig_summary($j);
     return ['ok' => true, 'results' => $results, 'done' => $sm['done'], 'total' => $sm['total']];
 }

@@ -18,6 +18,7 @@
  */
 (function () {
   'use strict';
+  const root = typeof self !== 'undefined' ? self : globalThis;
   if (typeof IJApp === 'undefined' || typeof IJApp.extend !== 'function') return;
 
   const E = () => IJEdit;
@@ -541,6 +542,8 @@
       title: api.tr('dlg.edit.conversionsTitle'), okLabel: api.tr('dlg.ok'),
       fields: [
         { type: 'check', id: 'scale', labelKey: 'dlg.edit.scaleWhenConverting', value: api.settings.get('conv.scale') !== false },
+        // Options.conversions: "Calibrate" (Prefs.calibrateConversions: an 8-bit / 16-bit conversion keeps a value calibration; it implies scaling)
+        { type: 'check', id: 'calibrate', labelKey: 'dlg.edit.calibrateConversions', value: api.settings.get('conv.calibrate') === true },
         { type: 'check', id: 'weighted', labelKey: 'dlg.edit.weightedRgb', value: api.settings.get('conv.weighted') === true },
         { type: 'check', id: 'fullRange16', labelKey: 'dlg.edit.fullRange16', value: !!api.settings.get('conv.fullRange16') }
       ]
@@ -548,7 +551,9 @@
     if (!v) return;
     // Options.conversions: "ImageConverter.setDoScaling(gd.getNextBoolean()); ... ColorProcessor.setWeightingFactors(0.299, 0.587, 0.114) when
     // 'Weighted RGB conversions' is ticked; Prefs.fullRange16bitInversions = gd.getNextBoolean();"
-    api.settings.set('conv.scale', !!v.scale);
+    // "if (Prefs.calibrateConversions) ImageConverter.setDoScaling(true)"
+    api.settings.set('conv.calibrate', !!v.calibrate);
+    api.settings.set('conv.scale', !!v.scale || !!v.calibrate);
     api.settings.set('conv.weighted', !!v.weighted);
     api.settings.set('conv.fullRange16', !!v.fullRange16);
   }
@@ -629,6 +634,167 @@
     api.annotations.add(res.newDocIds[0], items);
   }
 
+  // ═══════════════════════════════════ Image › Transform › Image to Results / Results to Image ═══════════════════════════════════
+  /* SimpleCommands("itor") → ResultsTable.createTableFromImage(imp) shown as "Results": one row per y of the selection's bounding box
+   * (label "Y<y>"), one column "X<x>" per x, ip.getPixelValue(x, y) — NaN outside a non-rectangular selection; an RGB pixel is the weighted
+   * (or 1/3 each) mean of its colours (ColorProcessor.getPixelValue). The table replaces the Results. */
+  async function imageToResults(api) {
+    const st = api.state();
+    const doc = st.doc;
+    if (!doc) return;
+    const roi = st.roi && AREA.has(st.roi.type) ? st.roi : null;
+    const chans = doc.rgb ? [0, 1, 2] : [st.activeChannel];
+    const parts = [];
+    for (const ch of chans) {
+      const r = await api.compute('copyRegion', {}, { docId: doc.docId, channel: ch, roi, labelKey: 'op.copyRegion' });
+      if (!r) return;
+      parts.push(r);
+    }
+    const r0 = parts[0];
+    const w8 = api.settings.get('conv.weighted') === true ? [0.299, 0.587, 0.114] : [1 / 3, 1 / 3, 1 / 3];
+    const rows = [];
+    for (let y = 0; y < r0.h; y++) {
+      const row = { Label: 'Y' + (r0.y + y) };
+      for (let x = 0; x < r0.w; x++) {
+        const i = y * r0.w + x;
+        let v;
+        if (r0.mask && !r0.mask[i]) v = NaN;
+        else if (doc.rgb) v = parts[0].data[i] * w8[0] + parts[1].data[i] * w8[1] + parts[2].data[i] * w8[2];
+        else v = r0.data[i];
+        row['X' + (r0.x + x)] = v;
+      }
+      rows.push(row);
+    }
+    api.addResults(rows, { replace: true });
+  }
+  /* SimpleCommands("rtoi") → ResultsTable.getTableAsImage(): a 32-bit "Results Table" image, one column per numeric column (the label column
+   * left out), one row per table row; "The Results table is empty" otherwise. */
+  async function resultsToImage(api, o) {
+    const R = api.results && typeof api.results.get === 'function' ? api.results : null;
+    const t = R ? R.get() : null;
+    const empty = !t || !t.size || !t.headings || !t.headings.length;
+    if (!R) throw ijError('IJ_EDIT_NO_RESULTS_READ');
+    if (empty) {
+      if (o && o.source === 'macro') throw Object.assign(new Error('results'), { code: 'IJ_MACRO_OPTIONS', macroText: 'The Results table is empty' });
+      api.toast('err.editResultsEmpty');
+      return;
+    }
+    const cols = t.headings, W = cols.length, H = t.size;
+    const data = new Float32Array(W * H);
+    for (let x = 0; x < W; x++) {
+      const col = t.columns[cols[x]];
+      for (let y = 0; y < H; y++) { const v = col[y]; data[y * W + x] = typeof v === 'number' ? v : (v === null || v === undefined ? NaN : Number(v)); }
+    }
+    await api.addDoc({ name: 'Results Table', width: W, height: H, bitDepth: 32, calibration: { pixelWidth: 1, pixelHeight: 1, unit: 'pixel' },
+      channels: [{ data, name: 'Results Table', color: '#ffffff' }] }, { placement: 'tab' });
+  }
+
+  // ═══════════════════════════════════ Edit › Options: tool settings (ImageJ's static tool options) ═══════════════════════════════════
+  const COLOR13 = ['white', 'black', 'red', 'green', 'blue', 'cyan', 'magenta', 'yellow', 'orange', 'pink', 'gray', 'lightgray', 'darkgray'];
+  const colorChoice = (id, labelKey, value, extra) => ({ type: 'choice', id, labelKey, value: (extra || []).concat(COLOR13).indexOf(value) >= 0 ? value : (extra && extra[0]) || 'yellow',
+    options: (extra || []).concat(COLOR13).map((c) => ({ value: c, label: c })) });
+  const setting = (api, key, dflt) => { const v = api.settings.get(key); return v === undefined || v === null ? dflt : v; };
+  /* Edit › Options › Fonts… (SimpleCommands "fonts" → ij.plugin.frame.Fonts / TextRoi defaults): the font of the text tool and of drawString. */
+  async function fontsOptions(api) {
+    const fonts = ['SansSerif', 'Serif', 'Monospaced'];
+    const cur = setting(api, 'edit.font', { font: 'SansSerif', style: 'Plain', just: 'Left', color: 'white', bkgd: 'None', size: 18, angle: 0, antialiased: true });
+    const v = await api.dialog({ title: api.tr('dlg.edit.fontsTitle'), okLabel: api.tr('dlg.ok'), fields: [
+      { type: 'choice', id: 'font', labelKey: 'dlg.edit.fontName', value: fonts.indexOf(cur.font) >= 0 ? cur.font : 'SansSerif', options: fonts.map((f) => ({ value: f, label: f })) },
+      { type: 'choice', id: 'style', labelKey: 'dlg.edit.fontStyle', value: cur.style, options: ['Plain', 'Bold', 'Italic', 'Bold+Italic'].map((f) => ({ value: f, labelKey: 'dlg.edit.fontStyle' + f.replace('+', '') })) },
+      { type: 'choice', id: 'just', labelKey: 'dlg.edit.fontJust', value: cur.just, options: ['Left', 'Center', 'Right'].map((f) => ({ value: f, labelKey: 'dlg.edit.fontJust' + f })) },
+      colorChoice('color', 'dlg.edit.fontColor', cur.color),
+      colorChoice('bkgd', 'dlg.edit.fontBkgd', cur.bkgd, ['None']),
+      { type: 'number', id: 'size', labelKey: 'dlg.edit.fontSize', value: cur.size, min: 1, max: 1000, integer: true, decimals: 0 },
+      { type: 'number', id: 'angle', labelKey: 'dlg.edit.fontAngle', value: cur.angle, min: -360, max: 360, decimals: 0, step: 'any' },
+      { type: 'check', id: 'antialiased', labelKey: 'dlg.edit.fontAntialiased', value: cur.antialiased !== false }] });
+    if (!v) return;
+    api.settings.set('edit.font', { font: v.font, style: v.style, just: v.just, color: v.color, bkgd: v.bkgd, size: v.size, angle: v.angle, antialiased: !!v.antialiased });
+  }
+  /* Edit › Options › Point Tool… (PointToolOptions): type, colour, size, labels, show all, counter. */
+  async function pointToolOptions(api) {
+    const cur = setting(api, 'edit.pointTool', { type: 'Hybrid', color: 'yellow', size: 'Small', label: false, show: false, counter: 0 });
+    const v = await api.dialog({ title: api.tr('dlg.edit.pointToolTitle'), okLabel: api.tr('dlg.ok'), fields: [
+      { type: 'choice', id: 'type', labelKey: 'dlg.edit.pointType', value: cur.type, options: ['Hybrid', 'Crosshair', 'Dot', 'Circle'].map((f) => ({ value: f, labelKey: 'dlg.edit.pointType' + f })) },
+      colorChoice('color', 'dlg.edit.pointColor', cur.color),
+      { type: 'choice', id: 'size', labelKey: 'dlg.edit.pointSize', value: cur.size, options: ['Tiny', 'Small', 'Medium', 'Large', 'Extra Large', 'XXL', 'XXXL'].map((f) => ({ value: f, label: f })) },
+      { type: 'check', id: 'label', labelKey: 'dlg.edit.pointLabel', value: !!cur.label },
+      { type: 'check', id: 'show', labelKey: 'dlg.edit.pointShowAll', value: !!cur.show },
+      { type: 'number', id: 'counter', labelKey: 'dlg.edit.pointCounter', value: cur.counter, min: 0, max: 99, integer: true, decimals: 0 }] });
+    if (!v) return;
+    api.settings.set('edit.pointTool', { type: v.type, color: v.color, size: v.size, label: !!v.label, show: !!v.show, counter: v.counter });
+  }
+  /* Edit › Options › Wand Tool… (WandToolOptions): mode, tolerance, smooth contour. */
+  async function wandToolOptions(api) {
+    const cur = setting(api, 'edit.wandTool', { mode: 'Legacy', tolerance: 0, smooth: false });
+    const v = await api.dialog({ title: api.tr('dlg.edit.wandToolTitle'), okLabel: api.tr('dlg.ok'), fields: [
+      { type: 'choice', id: 'mode', labelKey: 'dlg.edit.wandMode', value: cur.mode, options: ['Legacy', '4-connected', '8-connected'].map((f) => ({ value: f, label: f })) },
+      { type: 'number', id: 'tolerance', labelKey: 'dlg.edit.wandTolerance', value: cur.tolerance, min: 0, decimals: 1, step: 'any' },
+      { type: 'check', id: 'smooth', labelKey: 'dlg.edit.wandSmooth', value: !!cur.smooth }] });
+    if (!v) return;
+    api.settings.set('edit.wandTool', { mode: v.mode, tolerance: v.tolerance, smooth: !!v.smooth });
+  }
+  /* Edit › Options › Arrow Tool… (ArrowToolOptions): width, head size, colour, style, outline, double head, keep after adding. */
+  async function arrowToolOptions(api) {
+    const cur = setting(api, 'edit.arrowTool', { width: 2, size: 10, color: 'yellow', style: 'Filled', outline: false, double: false, keep: false });
+    const v = await api.dialog({ title: api.tr('dlg.edit.arrowToolTitle'), okLabel: api.tr('dlg.ok'), fields: [
+      { type: 'number', id: 'width', labelKey: 'dlg.edit.arrowWidth', value: cur.width, min: 1, max: 50, decimals: 0, step: 'any' },
+      { type: 'number', id: 'size', labelKey: 'dlg.edit.arrowSize', value: cur.size, min: 0, max: 30, decimals: 0, step: 'any' },
+      colorChoice('color', 'dlg.edit.arrowColor', cur.color),
+      { type: 'choice', id: 'style', labelKey: 'dlg.edit.arrowStyle', value: cur.style, options: ['Filled', 'Notched', 'Open', 'Headless', 'Bar'].map((f) => ({ value: f, labelKey: 'dlg.edit.arrowStyle' + f })) },
+      { type: 'check', id: 'outline', labelKey: 'dlg.edit.arrowOutline', value: !!cur.outline },
+      { type: 'check', id: 'double', labelKey: 'dlg.edit.arrowDouble', value: !!cur.double },
+      { type: 'check', id: 'keep', labelKey: 'dlg.edit.arrowKeep', value: !!cur.keep }] });
+    if (!v) return;
+    api.settings.set('edit.arrowTool', { width: v.width, size: v.size, color: v.color, style: v.style, outline: !!v.outline, double: !!v.double, keep: !!v.keep });
+  }
+  /* Edit › Options › Roi Defaults… (RoiDefaultsDialog): the colour, stroke width, group and name new selections take (Roi.setDefault*). */
+  async function roiDefaultsOptions(api) {
+    const cur = setting(api, 'edit.roiDefaults', { color: 'yellow', stroke: 0, group: 0, name: '' });
+    const v = await api.dialog({ title: api.tr('dlg.edit.roiDefaultsTitle'), okLabel: api.tr('dlg.ok'), fields: [
+      colorChoice('color', 'dlg.edit.roiColor', cur.color),
+      { type: 'number', id: 'stroke', labelKey: 'dlg.edit.roiStroke', value: cur.stroke, min: 0, decimals: 0, step: 'any' },
+      { type: 'number', id: 'group', labelKey: 'dlg.edit.roiGroup', value: cur.group, min: 0, max: 255, integer: true, decimals: 0 },
+      { type: 'string', id: 'name', labelKey: 'dlg.edit.roiName', value: cur.name }] });
+    if (!v) return;
+    api.settings.set('edit.roiDefaults', { color: v.color, stroke: v.stroke, group: v.group, name: v.name });
+  }
+  /* Edit › Options › Rounded Rect Tool… (RectToolOptions): stroke width, corner diameter, stroke and fill colours. */
+  async function roundedRectOptions(api) {
+    const cur = setting(api, 'edit.roundRect', { stroke: 1, corner: 20, color: 'yellow', fill: 'none' });
+    const v = await api.dialog({ title: api.tr('dlg.edit.roundRectTitle'), okLabel: api.tr('dlg.ok'), fields: [
+      { type: 'number', id: 'stroke', labelKey: 'dlg.edit.roundStroke', value: cur.stroke, min: 1, decimals: 0, step: 'any' },
+      { type: 'number', id: 'corner', labelKey: 'dlg.edit.roundCorner', value: cur.corner, min: 0, integer: true, decimals: 0 },
+      { type: 'string', id: 'color', labelKey: 'dlg.edit.roundColor', value: cur.color },
+      { type: 'string', id: 'fill', labelKey: 'dlg.edit.roundFill', value: cur.fill }] });
+    if (!v) return;
+    api.settings.set('edit.roundRect', { stroke: v.stroke, corner: v.corner, color: String(v.color), fill: String(v.fill) });
+  }
+
+  // ═══════════════════════════════════ macro write ops of this package (FINISH.md §3.2) ═══════════════════════════════════
+  // Roi.setPasteMode(mode) of a macro (setPasteMode): ImageJ's transfer-mode names → the Paste Control modes
+  const PASTE_NAMES = { copy: 'copy', blend: 'blend', average: 'blend', difference: 'difference', 'transparent-white': 'transparent-white', 'transparent-zero': 'transparent-zero',
+    and: 'and', or: 'or', xor: 'xor', add: 'add', subtract: 'subtract', multiply: 'multiply', divide: 'divide', min: 'min', max: 'max' };
+  const HOST_EXT = (root.IJMacroHostExt = root.IJMacroHostExt || []);
+  HOST_EXT.push({
+    id: 'edit',
+    write: {
+      'paste.mode': (api, x) => {
+        const m = x && typeof x.mode === 'string' ? PASTE_NAMES[x.mode.toLowerCase()] : undefined;
+        if (m && E().PASTE_MODES.indexOf(m) >= 0) PASTE_MODE = m;
+      },
+      // Roi.setDefaultColor / setDefaultStrokeWidth / setDefaultGroup, RoiManager.setGroup default: the Roi Defaults settings
+      'roi.defaults': (api, x) => {
+        if (!x || typeof x !== 'object') return;
+        const cur = Object.assign({ color: 'yellow', stroke: 0, group: 0, name: '' }, api.settings.get('edit.roiDefaults') || {});
+        if (typeof x.color === 'string' && /^#[0-9a-f]{6}$/i.test(x.color)) cur.color = x.color.toLowerCase();
+        if (typeof x.strokeWidth === 'number' && x.strokeWidth >= 0) cur.stroke = x.strokeWidth;
+        if (Number.isInteger(x.group) && x.group >= 0 && x.group <= 255) cur.group = x.group;
+        if (typeof x.name === 'string') cur.name = x.name.slice(0, 255);
+        api.settings.set('edit.roiDefaults', cur);
+      }
+    }
+  });
+
   const mk = (id, menu, order, extra) => Object.assign({ id, menu, order, enabled: idle }, extra || {});
   const commands = [
     mk('fileNewImage', ['File', 'New'], 10, { shortcut: 'n', keys: ['n'], enabled: anyIdle, run: newImageCommand }),
@@ -649,6 +815,14 @@
     mk('optColors', ['Edit', 'Options'], 30, { enabled: () => true, run: colorsOptions }),
     mk('optConversions', ['Edit', 'Options'], 50, { enabled: () => true, run: conversionsOptions }),
     mk('optMisc', ['Edit', 'Options'], 110, { enabled: () => true, run: miscOptions }),
+    mk('optFonts', ['Edit', 'Options'], 55, { enabled: () => true, run: fontsOptions }),
+    mk('optPointTool', ['Edit', 'Options'], 130, { enabled: () => true, run: pointToolOptions }),
+    mk('optWandTool', ['Edit', 'Options'], 140, { enabled: () => true, run: wandToolOptions }),
+    mk('optArrowTool', ['Edit', 'Options'], 20, { enabled: () => true, run: arrowToolOptions }),
+    mk('optRoiDefaults', ['Edit', 'Options'], 135, { enabled: () => true, run: roiDefaultsOptions }),
+    mk('optRoundedRectTool', ['Edit', 'Options'], 136, { enabled: () => true, run: roundedRectOptions }),
+    mk('editImageToResults', ['Image', 'Transform'], 100, { separatorBefore: true, run: imageToResults }),
+    mk('editResultsToImage', ['Image', 'Transform'], 101, { enabled: (st) => !st.busy && (st.resultsCount | 0) > 0, run: resultsToImage }),
 
     mk('colorInvertLuts', ['Image', 'Color'], 35, { run: invertLuts }),
     mk('colorShowLut', ['Image', 'Color'], 60, { separatorBefore: true, run: showLut }),
@@ -665,7 +839,8 @@
       IJ_EDIT_PASTE_TYPE: 'err.editPasteType', IJ_EDIT_CLIPBOARD_TOO_LARGE: 'err.editClipboardTooLarge', IJ_EDIT_CLIPBOARD_EMPTY: 'err.editClipboardEmpty',
       IJ_EDIT_CLIPBOARD_UNSUPPORTED: 'err.editClipboardUnsupported', IJ_EDIT_CLIPBOARD_DENIED: 'err.editClipboardDenied', IJ_EDIT_CLIPBOARD_NO_IMAGE: 'err.editClipboardNoImage',
       IJ_EDIT_LUT_UNKNOWN: 'err.editLutUnknown', IJ_EDIT_STACK_REQUIRED: 'err.editStackRequired', IJ_EDIT_NEEDS_AREA: 'err.editNeedsArea', IJ_BAD_LUT: 'err.editBadLut',
-      IJ_NO_BLOB: 'err.editNoBlob', IJ_EDIT_INVERT_COMPOSITE: 'err.editInvertComposite', IJ_EDIT_NO_DISPLAY: 'err.editNoDisplay'
+      IJ_NO_BLOB: 'err.editNoBlob', IJ_EDIT_INVERT_COMPOSITE: 'err.editInvertComposite', IJ_EDIT_NO_DISPLAY: 'err.editNoDisplay',
+      IJ_EDIT_NO_RESULTS_READ: 'err.editNoResultsRead'
     }
   });
 })();

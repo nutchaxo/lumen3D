@@ -15,10 +15,14 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-__version__ = "0.23.2"
+__version__ = "0.23.3"
 
 # ── Paths ──────────────────────────────────────────────────────────────────────
 SCRIPT_DIR = Path(__file__).resolve().parent
+# An isolated interpreter (embedded ._pth, python -P, PYTHONSAFEPATH) does not put the
+# script's folder on sys.path, so a sibling module such as tracking_sources would not import.
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 PYTHON_EXE = sys.executable
 
 
@@ -115,6 +119,18 @@ CURATED_KEYS = (
 )
 
 
+def _pipeline_fingerprint(meta) -> str:
+    """Hash of the facts only a pipeline run writes, so a metadata.json edited after a
+    publish (hidden, recalibrated, version bumped by a migration) still tells which run
+    it came from. formatVersion is left out: a data update changes it."""
+    if not isinstance(meta, dict):
+        return ""
+    facts = {k: meta[k] for k in ("dimensions", "volumeSources", "lodLevels", "n_timepoints")
+             if k in meta}
+    return hashlib.sha256(json.dumps(facts, sort_keys=True, ensure_ascii=False,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def merge_curated(existing: dict, fresh: dict) -> dict:
     """Metadata for a re-processed dataset: what the file measures comes from `fresh`,
     every curated key from `existing`, and any key `fresh` does not produce at all
@@ -132,6 +148,19 @@ def merge_curated(existing: dict, fresh: dict) -> dict:
     if "lastModified" in fresh:
         merged["lastModified"] = fresh["lastModified"]
     return merged
+
+
+def read_json_strict(path, attempts: int = 40):
+    """A JSON object from disk; None when the file is absent. Unlike read_json_file an
+    unreadable file raises (OSError / ValueError), so a caller never mistakes a read that
+    failed for a file that holds nothing. A reader that opens a file while it is being
+    replaced gets PermissionError on Windows: that is retried."""
+    try:
+        doc = _retry_os(lambda: json.loads(Path(path).read_text(encoding="utf-8-sig")),
+                        attempts=attempts)
+    except FileNotFoundError:
+        return None
+    return doc if isinstance(doc, dict) else None
 
 
 def read_json_file(path) -> dict:
@@ -285,10 +314,17 @@ def build_thumbnail(temp_dir: Path, output_dir: Path, proc_meta: dict) -> None:
         bin_file = temp_dir / f"t000_c{c}_lod{target_lod}.bin"
         if not bin_file.exists():
             continue
-        # Load processed volume
-        vol = np.fromfile(str(bin_file), dtype=np.uint8).reshape((D, h_lod, w_lod))
-        # Compute Maximum Intensity Projection along Z axis
-        mip = vol.max(axis=0)
+        if bin_file.stat().st_size != D * h_lod * w_lod:
+            print(f"[THUMBNAIL] Warning: {bin_file.name} has an unexpected size, channel skipped.")
+            continue
+        # Maximum Intensity Projection along Z, read in slabs: a native-depth level of a
+        # format 5/6 volume can hold more than a gigabyte per channel.
+        vol = np.memmap(str(bin_file), dtype=np.uint8, mode="r", shape=(D, h_lod, w_lod))
+        mip = np.zeros((h_lod, w_lod), dtype=np.uint8)
+        for z0 in range(0, D, 64):
+            np.maximum(mip, vol[z0:z0 + 64].max(axis=0), out=mip)
+        # An open mapping would block removing the temp dir on Windows.
+        del vol
         mips.append(mip)
         
     if not mips:
@@ -473,9 +509,12 @@ class PublishError(RuntimeError):
     `stage_intact` is True when every staged entry is back in the staging tree, which
     can then be published later (publish_staged) without running the pipeline again."""
 
-    def __init__(self, message: str, stage_intact: bool):
+    def __init__(self, message: str, stage_intact: bool, published_intact: bool = True):
         super().__init__(message)
         self.stage_intact = stage_intact
+        # False when the old entries could not all be put back: the dataset stays
+        # incomplete until the next run finishes the recovery.
+        self.published_intact = published_intact
 
 
 def _rename(src: Path, dst: Path, patience_s: float = None) -> None:
@@ -506,10 +545,34 @@ def recover_interrupted_publish(final_dir: Path) -> None:
     be dropped; otherwise the old entries go back where they were."""
     marker = final_dir / SWAP_MARKER
     if marker.is_file():
-        info = read_json_file(marker)
+        # An unreadable marker must not be unlinked: it is the only record of what is
+        # still aside. The error stops the publication, which keeps its stage.
+        try:
+            info = read_json_strict(marker) or {}
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"publication marker {marker} is unreadable ({exc}); it "
+                               f"records what is still aside, check or remove that "
+                               f"file by hand") from exc
         meta = final_dir / "metadata.json"
-        committed = bool(info.get("metadataSha256")) and meta.is_file() \
-            and _sha256_file(meta) == info["metadataSha256"]
+        current_sha = _sha256_file(meta) if meta.is_file() else None
+        if info.get("metadataSha256") and current_sha == info["metadataSha256"]:
+            committed = True
+        elif current_sha is not None and info.get("previousMetadataSha256") \
+                and current_sha == info["previousMetadataSha256"]:
+            committed = False
+        elif current_sha is not None and info.get("fingerprint"):
+            # metadata.json was edited after the swap: judge by the run it describes. A
+            # re-run of the same file has the same fingerprint as the one it replaced, so
+            # only a differing one proves the commit, and every entry it installed must
+            # be in place.
+            current = _pipeline_fingerprint(read_json_file(meta))
+            committed = (
+                current == info["fingerprint"]
+                and current != info.get("previousFingerprint")
+                and all((final_dir / e).exists() for e in info.get("installing") or [])
+            )
+        else:
+            committed = False
         for entry in info.get("entries") or []:
             old = final_dir / (entry + SWAP_SUFFIX)
             if not old.exists():
@@ -538,7 +601,13 @@ def _merge_with_published(stage_dir: Path, final_dir: Path) -> None:
     published = final_dir / "metadata.json"
     if not published.is_file():
         return
-    existing = read_json_file(published)
+    # A file that cannot be parsed holds no recoverable curation; any other read failure
+    # (OSError) stops the publication and keeps the stage.
+    try:
+        existing = read_json_strict(published)
+    except ValueError:
+        print(_warn("   [!] le metadata.json publie est illisible : sa curation est abandonnee"))
+        return
     if not existing:
         return
     catalog = load_step("4-catalog_generator.py", "lumen_catalog_generator")
@@ -618,7 +687,15 @@ def publish_dataset(stage_dir: Path, final_dir: Path) -> None:
             # A newly attached tracking replaces the whole previous set, including a
             # surface the new analysis no longer has.
             entries += list(TRACKING_ENTRIES)
-        atomic_write_json(marker, {"metadataSha256": _sha256_file(staged_meta), "entries": entries})
+        previous = final_dir / "metadata.json"
+        atomic_write_json(marker, {
+            "previousFingerprint": _pipeline_fingerprint(read_json_file(previous)),
+            "installing": [e for e in entries if (stage_dir / e).exists()],
+            "metadataSha256": _sha256_file(staged_meta),
+            "previousMetadataSha256": _sha256_file(previous) if previous.is_file() else None,
+            "fingerprint": _pipeline_fingerprint(read_json_file(staged_meta)),
+            "entries": entries,
+        })
     except Exception as exc:
         # Nothing has moved yet: the staged tree is whole.
         raise PublishError(f"publication de {final_dir.name} impossible : {exc}",
@@ -640,13 +717,22 @@ def publish_dataset(stage_dir: Path, final_dir: Path) -> None:
             except OSError:
                 _remove_path(final_dir / entry)
                 intact = False
+        left_aside = []
         for entry in reversed(moved_aside):
-            _rename(final_dir / (entry + SWAP_SUFFIX), final_dir / entry)
-        marker.unlink()
+            try:
+                _rename(final_dir / (entry + SWAP_SUFFIX), final_dir / entry)
+            except OSError:
+                left_aside.append(entry + SWAP_SUFFIX)
+        if not left_aside:
+            marker.unlink()
+        # else the marker stays: the next run's recovery puts the entries back.
         if not isinstance(exc, Exception):
             raise
-        raise PublishError(f"publication de {final_dir.name} impossible : {exc}",
-                           stage_intact=intact and staged_meta.is_file()) from exc
+        message = f"publication de {final_dir.name} impossible : {exc}"
+        if left_aside:
+            message += f" (restent a restaurer : {', '.join(left_aside)})"
+        raise PublishError(message, stage_intact=intact and staged_meta.is_file(),
+                           published_intact=not left_aside) from exc
     marker.unlink()
     for entry in moved_aside:
         _remove_path(final_dir / (entry + SWAP_SUFFIX))
@@ -809,7 +895,11 @@ def process_ims_file(ims_path: Path, output_root: Path, idx: int = 0, total: int
             _remove_path(superseded)
     except PublishError as e:
         print(_err(f"   [X] {display_name} : {e}"), file=sys.stderr)
-        print(_warn("   [<] le dataset publie (s'il existe) est inchange"), file=sys.stderr)
+        if e.published_intact:
+            print(_warn("   [<] le dataset publie (s'il existe) est inchange"), file=sys.stderr)
+        else:
+            print(_warn("   [!] le dataset publie est incomplet jusqu'au prochain passage, qui "
+                        "restaure les elements en .pre-swap"), file=sys.stderr)
         kept = None
         if e.stage_intact:
             kept = keep_unpublished_stage(stage_dir, output_root, dataset_type, dataset_name)

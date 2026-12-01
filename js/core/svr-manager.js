@@ -69,7 +69,7 @@ class SVRManager {
     else if (/nvidia|geforce|quadro|tesla|\brtx\b|\bgtx\b|radeon\s*(rx|pro|vii|r9|r7)|firepro|intel.*\barc\b/i.test(name)) gpuClass = 'discrete';
     else if (/intel|iris|uhd|hd graphics|apple|mali|adreno|powervr|vivante|radeon\(tm\) graphics|radeon graphics|vega \d+ graphics/i.test(name)) gpuClass = 'integrated';
     const dm = typeof navigator !== 'undefined' && Number.isFinite(Number(navigator.deviceMemory)) ? Number(navigator.deviceMemory) : null;
-    const max3D = Math.max(64, renderer?.capabilities?.max3DTextureSize || 2048);
+    const max3D = SVRManager.max3DTextureSize(renderer);
     return { renderer: rendererName, gpuClass, deviceMemoryGB: dm, max3D };
   }
 
@@ -103,8 +103,8 @@ class SVRManager {
       [/rx 9070/, 16], [/rx 9060/, 8],
       [/rx 7900 xtx/, 24], [/rx 7900 xt/, 20], [/rx 7900 gre/, 16], [/rx 7800/, 16], [/rx 7700/, 12], [/rx 7600/, 8],
       [/rx 69\d0/, 16], [/rx 68\d0/, 16], [/rx 67\d0 xt/, 12], [/rx 6700/, 10], [/rx 66\d0/, 8], [/rx 65\d0/, 4], [/rx 64\d0/, 4],
-      [/rx 5700/, 8], [/rx 5600/, 6], [/rx 5500/, 4], [/radeon vii/, 16], [/rx vega 64|vega frontier/, 8], [/rx 590|rx 580|rx 480/, 8], [/rx 570|rx 470/, 4],
-      [/arc.*b580/, 12], [/arc.*b570/, 10], [/arc.*a770/, 16], [/arc.*a750/, 8], [/arc.*a580/, 8], [/arc.*a380/, 6], [/arc.*a310/, 4]
+      [/rx 5700/, 8], [/rx 5600/, 6], [/rx 5500/, 4], [/radeon vii/, 16], [/rx vega 64|vega frontier/, 8], [/rx 590/, 8], [/rx 580|rx 480/, 4], [/rx 570|rx 470/, 4],
+      [/arc.*b580/, 12], [/arc.*b570/, 10], [/arc.*a770/, 8], [/arc.*a750/, 8], [/arc.*a580/, 8], [/arc.*a380/, 6], [/arc.*a310/, 4]
     ];
     for (const [rx, gb] of [...table, ...common]) if (rx.test(n)) return gb;
     return null;
@@ -368,10 +368,32 @@ class SVRManager {
     return typeof BCCodec !== 'undefined' ? BCCodec.texelBytesFor(channels) : Math.max(1, Math.min(4, Math.round(Number(channels) || 1))) * 0.5;
   }
 
+  /** MAX_3D_TEXTURE_SIZE of the renderer's context. three.js does not expose it, so an
+   *  explicit capabilities value (test mocks) wins, else the GL parameter, else 2048. */
+  static max3DTextureSize(renderer) {
+    const cap = Number(renderer?.capabilities?.max3DTextureSize);
+    if (Number.isFinite(cap) && cap > 0) return Math.max(64, cap);
+    let gl = null;
+    try { gl = renderer?.getContext?.() || null; } catch (_) { gl = null; }
+    if (gl) {
+      if (!SVRManager._max3DCache) SVRManager._max3DCache = new WeakMap();
+      const cache = SVRManager._max3DCache;
+      if (cache.has(gl)) return cache.get(gl);
+      let value = 2048;
+      try {
+        const v = Number(gl.getParameter(gl.MAX_3D_TEXTURE_SIZE));
+        if (Number.isFinite(v) && v > 0) value = Math.max(64, v);
+      } catch (_) { /* keep the default */ }
+      cache.set(gl, value);
+      return value;
+    }
+    return 2048;
+  }
+
   /** Largest page edge an atlas may use: a 3D texture's limit, or for a compressed
    *  (2D array) atlas the smaller of the 2D texture size and the layer count. */
   static maxPageDim(renderer, compressed = false) {
-    const max3D = Math.max(64, renderer?.capabilities?.max3DTextureSize || 2048);
+    const max3D = SVRManager.max3DTextureSize(renderer);
     if (!compressed) return max3D;
     let layers = 256;
     try {
@@ -418,7 +440,18 @@ class SVRManager {
   static liveAtlasBytes(except = null) {
     let total = 0;
     for (const m of SVRManager._live) if (m !== except) total += m.atlasBytes || 0;
+    for (const bytes of SVRManager._externalBytes.values()) total += bytes;
     return total;
+  }
+
+  /** Counts GPU bytes held by something other than an atlas (a plane texture) against the budget of every atlas planned meanwhile. */
+  static registerExternalBytes(owner, bytes) {
+    const n = Number(bytes);
+    if (owner && Number.isFinite(n) && n > 0) SVRManager._externalBytes.set(owner, n);
+  }
+
+  static unregisterExternalBytes(owner) {
+    SVRManager._externalBytes.delete(owner);
   }
 
   /**
@@ -494,7 +527,7 @@ class SVRManager {
   static maxSlotsForBudget(renderer, { components = 4, budgetBytes = null, includeLive = false, brickSize = 64, maxPages = SVRManager.MAX_PAGES } = {}) {
     const budget = Number.isFinite(Number(budgetBytes)) && budgetBytes !== null ? Number(budgetBytes) : SVRManager.vramBudget(renderer).bytes;
     const available = Math.max(0, budget - (includeLive ? SVRManager.liveAtlasBytes() : 0));
-    const max3D = Math.max(64, renderer?.capabilities?.max3DTextureSize || 2048);
+    const max3D = SVRManager.max3DTextureSize(renderer);
     const maxPageBytes = SVRManager._maxPageBytes(budget);
     const stride = Math.max(1, Math.round(Number(brickSize) || 64));
     const pageLimit = Math.max(1, Math.min(SVRManager.MAX_PAGES, Math.floor(Number(maxPages) || SVRManager.MAX_PAGES)));
@@ -1563,6 +1596,7 @@ SVRManager.CONTEXT_LOSS_MEMORY_MS = 7 * 24 * 3600 * 1000;
 SVRManager.COMPRESSION_SUSPECT_MS = 15 * 1000;
 SVRManager.GL_OUT_OF_MEMORY = 0x0505;
 SVRManager._live = new Set();
+SVRManager._externalBytes = new Map();
 SVRManager._failedAllocBytes = Infinity;
 SVRManager._sessionLosses = 0;
 SVRManager._sessionOverrideBytes = null;

@@ -111,15 +111,17 @@ export function getState() { return _state; }
 export function subscribe(fn) { _listeners.add(fn); return () => _listeners.delete(fn); }
 function emit() { _listeners.forEach((fn) => { try { fn(_state); } catch (_) { /* view error */ } }); }
 
+function inPrepPhase() { return _state.phase === PHASE_SCANNING || _state.phase === PHASE_PLANNING; }
+// A pause asked during the scan or the plan is honoured at the enqueue, but the UI must offer Resume now.
+function pausePending() { return _pauseRequested && inPrepPhase(); }
 export function isBusy() {
-  return _state.phase === PHASE_SCANNING || _state.phase === PHASE_PLANNING
-      || _state.phase === PHASE_UPLOADING;
+  return (inPrepPhase() && !_pauseRequested) || _state.phase === PHASE_UPLOADING;
 }
-export function isPaused() { return _state.phase === PHASE_PAUSED; }
+export function isPaused() { return _state.phase === PHASE_PAUSED || pausePending(); }
 export function hasFailed() { return _state.failed.length > 0 && !isBusy(); }
 /** True while bytes are in flight OR parked mid-transfer — what the exit guard asks. */
 export function hasUnfinishedWork() {
-  return isBusy() || (_state.phase === PHASE_PAUSED && _state.sentBytes < _state.totalBytes);
+  return isBusy() || pausePending() || (_state.phase === PHASE_PAUSED && _state.sentBytes < _state.totalBytes);
 }
 
 // ── Folder walk ────────────────────────────────────────────────────────────────
@@ -335,6 +337,15 @@ function recomputeTotals() {
  * again. Nothing about a resume is a special case here.
  */
 let _lastEntries = null;
+// Bumped by every drop and by cancelAll: a drop still scanning or planning when
+// the generation moves on has been stopped (or superseded) and must not start a transfer.
+let _runGen = 0;
+// Pause asked while a drop is still being scanned or planned: honoured at the enqueue.
+let _pauseRequested = false;
+// Bumped by cancelAll so a csrf refresh loop of a cancelled run stops.
+let _csrfEpoch = 0;
+// Datasets the operator deleted: a retry of the same drop must not send them again.
+const _discardedKeys = new Set();
 
 export async function startImport(entries, options = {}) {
   // Without SubtleCrypto (plain http on a host other than localhost) no chunk can
@@ -354,7 +365,9 @@ export async function startImport(entries, options = {}) {
   // the drop ends, not when it starts.
   _idleDuringRun = false;
   const settlePhase = async (quiet) => {
-    if (wasPaused) return PHASE_PAUSED;
+    const pauseAsked = _pauseRequested;
+    _pauseRequested = false;
+    if (wasPaused || (pauseAsked && _workerActive)) return PHASE_PAUSED;
     if (_workerActive) return PHASE_UPLOADING;
     if (_idleDuringRun) {
       _idleDuringRun = false;
@@ -365,6 +378,9 @@ export async function startImport(entries, options = {}) {
     }
     return quiet;
   };
+  const gen = ++_runGen;
+  const cancelled = () => gen !== _runGen;
+  if (!options.retry) _discardedKeys.clear();
   _lastEntries = entries;
   _state.phase = PHASE_SCANNING;
   _state.error = null;
@@ -372,6 +388,7 @@ export async function startImport(entries, options = {}) {
   emit();
 
   const limits = await apiFetch(`${API_UPLOAD}?action=limits`);
+  if (cancelled()) return { ok: false, cancelled: true };
   if (limits && limits.ok) {
     _state.chunkSize = limits.chunkSize || _state.chunkSize;
     _state.parallel = limits.parallel || _state.parallel;
@@ -380,7 +397,12 @@ export async function startImport(entries, options = {}) {
   }
   _state.chunkSize = cappedChunkSize(_state.chunkSize);
 
-  const { datasets, orphans, flatDrop, untyped } = await groupIntoDatasets(entries);
+  const grouped = await groupIntoDatasets(entries);
+  if (cancelled()) return { ok: false, cancelled: true };
+  const { orphans, flatDrop, untyped } = grouped;
+  const datasets = options.retry
+    ? grouped.datasets.filter((d) => !_discardedKeys.has(`${d.type}/${d.folder}`))
+    : grouped.datasets;
   // Set here rather than after the plan so a drop that yields nothing still
   // tells the operator exactly which folders were refused and why.
   _state.rejected = [
@@ -389,6 +411,7 @@ export async function startImport(entries, options = {}) {
   ];
   if (!datasets.length) {
     _state.phase = await settlePhase(PHASE_IDLE);
+    if (cancelled()) return { ok: false, cancelled: true };
     if (untyped.length) {
       const u = untyped[0];
       _state.error = u.declared
@@ -419,8 +442,10 @@ export async function startImport(entries, options = {}) {
         datasets: [{ type: d.type, folder: d.folder, files: d.files.map((f) => ({ path: f.path, size: f.size })) }],
       }),
     });
+    if (cancelled()) return { ok: false, cancelled: true };
     if (!plan.ok || !plan.data || !plan.data.ok) {
       _state.phase = await settlePhase(PHASE_IDLE);
+      if (cancelled()) return { ok: false, cancelled: true };
       _state.error = plan.status === 413
         ? t('upl.errPlanTooBig', 'La liste des fichiers de « {folder} » dépasse la taille de requête acceptée par le serveur (post_max_size).', { folder: d.folder })
         : plan.status === 0
@@ -493,12 +518,17 @@ export async function startImport(entries, options = {}) {
 
   if (!jobs.length) {
     _state.phase = await settlePhase(PHASE_DONE);
+    if (cancelled()) return { ok: false, cancelled: true };
     await refreshStaged();
+    if (cancelled()) return { ok: false, cancelled: true };
     emit();
     return { ok: true, nothingToDo: true };
   }
 
-  _state.phase = PHASE_UPLOADING;
+  // A pause issued during the scan must survive the enqueue.
+  const pausedNow = _pauseRequested;
+  _pauseRequested = false;
+  _state.phase = pausedNow ? PHASE_PAUSED : PHASE_UPLOADING;
   _state.network = 'online';
   if (unread > 0) {
     _state.error = t('upl.errUnreadable', '{n} élément(s) du dossier n\'ont pas pu être lus et seront absents de l\'import.', { n: unread });
@@ -506,19 +536,19 @@ export async function startImport(entries, options = {}) {
   emit();
   _idleDuringRun = false;
   ensureWorker();
-  _worker.postMessage({ type: 'enqueue', jobs });
+  _worker.postMessage({ type: 'enqueue', jobs, paused: pausedNow });
   _workerActive = true;
   // The worker is still paused from before the drop: without this the panel would
   // read "uploading" while nothing moves.
-  if (wasPaused) _worker.postMessage({ type: 'resume' });
+  if (wasPaused && !pausedNow) _worker.postMessage({ type: 'resume' });
   _speed.reset(_state.sentBytes);
   return { ok: true, jobs: jobs.length };
 }
 
 /** Re-plan the last drop: only the chunks of the files that failed are sent again. */
 export async function retryFailed() {
-  if (!_lastEntries || isBusy()) return { ok: false };
-  return startImport(_lastEntries);
+  if (!_lastEntries || isBusy() || pausePending()) return { ok: false };
+  return startImport(_lastEntries, { retry: true });
 }
 
 // ── Worker plumbing ────────────────────────────────────────────────────────────
@@ -642,8 +672,23 @@ async function onWorkerMessage(e) {
       // A chunk was refused for its CSRF token: the session was signed in again
       // (here or in another tab) since the worker got its copy. The worker holds
       // its requests until it hears back; the same token again ends the transfer.
-      await refreshCsrf();
-      if (_worker) _worker.postMessage({ type: 'csrf', csrf: getCsrf() });
+      // Only a signed-out answer proves the session is gone; a failed refresh is
+      // a blip of the link and is retried before the worker is told.
+      const epoch = _csrfEpoch;
+      const askedOf = _worker;
+      const live = () => epoch === _csrfEpoch && _worker === askedOf && !!_worker;
+      let outcome = await refreshCsrf();
+      for (const waitMs of [1000, 2000, 4000, 8000, 15000]) {
+        if (outcome !== 'failed' || !live()) break;
+        await new Promise((r) => setTimeout(r, waitMs));
+        if (!live()) break;
+        outcome = await refreshCsrf();
+      }
+      if (live()) {
+        _worker.postMessage(outcome === 'failed'
+          ? { type: 'csrf', csrf: getCsrf(), failed: true }
+          : { type: 'csrf', csrf: getCsrf() });
+      }
       break;
     }
 
@@ -652,6 +697,8 @@ async function onWorkerMessage(e) {
       _idleDuringRun = false;
       _state.error = msg.reason === 'unauthorized'
         ? t('upl.errAuth', 'Session expirée — reconnectez-vous puis reglissez le dossier.')
+        : msg.reason === 'network'
+          ? t('upl.errPlanNetwork', 'Le serveur ne répond pas. Vérifiez la connexion puis reglissez le dossier.')
         : msg.reason === 'insecure_context'
           ? t('upl.errInsecure', 'Les imports exigent une connexion sécurisée (HTTPS, ou localhost) : ce navigateur ne peut pas calculer les empreintes de contrôle en HTTP simple.')
           : msg.reason === 'insufficient_disk'
@@ -688,6 +735,12 @@ async function onWorkerMessage(e) {
 // ── Controls ───────────────────────────────────────────────────────────────────
 
 export function pause() {
+  if (_state.phase === PHASE_SCANNING || _state.phase === PHASE_PLANNING) {
+    _pauseRequested = true;
+    if (_worker) _worker.postMessage({ type: 'pause' });
+    emit();
+    return;
+  }
   if (!_worker || _state.phase !== PHASE_UPLOADING) return;
   _worker.postMessage({ type: 'pause' });
   _state.phase = PHASE_PAUSED;
@@ -697,6 +750,12 @@ export function pause() {
 }
 
 export function resume() {
+  if (pausePending()) {
+    _pauseRequested = false;
+    if (_worker) _worker.postMessage({ type: 'resume' });
+    emit();
+    return;
+  }
   if (!_worker || _state.phase !== PHASE_PAUSED) return;
   // The session may have been signed in again while paused (logout overlay, an
   // expired session): the worker must not resume with the token of the old one.
@@ -711,6 +770,10 @@ export function resume() {
 }
 
 export function cancelAll() {
+  _runGen++;
+  _csrfEpoch++;
+  _pauseRequested = false;
+  _discardedKeys.clear();
   if (_worker) _worker.postMessage({ type: 'abort' });
   _workerActive = false;
   _idleDuringRun = false;
@@ -730,7 +793,9 @@ export async function discard(key) {
   if (_worker) _worker.postMessage({ type: 'drop', ds: key });
   const r = await apiFetchStatus(`${API_UPLOAD}?action=discard&ds=${encodeURIComponent(key)}`,
     { method: 'POST', body: '{}' });
+  _discardedKeys.add(key);
   _state.datasets = _state.datasets.filter((d) => d.key !== key);
+  _state.failed = _state.failed.filter((f) => f.ds !== key);
   recomputeTotals();
   await refreshStaged();
   emit();

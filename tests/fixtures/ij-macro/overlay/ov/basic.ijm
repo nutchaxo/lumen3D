@@ -1,0 +1,25 @@
+setBatchMode(true);
+newImage("a", "8-bit ramp", 64, 48, 1);
+print(Overlay.size);
+makeRectangle(2, 3, 10, 8);
+Overlay.addSelection;
+print(Overlay.size);
+makeOval(20, 10, 12, 9);
+Overlay.addSelection("red");
+makeLine(1, 40, 30, 45);
+Overlay.addSelection("#00ff00", 3);
+makePolygon(40, 5, 60, 10, 50, 30);
+Overlay.addSelection("blue", 2, "#4000ff00");
+print(Overlay.size);
+for (i = 0; i < Overlay.size; i++) { Overlay.getBounds(i, x, y, w, h); print(i + ": " + Overlay.getType(i) + " " + x + " " + y + " " + w + " " + h); }
+print(Overlay.indexAt(5, 5) + " " + Overlay.indexAt(25, 14) + " " + Overlay.indexAt(63, 47) + " " + Overlay.indexAt(10, 41));
+print(Overlay.hidden);
+Overlay.hide; print(Overlay.hidden);
+Overlay.show; print(Overlay.hidden);
+print(selectionType());
+Overlay.activateSelection(1); print(selectionType()); getSelectionBounds(x, y, w, h); print(x + " " + y + " " + w + " " + h);
+Overlay.removeSelection(0); print(Overlay.size);
+Overlay.getBounds(0, x, y, w, h); print(x + " " + y + " " + w + " " + h);
+print(getInfo("overlay"));
+Overlay.clear; print(Overlay.size); print(getInfo("overlay"));
+Overlay.remove; print(Overlay.size); print("[" + getInfo("overlay") + "]");

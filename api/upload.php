@@ -47,7 +47,9 @@ if (!$authed) admin_json_out(['error' => 'Not authenticated'], 401);
 // Not on `chunk`: an import sends thousands of them, and the migration's identity
 // pass reads every published metadata.json — the plan/list/state calls that open
 // every import already ran it.
-if ($action !== 'chunk' && $action !== 'ping') {
+// `blob` is the staged-dataset preview's transport (one request per pack or tile):
+// a legacy tree fails closed there, the opening list/state call migrates it.
+if (!in_array($action, ['chunk', 'ping', 'blob', 'limits'], true)) {
     lumen_migrate_dataset_types();
     // A publish the previous request did not finish (killed between its renames).
     if (in_array($action, ['list', 'publish'], true)) lumen_up_recover_publish_leftovers();

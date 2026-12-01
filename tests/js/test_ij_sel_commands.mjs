@@ -167,17 +167,17 @@ await test('Interpolate: dialog (Interval 1.0 pixel, Smooth, Adjust interval to 
   t.close();
 });
 
-await test('Properties…: name, and the width of a line; an empty name removes it; area selections have no width field', async () => {
+await test('Properties…: RoiProperties fields (name, position, group, stroke, width, fill on areas only, list); an empty name removes it', async () => {
   const t = await fresh();
   setRoi(t, POLY);
   await t.runCommand('selProperties', { name: 'nucleus' });
-  eq(J(lastSpec(t).fields.map((f) => f.id)), ['name']);
+  eq(J(lastSpec(t).fields.map((f) => f.id)), ['name', 'position', 'group', 'stroke', 'width', 'fill', 'list']);
   assert.equal(activeRoi(t).name, 'nucleus'); eq(J(activeRoi(t).points), POLY.points);
   await t.runCommand('selProperties', { name: '' });
   assert.equal('name' in activeRoi(t), false);
   setRoi(t, POLYLINE);
   await t.runCommand('selProperties', { name: 'axon', width: 6 });
-  eq(J(lastSpec(t).fields.map((f) => f.id)), ['name', 'width']);
+  eq(J(lastSpec(t).fields.map((f) => f.id)), ['name', 'position', 'group', 'stroke', 'width', 'list']);
   assert.equal(field(lastSpec(t), 'width').value, 1);
   assert.equal(activeRoi(t).width, 6); assert.equal(activeRoi(t).name, 'axon');
   await t.runCommand('selProperties', { name: 'axon', width: 6 });

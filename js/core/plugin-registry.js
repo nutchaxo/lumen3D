@@ -281,8 +281,25 @@ const PluginRegistry = (() => {
     const releaseManifest = () => (releaseManifestPromise ||= _releaseManifest());
 
     const deferred = new Set(Array.isArray(opts.deferPlacements) ? opts.deferPlacements : []);
+    // Ids key the registry, i18n, toolbar buttons and workspace state, so two folders
+    // of one id (in different placements) cannot both load: the first path wins.
+    const firstPathOf = new Map();
+    for (const p of modulePaths) {
+      const fid = String(p).split('/')[1];
+      if (!firstPathOf.has(fid)) firstPathOf.set(fid, p);
+    }
     const loadPromises = modulePaths.map(async (modPath) => {
       try {
+        const dupOf = firstPathOf.get(modPath.split('/')[1]);
+        if (dupOf !== modPath) {
+          _quarantine(modPath, 'duplicate-id', `id "${modPath.split('/')[1]}" is already used by ${dupOf}`);
+          return;
+        }
+        const taken = _modules.get(modPath.split('/')[1]);
+        if (taken && taken.meta && taken.meta._modPath && taken.meta._modPath !== modPath) {
+          _quarantine(modPath, 'duplicate-id', `id "${modPath.split('/')[1]}" is already used by ${taken.meta._modPath}`);
+          return;
+        }
         if (deferred.has(modPath.split('/')[0]) && _defer(basePath, modPath, opts)) return;
         // Prefer rich metadata captured during discover() (live endpoint) to skip
         // a redundant plugin.json round-trip; otherwise fetch it (static manifest
@@ -440,8 +457,12 @@ const PluginRegistry = (() => {
             return;
           }
           // Trusted in-page: register + execute the exact hashed bytes (no re-fetch).
-          const entryFiles = _declaresAssets(meta) ? verdict.files : null;
-          const missing = entryFiles ? _missingAssetFile(meta, entryFiles) : null;
+          // index.js is always kept (already fetched and hashed) so ctx.plugin.fileUrl('index.js')
+          // can hand a worker the verified bytes of a plugin that declares no assets.
+          const entryFiles = _declaresAssets(meta)
+            ? verdict.files
+            : (verdict.bytes ? { 'index.js': verdict.bytes } : null);
+          const missing = _declaresAssets(meta) && entryFiles ? _missingAssetFile(meta, entryFiles) : null;
           if (missing) {
             _quarantine(modPath, 'invalid-meta', `declares "${missing}" in scripts/styles but the file is not part of the verified plugin`);
             return;
@@ -913,6 +934,8 @@ const PluginRegistry = (() => {
    * has initialised: a module is initialised exactly once, whichever of initAll() and
    * loadLazy() reaches it first.
    */
+  const INIT_TIMEOUT_MS = 15000;
+
   async function _initEntries(ctx, ids) {
     for (const [id, entry] of _modules) {
       if (ids && !ids.includes(id)) continue;
@@ -926,7 +949,21 @@ const PluginRegistry = (() => {
       }
       try {
         if (typeof entry.impl.init === 'function') {
-          entry.instance = await entry.impl.init(_pluginCtx(entry, ctx, id));
+          const res = entry.impl.init(_pluginCtx(entry, ctx, id));
+          if (res && typeof res.then === 'function') {
+            let timer;
+            try {
+              const inst = await Promise.race([
+                res,
+                new Promise((_, rej) => {
+                  timer = setTimeout(() => rej(new Error(`init() did not settle within ${INIT_TIMEOUT_MS / 1000} s`)), INIT_TIMEOUT_MS);
+                })
+              ]);
+              if (entry.state !== 'quarantined') entry.instance = inst;
+            } finally { clearTimeout(timer); }
+          } else {
+            entry.instance = res;
+          }
         }
         entry.state = 'initialized';
       } catch (err) {
@@ -1131,7 +1168,7 @@ const PluginRegistry = (() => {
           const glyph = document.createElement('i');
           glyph.setAttribute('data-lucide', result.icon);
           iconEl.replaceWith(glyph);
-          if (window.lucide) lucide.createIcons({ nodes: [btn] });
+          if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([btn]);
         }
       }
     }
@@ -1379,7 +1416,7 @@ const PluginRegistry = (() => {
       }
     }
 
-    if (window.lucide && touched.length) lucide.createIcons({ nodes: touched });
+    if (touched.length && typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons(touched);
     if (typeof I18n !== 'undefined' && I18n.translateDOM) I18n.translateDOM();
   }
 
@@ -1470,8 +1507,12 @@ const PluginRegistry = (() => {
     // vouched (revoked / made incompatible) is torn down.
     let vouched;
     try {
-      const data = await (await fetch('api/plugins', { cache: 'no-store' })).json();
-      vouched = new Set((data.plugins || []).map(p => p.id));
+      const resp = await fetch('api/plugins', { cache: 'no-store' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      // An error body is not an empty vouched set: only a real list may revoke.
+      if (!data || !Array.isArray(data.plugins)) return;
+      vouched = new Set(data.plugins.filter(p => p && typeof p.id === 'string').map(p => p.id));
     } catch (_) { return; }
     // Committed only once the vouched set is in hand: a failed second request leaves
     // the epoch unconsumed so the next poll retries instead of losing the revocation.

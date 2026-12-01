@@ -112,7 +112,7 @@ const ViewerApp = (() => {
   let _zDisplayScale = 1.0;
   let _playbackFps = 10;
   let _preloadTimer = null;
-  let _preloadedTimepoints = new Set();
+  let _preloadedTimepoints = new Map();   // frame -> { quality, at } of its last pack warm-up
   let _qualityProgressUnsub = null;
   let _brickManifest = null;
   // 'previous' = the brick tree a 3 → 4 data update kept beside the new one
@@ -121,6 +121,8 @@ const ViewerApp = (() => {
   let _previousBricksProbe = null;
   let _volumeMeasurements = [];
   let _isInitialized = false;
+  // The boot load failed and no volume has landed since: the host must keep seeing an error, not a ready panel.
+  let _bootLoadFailed = null;
   let _hostListenerBound = false;   // _bindIframeSync ran: the host's requests have their handler
   let _pendingWorkspaceState = null;
   let _pendingZstackState = null; // buffered TOGGLE_ZSTACK arriving before init()
@@ -129,6 +131,8 @@ const ViewerApp = (() => {
   let _channelState = [];
   let _slicePreviewTimer = null;
   let _nativeSliceAbort = null;
+  // Counts WebGL context losses: a Studio native pass that began before one holds a texture the restored context no longer knows.
+  let _gpuLossCount = 0;
   // Studio native passes holding BrickLoader's mount on the tree on screen: the
   // background prefetch, which mounts the frames after it, waits until they end.
   let _nativePassHolds = 0;
@@ -238,7 +242,7 @@ const ViewerApp = (() => {
     InstanceConfig.applyHead();
     InstanceConfig.applyDom();
 
-    if (window.lucide) lucide.createIcons();
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons();
     _updateThemeIcon();
     Theme.onChange(_updateThemeIcon);
 
@@ -420,7 +424,12 @@ const ViewerApp = (() => {
     _qualityProgressUnsub?.();
     _qualityProgressUnsub = VolumeViewer.onQualityProgress?.(_handleQualityProgress) || null;
     // ELE-18 (EDGE-001): surface a visible status on GPU context loss/restore (Rule 1.1).
-    VolumeViewer.onContextLost?.(() => _setQualityStatus(_t('viewer.gpuLost', 'GPU context lost: rendering is paused until the browser gives it back.')));
+    VolumeViewer.onContextLost?.(() => {
+      _gpuLossCount++;
+      // The pass's atlas / plane texture is gone with the context: stop it now, its backend is freed in its finally.
+      _cancelNativeSlice(false);
+      _setQualityStatus(_t('viewer.gpuLost', 'GPU context lost: rendering is paused until the browser gives it back.'));
+    });
     VolumeViewer.onContextRestored?.((info) => {
       if (!info?.reloading || !info.reload) {
         _setQualityStatus(_t('viewer.gpuRestored', 'GPU context restored.'));
@@ -555,7 +564,7 @@ const ViewerApp = (() => {
         toast: (msg) => { if (typeof ExportManager !== 'undefined') ExportManager.toast(msg); },
         scheduleResize: () => _scheduleViewerResize(),
         escapeHtml: (s) => typeof Utils !== 'undefined' ? Utils.escapeHtml(s) : s,
-        createIcons: (opts) => { if (window.lucide) lucide.createIcons(opts); },
+        createIcons: (opts) => { if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons(opts && opts.nodes ? opts.nodes : undefined); },
         openStudio: () => openStudio(),
         perf: () => _perf(),
         getCanvas: () => document.getElementById('webgl-canvas'),
@@ -716,9 +725,10 @@ const ViewerApp = (() => {
     } catch (err) {
       _perf()?.event('viewer.init.error', { message: err?.message || String(err) });
       _showLoadingError(err);
+      _bootLoadFailed = { message: _loadErrorText(err).text };
     }
     _renderVolumeMeasurement();
-    if (window.lucide) lucide.createIcons();
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons();
     _perf()?.end(initPerfId, { status: 'ok', isLive, qualityMode: _qualityMode });
 
     // ELE-26: workspace/zstack restore moved BELOW PluginRegistry.initAll() (further down).
@@ -820,7 +830,7 @@ const ViewerApp = (() => {
     if (!btn) return;
     const icon = Theme.isDark() ? 'moon' : 'sun';
     btn.innerHTML = `<i data-lucide="${icon}" data-theme-icon></i>`;
-    if (window.lucide) lucide.createIcons({ nodes: [btn] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([btn]);
   }
 
   function _bindScreenshot() {
@@ -934,7 +944,7 @@ const ViewerApp = (() => {
       sidebar.classList.add('sidebar-hidden');
       btnReopen.style.display = 'flex';
       // Refresh lucide icon in the reopen button after display change
-      if (window.lucide) lucide.createIcons();
+      if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons();
       // The host keeps a highlighted settings button per panel: tell it.
       _postToHost({ type: 'SIDEBAR_CLOSED' });
     }
@@ -1160,7 +1170,7 @@ const ViewerApp = (() => {
     const select = document.getElementById('select-quality');
     if (!select) return;
     // The failure is already in the status line; the promise must not also reject unhandled.
-    select.addEventListener('change', () => { _setQualityMode(select.value).catch(() => {}); });
+    select.addEventListener('change', () => { _setQualityMode(select.value).then(_reportQualityToHost).catch(() => {}); });
     // Tier names are translated text built into the select and the matrix.
     if (typeof I18n !== 'undefined' && I18n.onLanguageChange) I18n.onLanguageChange(() => _updateQualityOptionLabels());
     const matrix = document.getElementById('quality-matrix');
@@ -1177,7 +1187,7 @@ const ViewerApp = (() => {
     document.getElementById('toggle-fast-loading')?.addEventListener('change', (e) => {
       try { localStorage.setItem('lumen3d.fastLoading', e.target.checked ? '1' : '0'); } catch (err) { /* storage blocked: this page only */ }
       if (!_isV6BrickManifest()) return;
-      _setQualityMode(`${_qualityBaseOf(_qualityMode)}@${_v6DisplayColumn()}`).catch(() => {}).finally(() => _renderQualityMatrix());
+      _setQualityMode(`${_qualityBaseOf(_qualityMode)}@${_v6DisplayColumn()}`).then(_reportQualityToHost).catch(() => {}).finally(() => _renderQualityMatrix());
       _renderQualityMatrix();
     });
     const guide = document.getElementById('quality-guide');
@@ -1544,8 +1554,14 @@ const ViewerApp = (() => {
   function _pickQuality(res, col) {
     const next = `${res}@${col}`;
     if (next === _withColumn(_qualityMode)) return;
-    _setQualityMode(next).catch(() => {}).finally(() => _renderQualityMatrix());
+    _setQualityMode(next).then(_reportQualityToHost).catch(() => {}).finally(() => _renderQualityMatrix());
     _renderQualityMatrix();
+  }
+
+  /** A quality the visitor chose in the panel's own sidebar: the Compare host did not ask for it. */
+  function _reportQualityToHost(result) {
+    if (!result?.ok || !_isIframe || _panelIndex === null || !_isInitialized) return;
+    _postToHost({ type: 'QUALITY_STATUS', quality: _qualityBaseOf(_qualityMode), phase: 'ready', origin: 'panel' });
   }
 
   function _qmOption({ main, sub = '', extra = '', fit = '', active = false, attrs = {} }) {
@@ -2613,7 +2629,12 @@ const ViewerApp = (() => {
       }
     });
 
-    document.getElementById('btn-studio-open')?.addEventListener('click', () => openStudio());
+    document.getElementById('btn-studio-open')?.addEventListener('click', () => openStudio().catch(_reportStudioOpenError));
+  }
+
+  function _reportStudioOpenError(err) {
+    console.error('[ViewerApp] Studio could not open:', err);
+    try { _setSliceStatus(_t('studio.openFailed', 'The Studio could not open this slice.')); } catch (e) { /* no status line on this page */ }
   }
 
   // The Studio opens on a picture of at most this many pixels a side, rendered from
@@ -2654,7 +2675,10 @@ const ViewerApp = (() => {
       // and trim, not from the (hidden) inspector plane.
       preview = await _renderStudioPreviewSlice(_zstackActive ? _zstackStudioSpec() : null);
       const opening = preview || getCurrentSliceResult();
-      if (!opening) return;
+      if (!opening) {
+        _setSliceStatus(_t('studio.openFailed', 'The Studio could not open this slice.'));
+        return;
+      }
       token = StudioEditor.open(opening);
       // An open Studio mode with work in it is asked first: the answer is a Promise.
       if (token && typeof token.then === 'function') token = await token;
@@ -2878,7 +2902,7 @@ const ViewerApp = (() => {
       signal.addEventListener('abort', abort, { once: true });
       cleanups.push(() => signal.removeEventListener('abort', abort));
     }
-    return { signal: controller.signal, dispose: () => cleanups.forEach(fn => fn()) };
+    return { signal: controller.signal, abort, dispose: () => cleanups.forEach(fn => fn()) };
   }
 
   /** Compressed bytes of the bricks holding planes first..last along `axis` of a level (every channel). */
@@ -3106,11 +3130,22 @@ const ViewerApp = (() => {
       const rows = y1 - y0;
       const out = chans.map(() => new Uint8Array(width * rows * (z1 - z0)));
       const rect = { x0: 0, y0, x1: width, y1 };
-      await Promise.all(Array.from({ length: z1 - z0 }, async (_, i) => {
-        const part = await planesTree.loadRegion(indices[z0 + i], chans, rect, { signal });
-        if (part.width !== width || part.height !== rows) throw new Error(`plane ${indices[z0 + i]}: ${part.width}×${part.height}, expected ${width}×${rows}`);
-        chans.forEach((_c, k) => out[k].set(part.data[k], i * width * rows));
-      }));
+      let nextPlane = 0;
+      let failed = false;
+      const planeLane = async () => {
+        try {
+          while (!failed && nextPlane < z1 - z0) {
+            const i = nextPlane++;
+            const part = await planesTree.loadRegion(indices[z0 + i], chans, rect, { signal });
+            if (part.width !== width || part.height !== rows) throw new Error(`plane ${indices[z0 + i]}: ${part.width}×${part.height}, expected ${width}×${rows}`);
+            chans.forEach((_c, k) => out[k].set(part.data[k], i * width * rows));
+          }
+        } catch (err) {
+          failed = true;
+          throw err;
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, z1 - z0) }, planeLane));
       return out;
     };
 
@@ -3120,15 +3155,28 @@ const ViewerApp = (() => {
       const jobs = [];
       for (let i = 0; i < z1 - z0; i++) chans.forEach((c, k) => jobs.push({ i, c, k }));
       let next = 0;
+      let failed = false;
+      // Separate from the caller's link: our own failure must not read as a user abort.
+      const local = _linkSignals([signal]);
       const lane = async () => {
-        while (next < jobs.length) {
-          const { i, c, k } = jobs[next++];
-          const row = await cutTree.orthRow(cutKind, level, c, indices[z0 + i], { signal });
-          if (row.width !== width || row.height !== height) throw new Error(`${cutKind} row ${indices[z0 + i]}: ${row.width}×${row.height}, expected ${width}×${height}`);
-          out[k].set(row.data.subarray(y0 * width, y1 * width), i * width * rows);
+        try {
+          while (!failed && next < jobs.length) {
+            const { i, c, k } = jobs[next++];
+            const row = await cutTree.orthRow(cutKind, level, c, indices[z0 + i], { signal: local.signal });
+            if (row.width !== width || row.height !== height) throw new Error(`${cutKind} row ${indices[z0 + i]}: ${row.width}×${row.height}, expected ${width}×${height}`);
+            out[k].set(row.data.subarray(y0 * width, y1 * width), i * width * rows);
+          }
+        } catch (err) {
+          failed = true;
+          local.abort();
+          throw err;
         }
       };
-      await Promise.all(Array.from({ length: Math.min(4, jobs.length) }, lane));
+      try {
+        await Promise.all(Array.from({ length: Math.min(4, jobs.length) }, lane));
+      } finally {
+        local.dispose();
+      }
       return out;
     };
 
@@ -4138,6 +4186,9 @@ const ViewerApp = (() => {
         projection: steps > 1 ? 'mip' : 'single'
       };
     }
+    // The slicer takes at most 1024 steps: a deeper range is sampled evenly across its
+    // whole depth rather than keeping only the central 1024 slices.
+    const steps = Math.max(1, Math.min(1024, n));
     return {
       mode: 'oblique',
       axis: 'z',
@@ -4148,9 +4199,9 @@ const ViewerApp = (() => {
       yaw: pose.back ? 180 : 0,
       pitch: 0,
       roll: pose.roll,
-      slabThickness: n,
-      slabStepNorm: 1 / z,
-      projection: n > 1 ? 'mip' : 'single'
+      slabThickness: steps,
+      slabStepNorm: n / (z * steps),
+      projection: steps > 1 ? 'mip' : 'single'
     };
   }
 
@@ -4476,6 +4527,20 @@ const ViewerApp = (() => {
     return null;
   }
 
+  let _studioProgressClearTimer = null;
+  function _cancelStudioProgressClear() {
+    if (_studioProgressClearTimer !== null) clearTimeout(_studioProgressClearTimer);
+    _studioProgressClearTimer = null;
+  }
+  // A closing notice must not take down the bar of a pass that started after it.
+  function _clearStudioProgressLater(scoped, ms) {
+    _cancelStudioProgressClear();
+    _studioProgressClearTimer = setTimeout(() => {
+      _studioProgressClearTimer = null;
+      StudioEditor.setLoadProgress?.(null, scoped);
+    }, ms);
+  }
+
   /**
    * Upgrades the Studio's picture to native in one pass: the preview stands in
    * wherever a chunk is still on its way, so *Stop here* keeps the picture as it is.
@@ -4487,11 +4552,16 @@ const ViewerApp = (() => {
     if (typeof BrickLoader === 'undefined' || !BrickLoader.isReady?.()) return;
     const dims0 = BrickLoader.getDimensions(0);
     if (!dims0) return;
+    _cancelStudioProgressClear();
     const scoped = { token };
     const spec = preview.planeSpec;
     let lod = Number.isInteger(opts.lod) ? opts.lod : await _confirmLargeNativePass(spec);
     const stillOpen = () => StudioEditor.isOpen?.() && !(StudioEditor.documentToken && StudioEditor.documentToken() !== token);
-    if (lod === null || !stillOpen()) return;
+    if (lod === null || !stillOpen()) {
+      // Declined: the previous pass's notice must not stay on the figure.
+      if (stillOpen()) StudioEditor.setLoadProgress?.(null, scoped);
+      return;
+    }
 
     // The pass reads whatever frame is mounted (its bricks, planes, stabilisation warp)
     // and fills its missing chunks from the preview: both must be the preview's frame.
@@ -4540,6 +4610,7 @@ const ViewerApp = (() => {
     }
     if (!pinnedManifest) {
       releaseMount();
+      StudioEditor.setLoadProgress?.(null, scoped);
       _setSliceStatus(_t('studio.nativeFailed', 'Native resolution unavailable; the picture so far is kept.'));
       return;
     }
@@ -4564,6 +4635,7 @@ const ViewerApp = (() => {
     const label = (dims, progress) => `${_nativeLabel(dims, progress)}${downgradeNote}`;
     StudioEditor.setLoadProgress?.({ percent: 0, label: label(BrickLoader.getDimensions(lod) || dims0), onCancel }, scoped);
     let missing = 0;
+    const lossAtStart = _gpuLossCount;
     try {
       let sr = null;
       for (;;) {
@@ -4609,7 +4681,7 @@ const ViewerApp = (() => {
     } catch (err) {
       // A tree mounted under the pass because its frame left the screen is that frame
       // change, said as such.
-      if (!frameLost && !checkFrame() && err?.name !== 'AbortError') {
+      if (!frameLost && !checkFrame() && (err?.name !== 'AbortError' || _gpuLossCount !== lossAtStart)) {
         console.warn('[ViewerApp] Native Studio slice failed; keeping the picture so far:', err);
         _setSliceStatus(_t('studio.nativeFailed', 'Native resolution unavailable; the picture so far is kept.'));
       }
@@ -4627,7 +4699,7 @@ const ViewerApp = (() => {
         percent: 100,
         label: _tf('studio.nativeMissing', 'Native resolution: {missing} chunks could not be loaded and stay at preview resolution.', { missing })
       }, scoped);
-      setTimeout(() => StudioEditor.setLoadProgress?.(null, scoped), 8000);
+      _clearStudioProgressLater(scoped, 8000);
     }
   }
 
@@ -4705,6 +4777,7 @@ const ViewerApp = (() => {
    */
   async function _returnToStudioFrame(frame, scoped) {
     if (!_basePath || typeof Timeline === 'undefined') return false;
+    _cancelStudioProgressClear();
     // A frame queued behind the load in flight must not follow this one onto the screen.
     _tpPending = null;
     Timeline.setFrame(frame, true, false);
@@ -4778,7 +4851,7 @@ const ViewerApp = (() => {
     const message = _tf('studio.nativeOtherTimepoint', 'The timelapse is no longer on frame {frame}, the frame of this figure: its native picture was not loaded and the preview is kept.', { frame: _frameLabel(frame) });
     _setSliceStatus(message);
     StudioEditor.setLoadProgress?.({ percent: 100, label: message }, scoped);
-    setTimeout(() => StudioEditor.setLoadProgress?.(null, scoped), 8000);
+    _clearStudioProgressLater(scoped, 8000);
   }
 
   function _bindExportAndWorkspace() {
@@ -5260,8 +5333,15 @@ const ViewerApp = (() => {
     if (!base) return null;
     let tree = _cutTrees.get(base);
     if (!tree || tree.manifest !== manifest) {
+      if (tree) { _cutTrees.delete(base); try { tree.release?.(); } catch (err) { /* already gone */ } }
       try { tree = CutStore.open(base, manifest); } catch (err) { return null; }
-      _cutTrees.set(base, tree);
+    }
+    // One store: the mount on screen. Another base's store is released.
+    _cutTrees.set(base, tree);
+    for (const [key, old] of _cutTrees) {
+      if (key === base) continue;
+      _cutTrees.delete(key);
+      try { old.release?.(); } catch (err) { /* already gone */ }
     }
     return tree;
   }
@@ -5330,6 +5410,7 @@ const ViewerApp = (() => {
         return null;
       });
       _planeTrees.set(base, p);
+      while (_planeTrees.size > 4) _planeTrees.delete(_planeTrees.keys().next().value);
     }
     return p;
   }
@@ -5361,6 +5442,7 @@ const ViewerApp = (() => {
         return null;
       });
       _planeTrees.set(base, p);
+      while (_planeTrees.size > 4) _planeTrees.delete(_planeTrees.keys().next().value);
     }
     return p;
   }
@@ -5488,7 +5570,19 @@ const ViewerApp = (() => {
     const frame = _nativeBrickFrame();
     const tempSvr = new SVRManager();
     try {
-      tempSvr.init(channels, dims, renderer, tempMaterial, { targetSlots: bricks.length + 1, apron: frame.apron });
+      // Cached timelapse frames are evictable and dense textures are not atlases: the budget
+      // left to this atlas is the page's minus the dense ones, after the cache made room.
+      let budgetBytes = null;
+      try {
+        const plan = SVRManager.planAtlas(bricks.length + 1, {
+          max3D: SVRManager.maxPageDim(renderer), components: 4, brickSize: 64 + 2 * frame.apron
+        });
+        const room = VolumeViewer.reserveGpuFor?.(plan ? plan.bytes : 0);
+        if (room && Number.isFinite(Number(room.atlasBudget))) budgetBytes = Number(room.atlasBudget);
+      } catch (e) { budgetBytes = null; }
+      tempSvr.init(channels, dims, renderer, tempMaterial, {
+        targetSlots: bricks.length + 1, apron: frame.apron, ...(budgetBytes !== null ? { budgetBytes } : {})
+      });
     } catch (err) {
       tempSvr.dispose?.();
       tempMaterial.dispose?.();
@@ -5543,9 +5637,30 @@ const ViewerApp = (() => {
    * PLANE_UNSUPPORTED / PLANE_ALLOC_FAILED (the caller falls back to the atlas).
    */
   function _planeNativeBackend(plan, dims, channels) {
+    let budgetBytes;
+    try {
+      // Same size createPlaneVolume checks; cached timelapse frames are evictable, so ask
+      // the viewer to make room first, as the atlas path does.
+      const axes = { x: ['y', 'z'], y: ['x', 'z'], z: ['x', 'y'] }[plan.axis];
+      const planeBytes = axes
+        ? Math.floor(Number(dims[axes[0]]) || 0) * Math.floor(Number(dims[axes[1]]) || 0)
+          * Math.max(1, Math.floor(Number(plan.layers) || 1)) * 4
+        : 0;
+      const room = VolumeViewer.reserveGpuFor?.(planeBytes);
+      if (room && Number.isFinite(Number(room.planeBudget))) {
+        budgetBytes = Number(room.planeBudget);
+      } else if (room && Number.isFinite(Number(room.atlasBudget)) && typeof SVRManager !== 'undefined') {
+        budgetBytes = Math.max(0, Number(room.atlasBudget) - SVRManager.liveAtlasBytes());
+      } else if (!VolumeViewer.reserveGpuFor) {
+        const budget = Number(VolumeViewer.getGpuBudget?.()?.bytes);
+        if (budget > 0 && typeof SVRManager !== 'undefined') budgetBytes = Math.max(0, budget - SVRManager.liveAtlasBytes());
+      }
+    } catch (err) { budgetBytes = undefined; }
     const plane = VolumeSlicer.createPlaneVolume({
-      axis: plan.axis, dims, layers: plan.layers, layerBase: plan.layerBase, reduced: plan.reduced, brickSize: plan.bs
+      axis: plan.axis, dims, layers: plan.layers, layerBase: plan.layerBase, reduced: plan.reduced, brickSize: plan.bs, budgetBytes
     });
+    const planeOwner = {};
+    if (typeof SVRManager !== 'undefined') SVRManager.registerExternalBytes?.(planeOwner, plane.width * plane.height * plane.layers * 4);
     // The channel count is all the raw shader takes from the volume material here.
     const numChannels = Number(VolumeViewer.getMaterial?.()?.uniforms?.numChannels?.value);
     const material = { defines: {}, uniforms: { numChannels: { value: Number.isFinite(numChannels) && numChannels > 0 ? numChannels : channels } } };
@@ -5613,6 +5728,7 @@ const ViewerApp = (() => {
       },
       dispose() {
         plane.dispose();
+        if (typeof SVRManager !== 'undefined') SVRManager.unregisterExternalBytes?.(planeOwner);
         columns.clear();
       }
     };
@@ -5922,7 +6038,11 @@ const ViewerApp = (() => {
       onBrickLoaded,
       onProgress: (f) => { fraction = f; status(false); }
     });
+    const lossAtPassStart = _gpuLossCount;
     const throwIfAborted = (summary) => {
+      if (_gpuLossCount !== lossAtPassStart) {
+        throw new DOMException('GPU context lost during the native slice render', 'AbortError');
+      }
       // A batch cancelled by anything but this pass (the dataset was switched) is
       // just as unusable as one the operator stopped.
       if (controller.signal.aborted || summary?.cancelled) {
@@ -6097,7 +6217,11 @@ const ViewerApp = (() => {
       const list = _cutBricksForSpec(spec, dims, bricks, bz);
       if (!list.length) return null;
       const chans = wantedChannels || Array.from({ length: channels }, (_, c) => c);
-      const signal = controller.signal;
+      // One failing channel stops its siblings, so the fallback starts alone on the network.
+      const sub = new AbortController();
+      const signal = sub.signal;
+      const relay = () => sub.abort();
+      if (controller.signal.aborted) sub.abort(); else controller.signal.addEventListener('abort', relay, { once: true });
       const C = 32;
       const boxes = new Map();
       const keyOf = (b) => `${b.cx}_${b.cy}_${b.cz}`;
@@ -6105,12 +6229,16 @@ const ViewerApp = (() => {
       chunkTotal = list.length;
       PARTIAL_MIN_CHUNKS = Math.max(1, Math.ceil(chunkTotal / 50));
       startedAt = now();
-      const onBytes = (n) => { bytesDone += n; bytesTotal = Math.max(bytesTotal, bytesDone); lastBrickAt = now(); status(false); };
+      const onBytes = (n) => { if (signal.aborted) return; bytesDone += n; bytesTotal = Math.max(bytesTotal, bytesDone); lastBrickAt = now(); status(false); };
       onProgress?.({ percent: 0, chunks: 0, totalChunks: chunkTotal, bytesDone, bytesTotal, etaSeconds: null, lod, dims });
       let arrivals = 0;
-      await Promise.all(chans.map(c => tree.loadCutBricks(lod, c, bz, list, {
+      let settled;
+      let firstErr = null;
+      try {
+      settled = await Promise.allSettled(chans.map(c => tree.loadCutBricks(lod, c, bz, list, {
         signal, onBytes,
         onBrick: ({ cx, cy, cz, data }) => {
+          if (signal.aborted) return;
           const b = byKey.get(`${cx}_${cy}_${cz}`);
           if (!b) return;
           const x0 = cx * C, y0 = cy * C, z0 = cz * bz;
@@ -6128,7 +6256,15 @@ const ViewerApp = (() => {
           arrivals++;
           fraction = Math.min(0.99, arrivals / (list.length * chans.length));
         }
+      }).catch((err) => {
+        if (!firstErr) firstErr = err;
+        sub.abort();
+        throw err;
       })));
+      } finally {
+        controller.signal.removeEventListener('abort', relay);
+      }
+      if (settled.some(r => r.status === 'rejected')) { sub.abort(); throw firstErr || settled.find(r => r.status === 'rejected').reason; }
       throwIfAborted(null);
       const a = backend.apron ? 1 : 0;
       for (const box of boxes.values()) {
@@ -6254,13 +6390,13 @@ const ViewerApp = (() => {
       throwIfAborted(null);
       cancelPartial();
       written -= backend.flush();
-      if (!written) return null;
+      if (!written) throw Object.assign(new Error('no native chunk could be loaded'), { code: 'NATIVE_NO_CHUNKS' });
 
       fraction = 1;
       status(true);
       const picture = renderSlice();
       written -= backend.flush();
-      if (!picture) return null;
+      if (!picture) throw Object.assign(new Error('native slice render failed'), { code: 'NATIVE_RENDER_FAILED' });
       // A brick that never made it keeps the preview's pixels in the final picture (a
       // softer patch beats a hole) and is reported.
       const missing = Math.max(0, bricks.length - written);
@@ -6650,7 +6786,7 @@ const ViewerApp = (() => {
         const reopenBtn = document.getElementById('btn-reopen-sidebar');
         if (reopenBtn) {
           reopenBtn.style.display = ui.sidebarHidden ? 'flex' : 'none';
-          if (ui.sidebarHidden && window.lucide) lucide.createIcons({ nodes: [reopenBtn] });
+          if (ui.sidebarHidden && typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([reopenBtn]);
         }
       }
       _scheduleViewerResize();
@@ -6932,7 +7068,7 @@ const ViewerApp = (() => {
         `;
         }).join('')
         : Utils.escapeHtml(_t('viewer.measureNone', 'No saved measurement yet.'));
-      if (window.lucide) lucide.createIcons({ nodes: [list] });
+      if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([list]);
     }
 
     if (!_volumeMeasureDraft.length) {
@@ -7028,7 +7164,8 @@ const ViewerApp = (() => {
       MeasurementStore.update(datasetId, 'viewer', id, { label: newLabel });
       _volumeMeasurements = MeasurementStore.list(datasetId, 'viewer');
       VolumeViewer.setMeasurements(_volumeMeasurements);
-      _renderVolumeMeasurement();
+      // No re-render: this 'change' fires on blur, during the mousedown of another control of the
+      // list; rebuilding the rows would detach that control and lose its click.
     }
 
     if (action === 'toggle-color' && event.type === 'click') {
@@ -7067,6 +7204,8 @@ const ViewerApp = (() => {
   // A kick that found a run still unwinding (a quality switch stops it, but its
   // in-flight frame finishes first): honoured by that run on its way out.
   let _pfRekick = false;
+  const _pfFailed = { key: '', frames: new Set() };
+  const _PF_DATASET_CODES = new Set(['GPU_MEMORY', 'BRICKS_LOADER_UNAVAILABLE', 'BRICKS_MANIFEST_UNAVAILABLE', 'BRICKS_MANIFEST_HTTP', 'BRICKS_LOAD_FAILED']);
 
   function _stopPrefetch() {
     _pfGeneration++;
@@ -7109,11 +7248,15 @@ const ViewerApp = (() => {
     _pfRunning = true;
     try {
       const quality = _qualityMode;
+      const failKey = `${_basePath}|${quality}`;
+      if (_pfFailed.key !== failKey) { _pfFailed.key = failKey; _pfFailed.frames = new Set(); }
+      const failedFrames = _pfFailed.frames;
       for (let step = 1; step <= total; step++) {
         if (gen !== _pfGeneration || document.hidden || quality !== _qualityMode || _nativePassHolds > 0) break;
         // Cyclic over the window the timeline offers, never over the whole series.
         const t = _timeRange.start + ((TimeRange.clamp(_timeRange, _currentTimepoint || 0) - _timeRange.start + step) % total);
         if (VolumeViewer.hasCachedVolume?.(_basePath, quality, t)) continue;
+        if (failedFrames.has(t)) continue;
 
         // Stop once the series fills the window it is allowed to occupy. Without this
         // the prefetcher would keep going round evicting the frames it just loaded.
@@ -7133,7 +7276,14 @@ const ViewerApp = (() => {
           _basePath, datasetMeta, t, null, { quality, preload: true });
         // 'busy' means a display load started underneath us: back off and let the
         // next kick resume, rather than fighting it frame after frame.
-        if (res && res.available === false && res.reason === 'busy') break;
+        if (res && res.available === false) {
+          // A dataset-wide failure stops the cycle; a frame's own (bad pack, missing
+          // index) is skipped and not retried until the dataset or quality changes.
+          if (res.reason === 'busy' || _PF_DATASET_CODES.has(res.code)
+            || res.status === 429 || res.status >= 500) break;
+          if (res.code) { failedFrames.add(t); continue; }
+          break;
+        }
         if (gen !== _pfGeneration) break;
         _refreshBuffer();
         await new Promise(r => setTimeout(r, 0));   // keep the main thread breathing
@@ -7285,7 +7435,7 @@ const ViewerApp = (() => {
     // overlay. Re-declare it with a NULL display box: passing imageBoxUnionUm here
     // would resize the cube to the stabilised sweep while the shader warp stays
     // off, stretching the volume and pushing the camera back.
-    if (!VolumeViewer.getAcquisitionSpace?.() && datasetMeta?.acquisitionExtentUm?.min) {
+    if (!VolumeViewer.getAcquisitionSpace?.() && datasetMeta?.acquisitionExtentUm?.min && datasetMeta.acquisitionExtentUm.max) {
       VolumeViewer.setStabilizationSpace?.(datasetMeta.acquisitionExtentUm, null);
     }
     const space = VolumeViewer.getAcquisitionSpace?.();
@@ -7391,7 +7541,8 @@ const ViewerApp = (() => {
       if (TrackingOverlay.isLoaded()) _trackingEmit('frame', { frame: d.frame, stabilized: Boolean(d.stabilized) });
     };
     window.addEventListener('viewer-timepoint-ready', onTimepoint);
-    window.addEventListener('pagehide', () => {
+    window.addEventListener('pagehide', (e) => {
+      if (e && e.persisted) return;
       window.removeEventListener('viewer-timepoint-ready', onTimepoint);
       TrackingOverlay.dispose();
     });
@@ -7435,7 +7586,8 @@ const ViewerApp = (() => {
       return;
     }
     _registration = reg;
-    VolumeViewer.setStabilizationSpace?.(extent, reg.imageBoxUnionUm || null);
+    const box = reg.imageBoxUnionUm;
+    VolumeViewer.setStabilizationSpace?.(extent, box && box.min && box.max ? box : null);
     _stabilizeVolume = true;
     _renderStabilizationControl();
   }
@@ -7553,7 +7705,9 @@ const ViewerApp = (() => {
   function _requestTimepoint(basePath, frame, origin = 'user', remount = false) {
     if (!Number.isFinite(frame)) return;
     if (_tpInFlight) {
-      _tpPending = (frame === _currentTimepoint && !remount) ? null : { frame, origin, remount };
+      // The frame on screen is requested while another one loads: queue it (the load in flight
+      // will replace it), unless the load in flight already is this frame.
+      _tpPending = (_tpTarget !== null && _tpTarget.frame === frame && !remount) ? null : { frame, origin, remount };
       return;
     }
     if (frame === _currentTimepoint && !remount) return;
@@ -7728,6 +7882,10 @@ const ViewerApp = (() => {
 
     if (_currentTimepoint !== t) _timepointGeneration++;
     _currentTimepoint = t;
+    if (_bootLoadFailed) {
+      _bootLoadFailed = null;
+      if (_isInitialized) _postPanelReady();
+    }
     _loadedQualities.add(qualityKey);
     loadedTimepoints.add(t);
     _applyStabilization(t);
@@ -7792,7 +7950,9 @@ const ViewerApp = (() => {
       if (_isIframe && _isInitialized && opts.origin !== 'sync') {
         // `total` and `fraction` describe the window the visitor sees: panels of
         // different lengths (or windows) align by elapsed fraction of what each shows.
-        _postToHost({ type: 'SYNC_TIME', value: t, total: _timeRange.count, fraction: TimeRange.fractionOf(_timeRange, t) });
+        // `start` / `active` let the host predict the frame this window lands on when it is the target.
+        _postToHost({ type: 'SYNC_TIME', value: t, total: _timeRange.count, fraction: TimeRange.fractionOf(_timeRange, t),
+          start: _timeRange.start, active: _timeRange.active });
       }
     }
 
@@ -7836,12 +7996,19 @@ const ViewerApp = (() => {
     return { ...manifest, timepoints: null, index: { ...row.index, url } };
   }
 
+  // The loader's prefetch cache is transient (32 MiB), so a warm-up only counts for a while.
+  const _WARM_WINDOW_MS = 30000;
+  function _warmedRecently(frame) {
+    const row = _preloadedTimepoints.get(frame);
+    return Boolean(row) && row.quality === _qualityMode && Date.now() - row.at < _WARM_WINDOW_MS;
+  }
+
   function _scheduleAdjacentPreload(basePath, t) {
     if (!isLive || _isIframe || !Number.isFinite(t)) return;
     _cancelAdjacentPreload();
     const candidates = [t + 1, t - 1, t + 2]
       .filter(frame => frame >= _timeRange.start && frame <= _timeRange.end)
-      .filter(frame => !_preloadedTimepoints.has(frame) && !loadedTimepoints.has(frame));
+      .filter(frame => !VolumeViewer.hasCachedVolume?.(basePath, _qualityMode, frame) && !_warmedRecently(frame));
     if (!candidates.length) return;
 
     // A bricked dataset has no slice stack. preloadVolume() only ever builds slice URLs,
@@ -7863,17 +8030,27 @@ const ViewerApp = (() => {
           const key = `t${String(frame).padStart(3, '0')}`;
           const row = tpRows[key] || tpRows[String(frame)] || tpRows[frame];
           // v2: the row's own brickTransport; v3: the shared manifest with the row's index.
-          const transport = row?.brickTransport || _v3TimepointManifest(_brickManifest, row);
+          let transport = row?.brickTransport || _v3TimepointManifest(_brickManifest, row);
+          let dir = `${basePath}/${brickDir}/${row?.path || key}`;
+          let column;
+          if (!transport && _isV5BrickManifest()) {
+            // A v5/v6 row carries per-column indexes: the loader's own per-frame manifest names them.
+            const sel = VolumeViewer.selectBrickManifest?.(_brickManifest, frame);
+            if (sel && sel.available && sel.manifest) {
+              transport = sel.manifest;
+              dir = `${basePath}/${brickDir}/${sel.subPath || row?.path || key}`;
+              column = _currentColumn();
+            }
+          }
           if (!transport) return;
-          _preloadedTimepoints.add(frame);
-          BrickLoader.prefetchPacks?.(
-            `${basePath}/${brickDir}/${row.path || key}`, transport, lod, 0
-          )?.catch?.(() => {});   // best effort: the foreground load retries properly
+          _preloadedTimepoints.set(frame, { quality: _qualityMode, at: Date.now() });
+          BrickLoader.prefetchPacks?.(dir, transport, lod, 0, 8, column)
+            ?.catch?.(() => {});   // best effort: the foreground load retries properly
         });
       }
       : () => {
         candidates.forEach(frame => {
-          _preloadedTimepoints.add(frame);
+          _preloadedTimepoints.set(frame, { quality: _qualityMode, at: Date.now() });
           VolumeViewer.preloadVolume(basePath, datasetMeta, frame, { quality: '256x256' })
             .then((result) => {
               if (result.successfulLoads > 0) {
@@ -8394,7 +8571,7 @@ const ViewerApp = (() => {
       const mine = _timeRange.count;
       const theirs = Number(data.total) || 0;
       const byFraction = mine > 1 && theirs > 1 && Number.isFinite(Number(data.fraction))
-        && (theirs !== mine || _timeRange.active);
+        && (theirs !== mine || _timeRange.active || data.active === true);
       const frame = byFraction ? TimeRange.frameAt(_timeRange, Number(data.fraction)) : Number(data.value);
       // The frame a sibling is on: moved to silently, and its arrival is not posted back.
       if (Number.isFinite(frame) && _basePath && typeof Timeline !== 'undefined') {
@@ -8462,7 +8639,7 @@ const ViewerApp = (() => {
       if (!quality) {
         _postToHost({ type: 'QUALITY_STATUS', quality: _qualityBaseOf(_qualityMode), requested: String(data.quality ?? ''), phase: 'error', message: 'unknown quality' });
       } else if (quality === _qualityMode && _loadedQualities.has(_qualityKey(_currentTimepoint, quality))) {
-        _postToHost({ type: 'QUALITY_STATUS', quality: _qualityBaseOf(quality), phase: 'ready' });
+        _postToHost({ type: 'QUALITY_STATUS', quality: _qualityBaseOf(quality), requested: _qualityBaseOf(quality), phase: 'ready' });
       } else {
         // Up or down alike: the volume is reloaded at that level.
         Promise.resolve(_setQualityMode(quality))
@@ -8475,7 +8652,7 @@ const ViewerApp = (() => {
             downgraded: Boolean(result?.ok && _qualityMode !== quality),
             phase: result?.ok ? 'ready' : 'superseded'
           }))
-          .catch((err) => _postToHost({ type: 'QUALITY_STATUS', quality: _qualityBaseOf(quality), phase: 'error', message: String(err?.message || err) }));
+          .catch((err) => _postToHost({ type: 'QUALITY_STATUS', quality: _qualityBaseOf(quality), requested: _qualityBaseOf(quality), phase: 'error', message: String(err?.message || err) }));
       }
     } else if (data.type === 'SET_SAMPLE_UPSIDE_DOWN') {
       // The admin editor's sample-side switch, on its preview: lay the volume
@@ -8727,6 +8904,10 @@ const ViewerApp = (() => {
 
   function _postPanelReady() {
     if (!_isIframe || _panelIndex === null) return;
+    if (_bootLoadFailed && !_hasMountedVolume()) {
+      _postToHost({ type: 'PANEL_ERROR', message: _bootLoadFailed.message });
+      return;
+    }
     const toolbar = (typeof PluginRegistry !== 'undefined' && PluginRegistry.describeToolbar)
       ? PluginRegistry.describeToolbar()
       : { tools: [], toggles: [] };
@@ -8741,6 +8922,8 @@ const ViewerApp = (() => {
         timeline: Boolean(isLive),
         channels: _channelState.length,
         tracking: Boolean(datasetMeta?.tracking?.tracksPath),
+        // The only SYNC_TIME this page posts is gated on origin !== 'sync': a frame it was ordered to show is never reported back.
+        timeEcho: false,
         // GPU bytes each quality's atlas would take, for the host's quality staging.
         qualityBytes: _qualityBytes(),
         // What this page would allow itself alone: the host splits the machine's from it.
@@ -8774,7 +8957,7 @@ const ViewerApp = (() => {
     const levels = Array.isArray(_brickManifest?.levels) ? _brickManifest.levels : null;
     if (!levels?.length || typeof BrickLoader === 'undefined' || typeof SVRManager === 'undefined' || !SVRManager.planAtlas) return null;
     const renderer = VolumeViewer.getRenderer?.();
-    const max3D = Math.max(64, renderer?.capabilities?.max3DTextureSize || 2048);
+    const max3D = Math.max(64, (typeof SVRManager !== 'undefined' && SVRManager.max3DTextureSize) ? SVRManager.max3DTextureSize(renderer) : (renderer?.capabilities?.max3DTextureSize || 2048));
     // Without the viewer's footprints: the level's non-empty bricks, one slot each — 66³ on
     // a bordered (v3) tree, and R8 / RG8 texels for 1–2 channel data, as the atlas is built.
     const format = BrickLoader.getFormat?.() || null;
@@ -8980,7 +9163,7 @@ const ViewerApp = (() => {
       card.appendChild(back);
     }
     card.classList.remove('hidden');
-    if (window.lucide) lucide.createIcons({ nodes: [card] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([card]);
   }
 
   async function _getFigureBlob(options = {}) {

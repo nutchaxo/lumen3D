@@ -1,0 +1,3388 @@
+{
+ "imagej": "1.54p",
+ "generator": "tools/ij_fixtures/macro/FileGolden.java",
+ "root": "/ijm-vfs-golden/",
+ "tz": "UTC",
+ "cases": {
+  "list/relative-names": {
+   "log": [],
+   "error": {
+    "message": "The first file on the list does not exist:\n \na.tif",
+    "line": 7
+   },
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "a.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "9ade20b478f3fa37bea7689ad29881f6e10de5dc3173cf49b73b55a2524e4ccd"
+     }
+    },
+    {
+     "path": "b.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "9cee0fc7aa243e92d66296c66e12006091484e804c4f3d36d7439135aa6477c3"
+     }
+    },
+    {
+     "path": "list.txt",
+     "size": 12,
+     "cmp": "bytes",
+     "sha256": "0653323b89e635dd73555a562b3ee4a5deaf85138fc9d27e1a1b73e445adf5be"
+    }
+   ],
+   "images": []
+  },
+  "list/stack-from-list": {
+   "log": [
+    "list.txt 8x6 c1 z2 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [b] 2 3",
+    "2 [a] 1 2",
+    "dir /ijm-vfs-golden/ file b.tif"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "a.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "9ade20b478f3fa37bea7689ad29881f6e10de5dc3173cf49b73b55a2524e4ccd"
+     }
+    },
+    {
+     "path": "b.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "9cee0fc7aa243e92d66296c66e12006091484e804c4f3d36d7439135aa6477c3"
+     }
+    },
+    {
+     "path": "list.txt",
+     "size": 44,
+     "cmp": "bytes",
+     "sha256": "dc8e148419a7043e2080863ef041f796d6b68158fbe9feab63c942a40cd6011d"
+    }
+   ],
+   "images": [
+    {
+     "title": "list.txt",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "8b92c04b9d5372a3a9d3bccffad8c7551d088780a3c8712c48ba2afbbece862c"
+     },
+     "dir": "/ijm-vfs-golden/",
+     "filename": "b.tif"
+    }
+   ]
+  },
+  "next/forward": {
+   "log": [
+    "1 b.tif 2",
+    "1 d.tif 4",
+    "1 a.tif 1"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "a.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "9ade20b478f3fa37bea7689ad29881f6e10de5dc3173cf49b73b55a2524e4ccd"
+     }
+    },
+    {
+     "path": "b.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "9cee0fc7aa243e92d66296c66e12006091484e804c4f3d36d7439135aa6477c3"
+     }
+    },
+    {
+     "path": "c.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+    },
+    {
+     "path": "d.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "766bbb6d2a6d401e454fd98e4f821c77231a0899b355af33b96f986f4462875a"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "a.tif",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "9ade20b478f3fa37bea7689ad29881f6e10de5dc3173cf49b73b55a2524e4ccd"
+     },
+     "dir": "/ijm-vfs-golden/",
+     "filename": "a.tif"
+    }
+   ]
+  },
+  "next/no-file": {
+   "log": [],
+   "error": {
+    "message": "Directory information for \"made\" not found.",
+    "line": 2
+   },
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    }
+   ],
+   "images": [
+    {
+     "title": "made",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "open/basic": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file ",
+    "images 1"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "facc6ece22d5bfff69e6ff96147d4ced1667a8abe81970626abb500162a09da0"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/bitdepth": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd16 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file ",
+    "seq 8x6 c1 z4 t1 bd32 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file ",
+    "seq 8x6 c1 z4 t1 bd24 cal 1,1,1 pixels range 0-255",
+    "1 [a3] -14145496 -14079703",
+    "2 [z1] -16119286 -16053493",
+    "3 [z2] -15461356 -15395563",
+    "4 [z10] -14803426 -14737633",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 24,
+      "sha256": "419715df7eda6780e8432c7f2f40b22df0c40f2b4b3b17a4b9fcbdee9a01dd92"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/calibrated": {
+   "log": [
+    "seq 8x6 c1 z2 t1 bd8 cal 0.25,0.5,0.25 µm range 0-255",
+    "1 [c1] 1 0",
+    "2 [c2] 2 0",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/c1.tif",
+     "size": 273,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "22fe9b89386013f541577c2a7ce7dac32c9e807009c72021d596bafd22ed7a51"
+     }
+    },
+    {
+     "path": "seq/c2.tif",
+     "size": 273,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "bd5e4946d88b91d5c0c571c2c52b7c43f12376318ee4e264ba2fcbb94d1a4bc7"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "77a862397535d9c7cd809fce76dc3934056388e047eb9da45e71900a3fe78a62"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/count": {
+   "log": [
+    "seq 8x6 c1 z2 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "dir /ijm-vfs-golden/seq/ file ",
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "facc6ece22d5bfff69e6ff96147d4ced1667a8abe81970626abb500162a09da0"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/empty-and-text": {
+   "log": [
+    "images 0",
+    "images 0",
+    "Opener: Unsupported format or file not found:\n/ijm-vfs-golden/junk/a.dat",
+    "images 0"
+   ],
+   "error": null,
+   "dialogs": [
+    {
+     "kind": "error",
+     "title": "Import>Image Sequence",
+     "text": "This folder does not appear to contain\nany TIFF, JPEG, BMP, DICOM, GIF, FITS or PGM files.\n \n   \"/ijm-vfs-golden/junk/\"",
+     "afterLog": 3
+    }
+   ],
+   "tree": [
+    {
+     "path": "empty/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "junk/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "junk/a.dat",
+     "size": 5,
+     "cmp": "bytes",
+     "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    },
+    {
+     "path": "text/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "text/a.txt",
+     "size": 5,
+     "cmp": "bytes",
+     "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    }
+   ],
+   "images": []
+  },
+  "open/excluded": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/.hidden.tif",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+    },
+    {
+     "path": "seq/Thumbs.db",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/notes.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+    },
+    {
+     "path": "seq/sub/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/sub/in.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "3a1edc7f23c5d73e56318c012e3bb29da019a01bd446faad8410c390740933f6"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "facc6ece22d5bfff69e6ff96147d4ced1667a8abe81970626abb500162a09da0"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/filter": {
+   "log": [
+    "seq 8x6 c1 z2 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [z1] 10 11",
+    "2 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file ",
+    "seq 8x6 c1 z1 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3.tif] 40 41",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/filter-none": {
+   "log": [
+    "images 0",
+    "images 0"
+   ],
+   "error": null,
+   "dialogs": [
+    {
+     "kind": "error",
+     "title": "Sequence Reader",
+     "text": "None of the 4 files contain 'qq' in the name.",
+     "afterLog": 0
+    },
+    {
+     "kind": "error",
+     "title": "Sequence Reader",
+     "text": "None of the file names contain the regular expression 'q+'.",
+     "afterLog": 1
+    }
+   ],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": []
+  },
+  "open/missing-dir": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "facc6ece22d5bfff69e6ff96147d4ced1667a8abe81970626abb500162a09da0"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/mixed-size": {
+   "log": [
+    "z5.tif: wrong size; 8x6 expected, 10x6 found",
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    },
+    {
+     "path": "seq/z5.tif",
+     "size": 220,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 10,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "71b0ab1cb5b3fece72441d755c36a700d991dcb982c9a2d441803963f1b0ed7e"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "facc6ece22d5bfff69e6ff96147d4ced1667a8abe81970626abb500162a09da0"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/mixed-type": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a] 10 11",
+    "2 [b] 4 4",
+    "3 [c] 0 0",
+    "4 [d] 67 67",
+    "dir /ijm-vfs-golden/seq/ file ",
+    "seq 8x6 c1 z3 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [b] 4 4",
+    "2 [c] 0 0",
+    "3 [d] 67 67",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/b.tif",
+     "size": 276,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "83066b82b895d9bd4ce03af3a538050fbb1417f0e7405a84fbdbd3bb48e719e8"
+     }
+    },
+    {
+     "path": "seq/c.tif",
+     "size": 380,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 32,
+      "sha256": "70f25d38c017dd365c1e06a37f3cb8c49473cbf6035f772d38c6ed67af9e3737"
+     }
+    },
+    {
+     "path": "seq/d.tif",
+     "size": 310,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 24,
+      "sha256": "03dd0f1bd1105bab9914c1289f738f48f3816fc6faac032ef6f423e6f02228d6"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 3,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "0b3a243807d6528a5fe8a9e15cf0333a7551174a21692db6c13247df3ee3077e"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/no-slash": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "facc6ece22d5bfff69e6ff96147d4ced1667a8abe81970626abb500162a09da0"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/open-dir": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file ",
+    "last /ijm-vfs-golden/ | seq"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "facc6ece22d5bfff69e6ff96147d4ced1667a8abe81970626abb500162a09da0"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/open-dir-virtual": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "facc6ece22d5bfff69e6ff96147d4ced1667a8abe81970626abb500162a09da0"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/range-16": {
+   "log": [
+    "seq 8x6 c1 z2 t1 bd16 cal 1,1,1 pixels range 0-65535",
+    "1 [a] 100 101",
+    "2 [b] 4000 4001",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a.tif",
+     "size": 276,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "2d3c4793fea947a48ad0ba6ca7e34580865eb3f80c3a6ca63aebbee547ce1208"
+     }
+    },
+    {
+     "path": "seq/b.tif",
+     "size": 276,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "2f33666e632e9b821caee02234363d44f795bc64e2c191cc341c61d32252e7b8"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "859b370821cfcf6f6816b2f0d9edd16c11bbdc9681517805a23e761a400e4001"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/scale": {
+   "log": [
+    "seq 4x3 c1 z2 t1 bd8 cal 1,1,1 µm range 0-255",
+    "1 [s1] 0 192",
+    "2 [s2] 0 192",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/s1.tif",
+     "size": 273,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4fa7751466dd8f9395cb1e644fb8a37644ada23b5067114f55d5cfd1534beeb5"
+     }
+    },
+    {
+     "path": "seq/s2.tif",
+     "size": 273,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4fa7751466dd8f9395cb1e644fb8a37644ada23b5067114f55d5cfd1534beeb5"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 4,
+      "h": 3,
+      "c": 1,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f557d3843818fdb8336e97aca783000ac2ce7148bec1d34b6472e82986922d36"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/single": {
+   "log": [
+    "one 8x6 c1 z1 t1 bd16 cal 1,1,1 pixels range 0-65535",
+    "1 [only.tif] 300 301",
+    "dir /ijm-vfs-golden/one/ file ",
+    "label only.tif"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "one/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "one/only.tif",
+     "size": 276,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "32653ebe3b41c564aec2b4bf17091541aa28a2f31e2429ec3c8ea523a745d445"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "one",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "32653ebe3b41c564aec2b4bf17091541aa28a2f31e2429ec3c8ea523a745d445"
+     },
+     "dir": "/ijm-vfs-golden/one/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/stack-files": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [s.tif:first] 1 0",
+    "2 [s.tif:2] 2 0",
+    "3 [s.tif:3] 3 0",
+    "4 [t] 9 0",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/s.tif",
+     "size": 725,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 3,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4439c972b8936b318aa849932dd8e8392760b8cf5862d30180757265b59016c0"
+     }
+    },
+    {
+     "path": "seq/t.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "54a4617b689ad90a9b67c5011b2074bbba39d644f5b13d782df40f894926de11"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6ff76d1f7b5feed2b1863475bf527e2221d7e8f84a6991e725be8c19956959f5"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/start-step-count": {
+   "log": [
+    "seq 8x6 c1 z1 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [z1.tif] 10 11",
+    "dir /ijm-vfs-golden/seq/ file ",
+    "seq 8x6 c1 z2 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [z1] 10 11",
+    "2 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f8ca3d6c2526415bd8cdadba0bad3b9eb5a8b8d8cbedba45b5272685c1ccdba1"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "open/virtual": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file ",
+    "virtual 1"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "facc6ece22d5bfff69e6ff96147d4ced1667a8abe81970626abb500162a09da0"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "run/image-sequence": {
+   "log": [
+    "seq 8x6 c1 z2 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [z2] 20 21",
+    "2 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "53e6348677b7f46db7a81940fca37c113091634acde89ebb4e2c57487daa2d9b"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "run/image-sequence-dir": {
+   "log": [
+    "seq 4x3 c1 z3 t1 bd16 cal 1,1,1 pixels range 0-255",
+    "1 [z1] 10 0",
+    "2 [z2] 20 0",
+    "3 [z10] 30 0",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 4,
+      "h": 3,
+      "c": 1,
+      "z": 3,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "f0a5e683467332ab97b785ad463cab531dc712c509d7701352298f2b4e2ec376"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "run/image-sequence-legacy-or": {
+   "log": [
+    "seq 8x6 c1 z3 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [z1] 10 11",
+    "2 [z2] 20 21",
+    "3 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 3,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6b9ac4279e9acc5610076455b16549861375f1529ffc1995fb609323b4797246"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "run/image-sequence-nosort": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z10] 30 31",
+    "4 [z2] 20 21",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "79ca1f0cbab38974668096f7a03e149def8bc1c683170b9cb8cd447b1da13024"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "run/image-sequence-rgb": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd24 cal 1,1,1 pixels range 0-255",
+    "1 [a3] -14145496 -14079703",
+    "2 [z1] -16119286 -16053493",
+    "3 [z2] -15461356 -15395563",
+    "4 [z10] -14803426 -14737633",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 24,
+      "sha256": "419715df7eda6780e8432c7f2f40b22df0c40f2b4b3b17a4b9fcbdee9a01dd92"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "run/image-sequence-separate": {
+   "log": [
+    "images 4",
+    "a3.tif 40",
+    "z1.tif 10",
+    "z2.tif 20",
+    "z10.tif 30"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "a3.tif",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": "a3.tif"
+    },
+    {
+     "title": "z1.tif",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": "z1.tif"
+    },
+    {
+     "title": "z2.tif",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": "z2.tif"
+    },
+    {
+     "title": "z10.tif",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": "z10.tif"
+    }
+   ]
+  },
+  "run/image-sequence-virtual": {
+   "log": [
+    "seq 8x6 c1 z4 t1 bd8 cal 1,1,1 pixels range 0-255",
+    "1 [a3] 40 41",
+    "2 [z1] 10 11",
+    "3 [z2] 20 21",
+    "4 [z10] 30 31",
+    "dir /ijm-vfs-golden/seq/ file "
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "seq/",
+     "size": 0,
+     "cmp": "exists"
+    },
+    {
+     "path": "seq/a3.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "f0439304591620deec74d78cad52918ead83e796915a7944b55f94eb37b37f99"
+     }
+    },
+    {
+     "path": "seq/z1.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "04bbfc732eb4340f6b6b2cd4dbba39a3422c628466670e36d62236c57f44b623"
+     }
+    },
+    {
+     "path": "seq/z10.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6de82afe099f721f6bb83d09df991dff07f9b71fdda349a11d92c60cd5917946"
+     }
+    },
+    {
+     "path": "seq/z2.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "a986911f9026fd4e7fd33ffd7bd898b837805207c18bb529344563ba4806ba18"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "seq",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 4,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "facc6ece22d5bfff69e6ff96147d4ced1667a8abe81970626abb500162a09da0"
+     },
+     "dir": "/ijm-vfs-golden/seq/",
+     "filename": ""
+    }
+   ]
+  },
+  "save/default-name": {
+   "log": [
+    "keep.txt, st0000.tif, st0001.tif, st0002.tif"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    },
+    {
+     "path": "st0000.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    },
+    {
+     "path": "st0001.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    },
+    {
+     "path": "st0002.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "st.tif",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 3,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "cbdb0145f85e20cc6b2c5609634e875d047be8115fddbeca1ab5b3830d62fbeb"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "save/hyperstack": {
+   "log": [
+    "h_z001_c001.tif, h_z001_c002.tif, h_z002_c001.tif, h_z002_c002.tif, keep.txt"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "h_z001_c001.tif",
+     "size": 1756,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    },
+    {
+     "path": "h_z001_c002.tif",
+     "size": 1756,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    },
+    {
+     "path": "h_z002_c001.tif",
+     "size": 1756,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    },
+    {
+     "path": "h_z002_c002.tif",
+     "size": 1756,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    },
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    }
+   ],
+   "images": [
+    {
+     "title": "hs",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 2,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "8808566c6864f92353898e5b50cd99024eeac38cd4362f586b594748241fe692"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "save/labels": {
+   "log": [
+    "keep.txt, one.tif, st0002.tif, two-x.tif",
+    "one.tif [one]"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    },
+    {
+     "path": "one.tif",
+     "size": 284,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    },
+    {
+     "path": "st0002.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    },
+    {
+     "path": "two-x.tif",
+     "size": 288,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "st",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 3,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "cbdb0145f85e20cc6b2c5609634e875d047be8115fddbeca1ab5b3830d62fbeb"
+     },
+     "dir": "",
+     "filename": ""
+    },
+    {
+     "title": "one.tif",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     },
+     "dir": "/ijm-vfs-golden/",
+     "filename": "one.tif"
+    }
+   ]
+  },
+  "save/missing-dir": {
+   "log": [],
+   "error": {
+    "message": "Directory not found: /ijm-vfs-golden/nothere/",
+    "line": 2
+   },
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    }
+   ],
+   "images": [
+    {
+     "title": "st",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "c05bdbf1a7247834904d8940aaffb2f52d0cc045b76b56228ff3e482bd172cd1"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "save/other-formats": {
+   "log": [
+    "b0000.bmp, b0001.bmp, f0000.fits, f0001.fits, g0000.gif, g0001.gif, keep.txt, p0000.pgm, p0001.pgm"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "b0000.bmp",
+     "size": 1126,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4fa7751466dd8f9395cb1e644fb8a37644ada23b5067114f55d5cfd1534beeb5"
+     },
+     "fileSha256": "f744b985bf0dd25481c0bb07bfa406170f4afcf13cbff156a63ebbe5b7ac8658"
+    },
+    {
+     "path": "b0001.bmp",
+     "size": 1126,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4fa7751466dd8f9395cb1e644fb8a37644ada23b5067114f55d5cfd1534beeb5"
+     },
+     "fileSha256": "f744b985bf0dd25481c0bb07bfa406170f4afcf13cbff156a63ebbe5b7ac8658"
+    },
+    {
+     "path": "f0000.fits",
+     "size": 5760,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4fa7751466dd8f9395cb1e644fb8a37644ada23b5067114f55d5cfd1534beeb5"
+     },
+     "fileSha256": "131ff0435ffe68edc2cdfdb51ef1c27dd4b258af42a9024f53d6626c8a2c50aa"
+    },
+    {
+     "path": "f0001.fits",
+     "size": 5760,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4fa7751466dd8f9395cb1e644fb8a37644ada23b5067114f55d5cfd1534beeb5"
+     },
+     "fileSha256": "131ff0435ffe68edc2cdfdb51ef1c27dd4b258af42a9024f53d6626c8a2c50aa"
+    },
+    {
+     "path": "g0000.gif",
+     "size": 825,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4fa7751466dd8f9395cb1e644fb8a37644ada23b5067114f55d5cfd1534beeb5"
+     },
+     "fileSha256": "787cc49cbe1d5738780546d3470175654d3057ce9fdd7d51738da6f2d96bec81"
+    },
+    {
+     "path": "g0001.gif",
+     "size": 825,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4fa7751466dd8f9395cb1e644fb8a37644ada23b5067114f55d5cfd1534beeb5"
+     },
+     "fileSha256": "787cc49cbe1d5738780546d3470175654d3057ce9fdd7d51738da6f2d96bec81"
+    },
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    },
+    {
+     "path": "p0000.pgm",
+     "size": 90,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4fa7751466dd8f9395cb1e644fb8a37644ada23b5067114f55d5cfd1534beeb5"
+     },
+     "fileSha256": "365a422e86c180af18f47f0eb6413d6184aa2a51d7397b9c0b0a857e6e62687a"
+    },
+    {
+     "path": "p0001.pgm",
+     "size": 90,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "4fa7751466dd8f9395cb1e644fb8a37644ada23b5067114f55d5cfd1534beeb5"
+     },
+     "fileSha256": "365a422e86c180af18f47f0eb6413d6184aa2a51d7397b9c0b0a857e6e62687a"
+    }
+   ],
+   "images": [
+    {
+     "title": "st",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "50343734ed783138c8982de1f1e7fa403a5f1f0ca15a427f0b504409399fd23e"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "save/rgb-zip-raw": {
+   "log": [
+    "keep.txt, r0000.raw, r0001.raw, z0000.zip, z0001.zip"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    },
+    {
+     "path": "r0000.raw",
+     "size": 24,
+     "cmp": "bytes",
+     "sha256": "5b7b953fcfaa6386277c8fb77f56e3c9b16ff40ff68038d682efc64a19e7a13e"
+    },
+    {
+     "path": "r0001.raw",
+     "size": 24,
+     "cmp": "bytes",
+     "sha256": "5b7b953fcfaa6386277c8fb77f56e3c9b16ff40ff68038d682efc64a19e7a13e"
+    },
+    {
+     "path": "z0000.zip",
+     "size": 240,
+     "cmp": "zipEntries",
+     "entries": [
+      {
+       "name": "z0000.tif",
+       "sha256": "2192d172015401031cc374716fd07b0a63fd394ad68ce6159ae4e3f87f3535ae"
+      }
+     ]
+    },
+    {
+     "path": "z0001.zip",
+     "size": 240,
+     "cmp": "zipEntries",
+     "entries": [
+      {
+       "name": "z0001.tif",
+       "sha256": "2192d172015401031cc374716fd07b0a63fd394ad68ce6159ae4e3f87f3535ae"
+      }
+     ]
+    }
+   ],
+   "images": [
+    {
+     "title": "st",
+     "pixels": {
+      "w": 4,
+      "h": 2,
+      "c": 1,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 24,
+      "sha256": "14cf95827d0b0cc831ebf199b7c0bcf27a04de0dca638b290abe08d48b8a5517"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "save/single-image": {
+   "log": [
+    "keep.txt, s0000.tif"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    },
+    {
+     "path": "s0000.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "one",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "adb5d2aa72c754511c155e86b30d6ffeca9227f3d1961054112dfb984218a867"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "save/start-digits": {
+   "log": [
+    "keep.txt, p05.png, p06.png, p07.png"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    },
+    {
+     "path": "p05.png",
+     "size": 85,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "f41f1771ad1e8474db130b9ba49720a013c17d40cb7702e37d44454819d978bc"
+     }
+    },
+    {
+     "path": "p06.png",
+     "size": 85,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "f41f1771ad1e8474db130b9ba49720a013c17d40cb7702e37d44454819d978bc"
+     }
+    },
+    {
+     "path": "p07.png",
+     "size": 85,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "f41f1771ad1e8474db130b9ba49720a013c17d40cb7702e37d44454819d978bc"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "st",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 3,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "ea99e5b0d44403862e5f4459a28d848c010d4b80e31ade3a34c2fa43d7a4e86c"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "save/text": {
+   "log": [
+    "keep.txt, t0000.txt, t0001.txt"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    },
+    {
+     "path": "t0000.txt",
+     "size": 48,
+     "cmp": "bytes",
+     "sha256": "a3aff7ee6c532e6dc4ba1bcbaa36841a36baa328ba1a8b36644dc8758bf1ad5a"
+    },
+    {
+     "path": "t0001.txt",
+     "size": 48,
+     "cmp": "bytes",
+     "sha256": "a3aff7ee6c532e6dc4ba1bcbaa36841a36baa328ba1a8b36644dc8758bf1ad5a"
+    }
+   ],
+   "images": [
+    {
+     "title": "st",
+     "pixels": {
+      "w": 4,
+      "h": 2,
+      "c": 1,
+      "z": 2,
+      "t": 1,
+      "bitDepth": 32,
+      "sha256": "ff90477b008c7e7955490d7c4070ad15cf6efe6c27c62e6065cbfb769660f9b6"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "save/tiff": {
+   "log": [
+    "title st.tif",
+    "img0000.tif, img0001.tif, img0002.tif, keep.txt"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "img0000.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "5eb6386f0f9db88827ac5c99f1329c6a40020d5d89dfe5f19b5263d2fc6fe0bb"
+     }
+    },
+    {
+     "path": "img0001.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "5c86648929538745330cb2b64c58e5a6c687af1f14c8c6b77358360ebe81531a"
+     }
+    },
+    {
+     "path": "img0002.tif",
+     "size": 208,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 1,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "ae4707e406e938fe55afc5408f30c1c60a97fa43a4ce73660463e067073b0211"
+     }
+    },
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    }
+   ],
+   "images": [
+    {
+     "title": "st.tif",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 3,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "6ffb5b96ba490d14b27b9c43a0f3e913a6521b1ffd6f30d0a9e8255d1ee3b29e"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "save/too-many": {
+   "log": [],
+   "error": {
+    "message": "More than 1 digits are required to generate \nunique file names for 12 images.",
+    "line": 2
+   },
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "keep.txt",
+     "size": 1,
+     "cmp": "bytes",
+     "sha256": "8254c329a92850f6d539dd376f4816ee2764517da5e0235514af433164480d7a"
+    }
+   ],
+   "images": [
+    {
+     "title": "st",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 12,
+      "t": 1,
+      "bitDepth": 8,
+      "sha256": "aff010a23ccbea5c7977e7310b54334f793d6db1dcc4691e382d85644c32cfe3"
+     },
+     "dir": "",
+     "filename": ""
+    }
+   ]
+  },
+  "virtual/tiff-virtual": {
+   "log": [
+    "s.tif 8x6 c1 z3 t1 bd16 cal 1,1,1 pixels range 0-65535",
+    "1 [] 100 0",
+    "2 [] 200 0",
+    "3 [] 300 0",
+    "dir /ijm-vfs-golden/ file s.tif"
+   ],
+   "error": null,
+   "dialogs": [],
+   "tree": [
+    {
+     "path": "s.tif",
+     "size": 773,
+     "cmp": "pixels",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 3,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "79dee990ea695cc369366dd373be68b523490e1f4cfb6ddc4d6dc5f79f7fac7f"
+     }
+    }
+   ],
+   "images": [
+    {
+     "title": "s.tif",
+     "pixels": {
+      "w": 8,
+      "h": 6,
+      "c": 1,
+      "z": 3,
+      "t": 1,
+      "bitDepth": 16,
+      "sha256": "79dee990ea695cc369366dd373be68b523490e1f4cfb6ddc4d6dc5f79f7fac7f"
+     },
+     "dir": "/ijm-vfs-golden/",
+     "filename": "s.tif"
+    }
+   ]
+  }
+ }
+}

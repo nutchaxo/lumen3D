@@ -154,5 +154,6 @@
   "preset_lineProfileRel": "Intensité le long des lignes, en % de leur longueur",
   "lineInfo": "{n} ligne(s) de mesure échantillonnée(s) tous les {size} µm sur les voxels de l'image affichée, lecture sans perte.",
   "err_export": "L'image n'a pas pu être enregistrée.",
-  "note_msd-sampled": "Le déplacement quadratique moyen utilise un échantillon régulier des cellules (le jeu de trajectoires est grand) ; tous les décalages sont conservés."
+  "note_msd-sampled": "Le déplacement quadratique moyen utilise un échantillon régulier des cellules (le jeu de trajectoires est grand) ; tous les décalages sont conservés.",
+  "note_channels-missing": "Certains canaux déclarés par le jeu de données n'ont pas pu être lus et ne sont pas tracés."
 }

@@ -387,6 +387,8 @@ def parse_index_bin(data: bytes) -> dict:
     if version != INDEX_VERSION:
         raise ValueError(f"index.bin: unsupported version {version}")
     pos = INDEX_HEADER_BYTES
+    if pos + n_levels * INDEX_LEVEL_BYTES > len(data):
+        raise ValueError("index.bin: truncated")
     levels = []
     for _ in range(n_levels):
         levels.append(struct.unpack_from("<IIII", data, pos))

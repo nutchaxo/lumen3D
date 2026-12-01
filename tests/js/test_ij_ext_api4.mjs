@@ -334,10 +334,10 @@ await test('a command another command started does not become Repeat Command\'s 
 });
 
 // ═════════════ the Window menu, the About box, the Histogram dialog ═════════════
-await test('imageSizeString: ImageWindow.getImageSize (K / MB / GB, half-even, ".0" dropped)', async () => {
+await test('imageSizeString: ImageWindow.getImageSize (K / MB / GB, IJ.d2s half up at 0 places, ".0" dropped)', async () => {
   const { t } = await start();
   const S = t.IJApp.imageSizeString;
-  assert.deepEqual([512, 1536, 2560, 64 * 1024, 1048575].map(S), ['0K', '2K', '2K', '64K', '1024K']);
+  assert.deepEqual([512, 1536, 2560, 64 * 1024, 1048575].map(S), ['1K', '2K', '3K', '64K', '1024K']);
   assert.deepEqual([1024 * 1024 * 5, 1024 * 10000, 1024 * 1048576].map(S), ['5MB', '10MB', '1GB']);
   t.close();
 });

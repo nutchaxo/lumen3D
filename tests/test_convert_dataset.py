@@ -71,6 +71,24 @@ class ConvertDataset(unittest.TestCase):
         code, out = self.run_cli("--list")
         self.assertIn("pending: m005-matrix", out)
 
+    def test_resumes_a_job_stopped_during_finalize(self):
+        code, out = self.run_cli("--to", "4")
+        self.assertEqual(code, 0, out)
+        ds_id = "3d/SYN3"
+        plan = dm.plan_job(ds_id, "m005-matrix")
+        total = max(1, plan.get("total") or 0)
+        while True:
+            r = dm.unit_run(ds_id, "m005-matrix", max_seconds=20, workers=2)
+            if r.get("done", 0) >= max(1, r.get("total") or total):
+                break
+        fin = dm.finalize(ds_id, "m005-matrix", max_seconds=0.001)
+        self.assertFalse(fin.get("complete"), "finalize must be left half-way for this test")
+        self.assertEqual(self.fv(), 4)
+        code, out = self.run_cli("--to", "5")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.fv(), 5)
+        self.assertIn("resuming finalize", out)
+
     def test_refuses_a_folder_outside_a_deployment(self):
         stray = self.tmp / "loose" / "X"
         stray.mkdir(parents=True)

@@ -107,10 +107,25 @@
     const text = typeof error.dialogText === 'string' && error.dialogText ? error.dialogText : message + '\n' + tr('dlg.mac.line', { n: line });
     return { text, line, message };
   }
-  /** A multi-line message as dialog rows (a message row shows one line: ij-view writes it with textContent). */
-  function messageFields(text, idBase) {
+  /** A multi-line message as dialog rows (a message row shows one line: ij-view writes it with textContent). style = { fontSize, color, bold }
+   *  of Dialog.addMessage(text, fontSize, color) (FINISH.md §4.1), copied onto every row. */
+  function messageFields(text, idBase, style) {
     const lines = String(text === undefined || text === null ? '' : text).split('\n');
-    return lines.map((l, k) => ({ type: 'message', id: idBase + ':' + k, label: l === '' ? NBSP : l }));
+    return lines.map((l, k) => Object.assign({ type: 'message', id: idBase + ':' + k, label: l === '' ? NBSP : l }, style || null));
+  }
+  const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+  /** The layout hints a wire field may carry (FINISH.md §4.1): Dialog.addToSameRow, Dialog.setInsets, addCheckboxGroup's grid. */
+  function layoutOf(f) {
+    const o = {};
+    if (f.sameRow === true) o.sameRow = true;
+    const ins = f.insets;
+    if (ins && typeof ins === 'object') {
+      const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-100, Math.min(400, Math.round(v))) : 0);
+      o.insets = { top: n(ins.top), left: n(ins.left), bottom: n(ins.bottom) };
+    }
+    const g = f.grid;
+    if (g && typeof g === 'object' && typeof g.group === 'string' && Number.isInteger(g.columns) && g.columns > 0) o.grid = { group: g.group, columns: Math.min(g.columns, 64) };
+    return o;
   }
   /** The worker's DlgField list (INTEGRATION.md §4.1, FILES.md §6.6) → IJViewPure fields. Labels are macro data: plain `label`, never a
    *  key. o.pathField(f, label) builds a `path` field (Dialog.addDirectory / addFile) with its Browse button; without it the field is
@@ -124,8 +139,24 @@
         ? { value: o.value, label: String(o.label === undefined || o.label === null ? o.value : o.label) }
         : { value: o, label: String(o) }));
       const fin = (x) => typeof x === 'number' && Number.isFinite(x);
+      const lay = layoutOf(f);
+      const start = out.length;
       switch (f.type) {
-        case 'message': out.push(...messageFields(f.label !== undefined ? f.label : f.value, f.id)); break;
+        case 'message': {
+          const style = {};
+          if (fin(f.fontSize) && f.fontSize > 0) style.fontSize = Math.min(f.fontSize, 96);
+          if (typeof f.color === 'string' && HEX_COLOR.test(f.color)) style.color = f.color;
+          if (f.bold === true) style.bold = true;
+          out.push(...messageFields(f.label !== undefined ? f.label : f.value, f.id, style));
+          break;
+        }
+        // Dialog.addImage: the bytes the worker read from a granted file, or an open image (o.image turns either into { blob })
+        case 'image': {
+          const img = o && typeof o.image === 'function' ? o.image(f) : null;
+          if (img && img.blob) out.push({ type: 'image', id: f.id, label, blob: img.blob });
+          break;
+        }
+        case 'date': out.push({ type: 'date', id: f.id, label, value: typeof f.value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f.value) ? f.value : '' }); break;
         case 'number': {
           const g = { type: 'number', id: f.id, label, value: Number(f.value) };
           if (fin(f.decimals)) g.decimals = f.decimals;
@@ -148,17 +179,64 @@
           if (fin(f.columns)) g.columns = f.columns;
           out.push(g); break;
         }
-        case 'string': out.push({ type: 'string', id: f.id, label, value: String(f.value === undefined || f.value === null ? '' : f.value) }); break;
+        case 'string': {
+          const g = { type: 'string', id: f.id, label, value: String(f.value === undefined || f.value === null ? '' : f.value) };
+          // a password field (#@ String style=password, Dialog.addString with a masked echo): masked, never remembered nor recorded
+          if (f.password === true) g.password = true;
+          out.push(g); break;
+        }
         case 'textarea': {
           const g = { type: 'textarea', id: f.id, label, value: String(f.value === undefined || f.value === null ? '' : f.value) };
           if (fin(f.rows)) g.rows = f.rows;
           out.push(g); break;
         }
         case 'doc': out.push({ type: 'doc', id: f.id, label, value: f.value, options: opts() }); break;
-        case 'path': out.push(o && typeof o.pathField === 'function' ? o.pathField(f, label)
-          : { type: 'path', id: f.id, label, value: String(f.value === undefined || f.value === null ? '' : f.value), pathKind: f.pathKind === 'file' ? 'file' : 'directory' }); break;
+        case 'path':
+          if (f.pathKind === 'files') {
+            // #@ File[] (FINISH.md §4.1): a list of files of the granted folders
+            const g = { type: 'path', id: f.id, label, pathKind: 'files', value: (Array.isArray(f.value) ? f.value : []).map(String) };
+            if (o && typeof o.filesBrowse === 'function') g.browse = o.filesBrowse(f);
+            out.push(g);
+          } else out.push(o && typeof o.pathField === 'function' ? o.pathField(f, label)
+            : { type: 'path', id: f.id, label, value: String(f.value === undefined || f.value === null ? '' : f.value), pathKind: f.pathKind === 'file' ? 'file' : 'directory' });
+          break;
         default: throw macroError('dialog field type ' + String(f.type));
       }
+      if (Object.keys(lay).length) for (let k = start; k < out.length; k++) Object.assign(out[k], k === start ? lay : (lay.grid ? { grid: lay.grid } : {}));
+    }
+    return out;
+  }
+  /** The spec-level parts of a dialog.show (FINISH.md §4.1): the help (ImageJ HTML text and / or a URL the operator may open), the
+   *  location, and Dialog.enableYesNoCancel's three buttons. Copied onto the view spec; the view (ij-view.js) renders them. */
+  function dialogExtras(x, spec) {
+    const h = x && x.help;
+    if (h && typeof h === 'object') {
+      const help = {};
+      if (typeof h.text === 'string' && h.text) help.text = h.text.slice(0, 65536);
+      // only a web page link (an operator's click opens it in a new tab, noopener); never anything a macro could use to send data
+      if (typeof h.url === 'string' && /^https?:\/\/[^\s]+$/i.test(h.url)) help.url = h.url;
+      if (help.text || help.url) spec.help = help;
+    }
+    const l = x && x.location;
+    if (l && typeof l === 'object' && Number.isFinite(l.x) && Number.isFinite(l.y)) spec.location = { x: Math.round(l.x), y: Math.round(l.y) };
+    const b = x && x.buttons;
+    if (b && typeof b === 'object' && b.kind === 'yesNoCancel') spec.buttons = { kind: 'yesNoCancel', yes: strOf(b.yes) || 'Yes', no: strOf(b.no) || 'No' };
+    return spec;
+  }
+  /** Dialog.addImage of an open image (src.docId) or of file bytes (src.bytes): a PNG Blob for the view. */
+  async function imageBlobs(a, fields) {
+    const out = new Map();
+    for (const f of Array.isArray(fields) ? fields : []) {
+      if (!f || f.type !== 'image' || !f.src || typeof f.src !== 'object' || typeof f.id !== 'string') continue;
+      try {
+        if (f.src.bytes && (f.src.bytes instanceof Uint8Array || ArrayBuffer.isView(f.src.bytes))) {
+          const mime = typeof f.src.mime === 'string' && /^image\/[a-z0-9.+-]+$/i.test(f.src.mime) ? f.src.mime : 'image/png';
+          out.set(f.id, { blob: new Blob([f.src.bytes], { type: mime }) });
+        } else if (f.src.docId !== undefined && f.src.docId !== null && typeof a.renderPng === 'function') {
+          const blob = await a.renderPng(f.src.docId);
+          if (blob) out.set(f.id, { blob });
+        }
+      } catch (err) { console.error('[advanced-studio] macro dialog image', err); }
     }
     return out;
   }
@@ -248,6 +326,15 @@
     scheduleRender();
   }
   // ── [Title] text windows (print("[Title]", …), String.show) ──
+  /** A new, empty text window of that title (NewPlugin's Editor.create(name, "")), in front. */
+  function openTextWindow(a, title) {
+    const t = strOf(title);
+    M.texts.set(t, []);
+    M.activeText = t;
+    openQuiet(a, 'macroText', true);
+    noteFront(a, 'text', t);
+    scheduleRender();
+  }
   function printToWindow(a, title, text) {
     const t = String(title);
     if (text === '\\Close') { M.texts.delete(t); if (M.activeText === t) M.activeText = M.texts.size ? Array.from(M.texts.keys())[0] : null; if (!M.texts.size) closeQuiet(a, 'macroText'); scheduleRender(); return; }
@@ -304,6 +391,36 @@
 
   // ───────────────────────────── the RPC host ─────────────────────────────
 
+  /*
+   * Host extensions (DOCS/studio-advanced/macros/FINISH.md §3.4): a page file that owns the state behind a method or a write op of
+   * IJMacroProto (ij-cmds-ov.js: overlays, plots, Flatten; ij-cmds-edit.js: paste mode …) pushes
+   *   { id, rpc: { <method>: async (api, x, host) => result }, write: { <op>: (api, x, host) => void | Promise } }
+   * into self.IJMacroHostExt when it loads (before this file or after it: the array is shared). The built-in tables RPC / WRITES win;
+   * an extension answers only a name of the closed lists (IJMacroProto.RPC_METHODS / WRITE_OPS), the first registered one wins, and a
+   * name nobody answers is refused as before (err.macNotInBrowser). `host` = { dialogSpec(spec), DROPPED, strOf, macroError }.
+   */
+  const HOST_EXT = (root.IJMacroHostExt = Array.isArray(root.IJMacroHostExt) ? root.IJMacroHostExt : []);
+  const hasOwn = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
+  function protoHas(kind, name) {
+    const P = typeof IJMacroProto !== 'undefined' && IJMacroProto ? IJMacroProto : null;
+    if (!P) return false;
+    return kind === 'rpc' ? hasOwn(P.RPC_METHODS, name) : Array.isArray(P.WRITE_OPS) && P.WRITE_OPS.indexOf(name) >= 0;
+  }
+  /** The extension handler of an RPC method ('rpc') or a write op ('write') the built-in tables do not answer, or null. */
+  function extHandler(kind, name) {
+    if (typeof name !== 'string' || !protoHas(kind, name)) return null;
+    for (const e of HOST_EXT) {
+      const t = e && e[kind];
+      if (hasOwn(t, name) && typeof t[name] === 'function') return t[name];
+    }
+    return null;
+  }
+  let HOST_KIT = null;
+  const hostKit = (a) => {
+    if (!HOST_KIT) HOST_KIT = Object.freeze({ dialogSpec: (spec) => dialogSpec(a, spec), DROPPED, strOf, macroError });
+    return HOST_KIT;
+  };
+
   /** Write-behind ops (§4.2): each one changes page state, returns nothing to the macro. */
   const WRITES = {
     'roi.set': (a, x) => a.setRoi(x.roi || null, { docId: x.docId }),
@@ -358,6 +475,8 @@
       return a.macro.colors.set(p);
     },
     'tool.set': (a, x) => a.setTool(x.id),
+    // FINISH.md §3.2: an image property (key Info = the Info property), page state kept with the session, never an undo step
+    'property.set': (a, x) => a.macro.properties.set(x.docId, strOf(x.key), x.value === null || x.value === undefined ? null : strOf(x.value)),
     'status.show': (a, x) => a.macro.status(String(x.text === undefined || x.text === null ? '' : x.text)),
     'progress.show': (a, x) => a.macro.progress(x.fraction === null || x.fraction === undefined ? null : Number(x.fraction))
   };
@@ -368,9 +487,9 @@
     if (!Array.isArray(writes)) return null;
     for (const w of writes) {
       const op = Array.isArray(w) ? w[0] : undefined;
-      const fn = typeof op === 'string' && Object.prototype.hasOwnProperty.call(WRITES, op) ? WRITES[op] : null;
+      const fn = typeof op === 'string' && Object.prototype.hasOwnProperty.call(WRITES, op) ? WRITES[op] : extHandler('write', op);
       if (!fn) return a.tr('err.macNotInBrowser', { name: String(op) });
-      try { await fn(a, (w[1] && typeof w[1] === 'object') ? w[1] : {}); } catch (err) { console.error('[advanced-studio] macro write ' + op, err); }
+      try { await fn(a, (w[1] && typeof w[1] === 'object') ? w[1] : {}, hostKit(a)); } catch (err) { console.error('[advanced-studio] macro write ' + op, err); }
     }
     return null;
   }
@@ -383,20 +502,17 @@
     return a.dialog(dialogSpec(a, { title: strOf(title), fields: messageFields(text, 'm'), okLabel: okLabel || a.tr('dlg.ok') }));
   }
 
-  /** getBoolean: ImageJ's YesNoCancelDialog (Yes, No, Cancel). */
+  /** getBoolean: ImageJ's YesNoCancelDialog (Yes, No, Cancel) as a Studio modal (api.choose, FINISH.md §6.1): the run's end closes exactly
+   *  that modal (its signal), never another question on screen. Escape = Cancel. */
   async function askBoolean(a, x) {
     const yes = strOf(x.yes).trim() || a.tr('dlg.yes');
     const no = strOf(x.no).trim() || a.tr('dlg.no');
     const signal = a.macro.signal();
     if (signal && signal.aborted) return { cancelled: true };
-    if (typeof Dialog !== 'undefined' && Dialog && typeof Dialog.ask === 'function') {
-      const onAbort = () => { if (typeof Dialog.close === 'function') Dialog.close('cancel'); };
-      if (signal) signal.addEventListener('abort', onAbort);
-      try {
-        const id = await Dialog.ask({ title: strOf(x.title), message: strOf(x.message), dismissId: 'cancel',
-          options: [{ id: 'yes', label: yes, primary: true }, { id: 'no', label: no }, { id: 'cancel', label: a.tr('dlg.cancel') }] });
-        return id === 'yes' ? { value: true } : id === 'no' ? { value: false } : { cancelled: true };
-      } finally { if (signal) signal.removeEventListener('abort', onAbort); }
+    if (typeof a.choose === 'function') {
+      const id = await a.choose({ title: strOf(x.title), message: strOf(x.message), dismissId: 'cancel', signal: signal || undefined,
+        buttons: [{ id: 'yes', label: yes, primary: true }, { id: 'no', label: no }, { id: 'cancel', label: a.tr('dlg.cancel') }] }).promise;
+      return id === 'yes' ? { value: true } : id === 'no' ? { value: false } : { cancelled: true };
     }
     const v = await a.dialog(dialogSpec(a, { title: strOf(x.title), okLabel: a.tr('dlg.ok'), fields: messageFields(x.message, 'm').concat([
       { type: 'radio', id: 'answer', label: NBSP, value: 'yes', options: [{ value: 'yes', label: yes }, { value: 'no', label: no }] }]) }));
@@ -440,14 +556,19 @@
       // the folders and files a path field took (queued answers, Browse…): the worker adds them before it reads the values
       const grants = [];
       if (Array.isArray(x.fields) && x.fields.some((f) => f && f.type === 'path')) await ensureLoaded();
-      const spec = { title: strOf(x.title), fields: viewFields(x.fields, { pathField: (f, label) => pathField(f, label, grants) }),
-        okLabel: x.okLabel ? String(x.okLabel) : a.tr('dlg.ok') };
+      const images = await imageBlobs(a, x.fields);
+      const spec = dialogExtras(x, { title: strOf(x.title), fields: viewFields(x.fields, { pathField: (f, label) => pathField(f, label, grants),
+        image: (f) => images.get(f.id) || null,
+        filesBrowse: () => () => choose('file', {}).then((r) => { if (r.cancelled || r.writeRefused) return null; grants.push(r.grant); return r.vpath; }) }),
+      okLabel: x.okLabel ? String(x.okLabel) : a.tr('dlg.ok') });
       // GenericDialog.hideCancelButton (Dialog.create has a Cancel button by default)
       if (x.cancel === false) spec.noCancel = true;
       const v = await a.dialog(dialogSpec(a, spec));
       if (!v) return { cancelled: true };
       const values = {};
-      for (const f of x.fields || []) if (f && f.type !== 'message' && Object.prototype.hasOwnProperty.call(v, f.id)) values[f.id] = v[f.id];
+      for (const f of x.fields || []) if (f && f.type !== 'message' && f.type !== 'image' && Object.prototype.hasOwnProperty.call(v, f.id)) values[f.id] = v[f.id];
+      // Dialog.enableYesNoCancel: which of Yes / No closed the dialog (Cancel = cancelled above)
+      if (spec.buttons && (v.__button === 'yes' || v.__button === 'no')) values.__button = v.__button;
       return grants.length ? { values, grants: uniqueGrants(grants) } : { values };
     },
     'dialog.message': async (a, x) => { await messageBox(a, x.title, x.text); return {}; },
@@ -477,7 +598,8 @@
     'image.select': async (a, x) => { await a.macro.selectImage(x.docId); return { current: x.docId }; },
     'image.close': async (a, x) => ({ closed: (await a.macro.closeImages(docIdsOf(x.docIds))) || [] }),
     'image.show': async (a, x) => { await a.macro.showImages(docIdsOf(x.docIds)); return {}; },
-    'image.adopt': async (a, x) => ({ id: await a.macro.adopt(x.docId) }),
+    // local: a hidden batch image the worker keeps to itself (an id only: no page document, no mirror entry)
+    'image.adopt': async (a, x) => ({ id: x.local === true ? await a.macro.adopt(x.docId, { local: true }) : await a.macro.adopt(x.docId) }),
     'window.select': async (a, x) => {
       const t = strOf(x.title);
       const kind = selectableTitle(a, t);
@@ -501,7 +623,8 @@
       try { await a.copyText(strOf(x.text)); return { ok: true }; } catch (err) { console.error('[advanced-studio] macro clipboard', err); return { ok: false }; }
     },
     flush: () => ({}),
-    'image.rename': async (a, x) => { await a.rename(x.docId, strOf(x.title)); return {}; },
+    // ImagePlus.setTitle: any string (a blank title included) when the worker asks for it as given
+    'image.rename': async (a, x) => { if (x.exact === true) await a.rename(x.docId, strOf(x.title), { exact: true }); else await a.rename(x.docId, strOf(x.title)); return {}; },
     'window.print': (a, x) => { printToWindow(a, strOf(x.title), strOf(x.text)); return {}; },
     'command.list': (a) => ({ commands: commandList(a) }),
     // FILES.md §5.4
@@ -518,7 +641,15 @@
       scheduleRender();
       return {};
     },
-    'window.text': windowText
+    'window.text': windowText,
+    // FINISH.md §3.1: roiManager("…") commands the page runs on its list, Image › Show Info text, the view's geometry
+    'rm.action': async (a, x) => {
+      const r = await a.macro.rmAction({ docId: x.docId === undefined ? null : x.docId, cmd: strOf(x.cmd), indices: Array.isArray(x.indices) ? x.indices : [],
+        arg: x.arg === undefined ? null : x.arg });
+      return r && r.ok ? (Array.isArray(r.created) && r.created.length ? { ok: true, created: r.created } : { ok: true }) : { ok: false, text: strOf(r && r.text) };
+    },
+    'image.info': async (a, x) => ({ text: await a.macro.imageInfo(x.docId, { batch: typeof x.batch === 'boolean' ? x.batch : undefined }) }),
+    'view.geometry': (a, x) => a.macro.viewGeometry(x.docId)
   };
 
   /** Lines as TextPanel.save writes them: each line followed by the (POSIX) line separator. */
@@ -561,11 +692,11 @@
         if (bad !== null) reply = { ok: false, error: { text: bad } };
         else if (!alive()) return;
         else {
-          const fn = typeof ev.method === 'string' && Object.prototype.hasOwnProperty.call(RPC, ev.method) ? RPC[ev.method] : null;
+          const fn = typeof ev.method === 'string' && Object.prototype.hasOwnProperty.call(RPC, ev.method) ? RPC[ev.method] : extHandler('rpc', ev.method);
           if (!fn) reply = { ok: false, error: { text: a.tr('err.macNotInBrowser', { name: strOf(ev.method) }) } };
           else {
             if (typeof a.macro.takeError === 'function') a.macro.takeError();
-            const result = await fn(a, ev.args && typeof ev.args === 'object' ? ev.args : {});
+            const result = await fn(a, ev.args && typeof ev.args === 'object' ? ev.args : {}, hostKit(a));
             // a question the run's end closed (abort, crash, unmount): the request is dropped, as every request of a gone lane
             if (result === DROPPED) return;
             // a page method that reported its error instead of throwing (rename …): the request fails with it
@@ -1818,7 +1949,10 @@
         source = s.source; lineOffset = s.lineOffset;
       }
       if (!source.trim()) { papi.toast('dlg.mac.empty'); return; }
-      runMacroText(papi, source, { name: 'Macro', lineOffset, identity: M.editorFile || 'Macro.ijm' }).catch((err) => papi.error(err));
+      // Editor.runMacro: "if (text.startsWith("#include ") || text.startsWith("// include ")) text = doInclude(text);" (line 1 becomes "//", the
+      // included text goes at the end, so the line numbers stay the editor's)
+      withIncludes(papi, source).then((text) => runMacroText(papi, text, { name: 'Macro', lineOffset, identity: M.editorFile || 'Macro.ijm' }))
+        .catch((err) => papi.error(err));
       render();
     }
     ta.addEventListener('keydown', (e) => {
@@ -1956,8 +2090,8 @@
   const STORE_MAX = 1048576;            // EXTRAS.md §12: a text longer than this is not kept across a reload
   const BATCH_OPEN_MAX = 30000;         // BatchProcessor.openMacro: "File is too large"
   const MATH_DEFAULT = 'v=v+50*sin(d/10)';
-  // the formats the Studio has no writer for (FILES.md F18): shown, never chosen
-  const BATCH_NO_WRITER = new Set(['GIF', 'PGM', 'BMP', 'FITS']);
+  // the formats the Studio has no writer for (FILES.md F18): shown, never chosen — none since the GIF / PGM / BMP / FITS writers of ij-macro-io.js
+  const BATCH_NO_WRITER = new Set([]);
   // BatchProcessor.itemStateChanged (BatchProcessor.java:313-340), verbatim. "Label" and "Timestamp" (the jar's macros/TimeStamp.ijm) are left
   // out: both draw text with drawString, which the Studio's macros do not have ("drawString is not available in the browser").
   const BATCH_SNIPPET_CODE = {
@@ -2205,6 +2339,9 @@
     a.macro.setInstalled(rows);
     set.rows = rows.map((r) => ({ id: r.id, label: r.label, menu: r.menu.slice(), shortcut: r.shortcut }));
     X.installed = set;
+    setInstalledTools(plan);
+    // a set that brings tools shows them (MacroInstaller puts them on the toolbar)
+    if ((TOOLS.list.length || TOOLS.popup) && o.origin !== 'macro') { try { await a.openPanel('macroTools', { focus: false }); } catch (err) { console.error('[advanced-studio] macro tools', err); } }
     if (o.boxes) {
       const inUse = plan.keysInUse || [];
       if (inUse.length) {
@@ -2509,6 +2646,8 @@
     if (!v) return;
     const code = finalMathCode(v.code);
     const res = await api.run('macroMath', { code }, { channel: v.all && multi ? 'all' : undefined, labelKey: 'op.mathMacro' });
+    // ImageMath.applyMacro runs the code in an Interpreter whose print() is IJ.log: the lines reach the Log window (opened as IJ.log does)
+    if (res && Array.isArray(res.log) && res.log.length) receiveLog(api, res.log.map(String));
     // ImageMath: Prefs.set(MACRO_KEY, macro) once the step ran
     if (res) await settingWrite(api, 'math.macro', code);
   }
@@ -2588,13 +2727,165 @@
     notifyX('batch');
   };
 
+  // ── #include (Editor.doInclude, IJMacroParams.doInclude): the included file is read from the granted folders, never the network ──
+  /** The bytes of a granted file by its virtual path '/<Root>/rel' (the folder's own files as granted; null when absent or not readable here). */
+  async function readGranted(vpath) {
+    await ensureLoaded();
+    const p = strOf(vpath);
+    const m = /^\/([^/]+)\/(.+)$/.exec(p);
+    if (!m) return null;
+    const r = V.roots.find((x) => x.name === m[1]);
+    if (!r) return null;
+    const rel = m[2];
+    try {
+      if (r.kind === 'fsa' && r.handle) {
+        const segs = rel.split('/').filter((s) => s && s !== '.');
+        if (segs.some((s) => s === '..')) return null;
+        let dir = r.handle;
+        for (let i = 0; i < segs.length - 1; i++) dir = await dir.getDirectoryHandle(segs[i]);
+        const fh = await dir.getFileHandle(segs[segs.length - 1]);
+        return new Uint8Array(await (await fh.getFile()).arrayBuffer());
+      }
+      if (Array.isArray(r.entries)) {
+        const e = r.entries.find((x) => x.name === rel);
+        return e && e.handle ? new Uint8Array(await (await e.handle.getFile()).arrayBuffer()) : null;
+      }
+      const s = r.snapshot;
+      if (s && Array.isArray(s.rels)) {
+        const i = s.rels.indexOf(rel);
+        return i >= 0 && s.files[i] ? new Uint8Array(await s.files[i].arrayBuffer()) : null;
+      }
+    } catch (err) { return null; }
+    return null;
+  }
+  /** Macro_Runner / Editor read a macro file as ISO-8859-1 text (one byte = one char). */
+  const latin1 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return s; };
+  /** Editor.doInclude when the text starts with "#include " or "// include " (PC's IJMacroParams.doInclude); the text as it is otherwise. */
+  async function withIncludes(a, source) {
+    const text = strOf(source);
+    if (!(text.startsWith('#include ') || text.startsWith('// include '))) return text;
+    const P = PAR();
+    if (!P || typeof P.doInclude !== 'function') return text;
+    const res = await P.doInclude(text, async (path) => {
+      const ps = strOf(path);
+      // an include from the network is never read (macros never reach the network): the include is "not found"
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(ps) && !/^file:/i.test(ps)) return null;
+      const bytes = await readGranted(ps);
+      return bytes ? latin1(bytes) : null;
+    });
+    return res && typeof res.text === 'string' ? res.text : text;
+  }
+
+  // ── tool macros of the installed set (MacroInstaller: "Name Tool - icon", Action Tool, Menu Tool, Tool Options, Tool Selected, Popup Menu) ──
+  // They live in the Macro Tools window (the Studio's toolbar is fixed): an Action Tool runs on a click, a drawing tool is selected and its macro
+  // runs at every press of the mouse in an image (getCursorLoc reads the pointer), a Menu Tool offers its items (the item is the argument).
+  const TOOLS = { list: [], popup: null, active: null, panels: new Set() };
+  function toolEntryOf(t) {
+    const e = t && t.entry;
+    if (e && typeof e === 'object') return { index: Number.isInteger(e.index) ? e.index : null, name: strOf(e.name || t.name) };
+    return { index: Number.isInteger(e) ? e : null, name: strOf(t && t.name) };
+  }
+  function setInstalledTools(plan) {
+    TOOLS.list = Array.isArray(plan && plan.tools) ? plan.tools.filter((t) => t && typeof t.name === 'string') : [];
+    TOOLS.popup = plan && plan.popup && Array.isArray(plan.popup.items) ? plan.popup : null;
+    if (TOOLS.active && !TOOLS.list.includes(TOOLS.active)) TOOLS.active = null;
+    for (const inst of TOOLS.panels) { try { inst.render(); } catch (err) { console.error('[advanced-studio] macro tools', err); } }
+  }
+  function runToolEntry(a, t, entry, arg) {
+    const set = X.installed;
+    if (!set || !entry) return;
+    const e = toolEntryOf(Object.assign({}, t, { entry }));
+    // an argument (a Menu Tool's item) reaches the macro as getArgument()
+    const go = arg === undefined ? runEntry(a, set, e.index, e.name, null)
+      : startRun(set.source, { name: e.name || set.name, lineOffset: null, arg: strOf(arg),
+        entry: { kind: 'installed', set: set.set, hash: set.hash, source: set.source, name: e.name, index: e.index, start: null } });
+    Promise.resolve(go).catch((err) => a.error(err));
+  }
+  function toolIcon(t, size) {
+    const TI = typeof IJToolIcon !== 'undefined' && IJToolIcon ? IJToolIcon : null;
+    if (TI && typeof TI.render === 'function' && typeof t.icon === 'string' && t.icon) {
+      try { const c = TI.render(t.icon, { size: size || 20 }); if (c) return c; } catch (err) { console.error('[advanced-studio] tool icon', err); }
+    }
+    return el('span', { class: 'ij-mac-files-name', text: strOf(t.name).slice(0, 2) });
+  }
+  function buildMacroTools(rootEl, papi) {
+    const body = el('div', { class: 'ij-mac-toolbar', attrs: { role: 'toolbar', 'aria-label': papi.tr('dlg.mac.tools.title') } });
+    const menuBox = el('div', { class: 'ij-mac-rec-row', attrs: { role: 'menu' } });
+    rootEl.appendChild(body);
+    rootEl.appendChild(menuBox);
+    const showMenu = (t) => {
+      menuBox.textContent = '';
+      for (const item of t.menu || []) {
+        menuBox.appendChild(button(strOf(item), () => { menuBox.textContent = ''; runToolEntry(papi, t, t.entry, item); }, null, { role: 'menuitem' }));
+      }
+    };
+    const inst = {
+      render() {
+        body.textContent = '';
+        if (!TOOLS.list.length && !TOOLS.popup) { body.appendChild(el('p', { class: 'ij-mac-files-note', text: papi.tr('dlg.mac.tools.none') })); return; }
+        for (const t of TOOLS.list) {
+          const b = el('button', { type: 'button', class: 'ij-btn ij-mac-rec-btn' + (TOOLS.active === t ? ' is-active' : ''),
+            attrs: { title: strOf(t.name), 'aria-label': strOf(t.name), 'aria-pressed': TOOLS.active === t ? 'true' : 'false' } });
+          b.appendChild(toolIcon(t, 20));
+          b.addEventListener('click', () => {
+            if (t.kind === 'action') { runToolEntry(papi, t, t.entry); return; }
+            if (t.kind === 'menu') { showMenu(t); return; }
+            // a drawing tool: selected (the Studio's pointer goes to it), "Tool Selected" runs once
+            TOOLS.active = t;
+            try { papi.setTool('macroTool'); } catch (err) { console.error('[advanced-studio] macro tool', err); }
+            if (t.selected) runToolEntry(papi, t, t.selected);
+            inst.render();
+          });
+          // a double click: the tool's "Tool Options" macro
+          b.addEventListener('dblclick', () => { if (t.options) runToolEntry(papi, t, t.options); });
+          body.appendChild(b);
+        }
+        if (TOOLS.popup) {
+          const pb = button(papi.tr('dlg.mac.tools.popup'), () => {
+            menuBox.textContent = '';
+            for (const item of TOOLS.popup.items) menuBox.appendChild(button(strOf(item), () => { menuBox.textContent = ''; runToolEntry(papi, { name: 'Popup Menu' }, TOOLS.popup.entry, item); }, null, { role: 'menuitem' }));
+          });
+          body.appendChild(pb);
+        }
+      },
+      dispose() { TOOLS.panels.delete(inst); }
+    };
+    TOOLS.panels.add(inst);
+    inst.render();
+    return inst;
+  }
+  /** The pointer of an image while the macro tool is selected: a press runs the tool's macro (MacroInstaller.runMacroTool). */
+  function macroToolPointer(api, ev) {
+    const t = TOOLS.active;
+    if (!t || !ev || ev.type !== 'down' || (ev.button !== undefined && ev.button !== 0)) return;
+    if (running()) return;
+    runToolEntry(api, t, t.entry);
+  }
+
   // ───────────────────────────── commands ─────────────────────────────
 
   const commands = [
     {
-      // Plugins › Macros › Run…: the code to run, prefilled with the editor's text (a macro file of the computer opens in the editor with Open…;
-      // run("Run...", "run=<path>") inside a macro is a file command of the worker)
-      id: 'macRun', menu: ['Plugins', 'Macros'], order: 20,
+      // Plugins › Macros › Run… (Macro_Runner with no argument): the OpenDialog "Run Macro…" in the click, then runMacroFile — the file goes into
+      // the granted folders and the run takes it through File.openDialog, so File.directory / File.name and getInfo("macro.filepath") are the
+      // file's and #include is read as runMacro reads it (run("Run...", "run=<path>") inside a macro is a file command of the worker)
+      id: 'macRun', menu: ['Plugins', 'Macros'], order: 20, gesture: true,
+      enabled: (st) => !(st && st.busy),
+      run(api) {
+        const st = api.state();
+        if (running() || (st && st.busy)) { api.toast('err.macBusy'); return undefined; }
+        return choose('file', {}).then(async (r) => {
+          if (!r || r.cancelled || r.writeRefused || !r.grant) return;
+          const name = strOf(r.vpath).replace(/^.*\//, '');
+          V.queue.files.push({ vpath: r.vpath, rootId: r.grant.id });
+          filesChanged();
+          await startRun('runMacro(File.openDialog("Run Macro..."));\n', { name: name || 'Macro', lineOffset: null });
+        });
+      }
+    },
+    {
+      // the code box the Studio offered under Run… before: the text to run, prefilled with the editor's
+      id: 'macRunCode', menu: ['Plugins', 'Macros'], order: 21,
       enabled: (st) => !(st && st.busy),
       async run(api) {
         const initial = editorText(api);
@@ -2604,7 +2895,8 @@
         const code = strOf(v.code);
         if (!code.trim()) { api.toast('dlg.mac.empty'); return; }
         const fromEditor = code === M.editorText;
-        await runMacroText(api, code, { name: 'Macro', lineOffset: fromEditor ? 0 : null, identity: fromEditor ? (M.editorFile || 'Macro.ijm') : 'Macro' });
+        const text = await withIncludes(api, code);
+        await runMacroText(api, text, { name: 'Macro', lineOffset: fromEditor ? 0 : null, identity: fromEditor ? (M.editorFile || 'Macro.ijm') : 'Macro' });
       }
     },
     {
@@ -2661,6 +2953,37 @@
       async run(api) { await api.openPanel('macroEditor', { focus: true }); }
     },
     {
+      // File › New › Text Window (NewPlugin "text"): an empty text window "Untitled.txt" that print("[Untitled.txt]", …) writes to
+      id: 'fileTextWindow', menu: ['File', 'New'], order: 60,
+      enabled: () => true,
+      async run(api, mods) { openTextWindow(api, mods && mods.alt ? 'Untitled.ijm' : 'Untitled.txt'); }
+    },
+    {
+      // Plugins › New › Text Window… (NewPlugin "text+dialog"): "New Text Window" — Name, Width, Height, Menu Bar, Monospaced Font
+      id: 'fileTextWindowDialog', menu: ['Plugins', 'New'], order: 10,
+      enabled: () => true,
+      async run(api) {
+        const v = await api.dialog({ title: api.tr('dlg.mac.textNewTitle'), okLabel: api.tr('dlg.ok'), fields: [
+          { type: 'string', id: 'name', ijKey: 'name', labelKey: 'dlg.mac.textName', value: 'Untitled' },
+          { type: 'message', id: 'gap', label: NBSP },
+          { type: 'number', id: 'width', ijKey: 'width', labelKey: 'dlg.mac.textWidth', value: 80, decimals: 0, units: api.tr('dlg.mac.textChars') },
+          { type: 'number', id: 'height', ijKey: 'height', labelKey: 'dlg.mac.textHeight', value: 16, decimals: 0, units: api.tr('dlg.mac.textLines') },
+          { type: 'check', id: 'menu', ijKey: 'menu', labelKey: 'dlg.mac.textMenuBar', value: true },
+          { type: 'check', id: 'monospaced', ijKey: 'monospaced', labelKey: 'dlg.mac.textMono', value: false }] });
+        if (!v) return;
+        // "if (type==TEXT_FILE && name.equals("Macro")) name = "Untitled.txt";"
+        let name = strOf(v.name);
+        if (name === 'Macro') name = 'Untitled.txt';
+        openTextWindow(api, name);
+      }
+    },
+    {
+      // Plugins › Macros › Macro Tools: the tools of the installed set
+      id: 'macTools', menu: ['Plugins', 'Macros'], order: 65,
+      enabled: () => true,
+      async run(api) { await api.openPanel('macroTools', { focus: true }); }
+    },
+    {
       id: 'windowLog', menu: ['Window'], order: 52,
       enabled: () => true,
       async run(api) { await api.openPanel('macroLog', { focus: true }); }
@@ -2680,8 +3003,11 @@
       macroRecorder: { titleKey: 'dlg.mac.rec.title', build: buildRecorder, persist: false, defaultSize: { w: 640, h: 300 } },
       macroStartup: { titleKey: 'dlg.mac.startup.title', build: buildStartup, persist: false, defaultSize: { w: 560, h: 420 } },
       batchProcess: { titleKey: 'dlg.mac.batch.title', build: buildBatch, persist: false, defaultSize: { w: 620, h: 520 } },
-      macroOutputs: { titleKey: 'dlg.mac.outputs.title', build: buildOutputs, persist: false, defaultSize: { w: 360, h: 220 } }
+      macroOutputs: { titleKey: 'dlg.mac.outputs.title', build: buildOutputs, persist: false, defaultSize: { w: 360, h: 220 } },
+      macroTools: { titleKey: 'dlg.mac.tools.title', build: buildMacroTools, persist: false, defaultSize: { w: 320, h: 120 } }
     },
+    // the selected drawing tool of the Macro Tools window: its presses in an image run the tool's macro
+    tools: [{ id: 'macroTool', labelKey: 'dlg.mac.tools.tool', icon: 'crosshair', cursor: 'crosshair', hidden: true, onPointer: macroToolPointer }],
     // the startup macros of a fresh Studio open (EXTRAS.md §7.6): never in the way of the mount, every failure in the Macro Error window
     onOpen(api, o) { if (o && o.fresh) runStartup(api).catch((err) => console.error('[advanced-studio] startup macros', err)); },
     errors: {
@@ -2693,16 +3019,29 @@
     }
   });
 
-  root.IJMacroPage = Object.freeze({
-    run: (source, o) => startRun(source, { name: o && o.name, arg: o && o.arg, lineOffset: null }),
-    abort: abortRun,
+  // FINISH.md §6.5: run / abort / _internals (the live folder handles among them) exist only on a page loaded by a test loader with
+  // globalThis.__IJ_MACRO_TEST__ === true; a production page exposes what other page files call and nothing else
+  const TEST_HOOKS = (() => { try { return root.__IJ_MACRO_TEST__ === true; } catch (_) { return false; } })();
+  const PAGE_EXPORTS = {
     logLines,
+    // Fresh Start (Options.freshStart): "if (WindowManager.getWindow("Log")!=null) IJ.log("\\Clear")"
+    clearLog() { if (!M.panels.log || !M.panels.log.size) return false; M.log = []; notify('log'); return true; },
+    // IJ.log from a Studio command (api.log: Auto Threshold's "Show threshold values in log window", Try all): the lines, and the Log in front
+    appendLog(lines) {
+      if (!Array.isArray(lines) || !lines.length) return;
+      const a = apiOf();
+      receiveLog(a, lines.map(String));
+      openQuiet(a, 'macroLog');
+    },
     // EXTRAS.md §7.5 (Executer → MacroInstaller.runMacroCommand) and §9.4 (an error of the per-pixel program)
     installedEntry,
-    showError: showMacroError,
-    // for the tests
+    showError: showMacroError
+  };
+  if (TEST_HOOKS) Object.assign(PAGE_EXPORTS, {
+    run: (source, o) => startRun(source, { name: o && o.name, arg: o && o.arg, lineOffset: null }),
+    abort: abortRun,
     _internals: Object.freeze({
-      RPC, WRITES, lineStarts, lineRange, lineOfOffset, runSlice, editorAction, persistable, errorDisplay,
+      RPC, WRITES, extHandler, lineStarts, lineRange, lineOfOffset, runSlice, editorAction, persistable, errorDisplay,
       messageFields, viewFields, parsePrefs, mergePrefs, fnvHex, emptyTable, commandList, PREFS_KEY, EDITOR_SETTING, EDITOR_MAX,
       state: () => M,
       reset() {
@@ -2741,4 +3080,5 @@
       })
     })
   });
+  root.IJMacroPage = Object.freeze(PAGE_EXPORTS);
 })(typeof globalThis !== 'undefined' ? globalThis : this);

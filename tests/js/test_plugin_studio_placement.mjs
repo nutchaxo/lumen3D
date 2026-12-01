@@ -227,7 +227,9 @@ for (const extra of bad) {
   await ctx.plugin.execScripts();      // nothing declared: resolves, does nothing
   assert.equal(scriptsAppended.length, 1, 'only index.js was injected');
   assert.equal(heads.length, 0);
-  assert.throws(() => ctx.plugin.fileUrl('index.js'), e => e.code === 'PLUGIN_FILE_MISSING', 'no retained bytes without scripts/styles');
+  const u = ctx.plugin.fileUrl('index.js');
+  assert.ok(u.startsWith('blob:') && blobs.get(u), 'index.js is always retained: fileUrl is a blob URL of the verified bytes');
+  assert.throws(() => ctx.plugin.fileUrl('plugin.json'), e => e.code === 'PLUGIN_FILE_MISSING', 'only index.js is retained without scripts/styles');
 }
 
 // ── 8. every placement list of the repo knows `studio` (static) ─────────────

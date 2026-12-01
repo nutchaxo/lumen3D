@@ -9,6 +9,7 @@
      (the tiled WebGL2 renderer, IJView and the workspace layout live in ij-layout.js)
      IJWindows   dialogs (field types: see IJViewPure.FIELD_TYPES), floating windows, confirm
      IJPlot      the generic plot window's drawing (draw, extent, niceTicks) and CSV text
+     IJToolIcon  the icon language of ImageJ's toolbar (macro tools: parse, render)
      IJShell     ImageJ chrome + pointer handling
 
    Text: every string goes through t(key, fallback) supplied by the controller; a `t`
@@ -535,7 +536,13 @@ const IJViewPure = (() => {
   //             (GenericDialog.addDirectoryField / addFileField; the click calls browse() first thing, a null answer leaves the text)
   // Every field: id, label | labelKey (a message too), optional value, enabledIf(values), visibleIf(values).
   // Dialog-level: validate(values) → { fieldId: errKey } | null; onChange(values, set); preview.
-  const FIELD_TYPES = ['number', 'slider', 'check', 'choice', 'radio', 'string', 'textarea', 'doc', 'channel', 'message', 'path'];
+  // FINISH.md §4.2 (macro dialogs): 'image' ({ blob: Blob } — Dialog.addImage, no value) and 'date' (value 'yyyy-MM-dd' or ''); a string
+  // field may be { password: true } (masked); a path field { pathKind: 'files' } holds a list (value: string[], one path per line); a
+  // message { fontSize, color, bold }; any field { sameRow, insets: { top, left, bottom }, grid: { group, columns } }; the spec
+  // { help: { text (ImageJ HTML, a closed tag subset drawn through the DOM) | url (opened on the operator's click only) },
+  //   location: { x, y }, buttons: { kind: 'yesNoCancel', yes, no } } — Yes / No answer the values plus __button 'yes' | 'no'.
+  const FIELD_TYPES = ['number', 'slider', 'check', 'choice', 'radio', 'string', 'textarea', 'doc', 'channel', 'message', 'path', 'image', 'date'];
+  const DATE_RX = /^\d{4}-\d{2}-\d{2}$/;
   const CHOICE_LIKE = new Set(['choice', 'radio', 'doc', 'channel']);
 
   /** The problems of a dialog spec's field list ([] when sound): the stand-ins of the tests fail on any. */
@@ -550,10 +557,11 @@ const IJViewPure = (() => {
       else if (ids.has(id)) out.push('duplicate field id ' + id);
       else ids.add(id);
       if (FIELD_TYPES.indexOf(f.type) < 0) { out.push('unknown field type ' + f.type + ' (' + id + ')'); continue; }
-      if (!f.label && !f.labelKey && !(f.type === 'message' && f.value)) out.push('field ' + id + ' has no label / labelKey');
+      if (!f.label && !f.labelKey && !(f.type === 'message' && f.value) && f.type !== 'image') out.push('field ' + id + ' has no label / labelKey');
+      if (f.type === 'image' && !(f.blob && typeof f.blob === 'object')) out.push('image field ' + id + ' needs a blob');
       if ((f.type === 'number' || f.type === 'slider') && f.min !== undefined && f.max !== undefined && !(f.min <= f.max)) out.push('field ' + id + ' min > max');
       if (f.type === 'path') {
-        if (f.pathKind !== 'directory' && f.pathKind !== 'file') out.push('path field ' + id + ' needs pathKind directory | file');
+        if (f.pathKind !== 'directory' && f.pathKind !== 'file' && f.pathKind !== 'files') out.push('path field ' + id + ' needs pathKind directory | file | files');
         if (f.browse !== undefined && typeof f.browse !== 'function') out.push(id + '.browse is not a function');
       }
       if (CHOICE_LIKE.has(f.type)) {
@@ -606,7 +614,7 @@ const IJViewPure = (() => {
     const values = {}, errors = {};
     const hidden = (opts && opts.hidden) || null;
     for (const f of fields) {
-      if (f.type === 'message') continue;
+      if (f.type === 'message' || f.type === 'image') continue;
       if (hidden && hidden.has(f.id)) { if (f.value !== undefined) values[f.id] = f.value; continue; }
       const r = raw[f.id];
       if (f.type === 'number' || f.type === 'slider') {
@@ -620,6 +628,11 @@ const IJViewPure = (() => {
         const opts2 = effectiveOptions(f, raw).filter((o) => !(o && typeof o === 'object' && o.disabled)).map((o) => (o && typeof o === 'object' ? o.value : o));
         const hit = opts2.find((o) => String(o) === String(r));
         if (hit === undefined || (hit === '' && (f.type === 'doc' || f.type === 'channel'))) errors[f.id] = 'choice'; else values[f.id] = hit;
+      } else if (f.type === 'date') {
+        const v = String(r ?? '').trim();
+        if (v === '' || DATE_RX.test(v)) values[f.id] = v; else errors[f.id] = 'date';
+      } else if (f.type === 'path' && f.pathKind === 'files') {
+        values[f.id] = (Array.isArray(r) ? r : String(r ?? '').split(/\r?\n/)).map((x) => String(x).trim()).filter((x) => x !== '');
       } else {
         values[f.id] = String(r ?? '');
       }
@@ -627,12 +640,52 @@ const IJViewPure = (() => {
     return { ok: Object.keys(errors).length === 0, values, errors };
   }
 
+  /**
+   * The help text of a macro dialog (GenericDialog.addHelp with HTML): [{ tag: 'b' | 'i' | 'p' | 'br' | 'ul' | 'ol' | 'li' | 'h1' | 'h2' |
+   * 'h3', close: boolean } | { text }]. Every other tag is dropped (its text kept), entities are decoded; the caller builds DOM nodes
+   * from the tokens (never innerHTML). Scripts and styles lose their content too.
+   */
+  const HELP_TAGS = new Set(['b', 'strong', 'i', 'em', 'p', 'br', 'ul', 'ol', 'li', 'h1', 'h2', 'h3']);
+  function helpTokens(html) {
+    const s = String(html || '');
+    const out = [];
+    const decode = (t) => t.replace(/&(#x[0-9a-f]+|#\d+|lt|gt|amp|quot|apos|nbsp);/gi, (m, e) => {
+      const k = e.toLowerCase();
+      if (k === 'lt') return '<'; if (k === 'gt') return '>'; if (k === 'amp') return '&'; if (k === 'quot') return '"'; if (k === 'apos') return "'";
+      if (k === 'nbsp') return '\u00a0';
+      const code = k.charAt(1) === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10);
+      return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : '';
+    });
+    let i = 0, skip = null;
+    while (i < s.length) {
+      const lt = s.indexOf('<', i);
+      const text = lt < 0 ? s.slice(i) : s.slice(i, lt);
+      if (text && !skip) out.push({ text: decode(text) });
+      if (lt < 0) break;
+      const gt = s.indexOf('>', lt);
+      if (gt < 0) { if (!skip) out.push({ text: decode(s.slice(lt)) }); break; }
+      const m = /^<\s*(\/?)\s*([a-z0-9]+)/i.exec(s.slice(lt, gt + 1));
+      i = gt + 1;
+      if (!m) continue;
+      let tag = m[2].toLowerCase();
+      const close = m[1] === '/';
+      if (tag === 'script' || tag === 'style') { skip = close ? null : tag; continue; }
+      if (skip || !HELP_TAGS.has(tag)) continue;
+      if (tag === 'strong') tag = 'b';
+      if (tag === 'em') tag = 'i';
+      out.push({ tag, close });
+    }
+    return out;
+  }
+
   /** Keeps at least `margin` px of a window (w x h) inside a root of rw x rh; the title bar
-   *  (top edge) never leaves the root. */
-  function clampWindowPos(x, y, w, h, rw, rh, margin = 24) {
+   *  (top edge) never leaves the root, nor goes above `top` (the height of the menu bar and toolbar the
+   *  window must never cover: ImageJ's own bar is a separate OS window its Recorder cannot sit on). */
+  function clampWindowPos(x, y, w, h, rw, rh, margin = 24, top = 0) {
+    const t = Number.isFinite(top) && top > 0 ? top : 0;
     return {
       x: Math.min(Math.max(margin - w, x), Math.max(margin - w, rw - margin)),
-      y: Math.min(Math.max(0, y), Math.max(0, rh - margin))
+      y: Math.min(Math.max(t, y), Math.max(t, rh - margin))
     };
   }
 
@@ -865,10 +918,16 @@ const IJViewPure = (() => {
    * (df[0]), HALF_EVEN with 1..9; a negative number that rounds to zero keeps its sign ('-0', '-0.00').
    */
   function d2s(n, decimals) {
+    // the page loads ij-proc-shared.js first: its IJShared.d2s is the exact one (DecimalFormat's digits, measured on the jar)
+    const S = typeof IJShared !== 'undefined' ? IJShared : null;
+    if (S && typeof S.d2s === 'function' && typeof n === 'number') return S.d2s(n, Math.max(0, Math.min(9, decimals | 0)));
     if (typeof n !== 'number' || Number.isNaN(n)) return 'NaN';
     if (!Number.isFinite(n)) return n > 0 ? 'Infinity' : '-Infinity';
     const d = Math.max(0, Math.min(9, decimals | 0));
-    const parts = Math.abs(n).toFixed(Math.min(100, d + 30)).split('.');
+    const abs = Math.abs(n);
+    // toFixed answers in exponent notation from 1e21; such a double is an integer, so BigInt gives its exact digits.
+    if (abs >= 1e21) return (n < 0 ? '-' : '') + BigInt(abs).toString() + (d ? '.' + '0'.repeat(d) : '');
+    const parts = abs.toFixed(Math.min(100, d + 30)).split('.');
     const keep = parts[1].slice(0, d), rest = parts[1].slice(d);
     const tie = rest.charAt(0) === '5' && /^0*$/.test(rest.slice(1));
     const odd = Number((parts[0] + keep).slice(-1)) % 2 === 1;
@@ -1251,7 +1310,7 @@ const IJViewPure = (() => {
     visibleTiles, parentTile, createLru, tileBudgetBytes, wheelSteps,
     shortcutFromEvent, normalizeShortcut, shortcutLabel,
     TOP_ORDER, buildMenuTree, menuKey, menuListAt, nextSelectable, firstSelectable, lastSelectable,
-    parseNumber, formatNumber, collectFields, dialogEventDecision, clampWindowPos, FIELD_TYPES, fieldProblems, effectiveOptions,
+    parseNumber, formatNumber, collectFields, dialogEventDecision, clampWindowPos, FIELD_TYPES, fieldProblems, effectiveOptions, helpTokens,
     numberStep, clampPopupX, clampPopupY, submenuX, centreX,
     roiBounds, translateRoi, isAreaRoi, roiFromDrag, lineFromDrag, roiHandles, handleAt, hitRoi, moveHandle, handleCursor,
     formatZoomPct, formatSize, formatSubtitle, formatStatus, describeRoi,
@@ -1285,6 +1344,13 @@ const IJWindows = (() => {
       try { const v = config.t ? config.t(key, fb) : fb; return typeof v === 'string' && v && v !== key ? v : fb; } catch (e) { return fb; }
     };
     const doc = () => (root && root.ownerDocument) || document;
+    /* config.topInset: a number or a function → px at the top of the root that no window may cover (the menu bar + toolbar) */
+    const topInset = () => {
+      let v = 0;
+      try { v = typeof config.topInset === 'function' ? Number(config.topInset()) : Number(config.topInset || 0); } catch (e) { v = 0; }
+      return Number.isFinite(v) && v > 0 ? v : 0;
+    };
+    const clampPos = (x, y, w, h, rw, rh) => P.clampWindowPos(x, y, w, h, rw, rh, 24, topInset());
     const floatingMap = new Map();
     const modalStack = [];
     // z-index bands (never leave their band): image windows 10-29, tool windows 30-49, menus 60, dialogs 80
@@ -1314,7 +1380,7 @@ const IJWindows = (() => {
       const move = (e) => {
         if (!drag) return;
         const box = rootBox();
-        const p = P.clampWindowPos(e.clientX - drag.rb.left - drag.dx, e.clientY - drag.rb.top - drag.dy, el.offsetWidth, el.offsetHeight, box.w, box.h);
+        const p = clampPos(e.clientX - drag.rb.left - drag.dx, e.clientY - drag.rb.top - drag.dy, el.offsetWidth, el.offsetHeight, box.w, box.h);
         el.style.left = Math.round(p.x) + 'px';
         el.style.top = Math.round(p.y) + 'px';
       };
@@ -1432,6 +1498,8 @@ const IJWindows = (() => {
         return raw;
       };
 
+      const objectUrls = [];  // the blob URLs of image fields, revoked when the dialog closes
+      let lastRow = null, grid = null;
       const controls = {};   // id → the control (a radio group: its container)
       const radios = {};     // id → [radio inputs]
       const fieldEls = {};   // id → the row
@@ -1441,12 +1509,57 @@ const IJWindows = (() => {
         const row = d.createElement('div');
         row.className = 'ij-field ij-field--' + f.type;
         fieldEls[f.id] = row;
+        // layout hints of GenericDialog: setInsets(top, left, bottom) before the field, addToSameRow, a checkbox group's grid
+        if (f.insets && typeof f.insets === 'object') {
+          if (Number.isFinite(f.insets.top)) row.style.marginTop = Math.max(0, Math.min(200, f.insets.top)) + 'px';
+          if (Number.isFinite(f.insets.left)) row.style.paddingLeft = Math.max(0, Math.min(400, f.insets.left)) + 'px';
+          if (Number.isFinite(f.insets.bottom)) row.style.marginBottom = Math.max(0, Math.min(200, f.insets.bottom)) + 'px';
+        }
+        const place = (el) => {
+          if (f.sameRow && lastRow) { el.classList.add('ij-field--same-row'); lastRow.appendChild(el); return; }
+          if (f.grid && typeof f.grid === 'object' && f.type === 'check') {
+            const key = String(f.grid.group || '');
+            if (!grid || grid.key !== key) {
+              grid = { key, el: d.createElement('div') };
+              grid.el.className = 'ij-field-grid';
+              const cols = Math.max(1, Math.min(12, Math.trunc(Number(f.grid.columns) || 1)));
+              grid.el.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0, auto))';
+              body.appendChild(grid.el);
+            }
+            grid.el.appendChild(el);
+            lastRow = el;
+            return;
+          }
+          grid = null;
+          const line = d.createElement('div');
+          line.className = 'ij-field-line';
+          line.appendChild(el);
+          body.appendChild(line);
+          lastRow = line;
+        };
         if (f.type === 'message') {
           const p = d.createElement('p');
           p.className = 'ij-dialog-message';
           p.textContent = labelOf(f) || String(f.value || '');
+          // Dialog.addMessage(text, fontSize, color): its own size, colour and weight
+          if (Number.isFinite(f.fontSize) && f.fontSize > 0) p.style.fontSize = Math.min(72, f.fontSize) + 'px';
+          if (typeof f.color === 'string' && /^#[0-9a-f]{6}$/i.test(f.color)) p.style.color = f.color;
+          if (f.bold) p.style.fontWeight = 'bold';
           row.appendChild(p);
-          body.appendChild(row);
+          place(row);
+          return;
+        }
+        if (f.type === 'image') {
+          // Dialog.addImage: the picture, at its own size within the dialog's width
+          const img = d.createElement('img');
+          img.className = 'ij-dialog-image';
+          img.alt = labelOf(f) || t('view.image', 'Image');
+          try {
+            const url = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(f.blob) : '';
+            if (url) { img.src = url; objectUrls.push(url); }
+          } catch (e) { console.error('IJWindows.dialog: image', e); }
+          row.appendChild(img);
+          place(row);
           return;
         }
         const label = d.createElement('label');
@@ -1456,12 +1569,23 @@ const IJWindows = (() => {
         const wrap = d.createElement('span');
         wrap.className = 'ij-field-control';
         let ctrl;
-        if (f.type === 'number' || f.type === 'string' || f.type === 'path') {
+        if (f.type === 'path' && f.pathKind === 'files') {
+          // #@ File[]: one path per line
+          ctrl = d.createElement('textarea');
+          ctrl.rows = 3;
+          ctrl.spellcheck = false;
+          ctrl.value = (Array.isArray(f.value) ? f.value : []).join('\n');
+        } else if (f.type === 'date') {
           ctrl = d.createElement('input');
-          ctrl.type = 'text';
+          ctrl.type = 'date';
+          ctrl.value = typeof f.value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f.value) ? f.value : '';
+        } else if (f.type === 'number' || f.type === 'string' || f.type === 'path') {
+          ctrl = d.createElement('input');
+          // a password field is masked and never offered to the browser's form memory
+          ctrl.type = f.type === 'string' && f.password ? 'password' : 'text';
           if (f.type === 'number') ctrl.inputMode = 'decimal';
           ctrl.value = f.type === 'number' ? P.formatNumber(Number(f.value), f.decimals) : String(f.value ?? '');
-          ctrl.autocomplete = 'off';
+          ctrl.autocomplete = f.type === 'string' && f.password ? 'new-password' : 'off';
           if (f.type === 'number') {
             ctrl.addEventListener('keydown', (e) => {
               if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
@@ -1538,6 +1662,7 @@ const IJWindows = (() => {
             let p;
             try { p = f.browse(); } catch (err) { console.error('IJWindows.dialog: browse', err); return; }
             Promise.resolve(p).then((v) => {
+              if (Array.isArray(v) && f.pathKind === 'files') v = v.map(String).join('\n');
               if (typeof v !== 'string') return;
               input.value = v;
               input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1554,7 +1679,7 @@ const IJWindows = (() => {
         }
         if (f.type === 'check') { row.appendChild(wrap); row.appendChild(label); }
         else { row.appendChild(label); row.appendChild(wrap); }
-        body.appendChild(row);
+        place(row);
       });
 
       const errorEl = d.createElement('div');
@@ -1584,10 +1709,25 @@ const IJWindows = (() => {
 
       const buttons = d.createElement('div');
       buttons.className = 'ij-dialog-buttons';
-      const okBtn = button(spec.okLabel || t('view.ok', 'OK'), 'ij-btn--primary', () => commit());
+      const yesNo = spec.buttons && spec.buttons.kind === 'yesNoCancel' ? spec.buttons : null;
+      const okBtn = button(yesNo ? String(yesNo.yes || t('view.yes', 'Yes')) : (spec.okLabel || t('view.ok', 'OK')), 'ij-btn--primary', () => commit(yesNo ? 'yes' : undefined));
       const cancelBtn = button(spec.cancelLabel || t('view.cancel', 'Cancel'), '', () => finish(null));
+      const help = spec.help && typeof spec.help === 'object' && (typeof spec.help.text === 'string' || typeof spec.help.url === 'string') ? spec.help : null;
+      if (help) {
+        const hb = button(t('view.help', 'Help'), 'ij-dialog-help', () => {
+          // a URL opens in a new tab on this click only (the operator's decision, never the macro's); a text opens a local box
+          if (typeof help.url === 'string' && /^https?:\/\//i.test(help.url)) {
+            const v = d.defaultView;
+            if (v && typeof v.open === 'function') { try { v.open(help.url, '_blank', 'noopener,noreferrer'); } catch (e) { console.error('IJWindows help', e); } }
+            return;
+          }
+          showHelp(title, String(help.text || help.url || ''));
+        });
+        buttons.appendChild(hb);
+      }
       // spec.noCancel: OK alone (ImageJ's GenericDialog.hideCancelButton; Escape and the close box still cancel)
       if (spec.noCancel !== true) buttons.appendChild(cancelBtn);
+      if (yesNo) buttons.appendChild(button(String(yesNo.no || t('view.no', 'No')), '', () => commit('no')));
       buttons.appendChild(okBtn);
 
       box.appendChild(head); box.appendChild(body); box.appendChild(buttons);
@@ -1682,10 +1822,13 @@ const IJWindows = (() => {
       };
 
       let previewTimer = 0, closed = false, resolveFn, inSet = false;
+      const runPreview = (values) => {
+        try { spec.preview.onChange(values, previewCtl); } catch (e) { console.error('IJWindows preview', e); }
+      };
       const firePreview = () => {
         if (!previewBox || !previewBox.checked) return;
         const r = P.collectFields(fields, readRaw(), { hidden: hiddenIds });
-        if (r.ok) spec.preview.onChange(r.values, previewCtl);
+        if (r.ok) runPreview(r.values);
       };
       const schedulePreview = () => {
         if (!previewBox) return;
@@ -1703,6 +1846,8 @@ const IJWindows = (() => {
       }
       const reported = new WeakMap();
       const onInput = (ev) => {
+        // The Preview box has its own listener; letting it bubble here would preview twice.
+        if (ev && previewBox && ev.target === previewBox) return;
         const fresh = !!ev && P.dialogEventDecision(ev.type, ev.target, reported);
         if (fresh && !inSet && typeof spec.onChange === 'function') {
           syncChannelOptions();
@@ -1719,18 +1864,18 @@ const IJWindows = (() => {
       if (previewBox) {
         previewBox.addEventListener('change', () => {
           if (previewBox.checked) firePreview();
-          else { spec.preview.onChange(null, previewCtl); previewCtl.note(null); }
+          else { runPreview(null); previewCtl.note(null); }
         });
       }
 
-      function commit() {
+      function commit(which) {
         const r = validate();
         if (!r.ok) {
           const firstBad = fields.find((f) => r.errors[f.id] !== undefined);
           if (firstBad && controls[firstBad.id]) controls[firstBad.id].focus();
           return;
         }
-        finish(r.values);
+        finish(which ? Object.assign({}, r.values, { __button: which }) : r.values);
       }
 
       function finish(values) {
@@ -1742,8 +1887,9 @@ const IJWindows = (() => {
         const idx = modalStack.indexOf(handle);
         if (idx >= 0) modalStack.splice(idx, 1);
         cleanupDrag();
-        if (previewBox && spec.preview) { try { spec.preview.onChange(null, previewCtl); } catch (e) { console.error('IJWindows preview', e); } }
+        if (previewBox && spec.preview) runPreview(null);
         if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+        for (const u of objectUrls.splice(0)) { try { URL.revokeObjectURL(u); } catch (e) { /* gone */ } }
         if (previous && previous.focus && d.contains(previous)) { try { previous.focus(); } catch (e) { /* gone */ } }
         resolveFn(values);
       }
@@ -1758,7 +1904,7 @@ const IJWindows = (() => {
           const tgt = e.target;
           if (tgt && tgt.tagName === 'BUTTON') return; // a focused button keeps its own Enter
           if (tgt && tgt.tagName === 'TEXTAREA') return;
-          e.preventDefault(); e.stopPropagation(); commit();
+          e.preventDefault(); e.stopPropagation(); commit(yesNo ? 'yes' : undefined);
           return;
         }
         // keys typed in the dialog never reach the image shortcuts
@@ -1772,8 +1918,15 @@ const IJWindows = (() => {
       mountPoint().appendChild(backdrop);
       const place = () => {
         const rb = rootBox();
+        // Dialog.setLocation(x, y): where the macro put it, kept inside the root and below the menu bar
+        const loc = spec.location && Number.isFinite(spec.location.x) && Number.isFinite(spec.location.y) ? spec.location : null;
+        if (loc) {
+          const cp = clampPos(loc.x, loc.y, box.offsetWidth, box.offsetHeight, rb.w, rb.h);
+          box.style.left = Math.round(cp.x) + 'px'; box.style.top = Math.round(cp.y) + 'px';
+          return;
+        }
         box.style.left = P.centreX(box.offsetWidth, rb.w) + 'px';
-        box.style.top = Math.max(8, Math.round(rb.h * 0.12)) + 'px';
+        box.style.top = Math.max(8 + topInset(), Math.round(rb.h * 0.12)) + 'px';
       };
       place();
       handle.place = place;
@@ -1840,6 +1993,132 @@ const IJWindows = (() => {
       });
     }
 
+    /** The help of a macro dialog (GenericDialog.addHelp): its HTML drawn through the DOM from IJViewPure.helpTokens, in a local box. */
+    function showHelp(title, html) {
+      const d = doc();
+      const backdrop = newBackdrop();
+      const box = d.createElement('div');
+      box.className = 'ij-dialog ij-dialog-helpbox';
+      box.style.position = 'absolute';
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true');
+      box.tabIndex = -1;
+      const head = d.createElement('div'); head.className = 'ij-dialog-title'; head.textContent = title || t('view.help', 'Help');
+      const body = d.createElement('div'); body.className = 'ij-dialog-body ij-help-text';
+      const stack = [body];
+      const top = () => stack[stack.length - 1];
+      for (const tok of P.helpTokens(html)) {
+        if (tok.text !== undefined) { top().appendChild(d.createTextNode(tok.text)); continue; }
+        if (tok.tag === 'br') { if (!tok.close) top().appendChild(d.createElement('br')); continue; }
+        if (tok.close) { for (let k = stack.length - 1; k > 0; k--) if (stack[k].tagName && stack[k].tagName.toLowerCase() === tok.tag) { stack.length = k; break; } continue; }
+        const el = d.createElement(tok.tag);
+        top().appendChild(el);
+        stack.push(el);
+      }
+      const btns = d.createElement('div'); btns.className = 'ij-dialog-buttons';
+      const handle = { close: () => done() };
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        d.removeEventListener('keydown', onKey, true);
+        const i = modalStack.indexOf(handle); if (i >= 0) modalStack.splice(i, 1);
+        if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      };
+      const onKey = (e) => {
+        if (modalStack[modalStack.length - 1] !== handle) return;
+        if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(); }
+        else if (e.key === 'Tab') { e.stopPropagation(); trapTab(box, e); }
+        else e.stopPropagation();
+      };
+      const ok = button(t('view.ok', 'OK'), 'ij-btn--primary', done);
+      btns.appendChild(ok);
+      box.appendChild(head); box.appendChild(body); box.appendChild(btns); backdrop.appendChild(box);
+      modalStack.push(handle);
+      mountPoint().appendChild(backdrop);
+      const rb = rootBox();
+      box.style.left = P.centreX(box.offsetWidth, rb.w) + 'px';
+      box.style.top = Math.max(8 + topInset(), Math.round(rb.h * 0.15)) + 'px';
+      handle.place = () => { const r2 = rootBox(); box.style.left = P.centreX(box.offsetWidth, r2.w) + 'px'; };
+      d.addEventListener('keydown', onKey, true);
+      try { ok.focus(); } catch (e) { /* detached */ }
+      return handle;
+    }
+
+    // ---- choose: a question with buttons of its own (FINISH.md §6.1) -------------------------------------------------------------
+    /**
+     * choose({ title, message, buttons: [{ id, label, primary?, variant?: 'danger' }], dismissId?, signal? }) → { promise, close(id) }
+     * Always a local Studio modal (getBoolean's Yes / No / Cancel, a lane question, Dialog.enableYesNoCancel): on the modal stack with
+     * its own focus trap; Escape answers dismissId (nothing when there is none); the promise resolves with the id of the button, with
+     * `id` when close(id) closes it from outside, null when `signal` aborts. Closing it never touches another modal.
+     */
+    function choose(spec = {}) {
+      const d = doc();
+      const buttons = (Array.isArray(spec.buttons) ? spec.buttons : []).filter((b) => b && typeof b.id === 'string' && b.id);
+      let resolveFn;
+      const promise = new Promise((r) => { resolveFn = r; });
+      if (!buttons.length || destroyed) { resolveFn(null); return { promise, close() {} }; }
+      const previous = d.activeElement;
+      const backdrop = newBackdrop();
+      const box = d.createElement('div');
+      box.className = 'ij-dialog ij-choose';
+      box.style.position = 'absolute';
+      box.setAttribute('role', 'alertdialog');
+      box.setAttribute('aria-modal', 'true');
+      box.tabIndex = -1;
+      const head = d.createElement('div'); head.className = 'ij-dialog-title'; head.textContent = spec.title || '';
+      const body = d.createElement('div'); body.className = 'ij-dialog-body';
+      // a multi-line message keeps its lines (GenericDialog.addMessage), never markup
+      for (const line of String(spec.message === undefined || spec.message === null ? '' : spec.message).split(/\n/)) {
+        const p = d.createElement('p'); p.className = 'ij-dialog-message'; p.textContent = line; body.appendChild(p);
+      }
+      const btns = d.createElement('div'); btns.className = 'ij-dialog-buttons';
+      let finished = false;
+      const handle = { close: () => done(spec.dismissId !== undefined ? spec.dismissId : null) };
+      const onAbort = () => done(null);
+      const done = (id) => {
+        if (finished) return;
+        finished = true;
+        d.removeEventListener('keydown', onKey, true);
+        if (spec.signal && typeof spec.signal.removeEventListener === 'function') spec.signal.removeEventListener('abort', onAbort);
+        const i = modalStack.indexOf(handle); if (i >= 0) modalStack.splice(i, 1);
+        if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+        if (previous && previous.focus && (!d.body || d.body.contains(previous))) { try { previous.focus(); } catch (e) { /* gone */ } }
+        resolveFn(id);
+      };
+      const onKey = (e) => {
+        if (modalStack[modalStack.length - 1] !== handle) return;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (spec.dismissId !== undefined) done(spec.dismissId); }
+        else if (e.key === 'Tab') { e.stopPropagation(); trapTab(box, e); }
+        else e.stopPropagation();
+      };
+      let primary = null;
+      buttons.forEach((o, i) => {
+        const isPrimary = o.primary === true || (i === 0 && !buttons.some((b) => b.primary === true));
+        const b = button(String(o.label === undefined ? o.id : o.label), isPrimary ? 'ij-btn--primary' : (o.variant === 'danger' ? 'ij-btn--danger' : ''), () => done(o.id));
+        b.dataset.choice = o.id;
+        if (isPrimary && !primary) primary = b;
+        btns.appendChild(b);
+      });
+      box.appendChild(head); box.appendChild(body); box.appendChild(btns); backdrop.appendChild(box);
+      modalStack.push(handle);
+      mountPoint().appendChild(backdrop);
+      const place = () => {
+        const rb = rootBox();
+        box.style.left = P.centreX(box.offsetWidth, rb.w) + 'px';
+        box.style.top = Math.max(8 + topInset(), Math.round(rb.h * 0.2)) + 'px';
+      };
+      place();
+      handle.place = place;
+      d.addEventListener('keydown', onKey, true);
+      if (spec.signal) {
+        if (spec.signal.aborted) { done(null); return { promise, close() {} }; }
+        if (typeof spec.signal.addEventListener === 'function') spec.signal.addEventListener('abort', onAbort);
+      }
+      try { (primary || btns.querySelector('button')).focus(); } catch (e) { /* detached */ }
+      return { promise, close: (id) => done(id === undefined ? null : id) };
+    }
+
     // ---- Floating windows -------------------------------------------------------------------------
     /**
      * floating({ id, title | titleKey, content: HTMLElement, onClose, x?, y?, width? })
@@ -1874,14 +2153,19 @@ const IJWindows = (() => {
       if (spec.content) content.appendChild(spec.content);
       el.appendChild(bar); el.appendChild(content);
       if (spec.width) el.style.width = spec.width + 'px';
+      // spec.height: the size is set before the position is clamped, so a tall window placed low never extends below the root
+      if (spec.height) el.style.height = Math.max(120, Number(spec.height) || 0) + 'px';
+      if (spec.fill) el.classList.add('ij-window--fill');
       el.style.position = 'absolute';
       mountPoint().appendChild(el);
 
       let pos = null;
-      const saved = storageGet('lumen3d.ij.win.' + spec.id);
+      // persist:false = an id built from a per-session counter, which must not inherit another window's box
+      const persist = spec.persist !== false;
+      const saved = persist ? storageGet('lumen3d.ij.win.' + spec.id) : null;
       if (saved) { try { const o = JSON.parse(saved); if (Number.isFinite(o.x) && Number.isFinite(o.y)) pos = o; } catch (e) { /* ignore */ } }
       if (!pos) {
-        pos = Number.isFinite(spec.x) && Number.isFinite(spec.y) ? { x: spec.x, y: spec.y } : { x: 48 + (cascade % 8) * 28, y: 72 + (cascade % 8) * 28 };
+        pos = Number.isFinite(spec.x) && Number.isFinite(spec.y) ? { x: spec.x, y: spec.y } : { x: 48 + (cascade % 8) * 28, y: topInset() + 8 + (cascade % 8) * 28 };
         cascade++;
       }
       const box = rootBox();
@@ -1891,7 +2175,10 @@ const IJWindows = (() => {
         keptSize = { w: Math.max(200, Math.min(pos.w, box.w || pos.w)), h: Math.max(120, Math.min(pos.h, box.h || pos.h)) };
         el.style.width = keptSize.w + 'px'; el.style.height = keptSize.h + 'px';
       }
-      const cp = P.clampWindowPos(pos.x, pos.y, el.offsetWidth, el.offsetHeight, box.w, box.h);
+      // the window also fits below the inset: a stored height taller than the room left is cut to it
+      const room = box.h - topInset();
+      if (room >= 120 && el.offsetHeight > room) el.style.height = room + 'px';
+      const cp = clampPos(pos.x, pos.y, el.offsetWidth, el.offsetHeight, box.w, box.h);
       el.style.left = Math.round(cp.x) + 'px';
       el.style.top = Math.round(cp.y) + 'px';
       const grip = d.createElement('div');
@@ -1903,7 +2190,7 @@ const IJWindows = (() => {
         if (withSize) keptSize = { w: el.offsetWidth, h: el.offsetHeight };
         const o = { x: el.offsetLeft, y: el.offsetTop };
         if (keptSize) { o.w = keptSize.w; o.h = keptSize.h; }
-        storageSet('lumen3d.ij.win.' + spec.id, JSON.stringify(o));
+        if (persist) storageSet('lumen3d.ij.win.' + spec.id, JSON.stringify(o));
       };
       const cleanupDrag = makeDraggable(el, bar, () => saveBox(false));
       let rs = null;
@@ -1931,7 +2218,7 @@ const IJWindows = (() => {
         focus() { raise(); try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ } },
         move(x, y) {
           const b = rootBox();
-          const p = P.clampWindowPos(x, y, el.offsetWidth, el.offsetHeight, b.w, b.h);
+          const p = clampPos(x, y, el.offsetWidth, el.offsetHeight, b.w, b.h);
           el.style.left = Math.round(p.x) + 'px'; el.style.top = Math.round(p.y) + 'px';
         },
         isOpen: () => open,
@@ -1989,7 +2276,7 @@ const IJWindows = (() => {
     function destroy() { closeAll(); destroyed = true; if (reflowObserver) { try { reflowObserver.disconnect(); } catch (e) { /* gone */ } reflowObserver = null; } root = null; }
 
     return {
-      dialog, floating, confirm,
+      dialog, floating, confirm, choose,
       hasModal: () => modalStack.length > 0,
       get: (id) => floatingMap.get(id) || null,
       /** Open tool / plot / table / panel windows, bottom to top: [{ id, title, win }]. */
@@ -2008,6 +2295,7 @@ const IJWindows = (() => {
     dialog: (s) => inst().dialog(s),
     floating: (s) => inst().floating(s),
     confirm: (s) => inst().confirm(s),
+    choose: (s) => inst().choose(s),
     hasModal: () => inst().hasModal(),
     closeAll: () => inst().closeAll()
   };
@@ -2114,12 +2402,36 @@ const IJPlot = (() => {
 
   /** Draws the spec on a 2D canvas (device pixels = canvas.width × canvas.height).
    *  opts = { fg, grid, bg, font, lut(name) → Uint8Array(768), dpr }. Returns the plot box. */
+  /** ImageJ's point shapes (Plot.CIRCLE, X, BOX, TRIANGLE, CROSS, DOT, DIAMOND …) of a 'points' series. */
+  function marks(g, sr, n, X, Y, dpr) {
+    const r = Math.max(2, 3 * dpr);
+    const shape = sr.shape || 'dot';
+    for (let i = 0; i < n; i++) {
+      const x = X(sr.x[i]), y = Y(sr.y[i]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      g.beginPath();
+      switch (shape) {
+        case 'circle': g.arc(x, y, r, 0, Math.PI * 2); if (sr.color2) { g.save(); g.fillStyle = sr.color2; g.fill(); g.restore(); } g.stroke(); break;
+        case 'box': g.rect(x - r, y - r, 2 * r, 2 * r); if (sr.color2) { g.save(); g.fillStyle = sr.color2; g.fill(); g.restore(); } g.stroke(); break;
+        case 'triangle': g.moveTo(x, y - r); g.lineTo(x + r, y + r); g.lineTo(x - r, y + r); g.closePath(); g.stroke(); break;
+        case 'diamond': g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.stroke(); break;
+        case 'cross': g.moveTo(x - r, y); g.lineTo(x + r, y); g.moveTo(x, y - r); g.lineTo(x, y + r); g.stroke(); break;
+        case 'x': g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x - r, y + r); g.lineTo(x + r, y - r); g.stroke(); break;
+        default: { const d = Math.max(1.5, 2 * dpr); g.fillRect(x - d / 2, y - d / 2, d, d); }
+      }
+    }
+  }
+
   function draw(canvas, spec, opts) {
     const o = opts || {};
     const g = canvas.getContext('2d');
     const dpr = o.dpr > 0 ? o.dpr : 1;
     const W = canvas.width, H = canvas.height;
-    const fg = o.fg || '#ccc', grid = o.grid || 'rgba(128,128,128,0.35)';
+    // a macro plot (spec.style.ijColors) keeps ImageJ's colours: black ink on the plot's own background (white unless set)
+    const st = spec && spec.style && typeof spec.style === 'object' ? spec.style : null;
+    const ij = !!(st && st.ijColors);
+    const fg = ij ? '#000000' : (o.fg || '#ccc'), grid = ij ? 'rgba(0,0,0,0.12)' : (o.grid || 'rgba(128,128,128,0.35)');
+    if (ij) o.bg = st.background || '#ffffff';
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, W, H);
     if (o.bg) { g.fillStyle = o.bg; g.fillRect(0, 0, W, H); }
@@ -2170,9 +2482,9 @@ const IJPlot = (() => {
     g.save();
     g.beginPath(); g.rect(L, T, pw, ph); g.clip();
     (spec.series || []).forEach((sr, k) => {
-      const col = sr.color || COLORS[k % COLORS.length];
+      const col = sr.color || (ij ? '#000000' : COLORS[k % COLORS.length]);
       const n = Math.min(sr.x ? sr.x.length : 0, sr.y ? sr.y.length : 0);
-      g.strokeStyle = col; g.fillStyle = col; g.lineWidth = Math.max(1, dpr);
+      g.strokeStyle = col; g.fillStyle = col; g.lineWidth = Math.max(1, dpr) * (sr.lineWidth > 0 ? Math.min(20, sr.lineWidth) : 1);
       if (sr.kind === 'bars') {
         const hw = barWidth(sr.x) / 2;
         const y0 = Y(Math.max(e.y0, Math.min(e.y1, 0)));
@@ -2181,8 +2493,7 @@ const IJPlot = (() => {
           g.fillRect(xa, Math.min(ya, y0), Math.max(1, xb - xa), Math.abs(y0 - ya));
         }
       } else if (sr.kind === 'points') {
-        const r = Math.max(1.5, 2 * dpr);
-        for (let i = 0; i < n; i++) g.fillRect(X(sr.x[i]) - r / 2, Y(sr.y[i]) - r / 2, r, r);
+        marks(g, sr, n, X, Y, dpr);
       } else {
         g.beginPath();
         let pen = false;
@@ -2191,14 +2502,55 @@ const IJPlot = (() => {
           if (pen) g.lineTo(X(sr.x[i]), Y(sr.y[i])); else { g.moveTo(X(sr.x[i]), Y(sr.y[i])); pen = true; }
         }
         g.stroke();
+        if (sr.shape === 'connected circle') marks(g, Object.assign({}, sr, { shape: 'circle' }), n, X, Y, dpr);
+      }
+      // error bars (Plot.add("error bars", …)): a vertical / horizontal segment of ± the value at each point
+      if (Array.isArray(sr.ye) || Array.isArray(sr.xe)) {
+        g.beginPath();
+        for (let i = 0; i < n; i++) {
+          if (sr.ye && Number.isFinite(sr.ye[i])) { g.moveTo(X(sr.x[i]), Y(sr.y[i] - sr.ye[i])); g.lineTo(X(sr.x[i]), Y(sr.y[i] + sr.ye[i])); }
+          if (sr.xe && Number.isFinite(sr.xe[i])) { g.moveTo(X(sr.x[i] - sr.xe[i]), Y(sr.y[i])); g.lineTo(X(sr.x[i] + sr.xe[i]), Y(sr.y[i])); }
+        }
+        g.stroke();
       }
     });
     for (const ov of spec.overlays || []) {
       if (ov.kind !== 'line') continue;
-      g.strokeStyle = ov.color || '#ffd400'; g.lineWidth = Math.max(1, dpr);
-      g.beginPath(); g.moveTo(X(ov.x1), Y(ov.y1)); g.lineTo(X(ov.x2), Y(ov.y2)); g.stroke();
+      g.strokeStyle = ov.color || '#ffd400'; g.lineWidth = Math.max(1, dpr) * (ov.width > 0 ? Math.min(20, ov.width) : 1);
+      // Plot.drawNormalizedLine: 0..1 of the frame, y up
+      const px = (v) => (ov.normalized ? L + v * pw : X(v)), py = (v) => (ov.normalized ? T + (1 - v) * ph : Y(v));
+      g.beginPath(); g.moveTo(px(ov.x1), py(ov.y1)); g.lineTo(px(ov.x2), py(ov.y2)); g.stroke();
     }
     g.restore();
+    // Plot.addText(text, x, y): x, y in 0..1 of the frame (y down, as ImageJ's addLabel), with the justification
+    for (const lab of spec.labels || []) {
+      if (!lab || typeof lab.text !== 'string') continue;
+      g.fillStyle = lab.color || fg;
+      g.textAlign = lab.justification === 'center' ? 'center' : lab.justification === 'right' ? 'right' : 'left';
+      g.textBaseline = 'alphabetic';
+      g.font = fs + 'px sans-serif';
+      g.fillText(lab.text, L + Number(lab.x) * pw, T + Number(lab.y) * ph);
+    }
+    // the legend: one row per labelled series, its line / mark and its label, in a corner of the frame
+    if (spec.legend && Array.isArray(spec.legend.labels)) {
+      const rows = (spec.series || []).map((sr, k) => ({ sr, k, label: spec.legend.labels[k] })).filter((r) => r.label);
+      if (rows.length) {
+        g.font = fs + 'px sans-serif';
+        const lw = Math.max(...rows.map((r) => g.measureText(r.label).width)) + 30 * dpr, lh = fs + 4 * dpr;
+        const opt = String(spec.legend.options || '').toLowerCase();
+        const lx = opt.indexOf('left') >= 0 ? L + 6 * dpr : L + pw - lw - 6 * dpr;
+        const ly = opt.indexOf('bottom') >= 0 ? T + ph - lh * rows.length - 6 * dpr : T + 6 * dpr;
+        if (o.bg) { g.fillStyle = o.bg; g.fillRect(lx - 3 * dpr, ly - 2 * dpr, lw + 6 * dpr, lh * rows.length + 4 * dpr); }
+        rows.forEach((r, i) => {
+          const col = r.sr.color || COLORS[r.k % COLORS.length];
+          const yy = ly + lh * i + lh / 2;
+          g.strokeStyle = col; g.fillStyle = col; g.lineWidth = Math.max(1, dpr);
+          g.beginPath(); g.moveTo(lx, yy); g.lineTo(lx + 20 * dpr, yy); g.stroke();
+          g.fillStyle = fg; g.textAlign = 'left'; g.textBaseline = 'middle';
+          g.fillText(r.label, lx + 26 * dpr, yy);
+        });
+      }
+    }
     // labels
     g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
     if (spec.title) { g.font = 'bold ' + fs + 'px sans-serif'; g.fillText(String(spec.title), L + pw / 2, T - 8 * dpr); g.font = fs + 'px sans-serif'; }
@@ -2208,6 +2560,109 @@ const IJPlot = (() => {
   }
 
   return { niceTicks, extent, csvText, draw, barWidth, COLORS };
+})();
+
+/* ============================================================
+   IJToolIcon — the icon language of ImageJ's tool bar
+   ============================================================ */
+/* A macro tool's icon (macro "Name Tool - C037T0b11A" …) is a string of one-letter commands followed by base-36 coordinates on a 16 × 16
+ * grid (ij.gui.Toolbar.drawIcon / v() of 1.54p): B x y / N x y move the base, R x y w h a rectangle outline, F x y w h a filled
+ * rectangle, O x y w h an oval, V | o x y w h a filled oval, C r g b a colour (each 0-15 × 16; C123 = the foreground colour), L x1 y1 x2 y2
+ * a line, D x y a dot, P x y … 0 a polyline (ends at a 0 coordinate), G | H x y … 00 a polygon / filled polygon (ends at 0,0 after three
+ * points), T x y ss c one character in SansSerif of size s·10+s+1. The command letter in the last position of the string is never
+ * drawn (Toolbar's loop stops first), as in ImageJ. "icon:<file>" icons (toolsets/icons) are not drawable: parse answers [].
+ *   parse(code) → [{ op, … }]       render(code, { size = 16, foreground = '#000000', background = null, document? }) → canvas */
+const IJToolIcon = (() => {
+  'use strict';
+  const DIGITS = '0123456789abcdefghijklmn';
+  function parse(code) {
+    const icon = String(code === undefined || code === null ? '' : code);
+    const ops = [];
+    if (icon.trim().startsWith('icon:') || !icon.length) return ops;
+    let pc = 0, x = 0, y = 0;
+    const v = () => { if (pc >= icon.length) return 0; const k = DIGITS.indexOf(icon.charAt(pc++)); return k < 0 ? 0 : k; };
+    while (true) {
+      const cmd = icon.charAt(pc++);
+      if (pc >= icon.length) break;
+      switch (cmd) {
+        case 'B': x += v(); y += v(); break;
+        case 'N': x -= v(); y -= v(); break;
+        case 'R': { const a = x + v(), b = y + v(); ops.push({ op: 'rect', x: a, y: b, w: v(), h: v() }); break; }
+        case 'F': { const a = x + v(), b = y + v(); ops.push({ op: 'fillRect', x: a, y: b, w: v(), h: v() }); break; }
+        case 'O': { const a = x + v(), b = y + v(); ops.push({ op: 'oval', x: a, y: b, w: v(), h: v() }); break; }
+        case 'V': case 'o': { const a = x + v(), b = y + v(); ops.push({ op: 'fillOval', x: a, y: b, w: v(), h: v() }); break; }
+        case 'C': {
+          const r = v(), g = v(), b = v();
+          ops.push(r === 1 && g === 2 && b === 3 ? { op: 'color', foreground: true } : { op: 'color', rgb: [Math.min(255, r * 16), Math.min(255, g * 16), Math.min(255, b * 16)] });
+          break;
+        }
+        case 'L': { const x1 = x + v(), y1 = y + v(), x2 = x + v(), y2 = y + v(); ops.push({ op: 'line', x1, y1, x2, y2 }); break; }
+        case 'D': ops.push({ op: 'dot', x: x + v(), y: y + v() }); break;
+        case 'P': {
+          const pts = [[x + v(), y + v()]];
+          while (true) { const x2 = v(); if (x2 === 0) break; const y2 = v(); if (y2 === 0) break; pts.push([x + x2, y + y2]); }
+          ops.push({ op: 'polyline', points: pts });
+          break;
+        }
+        case 'G': case 'H': {
+          const pts = [[x + v(), y + v()]];
+          while (pc < icon.length) { const x2 = v(), y2 = v(); if (x2 === 0 && y2 === 0 && pts.length > 2) break; pts.push([x + x2, y + y2]); }
+          ops.push({ op: cmd === 'G' ? 'polygon' : 'fillPolygon', points: pts });
+          break;
+        }
+        case 'T': {
+          const x2 = x + v() - 2, y2 = y + v();
+          const size = v() * 10 + v() + 1;
+          const ch = pc < icon.length ? icon.charAt(pc++) : 'e';
+          ops.push({ op: 'text', x: x2, y: y2, size, text: ch });
+          break;
+        }
+        default: break;
+      }
+      if (pc >= icon.length) break;
+    }
+    return ops;
+  }
+  const css = (rgb) => '#' + rgb.map((c) => (c < 16 ? '0' : '') + c.toString(16)).join('');
+  function render(code, o = {}) {
+    const size = Math.max(8, Math.min(256, Math.round(o.size || 16)));
+    const k = size / 16;
+    const d = o.document || (typeof document !== 'undefined' ? document : null);
+    if (!d || typeof d.createElement !== 'function') return null;
+    const canvas = d.createElement('canvas');
+    canvas.width = size; canvas.height = size;
+    const g = canvas.getContext && canvas.getContext('2d');
+    if (!g) return canvas;
+    if (o.background) { g.fillStyle = o.background; g.fillRect(0, 0, size, size); }
+    const fg = o.foreground || '#000000';
+    let color = fg;
+    g.lineWidth = Math.max(1, k);
+    // java.awt's outline primitives cover the pixels from x to x + w: strokes run through pixel centres
+    const c = (u) => u * k + g.lineWidth / 2;
+    for (const op of parse(code)) {
+      g.strokeStyle = color; g.fillStyle = color;
+      switch (op.op) {
+        case 'color': color = op.foreground ? fg : css(op.rgb); break;
+        case 'rect': g.strokeRect(c(op.x), c(op.y), op.w * k, op.h * k); break;
+        case 'fillRect': g.fillRect(op.x * k, op.y * k, op.w * k, op.h * k); break;
+        case 'oval': g.beginPath(); g.ellipse((op.x + op.w / 2) * k, (op.y + op.h / 2) * k, Math.max(0, op.w * k / 2), Math.max(0, op.h * k / 2), 0, 0, Math.PI * 2); g.stroke(); break;
+        case 'fillOval': g.beginPath(); g.ellipse((op.x + op.w / 2) * k, (op.y + op.h / 2) * k, Math.max(0, op.w * k / 2), Math.max(0, op.h * k / 2), 0, 0, Math.PI * 2); g.fill(); break;
+        case 'line': g.beginPath(); g.moveTo(c(op.x1), c(op.y1)); g.lineTo(c(op.x2), c(op.y2)); g.lineCap = 'square'; g.stroke(); break;
+        case 'dot': g.fillRect(op.x * k, op.y * k, k, k); break;
+        case 'polyline': case 'polygon': case 'fillPolygon': {
+          g.beginPath();
+          op.points.forEach(([px, py], i) => (i ? g.lineTo(c(px), c(py)) : g.moveTo(c(px), c(py))));
+          if (op.op !== 'polyline') g.closePath();
+          if (op.op === 'fillPolygon') g.fill(); else g.stroke();
+          break;
+        }
+        case 'text': g.font = Math.max(1, op.size * k) + 'px Arial, sans-serif'; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillText(op.text, op.x * k, op.y * k); break;
+        default: break;
+      }
+    }
+    return canvas;
+  }
+  return { parse, render };
 })();
 
 /* ============================================================
@@ -2332,7 +2787,11 @@ const IJShell = (() => {
     shell.append(menubar, toolbar, wsHost, statusbar);
 
 
-    const windows = IJWindows.create({ root: shell, t: opts.t, focusTarget: () => focusTargetEl() });
+    // floating windows never cover the menu bar and the toolbar (they are mounted in the shell, above both)
+    const windows = IJWindows.create({ root: shell, t: opts.t, focusTarget: () => focusTargetEl(),
+      topInset: () => {
+        try { const a = shell.getBoundingClientRect(), b = toolbar.getBoundingClientRect(); return Math.max(0, (b.bottom || 0) - (a.top || 0)); } catch (e) { return 0; }
+      } });
 
     // ---- Renderer, layout, views ------------------------------------------------------------------------
     // ONE renderer (one WebGL2 context) for the whole app; one IJView + one pointer controller per document.
@@ -2655,7 +3114,7 @@ const IJShell = (() => {
       const rowEls = [];     // [{ row, root, slider, count, play }]
       let rowsSig = '';
       // ---- Pixel read-out (<= 1 request in flight) ------------------------------------------------------------------------
-      let pxPending = null, pxBusy = false;
+      let pxPending = null, pxBusy = false, pxGen = 0;
       function showPos(ix, iy, values) {
         if (!info) { statusPos.textContent = ''; return; }
         const d = P.stackDimsOf(info);
@@ -2672,17 +3131,18 @@ const IJShell = (() => {
         try {
           while (pxPending && !destroyed) {
             const q = pxPending; pxPending = null;
+            const gen = pxGen;
             let values = null;
             try { values = opts.readPixel ? await opts.readPixel(q.x, q.y, docId) : null; } catch (e) { values = null; }
             if (destroyed) break;
-            if (!pxPending) showPos(q.x, q.y, values);
+            if (!pxPending && gen === pxGen) showPos(q.x, q.y, values);
           }
         } finally { pxBusy = false; }
       }
       function readout(ix, iy) {
         if (!info) return;
         const x = Math.floor(ix), y = Math.floor(iy);
-        if (x < 0 || y < 0 || x >= info.width || y >= info.height) { statusPos.textContent = ''; pxPending = null; return; }
+        if (x < 0 || y < 0 || x >= info.width || y >= info.height) { statusPos.textContent = ''; pxPending = null; pxGen++; return; }
         if (!opts.readPixel) { showPos(x, y, null); return; }
         pxPending = { x, y };
         pxFlush();
@@ -2738,6 +3198,7 @@ const IJShell = (() => {
 
       function onPointerDown(e) {
         if (!info) return;
+        if (drag && e.pointerId !== drag.id) return;
         stage.focus({ preventScroll: true });
         const { sx, sy } = stagePoint(e);
         const p = view.screenToImage(sx, sy);
@@ -2840,6 +3301,7 @@ const IJShell = (() => {
         readout(p.x, p.y);
         if (opts.onCursor) opts.onCursor(docId, p.x, p.y, sx, sy);
         if (drag) {
+          if (e.pointerId !== drag.id) return;
           switch (drag.kind) {
             case 'ext':
               if (opts.onToolPointer) opts.onToolPointer(docId, { type: 'move', x: p.x, y: p.y, button: 0, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey });
@@ -2900,6 +3362,7 @@ const IJShell = (() => {
 
       function endDrag(e, cancelled) {
         if (!drag) return;
+        if (e && e.pointerId !== drag.id) return;
         const d = drag;
         drag = null;
         try { stage.releasePointerCapture(d.id); } catch (x) { /* already released */ }
@@ -2944,7 +3407,7 @@ const IJShell = (() => {
       listen(stage, 'pointermove', onPointerMove);
       listen(stage, 'pointerup', (e) => endDrag(e, false));
       listen(stage, 'pointercancel', (e) => endDrag(e, true));
-      listen(stage, 'pointerleave', () => { if (!drag) statusPos.textContent = ''; pxPending = null; if (opts.onCursor && !drag) opts.onCursor(docId, null); });
+      listen(stage, 'pointerleave', () => { if (!drag) statusPos.textContent = ''; pxPending = null; pxGen++; if (opts.onCursor && !drag) opts.onCursor(docId, null); });
       listen(stage, 'contextmenu', (e) => { if (tool === 'zoom') e.preventDefault(); });
       listen(stage, 'dblclick', (e) => {
         if (tool === 'polygon' && polyDraft && polyDraft.points.length >= 3) { e.preventDefault(); finishPolygon(true); }
@@ -3133,7 +3596,7 @@ const IJShell = (() => {
       listen(stage, 'blur', () => { if (spaceDown) { spaceDown = false; stageCursor(); } });
       function destroy() {
         for (const fn of lst.splice(0)) fn();
-        pxPending = null;
+        pxPending = null; pxGen++;
         activeRoi = null; polyDraft = null;
       }
       return {

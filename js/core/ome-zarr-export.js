@@ -147,12 +147,23 @@ const OmeZarrExport = (() => {
       _pending.delete(m.id);
       if (m.ok) p.resolve(m); else p.reject(new Error(m.error || 'shard encode failed'));
     };
-    _worker.onerror = (e) => {
+    const w = _worker;
+    w.onerror = (e) => {
       for (const p of _pending.values()) p.reject(new Error(e.message || 'OME-Zarr worker crashed'));
       _pending.clear();
-      _worker = null;
+      if (_worker === w) _worker = null;
+      w.onmessage = w.onerror = null;
+      w.terminate();
     };
     return _worker;
+  }
+
+  function _releaseEncoder() {
+    if (!_worker) return;
+    const w = _worker;
+    _worker = null;
+    w.onmessage = w.onerror = null;
+    w.terminate();
   }
 
   function _encode(bricks) {
@@ -186,7 +197,11 @@ const OmeZarrExport = (() => {
         const x = bySlot.get(`${row.bx}_${row.by}_${row.bz}`);
         const b = x && x.box;
         if (!x || !row.data || row.data.length !== (b.x1 - b.x0) * (b.y1 - b.y0) * (b.z1 - b.z0)) return;
-        got.push({ slot: x.slot, box: b, data: row.data.slice().buffer });
+        // A streamOnly batch hands the decoded array over (no other holder): transfer its
+        // buffer as is; a view onto a larger buffer is still copied.
+        const d = row.data;
+        const buf = (d.byteOffset === 0 && d.byteLength === d.buffer.byteLength) ? d.buffer : d.slice().buffer;
+        got.push({ slot: x.slot, box: b, data: buf });
       }
     });
     if (result?.summary?.cancelled || signal?.aborted) throw _abortError();
@@ -262,7 +277,8 @@ const OmeZarrExport = (() => {
     };
     const runners = Array.from({ length: Math.min(IN_FLIGHT, Math.max(1, work.length)) },
       () => one().catch((err) => { stop.abort(); throw err; }));
-    const settled = await Promise.allSettled(runners);
+    let settled;
+    try { settled = await Promise.allSettled(runners); } finally { _releaseEncoder(); }
     signal?.removeEventListener?.('abort', onAbort);
     const failures = settled.filter(r => r.status === 'rejected').map(r => r.reason);
     if (failures.length) throw failures.find(e => !e || e.name !== 'AbortError') || failures[0];
@@ -339,6 +355,22 @@ const OmeZarrExport = (() => {
     };
     el.addEventListener('change', (e) => { if (e.target.closest('[data-oz-level],[data-oz-channel]')) refresh(); });
     refresh();
+    const ui = {
+      refresh,
+      show(text, pct) {
+        q('[data-oz-progress]').hidden = false;
+        q('[data-oz-label]').textContent = text;
+        if (pct != null) q('[data-oz-fill]').style.width = `${pct.toFixed(1)}%`;
+      },
+      setRunning(on) { q('[data-oz-cancel]').hidden = !on; }
+    };
+    // A job started from an earlier render of this panel keeps reporting here.
+    if (_job) {
+      _job.ui = ui;
+      ui.setRunning(true);
+      ui.show(_job.text || '', _job.pct);
+      refresh();
+    }
     q('[data-oz-cancel]').addEventListener('click', () => _job?.ac.abort());
     q('[data-oz-start]').addEventListener('click', async () => {
       if (_job) return;
@@ -359,44 +391,44 @@ const OmeZarrExport = (() => {
         return;
       }
       const ac = new AbortController();
-      _job = { ac };
-      const label = q('[data-oz-label]'), fill = q('[data-oz-fill]');
-      q('[data-oz-progress]').hidden = false;
-      q('[data-oz-cancel]').hidden = false;
+      const job = _job = { ac, ui, text: '', pct: 0 };
+      const report = (text, pct) => {
+        job.text = text;
+        if (pct != null) job.pct = pct;
+        job.ui.show(text, pct);
+      };
+      ui.setRunning(true);
       q('[data-oz-start]').disabled = true;
-      label.textContent = _t('download.omezarr.preparing', 'Preparing…');
-      fill.style.width = '0%';
+      report(_t('download.omezarr.preparing', 'Preparing…'), 0);
       const t0 = performance.now();
       try {
         const r = await run({
           levelIds, channelIds, name, channels: chs, sink, signal: ac.signal,
           onProgress: (p) => {
             const pct = p.total ? (100 * p.done / p.total) : 100;
-            fill.style.width = `${pct.toFixed(1)}%`;
             const el2 = (performance.now() - t0) / 1000;
             const eta = p.done ? el2 * (p.total - p.done) / p.done : 0;
-            label.textContent = _t('download.omezarr.progress', '{pct} % · {step} · {out} written · {eta} left',
-              { pct: pct.toFixed(0), step: p.step, out: _bytes(p.bytesOut), eta: eta >= 60 ? `${Math.round(eta / 60)} min` : `${Math.round(eta)} s` });
+            report(_t('download.omezarr.progress', '{pct} % · {step} · {out} written · {eta} left',
+              { pct: pct.toFixed(0), step: p.step, out: _bytes(p.bytesOut), eta: eta >= 60 ? `${Math.round(eta / 60)} min` : `${Math.round(eta)} s` }), pct);
           }
         });
         await sink.close();
-        fill.style.width = '100%';
-        label.textContent = _t('download.omezarr.done', 'Done: {size}, {chunks} chunks.', { size: _bytes(r.bytesOut), chunks: r.chunks });
+        report(_t('download.omezarr.done', 'Done: {size}, {chunks} chunks.', { size: _bytes(r.bytesOut), chunks: r.chunks }), 100);
       } catch (err) {
         await sink.abort?.();
         if (!err || err.name !== 'AbortError') console.error('[OmeZarrExport] Export failed:', err);
-        label.textContent = err && err.name === 'AbortError'
+        report(err && err.name === 'AbortError'
           ? _t('download.omezarr.cancelled', 'Export cancelled.')
           : err && err.code === 'BRICKS_MOUNT_CHANGED'
             ? _t('download.omezarr.datasetChanged', 'Another dataset was opened during the export. Open this dataset again, then start the export again.')
-            : _t('download.omezarr.failed', 'Export failed: {error}', { error: _why(err) });
+            : _t('download.omezarr.failed', 'Export failed: {error}', { error: _why(err) }));
       } finally {
         _job = null;
-        q('[data-oz-cancel]').hidden = true;
-        refresh();
+        job.ui.setRunning(false);
+        job.ui.refresh();
       }
     });
-    if (window.lucide) lucide.createIcons({ nodes: [el] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([el]);
   }
 
   return { available, levels, plan, estimate, openSink, run, mount };

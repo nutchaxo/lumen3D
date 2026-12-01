@@ -43,8 +43,16 @@ def run_migration(ds_id: str, mid: str, workers: int, keep_previous: bool, out=N
     plan = dm.plan_job(ds_id, mid)
     total = max(1, plan.get("total") or 0)
     last = -1.0
-    while True:
-        r = dm.unit_run(ds_id, mid, max_seconds=20, workers=workers)
+    state = plan.get("state")
+    if state not in (None, "running"):
+        print(f"  {mid}: resuming finalize ({state})", file=out, flush=True)
+    while state in (None, "running"):
+        try:
+            r = dm.unit_run(ds_id, mid, max_seconds=20, workers=workers)
+        except dm.MigrationError as exc:
+            if exc.code != "job_not_running":
+                raise
+            break
         done, total = r.get("done", 0), max(1, r.get("total") or total)
         now = time.monotonic()
         if now - last >= 5 or done >= total:

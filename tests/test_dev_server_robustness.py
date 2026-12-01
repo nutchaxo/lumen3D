@@ -36,7 +36,7 @@ class TestThumbnailValidation(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self._o = dev_server.DATA_WEB
         dev_server.DATA_WEB = Path(self.tmp) / "DATA_WEB"
-        (dev_server.DATA_WEB / "3d").mkdir(parents=True)
+        (dev_server.DATA_WEB / "3d" / "Demo").mkdir(parents=True)
         _reset_cache()
 
     def tearDown(self):

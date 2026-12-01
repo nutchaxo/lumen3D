@@ -45,10 +45,29 @@ const ROWS = [
   // File › Import commands with no Studio command (integration: the file corpus runs them)
   [null, 'Text File... ', 'importTextFile', 'open', 'Open Text File...'],
   [null, 'XY Coordinates... ', 'importXY', 'open', 'Open Text Image...'],
-  [null, 'Raw...', 'importRaw', 'open', 'Open Raw...']
+  [null, 'Raw...', 'importRaw', 'open', 'Open Raw...'],
+  // FINISH.md §3.3: the file operations of ij-macro-io.js with no Studio menu command (Virtual Stack… has no implementation yet: the op
+  // answers "not in the Studio yet")
+  [null, 'Open Next', 'openNext', 'none', 'Open Next'],
+  [null, 'Stack From List...', 'stackFromList', 'open', 'Open Image List'],
+  [null, 'TIFF Virtual Stack...', 'tiffVirtual', 'open', 'Open TIFF'],
+  [null, 'AVI...', 'importAvi', 'open', 'Select AVI File'],
+  [null, 'Convert...', 'batchConvert', 'none', 'Batch Convert'],
+  [null, 'Measure...', 'batchMeasure', 'dir', 'Choose a Folder'],
+  [null, 'Virtual Stack...', 'batchVirtualStack', 'none', 'Batch Process'],
+  [null, 'Image Sequence...', 'openSequence', 'dir', 'Dir'],
+  [null, 'Image Sequence... ', 'saveSequence', 'dir', 'Dir'],
+  [null, 'Gif...', 'saveGif', 'save', 'Save as Gif'],
+  [null, 'AVI... ', 'saveAvi', 'save', 'Save as AVI...'],
+  [null, 'BMP...', 'saveBmp', 'save', 'Save as BMP'],
+  [null, 'PGM...', 'savePgm', 'save', 'Save as PGM'],
+  [null, 'FITS...', 'saveFits', 'save', 'Save as FITS'],
+  [null, 'Bio-Formats Importer', 'bioFormats', 'open', 'Open'],
+  [null, 'Bio-Formats Windowless Importer', 'bioFormats', 'open', 'Open']
 ];
 // the option key ImageJ's dialog reads (Macro.trimKey of its title), from the jar probe
-const KEY = { Open: 'open', 'Open Text Image...': 'open', 'Open LUT...': 'open', 'Open Table': 'open', 'Open Table...': 'open', 'Run Macro or Script...': 'run', 'Open Text File...': 'open', 'Open Raw...': 'open', 'Install Macros': 'install', 'Batch Process': 'batch' };
+const KEY = { Open: 'open', 'Open Text Image...': 'open', 'Open LUT...': 'open', 'Open Table': 'open', 'Open Table...': 'open', 'Run Macro or Script...': 'run', 'Open Text File...': 'open', 'Open Raw...': 'open', 'Install Macros': 'install', 'Batch Process': 'batch',
+  'Open Next': 'open', 'Open Image List': 'open', 'Open TIFF': 'open', 'Select AVI File': 'select', 'Batch Convert': 'batch', 'Choose a Folder': 'choose', Dir: 'dir' };
 const ops = new Set();
 for (const [id, name, op, kind, title] of ROWS) {
   const r = J(C.resolve(name));
@@ -74,7 +93,12 @@ for (const [id, name, op, kind, title] of ROWS) {
   assert.equal(C.fileRequest(spec, null).key, KEY[title] || 'save', name + ' key');
   ops.add(op);
 }
-assert.deepEqual(J(C.FILE_NAMES).map((f) => f.name).sort(), ['Raw Data...', 'Raw...', 'Save', 'Table... ', 'Text File... ', 'Text...', 'XY Coordinates... ', 'ZIP...']);
+assert.deepEqual(J(C.FILE_NAMES).map((f) => f.name).sort(), ['AVI...', 'AVI... ', 'BMP...', 'Bio-Formats Importer', 'Bio-Formats Windowless Importer', 'Convert...', 'FITS...',
+  'Gif...', 'Image Sequence...', 'Image Sequence... ', 'Measure...', 'Open Next', 'PGM...', 'Raw Data...', 'Raw...', 'Save', 'Stack From List...', 'TIFF Virtual Stack...',
+  'Table... ', 'Text File... ', 'Text...', 'Virtual Stack...', 'XY Coordinates... ', 'ZIP...'].sort());
+// FolderOpener's legacy open= (1.54p rewrites it to dir=) and StackWriter's save=: fileRequest's alternative keys
+assert.equal(J(C.fileRequest(C.resolve('Image Sequence...').file, O.normalize('open=/R/seq/ sort'))).pathText, '/R/seq/');
+assert.equal(J(C.fileRequest(C.resolve('Image Sequence...').file, O.normalize('dir=/R/a/ open=/R/b/'))).pathText, '/R/a/', 'dir= wins');
 assert.deepEqual(Object.keys(T).filter((id) => T[id].cls === 'F').sort(), ROWS.filter((r) => r[0]).map((r) => r[0]).sort(), 'class F = the §9.2 Studio rows');
 assert.ok(Object.isFrozen(C.FILE_NAMES) && C.FILE_NAMES.every((f) => Object.isFrozen(f) && Object.isFrozen(f.file) && Object.isFrozen(f.file.dialog)));
 assert.ok(Object.isFrozen(T.toolsSaveXY.file.extra) && Object.isFrozen(T.toolsSaveXY.file.extra.background));
@@ -169,7 +193,7 @@ assert.deepEqual(SA('tiff', ''), { op: 'saveTiff', path: null }, 'an empty path 
 assert.deepEqual(SA('tiff virtual stack', null), { op: 'saveTiff', path: null }, 'indexOf, not equality');
 assert.deepEqual(SA('Jpeg', '/R/a.tif'), { op: 'saveJpeg', path: '/R/a.jpg' });
 assert.deepEqual(SA('jpg', '/R/a'), { op: 'saveJpeg', path: '/R/a.jpg' });
-assert.deepEqual(SA('gif', '/R/a.tif'), { refuse: { key: 'err.macSaveFormat', params: { format: 'gif' } }, path: '/R/a.gif' });
+assert.deepEqual(SA('gif', '/R/a.tif'), { command: 'Gif...', path: '/R/a.gif', options: 'save=/R/a.gif' });
 assert.deepEqual(SA('Text Image', '/R/a.CSV'), { command: 'Text Image...', path: '/R/a.csv', options: 'save=/R/a.csv' }, '.CSV keeps a .csv extension');
 assert.deepEqual(SA('text image', '/R/a.tif'), { command: 'Text Image...', path: '/R/a.txt', options: 'save=/R/a.txt' });
 assert.deepEqual(SA('Text', '/R/log.csv'), { command: 'Text...', path: '/R/log.csv', options: 'save=/R/log.csv' });
@@ -184,11 +208,11 @@ assert.deepEqual(SA('ROI', '/R/s.txt'), { command: 'Selection...', path: '/R/s.r
 assert.deepEqual(SA('XY Coordinates', '/R/c.csv'), { command: 'XY Coordinates...', path: '/R/c.txt', options: 'save=/R/c.txt' });
 assert.deepEqual(SA('coordinates', null), { command: 'XY Coordinates...', path: null, options: null });
 assert.deepEqual(SA('png', null), { command: 'PNG...', path: null, options: null }, 'no path: run(command) shows its dialog');
-for (const [f, cmd, ext] of [['avi', 'AVI... ', '.avi'], ['bmp', 'BMP...', '.bmp'], ['fits', 'FITS...', '.fits'], ['pgm', 'PGM...', '.pgm']]) {
+for (const [f, cmd, ext, op] of [['avi', 'AVI... ', '.avi', 'saveAvi'], ['bmp', 'BMP...', '.bmp', 'saveBmp'], ['fits', 'FITS...', '.fits', 'saveFits'], ['pgm', 'PGM...', '.pgm', 'savePgm'], ['gif', 'Gif...', '.gif', 'saveGif']]) {
   const r = SA(f, '/R/a.tif');
   assert.equal(r.command, cmd);
   assert.equal(r.path, '/R/a' + ext);
-  assert.deepEqual(R0(cmd), { refuse: { key: 'err.macSaveFormat', params: { format: f } } }, cmd + ' is refused by resolve');
+  assert.equal(R0(cmd).file.op, op, cmd + ' is a file op (FINISH.md §3.3)');
 }
 assert.deepEqual(SA('Foo', '/R/x.foo'), { unsupported: { message: 'Unsupported save() or saveAs() file format: "foo"\n \n"/R/x.foo"' }, command: 'foo', path: '/R/x.foo',
   options: 'save=/R/x.foo' });
@@ -203,11 +227,9 @@ for (const f of ['text image', 'text', 'zip', 'raw', 'png', 'lut', 'results', 's
 
 // ── §9.1 refusals
 const R = (n) => J(C.resolve(n));
-assert.deepEqual(R('Image Sequence...'), { refuse: { key: 'err.macRefused', params: { command: 'Image Sequence...', reasonKey: 'err.macReasonSequence' } } });
-assert.deepEqual(R('Image Sequence... '), { refuse: { key: 'err.macRefused', params: { command: 'Image Sequence... ', reasonKey: 'err.macReasonSequence' } } });
-for (const [n, f] of [['Gif...', 'gif'], ['AVI... ', 'avi'], ['BMP...', 'bmp'], ['PGM...', 'pgm'], ['FITS...', 'fits']]) assert.deepEqual(R(n), { refuse: { key: 'err.macSaveFormat', params: { format: f } } }, n);
-for (const n of ['Gif... ', 'AVI...', 'BMP... ', 'Image Sequence']) assert.equal(R(n), null, JSON.stringify(n) + ': exact names only');
-assert.deepEqual(R('Bio-Formats Importer'), { refuse: { key: 'err.macBioFormats', params: { name: 'Bio-Formats Importer' } } }, 'refusals without params carry the name');
+for (const n of ['Gif... ', 'BMP... ', 'Image Sequence']) assert.equal(R(n), null, JSON.stringify(n) + ': exact names only');
+assert.equal(R('AVI...').file.op, 'importAvi', 'File › Import › AVI… (no trailing space) is the import');
+assert.deepEqual(R('Bio-Formats Exporter'), { refuse: { key: 'err.macBioFormats', params: { name: 'Bio-Formats Exporter' } } }, 'refusals without params carry the name');
 assert.deepEqual(R('Open from Library...'), { refuse: { key: 'err.macRefused', params: { command: 'Open from Library...', reasonKey: 'err.macReasonLibrary' } } });
 for (const r of C.REFUSED_NAMES) assert.ok(Object.isFrozen(r) && (!r.params || Object.isFrozen(r.params)));
 // ── no `later` left (FILES.md §12.3)
@@ -231,11 +253,19 @@ if (fs.existsSync(PROC)) {
     console.log('SKIP ij-proc-macro.js does not load in Node here: ' + err.message);
   }
 }
+// FINISH.md §3.3: file ops whose run() rows PC writes in this phase. PC removes a name from this set once its row is in the table
+// (the set must be empty when the phase is integrated: every FILE_OPS entry is then reachable from a run() name).
+// OPEN_ONLY: file ops no run() name reaches by design. importDicom: ImageJ 1.54p has no menu command of its own for it (IJ_Props.txt: DICOM files
+// open through File › Open / open(), FINISH.md §3.3 `open.type`)
+const FINISH_PENDING_ROWS = new Set(['importDicom']);
 if (FILE_OPS) {
   for (const op of ops) assert.ok(FILE_OPS.includes(op), 'op ' + op + ' is in IJMacroProto.FILE_OPS');
-  for (const op of FILE_OPS) assert.ok(ops.has(op), 'IJMacroProto.FILE_OPS ' + op + ' is reachable from a run() name');
-  assert.deepEqual([...FILE_OPS].sort(), ['batchMacro', 'importLut', 'importRaw', 'importResults', 'importTable', 'importTextFile', 'importTextImage', 'importXY', 'install', 'open', 'runMacro', 'save', 'saveJpeg', 'saveLut',
-    'savePng', 'saveRaw', 'saveResults', 'saveSelection', 'saveText', 'saveTextImage', 'saveTiff', 'saveXY', 'saveXYCoordinates', 'saveZip']);
+  for (const op of FILE_OPS) if (!FINISH_PENDING_ROWS.has(op)) assert.ok(ops.has(op), 'IJMacroProto.FILE_OPS ' + op + ' is reachable from a run() name');
+  for (const op of FINISH_PENDING_ROWS) assert.ok(!ops.has(op), op + ' has its run() row now: remove it from FINISH_PENDING_ROWS');
+  assert.deepEqual([...FILE_OPS].sort(), ['batchConvert', 'batchMacro', 'batchMeasure', 'batchVirtualStack', 'bioFormats', 'importAvi', 'importDicom', 'importLut', 'importRaw',
+    'importResults', 'importTable', 'importTextFile', 'importTextImage', 'importXY', 'install', 'open', 'openNext', 'openSequence', 'runMacro', 'save', 'saveAvi', 'saveBmp',
+    'saveFits', 'saveGif', 'saveJpeg', 'saveLut', 'savePgm', 'savePng', 'saveRaw', 'saveResults', 'saveSelection', 'saveSequence', 'saveText', 'saveTextImage', 'saveTiff',
+    'saveXY', 'saveXYCoordinates', 'saveZip', 'stackFromList', 'tiffVirtual']);
 } else if (FILE_OPS === null && fs.existsSync(PROC)) console.log('SKIP IJMacroProto.FILE_OPS absent (RUNTIME): ops coverage not checked');
 else console.log('SKIP ij-proc-macro.js absent: ops coverage not checked');
 

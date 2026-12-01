@@ -34,6 +34,8 @@ PluginRegistry.implement('tracking-measure', {
   _unsubLang: null,
   _pointerStart: null,
   _lastStabilized: null,
+  _panelKey: null,         // structure of the list last painted; a frame event only rewrites the values while it holds
+  _notice: null,           // one-shot status line: { key, params }
 
   COLORS: ['#ff4d4f', '#ffd700', '#00ffff', '#7fff00', '#ff69b4', '#9400d3', '#1e90ff', '#ff8c00'],
   LINE_RADIUS_UM: 1.2,
@@ -70,10 +72,24 @@ PluginRegistry.implement('tracking-measure', {
    *  between the stabilised and raw frames of reference (announced as a frame
    *  event on the same timepoint) moves every row, snapshots included. */
   _onFrame() {
+    if (this._notice && this._notice.frame !== this._T.getFrame()) this._notice = null;
     const stabilized = this._T.isStabilized();
     const spaceChanged = stabilized !== this._lastStabilized;
     this._lastStabilized = stabilized;
-    if (spaceChanged || this._draft.length || this._measurements.some(r => r.mode === 'follow-cells')) this._renderAll();
+    const follows = this._measurements.some(r => r.mode === 'follow-cells');
+    if (!spaceChanged && !this._draft.length && !follows) return;
+    // A hidden panel is repainted in full when the tool comes back.
+    if (!spaceChanged && this._ctx?.tools?.current?.() !== 'cell-measure') { this._panelKey = null; this._draw(); return; }
+    if (!spaceChanged && this._els?.list) {
+      const rows = this.listMeasurements();
+      if (this._panelKey !== null && this._structureKey(rows) === this._panelKey) {
+        this._updateValues(rows);
+        this._renderStatus();
+        this._draw();
+        return;
+      }
+    }
+    this._renderAll();
   },
 
   // ── Workspace state ───────────────────────────────────────
@@ -85,7 +101,10 @@ PluginRegistry.implement('tracking-measure', {
   setState(s) {
     if (!s || typeof s !== 'object') return;
     if (s.mode === 'snapshot' || s.mode === 'follow-cells') this._mode = s.mode;
-    if (Array.isArray(s.measurements)) this._measurements = this._ctx.measurements.setAll('tracking', s.measurements);
+    if (Array.isArray(s.measurements)) {
+      const rows = s.measurements.map(r => this._validRow(r)).filter(Boolean);
+      this._measurements = this._ctx.measurements.setAll('tracking', rows);
+    }
     this._syncMode();
     this._renderAll();
   },
@@ -122,6 +141,24 @@ PluginRegistry.implement('tracking-measure', {
 
   // ── Measurement model ─────────────────────────────────────
 
+  _triplet(p) { return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite); },
+
+  _pointsOk(points) { return Array.isArray(points) && points.length === 2 && this._triplet(points[0]) && this._triplet(points[1]); },
+
+  /** A restored row in the shape the panel and the layer read, or null when its
+   *  geometry cannot be drawn. */
+  _validRow(row) {
+    if (!row || typeof row !== 'object') return null;
+    if (row.points !== undefined && !(Array.isArray(row.points) && (row.points.length === 0 || this._pointsOk(row.points)))) return null;
+    if (row.cells !== undefined && !(Array.isArray(row.cells) && row.cells.length <= 2 && row.cells.every(x => typeof x === 'string' || typeof x === 'number'))) return null;
+    const out = { ...row };
+    if (row.metadata && typeof row.metadata === 'object' && row.metadata.tracks !== undefined && !Array.isArray(row.metadata.tracks)) {
+      out.metadata = { ...row.metadata };
+      delete out.metadata.tracks;
+    }
+    return out;
+  },
+
   _lookup(id) {
     const data = this._T.getData();
     if (!data) return -1;
@@ -142,7 +179,7 @@ PluginRegistry.implement('tracking-measure', {
    *  reference it was taken in, so they are re-read at its own timepoint; its
    *  distance is kept, the stabilisation being a rigid motion per frame. */
   resolve(row) {
-    const base = { ...row, status: row.status || 'ok', points: Array.isArray(row.points) ? row.points : [], cells: Array.isArray(row.cells) ? row.cells : [] };
+    const base = { ...row, status: row.status || 'ok', points: this._pointsOk(row.points) ? row.points : [], cells: Array.isArray(row.cells) ? row.cells : [] };
     const space = this._T.isStabilized() ? 'stabilized' : 'raw';
     const metadata = { ...(row.metadata || {}), coordinateSpace: space };
     if (row.mode !== 'follow-cells') {
@@ -163,6 +200,7 @@ PluginRegistry.implement('tracking-measure', {
 
   _addDraft(c) {
     if (c < 0) return;
+    this._notice = null;
     if (this._draft.length >= 2 || this._draft.includes(c)) this._draft = [];
     this._draft.push(c);
     if (this._draft.length === 2) this._commit();
@@ -174,7 +212,18 @@ PluginRegistry.implement('tracking-measure', {
     const frame = this._T.getFrame();
     const a = this._T.positionUm(this._draft[0], frame);
     const b = this._T.positionUm(this._draft[1], frame);
-    if (!data || !a || !b) { this._draft = []; return; }
+    if (!data || !a || !b) {
+      // The cell that is not there at this frame cannot anchor a measurement:
+      // the one that is stays picked, and the panel says why.
+      if (data && (a || b)) {
+        const missing = !a ? this._draft[0] : this._draft[1];
+        this._notice = { key: 'cellAbsentAtFrame', params: { track: data.trackIds[missing] }, frame };
+        this._draft = [a ? this._draft[0] : this._draft[1]];
+      } else {
+        this._draft = [];
+      }
+      return;
+    }
     this._ctx.measurements.add('tracking', {
       scope: 'tracking',
       datasetId: this._ctx.dataset.getId(),
@@ -222,7 +271,9 @@ PluginRegistry.implement('tracking-measure', {
   _onTool(tool) {
     const on = tool === 'cell-measure';
     if (this._panel) this._panel.toggle(on);
-    if (!on) { this._draft = []; this._renderAll(); }
+    this._notice = null;
+    if (!on) this._draft = [];
+    this._renderAll();
     const canvas = this._ctx.ui.getCanvas?.();
     if (canvas && on) canvas.style.cursor = 'crosshair';
     else if (canvas && canvas.style.cursor === 'crosshair' && this._ctx.tools.current() !== 'inspect') canvas.style.cursor = '';
@@ -305,7 +356,7 @@ PluginRegistry.implement('tracking-measure', {
     };
     if (style.visible !== false) {
       for (const row of this.listMeasurements()) {
-        if (row.visible === false || row.points.length !== 2) continue;
+        if (row.visible === false || !this._pointsOk(row.points)) continue;
         const pa = row.points[0], pb = row.points[1];
         this._T.umToObject(oa.set(pa[0], pa[1], pa[2]), oa);
         this._T.umToObject(ob.set(pb[0], pb[1], pb[2]), ob);
@@ -392,10 +443,37 @@ PluginRegistry.implement('tracking-measure', {
     this._draw();
   },
 
+  _tagsOf(row) {
+    const tags = Array.isArray(row.metadata?.tracks) ? row.metadata.tracks : (Array.isArray(row.cells) ? row.cells : []);
+    return tags.join(' \u2192 ');
+  },
+
+  _valueText(row) {
+    return row.status === 'out-of-frame' ? this._t('outOfFrame') : `${this._fmt(row.distance)} \u00b5m`;
+  },
+
+  _structureKey(rows) {
+    return rows.map((row, idx) => `${row.id}:${row.visible === false ? 0 : 1}:${row.label || ''}:${row.mode}:${this._tagsOf(row)}:${idx}`).join('|');
+  },
+
+  /** Rewrite the distances in place, leaving buttons and icons untouched. */
+  _updateValues(rows) {
+    const nodes = this._els.list.querySelectorAll?.('[data-tm-value]');
+    if (!nodes) return;
+    const byId = new Map(rows.map(r => [String(r.id), r]));
+    nodes.forEach(node => {
+      const row = byId.get(node.getAttribute('data-tm-value'));
+      if (!row) return;
+      const text = this._valueText(row);
+      if (node.textContent !== text) node.textContent = text;
+    });
+  },
+
   _renderPanel() {
     if (!this._els) return;
     const esc = (s) => this._esc(s);
     const rows = this.listMeasurements();
+    this._panelKey = this._structureKey(rows);
     const deleteLabel = esc(this._t('deleteMeasure'));
     this._els.list.innerHTML = rows.length ? rows.map((row, idx) => {
       const visLabel = esc(this._t(row.visible === false ? 'showMeasure' : 'hideMeasure'));
@@ -403,8 +481,8 @@ PluginRegistry.implement('tracking-measure', {
       <div class="measurement-row">
         <strong>${esc(row.label || this._t('measureN', { n: idx + 1 }))}</strong>
         <span>
-          ${row.status === 'out-of-frame' ? esc(this._t('outOfFrame')) : `${this._fmt(row.distance)} µm`}<br>
-          <small>${esc(row.mode === 'follow-cells' ? this._t('followCells') : this._t('snapshot'))} · ${esc((row.metadata?.tracks || row.cells || []).join(' → '))}</small>
+          <span data-tm-value="${esc(row.id)}">${esc(this._valueText(row))}</span><br>
+          <small>${esc(row.mode === 'follow-cells' ? this._t('followCells') : this._t('snapshot'))} \u00b7 ${esc(this._tagsOf(row))}</small>
         </span>
         <span class="related-actions">
           <button class="btn btn-ghost btn-sm" type="button" data-tm-action="toggle" data-measurement-id="${esc(row.id)}" title="${visLabel}" aria-label="${visLabel}"><i data-lucide="${row.visible === false ? 'eye-off' : 'eye'}" aria-hidden="true"></i></button>
@@ -413,13 +491,20 @@ PluginRegistry.implement('tracking-measure', {
       </div>`;
     }).join('') : esc(this._t('noMeasure'));
     this._ctx.ui.createIcons({ nodes: [this._els.list] });
+    this._renderStatus();
+  },
 
+  _renderStatus() {
+    if (!this._els?.status) return;
+    const esc = (s) => this._esc(s);
     const data = this._T.getData();
     if (!data || !this._draft.length) { this._els.status.innerHTML = esc(this._t('measureDesc')); return; }
+    const notice = this._notice ? `<div class="text-xs text-muted">${esc(this._t(this._notice.key, this._notice.params))}</div>` : '';
     const first = this._draft[0];
-    this._els.status.innerHTML = `
+    const absent = !this._T.positionUm(first, this._T.getFrame());
+    this._els.status.innerHTML = `${notice}
       <div class="metric-tile"><small>${esc(this._t('cellA'))}</small><strong>${esc(data.trackIds[first])}</strong></div>
-      <div class="text-xs text-muted">${esc(this._t('clickSecond'))}</div>`;
+      <div class="text-xs text-muted">${esc(absent ? this._t('cellAbsentAtFrame', { track: data.trackIds[first] }) : this._t('clickSecond'))}</div>`;
   },
 
   _export(format) {
@@ -436,6 +521,7 @@ PluginRegistry.implement('tracking-measure', {
   _applyLabels() {
     if (!this._panel) return;
     this._panel.root.querySelectorAll('[data-tm]').forEach(el => { el.textContent = this._t(el.getAttribute('data-tm')); });
+    this._panelKey = null;
     this._renderPanel();
   }
 });

@@ -373,4 +373,50 @@ await test('no network API is touched by the file built-ins', async () => {
 });
 
 t.close();
+
+// ---------------------------------------------------------------- the File.append coalescer of IJMacroVFS (FINISH.md §7.5)
+// An append to a file of an in-place Chromium folder opens a writable that copies the whole file (keepExistingData): after the first
+// append, the next ones wait in memory and reach the file in ONE write before any other operation of the VFS, at flushAppends() (the
+// run's end) and at close(). Measured on the fakes: the number of createWritable calls, and what a read sees at once.
+await test('File.append coalescer: n appends to an in-place folder → O(1) writables; every append visible to the next operation', async () => {
+  const fsPath = await import('node:path');
+  const fsMod = await import('node:fs');
+  const vmMod = await import('node:vm');
+  const { makeFakeDisk, makeFakeOpfs } = await import('./ij_macro_fs_fakes.mjs');
+  const { ROOT } = await import('./harness.mjs');
+  const src = fsPath.join(ROOT, 'js/modules/studio/advanced-studio/ij-macro-vfs.js');
+  if (!globalThis.IJMacroVFS) vmMod.runInThisContext(fsMod.readFileSync(src, 'utf8'), { filename: src });
+  const VL = globalThis.IJMacroVFS;
+  const disk = makeFakeDisk({ 'keep.txt': 'k' });
+  let writables = 0;
+  const mf = disk._store.maybeFail.bind(disk._store);
+  disk._store.maybeFail = (op) => { if (op === 'createWritable') writables++; return mf(op); };
+  const opfs = makeFakeOpfs({});
+  const vfs = VL.open({ roots: [{ id: 'g-data', name: 'data', kind: 'fsa', target: 'inplace', mode: 'allow', folderName: 'data', handle: disk.dir() }],
+    aliases: [], mountId: 'm-coalesce', opfs: () => opfs.storage.getDirectory(), now: () => 1700000500000, estimate: () => opfs.storage.estimate() });
+  await vfs.prepare();
+  assert.equal(vfs.slowAppend('/data/log.txt'), true, 'an in-place Chromium folder is a slow append target');
+  const enc = (s) => new TextEncoder().encode(s);
+  for (let i = 0; i < 200; i++) await vfs.write('/data/log.txt', enc('line ' + i + '\n'), { append: true });
+  assert.ok(writables <= 2, '200 appends opened ' + writables + ' writables (first append checked and written, the rest waiting)');
+  const text = new TextDecoder().decode(await vfs.read('/data/log.txt'));
+  assert.equal(text.split('\n').length - 1, 200, 'a read sees every append at once');
+  assert.ok(text.startsWith('line 0\nline 1\n') && text.endsWith('line 199\n'), 'in order');
+  const afterRead = writables;
+  assert.ok(afterRead <= 3, 'the read flushed them in one write (' + afterRead + ')');
+  for (let i = 0; i < 50; i++) await vfs.write('/data/log.txt', enc('more ' + i + '\n'), { append: true });
+  const st = await vfs.stat('/data/log.txt');
+  assert.equal(st.size, enc(text).length + Array.from({ length: 50 }, (_, i) => 'more ' + i + '\n').join('').length, 'a stat sees the appends');
+  assert.ok(writables - afterRead <= 2, 'another batch of 50 appends: ' + (writables - afterRead) + ' writables');
+  // appends then the run's end (flushAppends), then close
+  const before = writables;
+  for (let i = 0; i < 30; i++) await vfs.write('/data/log2.txt', enc(i + '\n'), { append: true });
+  await vfs.flushAppends();
+  assert.equal(new TextDecoder().decode(disk._store.walk(['log2.txt']).bytes).split('\n').length - 1, 30, 'flushAppends() wrote them');
+  assert.ok(writables - before <= 2, 'log2.txt: ' + (writables - before) + ' writables for 30 appends');
+  for (let i = 0; i < 5; i++) await vfs.write('/data/log3.txt', enc('x' + i + '\n'), { append: true });
+  await vfs.close();
+  assert.equal(new TextDecoder().decode(disk._store.walk(['log3.txt']).bytes), 'x0\nx1\nx2\nx3\nx4\n', 'close() writes what waits');
+});
+
 console.log('test_ij_macro_files_runtime: ' + passed + ' passed');

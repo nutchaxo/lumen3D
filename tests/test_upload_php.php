@@ -76,6 +76,7 @@ $refused = [
     ['3d', 'bricks/t000/lod0/c0/pack_00.bin'],       // timepoints are live only
     ['3d', 'bricks/lod0/c0/pack_00.bin.php'], ['3d', 'bricks/lod0/../../../x.php'],
     ['3d', '/etc/passwd'], ['3d', 'bricks/lod0/c0/.hidden.bin'],
+    ['3d', 'bricks/%2e%2e/x.bin'], ['3d', 'bricks/.%2E/x.bin'], ['3d', 'bricks/a%2fb.bin'],
     ['3d', 'image.webp'],                              // display copies: 2D only
     ['2d', 'bricks/manifest.json'], ['2d', 'bricks/lod0/c0/pack_00.bin'],
     ['2d', 'model.glb'],

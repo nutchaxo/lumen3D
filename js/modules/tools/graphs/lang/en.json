@@ -154,5 +154,6 @@
   "preset_lineProfileRel": "Intensity along the lines, as % of their length",
   "lineInfo": "{n} measurement line(s) sampled every {size} µm on the voxels of the frame on screen, read losslessly.",
   "err_export": "The image could not be saved.",
-  "note_msd-sampled": "The mean squared displacement uses a regular sample of the cells (the track set is large); every time lag is kept."
+  "note_msd-sampled": "The mean squared displacement uses a regular sample of the cells (the track set is large); every time lag is kept.",
+  "note_channels-missing": "Some channels declared by the dataset could not be read and are not drawn."
 }

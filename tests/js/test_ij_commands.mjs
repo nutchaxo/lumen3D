@@ -237,7 +237,7 @@ async function runRecorded(c) {
   const api = new Proxy({}, { get: (_, name) => {
     assert.ok(EXT_MEMBERS.has(String(name)), `${c.id}: api.${String(name)} is not a documented member of the extension API`);
     // members that hold a set of functions (api.annotations.add(...), api.settings.get(...)) answer with a recording object of their own
-    if (['annotations', 'settings', 'sessionData', 'roiManager'].includes(String(name))) return nested(name);
+    if (['annotations', 'settings', 'sessionData', 'roiManager', 'results', 'plots', 'valueCalibration'].includes(String(name))) return nested(name);
     return (...args) => {
       called.push(String(name));
       if (name === 'state') return state;
@@ -265,7 +265,9 @@ const en = (id, st) => by[id].enabled(st);
 // no image
 const none = state({});
 const needsImage = V1.filter((c) => !['fileOpen', 'fileRecover', 'fileSimple', 'fileCloseStudio', 'stackProject', 'analyzeSetMeasurements', 'toolsRoiManager',
-  'windowResults', 'windowRoiManager', 'helpAbout', 'helpShortcuts', 'windowNext', 'windowPrevious', 'analyzeClearResults', 'fileSaveResults'].includes(c.id));
+  'windowResults', 'windowRoiManager', 'helpAbout', 'helpShortcuts', 'windowNext', 'windowPrevious', 'analyzeClearResults', 'fileSaveResults',
+  // Edit › Options and Plugins › Utilities of the macro finish phase: preferences, no image needed
+  'optLineWidth', 'optFreshStart', 'optMemory', 'optReset', 'optCollectGarbage'].includes(c.id));
 for (const c of needsImage) assert.equal(c.enabled(none), false, `${c.id} is disabled without an image`);
 for (const id of ['fileOpen', 'fileRecover', 'fileSimple', 'fileCloseStudio', 'stackProject', 'analyzeSetMeasurements', 'toolsRoiManager', 'helpAbout', 'helpShortcuts']) {
   assert.equal(en(id, none), true, `${id} works without an image`);
@@ -288,7 +290,9 @@ assert.equal(en('typeBit16', state({ doc: img(16) })), false);
 assert.equal(en('adjustBC', s32), true);
 
 // binary operations need 8 bits; Convert to Mask works from any depth
-for (const id of ['binFillHoles', 'binErode', 'binDilate', 'binOpen', 'binClose', 'analyzeParticles']) {
+// Analyze Particles runs on any depth: a thresholded 16 / 32-bit image is analysed, the rest answers ParticleAnalyzer's message
+for (const b of [8, 16, 32]) assert.equal(en('analyzeParticles', state({ doc: img(b) })), true, `analyzeParticles on ${b}-bit`);
+for (const id of ['binFillHoles', 'binErode', 'binDilate', 'binOpen', 'binClose']) {
   assert.equal(en(id, state({ doc: img(8) })), true, `${id} on 8-bit`);
   assert.equal(en(id, state({ doc: img(16) })), false, `${id} on 16-bit`);
   assert.equal(en(id, state({ doc: img(32) })), false, `${id} on 32-bit`);
@@ -304,7 +308,8 @@ for (const id of ['editClear', 'editClearOutside', 'imageCrop', 'zoomToSelection
   assert.equal(en(id, withDoc(null)), false, `${id} needs a selection`);
   assert.equal(en(id, withDoc(rect)), true, `${id} with an area selection`);
   assert.equal(en(id, withDoc(line)), false, `${id}: a line is not an area`);
-  assert.equal(en(id, withDoc(pt)), false, `${id}: a point is not an area`);
+  // Edit › Clear reaches Filler with a point selection, which refuses it with "Area selection required" (the command reports it)
+  assert.equal(en(id, withDoc(pt)), id === 'editClear', `${id}: a point is not an area`);
 }
 assert.equal(en('editSelectNone', withDoc(null)), false);
 assert.equal(en('editSelectNone', withDoc(rect)), true);

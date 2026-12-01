@@ -18,8 +18,10 @@ let _editLoc = 'en';
 let _dirty = false;
 let _loading = null;
 let _loaded = false;
+let _editGen = 0;
+let _saving = false;
 
-function _mark(on) { _dirty = on; setUnsaved(on, 'legal'); const s = el('legal-save'); if (s) s.disabled = !on; }
+function _mark(on) { if (on) _editGen++; _dirty = on; setUnsaved(on, 'legal'); const s = el('legal-save'); if (s) s.disabled = !on; }
 
 function _locales() {
   try { if (I18n && I18n.getAvailableLanguages) { const l = I18n.getAvailableLanguages(); if (l.length) return l; } } catch (_) {}
@@ -105,9 +107,20 @@ function relabel() { render(); }
 
 async function save() {
   if (!_loaded) { toast(t('legal.saveError', "Échec de l'enregistrement."), 'error'); load(); return; }
-  const r = await apiFetchStatus(`${API_SITE}?action=save&doc=legal`, { method: 'POST', body: JSON.stringify(_legal) });
-  if (r.ok) { _mark(false); toast(t('legal.saved', 'Mentions légales enregistrées.'), 'success'); }
-  else toast(t('legal.saveError', "Échec de l'enregistrement."), 'error');
+  if (_saving) return;
+  _saving = true;
+  const btn = el('legal-save');
+  if (btn) btn.disabled = true;
+  try {
+    const gen = _editGen;
+    const r = await apiFetchStatus(`${API_SITE}?action=save&doc=legal`, { method: 'POST', body: JSON.stringify(_legal) });
+    if (r.ok) { _mark(_editGen !== gen); toast(t('legal.saved', 'Mentions légales enregistrées.'), 'success'); }
+    else toast(t('legal.saveError', "Échec de l'enregistrement."), 'error');
+  } finally {
+    _saving = false;
+    const b = el('legal-save');
+    if (b) b.disabled = !_dirty;
+  }
 }
 
 async function reset() {

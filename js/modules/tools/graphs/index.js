@@ -153,12 +153,82 @@
       return a;
     }
 
+    /** Neighbours within `radius` of every observation of the same frame (cell list of edge radius). */
+    function neighbourCounts(tr, radius) {
+      const r2 = radius * radius, size = Math.max(radius, 1e-6);
+      const { N, F, frame, x, y, z } = tr;
+      const out = new Float32Array(N).fill(NaN);
+      const start = new Uint32Array(F + 1);
+      for (let i = 0; i < N; i++) start[frame[i] + 1]++;
+      for (let f = 0; f < F; f++) start[f + 1] += start[f];
+      const order = new Uint32Array(N);
+      const fill = start.slice(0, F);
+      for (let i = 0; i < N; i++) order[fill[frame[i]]++] = i;
+      const next = new Int32Array(N);
+      const head = new Map();
+      const cx = new Int32Array(N), cy = new Int32Array(N), cz = new Int32Array(N);
+      for (let f = 0; f < F; f++) {
+        const s0 = start[f], s1 = start[f + 1];
+        if (s1 === s0) continue;
+        let ax = Infinity, bx = -Infinity, ay = Infinity, by = -Infinity, az = Infinity, bz = -Infinity;
+        for (let q = s0; q < s1; q++) {
+          const i = order[q];
+          const a = Math.floor(x[i] / size), b = Math.floor(y[i] / size), c = Math.floor(z[i] / size);
+          cx[i] = a; cy[i] = b; cz[i] = c;
+          if (a < ax) ax = a; if (a > bx) bx = a;
+          if (b < ay) ay = b; if (b > by) by = b;
+          if (c < az) az = c; if (c > bz) bz = c;
+        }
+        // Spans padded by one on each side: a neighbour bucket outside the data still has a key.
+        const ny = by - ay + 3, nz = bz - az + 3;
+        const exact = (bx - ax + 3) * ny * nz < 2 ** 52;
+        const keyOf = exact
+          ? (a, b, c) => ((a - ax + 1) * ny + (b - ay + 1)) * nz + (c - az + 1)
+          : (a, b, c) => `${a},${b},${c}`;
+        head.clear();
+        for (let q = s0; q < s1; q++) {
+          const i = order[q];
+          const k = keyOf(cx[i], cy[i], cz[i]);
+          const h = head.get(k);
+          next[i] = h === undefined ? -1 : h;
+          head.set(k, i);
+        }
+        for (let q = s0; q < s1; q++) {
+          const i = order[q];
+          let count = 0;
+          for (let a = cx[i] - 1; a <= cx[i] + 1; a++) for (let b = cy[i] - 1; b <= cy[i] + 1; b++) for (let c = cz[i] - 1; c <= cz[i] + 1; c++) {
+            const h = head.get(keyOf(a, b, c));
+            if (h === undefined) continue;
+            for (let j = h; j >= 0; j = next[j]) {
+              if (j === i) continue;
+              const dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
+              if (dx * dx + dy * dy + dz * dz <= r2) count++;
+            }
+          }
+          out[i] = count;
+        }
+      }
+      return out;
+    }
+
     function colOf(table, id) {
       let c = table.cols[id];
       const lazy = !c && table.lazy ? table.lazy[id] : null;
       if (typeof lazy === 'function') c = table.cols[id] = lazy();
       else if (lazy && lazy.fill === 'axis') c = table.cols[id] = fillAxis(lazy);
+      else if (lazy && lazy.fill === 'neighbors') {
+        const { frame, x, y, z } = table.cols;
+        c = table.cols[id] = neighbourCounts({ N: table.n, F: lazy.F, frame, x, y, z }, lazy.radius);
+      }
       return c || null;
+    }
+
+    /** A column that is used once (a position as Y of a query) and not kept: a lazy axis is
+     *  rebuilt here instead of being stored for the table's lifetime. */
+    function colOfTransient(table, id) {
+      const lazy = !table.cols[id] && table.lazy ? table.lazy[id] : null;
+      if (lazy && typeof lazy === 'object' && lazy.fill === 'axis') return fillAxis(lazy);
+      return colOf(table, id);
     }
 
     function minMax(col) {
@@ -255,9 +325,17 @@
 
     function binRows(table, xid, spec) {
       const xv = varOf(table, xid);
-      const col = colOf(table, xid);
+      // A lazy axis is binned on its few distinct coordinates (the same Float32 values
+      // fillAxis would store) and spread over the rows, so no row-sized column is kept.
+      const lz = !table.cols[xid] && table.lazy ? table.lazy[xid] : null;
+      const axisLazy = Boolean(lz && typeof lz === 'object' && lz.fill === 'axis' && xv.kind !== 'cat');
+      let col;
+      if (axisLazy) {
+        col = new Float32Array(lz.dims[lz.axis] || 1);
+        for (let c = 0; c < col.length; c++) col[c] = (c + 0.5) * lz.scale;
+      } else col = colOf(table, xid);
       if (!col) throw gerr('NO_VARIABLE', `no column ${xid}`);
-      const n = table.n;
+      const n = axisLazy ? col.length : table.n;
       if (xv.kind === 'cat') {
         const names = xv.cats.names;
         const nb = names.length;
@@ -304,7 +382,15 @@
         else if (mode === 'group') centers[b] = lo + ((b * per + Math.min(nSteps - 1, b * per + per - 1)) / 2) * step;
         else centers[b] = lo + (b + 0.5) * w;
       }
-      return { nb, idx, centers, cat: false, labels: null, w, lo, round: mode === 'round' };
+      let rowIdx = idx;
+      if (axisLazy) {
+        const dx = lz.dims[0], dy = lz.dims[1] || 1, dz = lz.dims[2] || 1;
+        rowIdx = new Int16Array(dx * dy * dz);
+        const k = lz.axis;
+        let i = 0;
+        for (let z = 0; z < dz; z++) for (let y = 0; y < dy; y++) for (let x = 0; x < dx; x++) rowIdx[i++] = idx[k === 0 ? x : k === 1 ? y : z];
+      }
+      return { nb, idx: rowIdx, centers, cat: false, labels: null, w, lo, round: mode === 'round' };
     }
 
     function accumulate(n, idx, nb, gcol, G, ycol, useThr, thr) {
@@ -407,7 +493,8 @@
         const xv = xid === ALL ? null : varOf(table, xid);
         for (const yid of yList) {
           const yv = yid ? varOf(table, yid) : null;
-          const ycol = yid ? colOf(table, yid) : null;
+          const ycol = yid ? colOfTransient(table, yid) : null;
+          if (yid && !ycol) throw gerr('NO_VARIABLE', `no column ${yid}`);
           const useThr = Boolean(yv && yv.intensity && (COUNT_FAMILY.has(s.agg) || s.signalOnly));
           const acc = accumulate(n, bins.idx, bins.nb, gcol, G, ycol, useThr, s.threshold);
           let q = null;
@@ -482,14 +569,15 @@
 
     function computePoints(table, s) {
       const xv = varOf(table, s.x);
-      const xcol = colOf(table, s.x);
+      const xcol = colOfTransient(table, s.x);
       const gv = s.group ? varOf(table, s.group) : null;
       const gcol = gv ? colOf(table, gv.id) : null;
       const stride = Math.max(1, Math.ceil(table.n / POINT_BUDGET));
       const series = [];
       for (const yid of s.y) {
         const yv = varOf(table, yid);
-        const ycol = colOf(table, yid);
+        const ycol = colOfTransient(table, yid);
+        if (!xcol || !ycol) throw gerr('NO_VARIABLE', `no column ${xcol ? yid : s.x}`);
         const G = gv ? gv.cats.names.length : 1;
         const bucket = Array.from({ length: G }, () => ({ x: [], y: [] }));
         for (let i = 0; i < table.n; i++) {
@@ -521,7 +609,8 @@
 
     function computeDensity(table, s) {
       const xv = varOf(table, s.x), yv = varOf(table, s.y[0]);
-      const xc = colOf(table, xv.id), yc = colOf(table, yv.id);
+      const xc = colOfTransient(table, xv.id), yc = colOfTransient(table, yv.id);
+      if (!xc || !yc) throw gerr('NO_VARIABLE', `no column ${xc ? yv.id : xv.id}`);
       const n = table.n;
       const nb = clamp(s.bins || 64, 8, 128);
       const [xl, xh0] = s.xDomain || xv.dom || minMax(xc);
@@ -637,7 +726,7 @@
       if (missing.length) throw gerr('NO_VARIABLE', `the table has no variable ${missing.join(', ')}`);
     }
 
-    return { varOf, colOf, fillAxis, normalizeSpec, checkSpec, makeBins, compute, toCsv, intensityIds, expandIds, ALL, INT };
+    return { varOf, colOf, fillAxis, neighbourCounts, normalizeSpec, checkSpec, makeBins, compute, toCsv, intensityIds, expandIds, ALL, INT };
   })();
 
   // engine-worker.js loads this file for the engine alone: nothing below runs there.
@@ -1024,7 +1113,8 @@
         const counts = lines.map(l => Math.floor(l.len / stepUm) + 1);
         const n = counts.reduce((a, b) => a + b, 0);
         const d = new Float32Array(n), dr = new Float32Array(n), lineIdx = new Uint8Array(n);
-        const chVars = schema.vars.filter(v => v.ch);
+        const chVars = schema.vars.filter(v => v.ch && reg.data[v.channelIndex]);
+        if (!chVars.length) throw gerr('READ_FAILED', 'no channel could be read');
         const cols = { d, dr, line: lineIdx };
         chVars.forEach(v => { cols[v.id] = new Float32Array(n); });
         const at = (c, x, y, z) => reg.data[c][(z * h + y) * w + x];
@@ -1051,13 +1141,14 @@
             });
           }
         });
-        const vars = schema.vars.map(v => ({ ...v }));
+        const vars = schema.vars.filter(v => !v.ch || chVars.includes(v)).map(v => ({ ...v }));
         vars.forEach(v => {
           if (v.id === 'd') { v.step = stepUm; v.dom = [0, (Math.max(...counts) - 1) * stepUm]; }
           if (v.id === 'line') v.cats = { names: lines.map(l => l.name), colors: lines.map(l => l.color) };
         });
         return {
           id: 'line', n, cols, vars, defaults: schema.defaults, measureUnit: '', unitSize: 1,
+          notes: chVars.length < schema.vars.filter(v => v.ch).length ? ['channels-missing'] : [],
           info: { level: pick.level, dims: reg.dims, voxelSize: vs, lines: lines.length, step: stepUm }
         };
       }
@@ -1124,7 +1215,10 @@
           throw gerr(err && err.code === 'NO_DATASET' ? 'NOT_READY' : 'READ_FAILED', 'volume read failed');
         }
         const n = dx * dy * dz;
-        const vars = schema.vars.map(v => ({ ...v }));
+        // The metadata may declare channels the mounted tree does not hold: those are not offered.
+        const vars = schema.vars.filter(v => !v.ch || reg.data[v.channelIndex]).map(v => ({ ...v }));
+        if (!vars.some(v => v.ch)) throw gerr('READ_FAILED', 'no channel could be read');
+        const dropped = vars.length < schema.vars.length;
         const cols = {};
         vars.forEach(v => { if (v.ch) cols[v.id] = reg.data[v.channelIndex]; });
         const dimOf = [dx, dy, dz];
@@ -1146,7 +1240,8 @@
         // handed to the engine worker instead of copied.
         return {
           id: 'voxels', n, cols, lazy, vars, defaults: schema.defaults, measureUnit: 'µm³', unitSize: vs.x * vs.y * vs.z,
-          info: { level: pick.level, dims: pick.dims, voxelSize: vs }, owned: true
+          info: { level: pick.level, dims: pick.dims, voxelSize: vs }, owned: true,
+          notes: dropped ? ['channels-missing'] : []
         };
       }
     },
@@ -1380,7 +1475,7 @@
     }
     rowStart[NC] = r;
     const N = r;
-    const trim = (a) => a.subarray(0, N);
+    const trim = (a) => (N < a.length ? a.slice(0, N) : a);
     // Time as a share of the acquisition: datasets with different frame counts or intervals line up.
     const trel = new Float32Array(N);
     for (let i = 0; i < N; i++) trel[i] = F > 1 ? (frame[i] / (F - 1)) * 100 : 0;
@@ -1409,61 +1504,7 @@
    *  same neighbours twice). */
   function neighbourColumn(ctx, tr) {
     const radius = ctx.tracking.getOptions().neighborThresholdUm;
-    const r2 = radius * radius, size = Math.max(radius, 1e-6);
-    const { N, F } = tr;
-    const { frame, x, y, z } = tr.obs.cols;
-    const out = new Float32Array(N).fill(NaN);
-    const start = new Uint32Array(F + 1);
-    for (let i = 0; i < N; i++) start[frame[i] + 1]++;
-    for (let f = 0; f < F; f++) start[f + 1] += start[f];
-    const order = new Uint32Array(N);
-    const fill = start.slice(0, F);
-    for (let i = 0; i < N; i++) order[fill[frame[i]]++] = i;
-    const next = new Int32Array(N);
-    const head = new Map();
-    const cx = new Int32Array(N), cy = new Int32Array(N), cz = new Int32Array(N);
-    for (let f = 0; f < F; f++) {
-      const s0 = start[f], s1 = start[f + 1];
-      if (s1 === s0) continue;
-      let ax = Infinity, bx = -Infinity, ay = Infinity, by = -Infinity, az = Infinity, bz = -Infinity;
-      for (let q = s0; q < s1; q++) {
-        const i = order[q];
-        const a = Math.floor(x[i] / size), b = Math.floor(y[i] / size), c = Math.floor(z[i] / size);
-        cx[i] = a; cy[i] = b; cz[i] = c;
-        if (a < ax) ax = a; if (a > bx) bx = a;
-        if (b < ay) ay = b; if (b > by) by = b;
-        if (c < az) az = c; if (c > bz) bz = c;
-      }
-      // Spans padded by one on each side: a neighbour bucket outside the data still has a key.
-      const ny = by - ay + 3, nz = bz - az + 3;
-      const exact = (bx - ax + 3) * ny * nz < 2 ** 52;
-      const keyOf = exact
-        ? (a, b, c) => ((a - ax + 1) * ny + (b - ay + 1)) * nz + (c - az + 1)
-        : (a, b, c) => `${a},${b},${c}`;
-      head.clear();
-      for (let q = s0; q < s1; q++) {
-        const i = order[q];
-        const k = keyOf(cx[i], cy[i], cz[i]);
-        const h = head.get(k);
-        next[i] = h === undefined ? -1 : h;
-        head.set(k, i);
-      }
-      for (let q = s0; q < s1; q++) {
-        const i = order[q];
-        let count = 0;
-        for (let a = cx[i] - 1; a <= cx[i] + 1; a++) for (let b = cy[i] - 1; b <= cy[i] + 1; b++) for (let c = cz[i] - 1; c <= cz[i] + 1; c++) {
-          const h = head.get(keyOf(a, b, c));
-          if (h === undefined) continue;
-          for (let j = h; j >= 0; j = next[j]) {
-            if (j === i) continue;
-            const dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
-            if (dx * dx + dy * dy + dz * dz <= r2) count++;
-          }
-        }
-        out[i] = count;
-      }
-    }
-    return out;
+    return Engine.neighbourCounts({ N: tr.N, F: tr.F, ...tr.obs.cols }, radius);
   }
 
   /** Time-averaged mean squared displacement of every cell for every lag it covers. */
@@ -1477,7 +1518,13 @@
     // Past the budget the sum runs over a regular sample of the cells, not over fewer lags:
     // the long lags are where diffusive and directed motion part.
     const cellStride = ops > OPS ? Math.ceil(ops / OPS) : 1;
-    const cap = Math.ceil(NC / cellStride) * maxLag;
+    // Exactly the rows the loop below can emit: a cell yields at most one per lag it covers.
+    let cap = 0;
+    for (let c = 0; c < NC; c += cellStride) {
+      const a = rowStart[c], b = rowStart[c + 1];
+      if (b - a < 2) continue;
+      cap += Math.min(maxLag, frame[b - 1] - frame[a]);
+    }
     const lag = new Float32Array(cap), msd = new Float32Array(cap), reg = new Int16Array(cap), cl = new Uint32Array(cap);
     let n = 0;
     for (let c = 0; c < NC; c += cellStride) {
@@ -1498,7 +1545,7 @@
         lag[n] = L * dt; msd[n] = sum / cnt; reg[n] = region[a]; cl[n] = c; n++;
       }
     }
-    return { n, sampled: cellStride > 1, lag: lag.subarray(0, n), msd: msd.subarray(0, n), region: reg.subarray(0, n), cell: cl.subarray(0, n) };
+    return { n, sampled: cellStride > 1, lag: lag.slice(0, n), msd: msd.slice(0, n), region: reg.slice(0, n), cell: cl.slice(0, n) };
   }
 
   function trackingSchemas(ctx, t) {
@@ -1574,7 +1621,7 @@
       const vars = schema.vars.map(v => ({ ...v }));
       if (schema.id === 'obs') {
         const cols = { ...tr.obs.cols };
-        const lazy = { neighbors: () => neighbourColumn(ctx, tr) };
+        const lazy = { neighbors: { fill: 'neighbors', radius: T.getOptions().neighborThresholdUm, F: tr.F } };
         vars.forEach(v => {
           if (v.id === 'region') v.cats = tr.cats.region;
           if (v.id === 't') { v.dom = [0, (tr.F - 1) * tr.dt]; v.step = tr.dt; }
@@ -1664,7 +1711,8 @@
   /** `url`: the worker script, or null for none. Every failure of the worker rejects
    *  with WORKER_FAILED and leaves the runner unavailable: the provider then computes
    *  on the page, which is where it computed before. */
-  function createWorkerRunner(url) {
+  function createWorkerRunner(url, opts) {
+    const engineUrl = (opts && opts.engineUrl) || null;
     let worker = null;
     let broken = !url || typeof Worker !== 'function';
     let failure = null;
@@ -1682,7 +1730,10 @@
 
     function ensure() {
       if (worker || broken) return worker;
-      try { worker = new Worker(url); } catch (err) {
+      try {
+        worker = new Worker(url);
+        if (engineUrl) worker.postMessage({ op: 'init', engine: engineUrl });
+      } catch (err) {
         console.error('[graphs] engine worker unavailable:', err);
         stop(gerr('WORKER_FAILED', 'worker did not start'));
         return null;
@@ -1693,7 +1744,11 @@
         if (!w) return;
         waiting.delete(d.id);
         if (d.ok) w.resolve(d.result);
-        else w.reject(gerr(d.code || 'GRAPH_FAILED', String(d.code || 'GRAPH_FAILED')));
+        else if (d.code === 'WORKER_FAILED') {
+          // The engine never loaded in that worker: it will not answer anything else.
+          waiting.set(d.id, w);
+          stop(gerr('WORKER_FAILED', 'engine did not load'));
+        } else w.reject(gerr(d.code || 'GRAPH_FAILED', String(d.code || 'GRAPH_FAILED')));
       };
       worker.onerror = (e) => {
         if (e && e.preventDefault) e.preventDefault();
@@ -2296,7 +2351,8 @@
       if (mine !== seq || destroyed) return;
       gd = target;
       setStatus(empty ? t('err_noData') : (result.statusText || ''));
-      const notes = (result.notes || []).map(n => t(`note_${n}`, { n: result.stride || '' })).filter(x => x && !x.startsWith('note_'));
+      const notes = (result.notes || []).map(n => ({ n, text: t(`note_${n}`, { n: result.stride || '' }) }))
+        .filter(x => x.text && !String(x.text).endsWith(`note_${x.n}`)).map(x => x.text);
       (result.extraNotes || []).forEach(n => notes.push(n));
       setNotes(notes);
     }
@@ -2504,7 +2560,12 @@
       const t = (k, p) => ctx.i18n.t(k, p);
       this._t = t;
       if (ctx.context === 'compare') { this._mode = 'compare'; return this._initHost(ctx); }
-      this._provider = createProvider(ctx, t, { runner: createWorkerRunner(engineWorkerUrl()) });
+      let workerUrl = null;
+      let engineUrl = null;
+      try { workerUrl = ctx.plugin.assetUrl('engine-worker.js'); } catch (_) { workerUrl = null; }
+      try { engineUrl = ctx.plugin.fileUrl('index.js'); } catch (_) { engineUrl = null; }
+      // Without the verified bytes the worker loads its sibling index.js itself (no init message); the page computes only when there is no worker script at all.
+      this._provider = createProvider(ctx, t, { runner: createWorkerRunner(workerUrl || engineWorkerUrl(), { engineUrl }) });
       // A photograph switched in place (the 2D page's own browser): its units, labels and
       // tables are the new one's, not the schema the provider memoised for the old one.
       if (ctx.dataset && typeof ctx.dataset.onChange === 'function') {
@@ -2572,7 +2633,7 @@
       this._ui?.release();
       body.innerHTML = panelHtml(this._t, true);
       body.querySelector('[data-g-close]')?.addEventListener('click', () => this._setOpen(false));
-      if (window.lucide) lucide.createIcons({ nodes: [body] });
+      if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([body]);
       // The listeners sit on the root, which survives; only the markup changed.
       if (this._open) { this._ui.refreshDescription(); if (keep) this._ui.setState(keep); }
     },
@@ -2769,13 +2830,29 @@
         return { tables: [...tables.values()] };
       };
 
+      let round = 0, abortRound = null;
       const hostApi = {
         t, multi: true,
         describe: union,
         cursor: () => null,
         invalidate: () => descriptions.clear(),
-        // One round in flight: a newer draw waits for it and replaces any round still waiting.
-        compute: latestOnly(async (tableId, spec) => {
+        // A newer draw abandons the round still waiting (its late answers are read by nobody),
+        // so each panel gets the new question at once and can start the new table's build.
+        compute: (tableId, spec) => {
+          if (abortRound) abortRound();
+          const mine = ++round;
+          let abort;
+          const aborted = new Promise((_, reject) => { abort = () => reject(supersededError()); });
+          aborted.catch(() => {});
+          abortRound = abort;
+          const finish = () => { if (abortRound === abort) abortRound = null; };
+          const run = hostCompute(tableId, spec, () => mine === round);
+          run.then(finish, finish);
+          return Promise.race([run, aborted]);
+        }
+      };
+      async function hostCompute(tableId, spec, isCurrent) {
+        {
           await fetchDescriptions();
           const ps = live().filter(p => descriptions.get(p.index)?.tables.some(tb => tb.id === tableId));
           if (!ps.length) throw gerr('NOT_READY', 'no panel offers this table');
@@ -2791,7 +2868,7 @@
           // A panel's refusal arrives as a COMPARE_PANEL_ERROR carrying the panel's own code.
           const codeOf = (r) => (r.status === 'rejected' ? (r.reason?.panelCode || r.reason?.code || null) : (r.value?.ok ? null : r.value?.code || null));
           settled.forEach((r, i) => {
-            if (r.status === 'fulfilled' && r.value.ok) { results.push({ p: ps[i], res: r.value.result }); if (r.value.key !== undefined) lastKeys.set(ps[i].index, r.value.key); }
+            if (r.status === 'fulfilled' && r.value.ok) { results.push({ p: ps[i], res: r.value.result }); if (r.value.key !== undefined && isCurrent()) lastKeys.set(ps[i].index, r.value.key); }
             else if (codeOf(r) === 'SUPERSEDED') superseded++;
             else missing.push(ps[i].name);
           });
@@ -2802,8 +2879,8 @@
             throw gerr(codes.includes('NOT_READY') ? 'NOT_READY' : (codes[0] || 'NO_DATA'), 'no panel could answer');
           }
           return mergeResults(results, missing, slotOf, t);
-        })
-      };
+        }
+      }
 
       // A timelapse's panels move on by themselves (the time sync): ask what each table depends
       // on now, and redraw once a new state has held for a whole tick — like the page does.
@@ -2864,7 +2941,7 @@
           ui.release();
           drawer.setTitle(t('title'));
           drawer.el.innerHTML = panelHtml(t, false);
-          if (window.lucide) lucide.createIcons({ nodes: [drawer.el] });
+          if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([drawer.el]);
           if (this._open) { ui.refreshDescription().then(() => ui.setState(keep)); }
         },
         dispose: () => { clearTimeout(panelsTimer); clearInterval(pollTimer); offPanels?.(); ui.destroy(); drawer.remove(); }

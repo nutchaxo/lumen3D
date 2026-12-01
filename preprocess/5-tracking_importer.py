@@ -47,7 +47,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from run_preprocess import atomic_write_bytes, atomic_write_json  # noqa: E402
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 SIGNATURE = "IMARIS_TRACKER_V1"
 # A Procrustes fit residual under this is machine noise: the stabilisation is rigid and
@@ -578,40 +578,6 @@ def import_tracking(track_path: Path, dataset_dir: Path, glb_path: Path = None,
         print("[TRACKING] No raw/stabilised pairs and no declared transform: "
               "the overlay will be available but the volume cannot be stabilised.")
 
-    # --- Write tracks.json (+ .gz) ---
-    payload = json.dumps(tracks, ensure_ascii=False, separators=(",", ":"))
-    atomic_write_bytes(dataset_dir / "tracks.json", payload.encode("utf-8"))
-    gz_note = ""
-    if write_gzip:
-        # mtime=0: the archive depends on the tracks alone, not on the hour it was made.
-        atomic_write_bytes(dataset_dir / "tracks.json.gz",
-                           gzip.compress(payload.encode("utf-8"), compresslevel=9, mtime=0))
-        gz_note = f", {(dataset_dir / 'tracks.json.gz').stat().st_size/1e6:.2f} MB gzipped"
-    print(f"[TRACKING] tracks.json: {len(tracks['cells'])} cells, "
-          f"{len(tracks['timepoints'])} timepoints, {len(payload)/1e6:.2f} MB{gz_note}")
-
-    # --- Surface GLB: the exported one, else reconstructed from the cells ---
-    surface_rel = surface_origin = None
-    if glb_path is None:
-        candidate = track_path.with_suffix(".glb")
-        glb_path = candidate if candidate.exists() else None
-    if glb_path and glb_path.exists():
-        staged = dataset_dir / ".model.glb.tmp"
-        shutil.copy2(glb_path, staged)
-        os.replace(staged, dataset_dir / "model.glb")
-        # A container synthesised from Scene8 / a workbook carries its source kind; its GLB
-        # was reconstructed by tracking_sources, not exported by the tracking pipeline.
-        kind = ((doc.get("data") or {}).get("provenance") or {}).get("kind")
-        surface_origin = "reconstructed" if kind in ("scene8", "excel") else "exported"
-        surface_rel = "model.glb"
-    elif build_surface and _reconstruct_surface(doc, dataset_dir):
-        surface_rel, surface_origin = "model.glb", "reconstructed"
-    if surface_rel:
-        print(f"[TRACKING] model.glb ({surface_origin}): "
-              f"{(dataset_dir / 'model.glb').stat().st_size/1e6:.1f} MB")
-    else:
-        print("[TRACKING] no surface GLB — the overlay will render cells and trails only")
-
     # --- Region inventory (drives the legend and the region colour palette) ---
     region_counts = Counter(c["region"] for c in tracks["cells"].values())
     region_colors = {}
@@ -630,8 +596,8 @@ def import_tracking(track_path: Path, dataset_dir: Path, glb_path: Path = None,
         "generated": doc.get("date_generation"),
         "imported": datetime.now().isoformat(),
         "tracksPath": "tracks.json",
-        "surfacePath": surface_rel,
-        "surfaceOrigin": surface_origin,
+        "surfacePath": None,
+        "surfaceOrigin": None,
         "cellCount": len(tracks["cells"]),
         "timepointCount": len(tracks["timepoints"]),
         "hasRawCoordinates": has_raw,
@@ -677,9 +643,16 @@ def import_tracking(track_path: Path, dataset_dir: Path, glb_path: Path = None,
         metadata["registration"] = registration
 
         qc = registration["qcSummary"]
+        max_res = qc.get("maxResidualUm")
+        if isinstance(max_res, (int, float)):
+            res_txt = f"{max_res:.3g} um"
+        elif registration.get("method") == "tracking-declared":
+            res_txt = "n/a (declared)"
+        else:
+            res_txt = "n/a (no frame with enough paired points)"
         verdict = "rigide (exacte)" if qc["rigid"] else "NON rigide"
         print(f"[TRACKING] registration: {qc['timepointsSolved']}/{qc['timepointsTotal']} "
-              f"timepoints, residu max {qc['maxResidualUm']:.3g} um -> {verdict}")
+              f"timepoints, residu max {res_txt} -> {verdict}")
         for w in qc["warnings"]:
             print(f"[TRACKING]   [!] {w}")
     else:
@@ -690,6 +663,56 @@ def import_tracking(track_path: Path, dataset_dir: Path, glb_path: Path = None,
         # malformed; an empty transform list is how it reads "no stabilisation".
         metadata["registration"] = no_registration()
 
+    # --- Write tracks.json (+ .gz) ---
+    payload = json.dumps(tracks, ensure_ascii=False, separators=(",", ":"))
+    gz_note = ""
+    if not write_gzip:
+        # The viewer loads tracks.json.gz first: a stale archive would shadow the new file.
+        stale_gz = dataset_dir / "tracks.json.gz"
+        if stale_gz.exists():
+            stale_gz.unlink()
+            print("[TRACKING] removed the previous tracks.json.gz (stale)")
+    atomic_write_bytes(dataset_dir / "tracks.json", payload.encode("utf-8"))
+    if write_gzip:
+        # mtime=0: the archive depends on the tracks alone, not on the hour it was made.
+        atomic_write_bytes(dataset_dir / "tracks.json.gz",
+                           gzip.compress(payload.encode("utf-8"), compresslevel=9, mtime=0))
+        gz_note = f", {(dataset_dir / 'tracks.json.gz').stat().st_size/1e6:.2f} MB gzipped"
+    print(f"[TRACKING] tracks.json: {len(tracks['cells'])} cells, "
+          f"{len(tracks['timepoints'])} timepoints, {len(payload)/1e6:.2f} MB{gz_note}")
+
+    # --- Surface GLB: the exported one, else reconstructed from the cells ---
+    surface_rel = surface_origin = None
+    if glb_path is None:
+        candidate = track_path.with_suffix(".glb")
+        glb_path = candidate if candidate.exists() else None
+    if glb_path and glb_path.exists():
+        staged = dataset_dir / ".model.glb.tmp"
+        shutil.copy2(glb_path, staged)
+        os.replace(staged, dataset_dir / "model.glb")
+        # A container synthesised from Scene8 / a workbook carries its source kind; its GLB
+        # was reconstructed by tracking_sources, not exported by the tracking pipeline.
+        kind = ((doc.get("data") or {}).get("provenance") or {}).get("kind")
+        surface_origin = "reconstructed" if kind in ("scene8", "excel") else "exported"
+        surface_rel = "model.glb"
+    elif build_surface and _reconstruct_surface(doc, dataset_dir):
+        surface_rel, surface_origin = "model.glb", "reconstructed"
+    if surface_rel:
+        print(f"[TRACKING] model.glb ({surface_origin}): "
+              f"{(dataset_dir / 'model.glb').stat().st_size/1e6:.1f} MB")
+    else:
+        print("[TRACKING] no surface GLB — the overlay will render cells and trails only")
+
+    metadata["tracking"]["surfacePath"] = surface_rel
+    metadata["tracking"]["surfaceOrigin"] = surface_origin
+
+    # The surface and registration work can take minutes: apply the result to the file as it
+    # is now, so an edit made meanwhile is not reverted.
+    with open(metadata_path, "r", encoding="utf-8") as fh:
+        fresh = json.load(fh)
+    fresh["tracking"] = metadata["tracking"]
+    fresh["registration"] = metadata["registration"]
+    metadata = fresh
     metadata["lastModified"] = datetime.now().isoformat()
     atomic_write_json(metadata_path, metadata, indent=2, ensure_ascii=False)
     print(f"[TRACKING] Updated {metadata_path}")

@@ -1589,11 +1589,33 @@
       })();
       return prepared;
     }
-    function exec(genFn, path, mode) {
+    // ---- File.append coalescer (FINISH.md §7.5): an append to a file of an in-place Chromium folder reopens a writable that copies
+    // the whole file (keepExistingData); after a first append that checked and wrote, the next appends to the same file wait in memory
+    // and reach it in ONE write at 1 MiB, after 5 s, before ANY other operation of this VFS (so every append is visible to the next
+    // read, stat, list, rename…), at flushAppends() (the run's end) and at close().
+    const APPEND_FLUSH_BYTES = 1048576, APPEND_FLUSH_MS = 5000;
+    const pendingAppends = new Map();   // key (root id / rel) → { d, rel, vpath, chunks, bytes, since }
+    const appendReady = new Set();      // keys whose last append went through every check (no other operation since)
+    const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+    const sizeOf = (x) => (typeof x === 'string' ? x.length * 3 : (x && typeof x.byteLength === 'number' ? x.byteLength : 0));
+    function* flushAppendsGen(onlyKey) {
+      for (const [key, e] of Array.from(pendingAppends)) {
+        if (onlyKey !== undefined && key !== onlyKey) continue;
+        pendingAppends.delete(key);
+        const res = yield* e.d.writeFile(e.rel, e.chunks, true);
+        if (!(res && res.inplace)) touched(e.d);
+      }
+    }
+    function exec(genFn, path, mode, coalesce) {
       if (closed) throw new VfsError('VFS_CLOSED', path);
+      const body = coalesce || (!pendingAppends.size && !appendReady.size) ? genFn : function* () {
+        appendReady.clear();
+        yield* flushAppendsGen();
+        return yield* genFn();
+      };
       const run = () => {
         let r;
-        try { r = drive(genFn()); } catch (e) { return failWith(e, path, mode); }
+        try { r = drive(body()); } catch (e) { return failWith(e, path, mode); }
         return isThenable(r) ? r.then(null, (e) => failWith(e, path, mode)) : r;
       };
       const wrap = (r) => {
@@ -1740,7 +1762,34 @@
         close() { rd.close(); }
       };
     }, path, 'read');
-    api.write = (path, data, opts) => exec(function* () {
+    api.write = (path, data, opts) => {
+      const append = !!(opts && opts.append);
+      if (append && !closed) {
+        let r = null;
+        try { r = resolve(path); } catch (_) { r = null; }
+        const key = r && !r.isTop && !r.isRoot ? r.rootId + '/' + r.rel : null;
+        if (key && appendReady.has(key) && api.slowAppend(path)) {
+          return exec(function* () {
+            let e = pendingAppends.get(key);
+            if (!e) { e = { d: rootOf(r), rel: r.rel, vpath: r.vpath, chunks: [], bytes: 0, since: clock() }; pendingAppends.set(key, e); }
+            for (const x of srcOf(data)) { e.chunks.push(x); e.bytes += sizeOf(x); }
+            if (e.bytes >= APPEND_FLUSH_BYTES || clock() - e.since >= APPEND_FLUSH_MS) yield* flushAppendsGen(key);
+          }, path, 'readwrite', true);
+        }
+        const p = writeChecked(path, data, opts);
+        const ready = () => { if (key && api.slowAppend(path)) appendReady.add(key); };
+        if (isThenable(p)) return p.then((v) => { ready(); return v; });
+        ready();
+        return p;
+      }
+      return writeChecked(path, data, opts);
+    };
+    /** flushAppends(): the appends waiting in memory reach their files now (the run's end). */
+    api.flushAppends = () => {
+      if (closed || (!pendingAppends.size && !appendReady.size)) return Promise.resolve();
+      return Promise.resolve(exec(function* () { appendReady.clear(); yield* flushAppendsGen(); }, null, 'readwrite', true));
+    };
+    const writeChecked = (path, data, opts) => exec(function* () {
       const append = !!(opts && opts.append);
       const r = resolve(path);
       if (r.isTop || r.isRoot) fail('VFS_IS_A_DIR', r.vpath);
@@ -1864,6 +1913,7 @@
       if (closed) return Promise.resolve();
       const finish = () => { closed = true; store.pool.closeAll(); };
       if (!prepared) { finish(); return Promise.resolve(); }
+      // api.flush runs through exec: the appends waiting in memory are written first
       const p = Promise.resolve(api.flush()).then(finish, (e) => { finish(); throw e; });
       return p;
     };

@@ -14,7 +14,7 @@
 # config.php: releases up to 1.56.2 shipped it (a password hash, no <?php tag, so it
 # is served as TEXT). An older updater never deletes files; the first update run by
 # this version's updater removes it (ADMIN_UPDATE_OBSOLETE) — until then, denied.
-<FilesMatch "\.json$|^_[A-Za-z0-9_]+\.php$|^config\.php$|^\.|^sess_|\.lock$|\.lumen-(old|new|backup)$">
+<FilesMatch "(?i)\.json$|^_[A-Za-z0-9_]+\.php$|^config\.php$|^\.|^sess_|\.lock$|\.lumen-(old|new|backup)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

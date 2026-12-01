@@ -14,5 +14,6 @@
   "exportJson": "Cell distances JSON",
   "hideMeasure": "Hide measurement",
   "showMeasure": "Show measurement",
-  "deleteMeasure": "Delete measurement"
+  "deleteMeasure": "Delete measurement",
+  "cellAbsentAtFrame": "Cell {track} is not present at this frame. Move to a frame where it exists, or pick it again."
 }

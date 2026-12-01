@@ -25,7 +25,7 @@ if not (Path(__file__).resolve().parent / "format5.py").is_file() and str(Path(_
     sys.path.append(str(Path(__file__).resolve().parent.parent))
 import format5  # noqa: E402
 
-__version__ = "0.15.1"
+__version__ = "0.15.2"
 
 # Dataset format the run produces: 4 (brick pyramid v3 + planes + layer MIPs, SPEC §12-13)
 # by default; 2 (v2 bricks on the square 256·2^k ladder + planes) is kept for the
@@ -332,7 +332,9 @@ def _estimate_global_bounds(executor, path, res0, tp_keys, c_idx, shape):
     else:
         sample_idx = sorted({int(round(i * (n_tp - 1) / (count - 1))) for i in range(count)})
 
-    corner_pool, signal_pool = [], []
+    corner_pool = []
+    pooled = np.empty(len(sample_idx) * subsample_size(shape), dtype=np.float32)
+    filled = 0
     print(f"[PROCESS] Global normalization: sampling timepoints {sample_idx} for channel {c_idx}...",
           flush=True)
     for t_idx in sample_idx:
@@ -343,9 +345,11 @@ def _estimate_global_bounds(executor, path, res0, tp_keys, c_idx, shape):
         name = res0[tp_keys[t_idx]][ch_keys[c_idx]]["Data"].name
         sub, corner = sample_channel(executor, path, name, shape)
         corner_pool.append(corner)
-        signal_pool.append(sub)
+        pooled[filled:filled + sub.size] = sub
+        filled += sub.size
+        del sub
 
-    pooled = np.concatenate(signal_pool)
+    pooled = pooled[:filled]
     bg_floor = float(np.percentile(np.concatenate(corner_pool), 99.0))
 
     # White point = "saturate the brightest 0.1 % OF THE SIGNAL", not of the volume.
@@ -379,8 +383,8 @@ def signal_level(sub, bg_floor: float, basis: str) -> float:
     """
     if basis == SIGNAL_BASIS_ABOVE_FLOOR:
         above = sub[sub > bg_floor]
-        return float(np.percentile(above, 99.9)) if above.size else float(bg_floor)
-    return float(np.percentile(sub, 99.9))
+        return float(np.percentile(above, 99.9, overwrite_input=True)) if above.size else float(bg_floor)
+    return float(np.percentile(sub, 99.9, overwrite_input=True))
 
 
 def _warn_window(bg_floor: float, sig_max: float, subsample) -> None:
@@ -390,7 +394,7 @@ def _warn_window(bg_floor: float, sig_max: float, subsample) -> None:
         print(f"    [!] fenetre quasi nulle (sig_max - bg_floor = {sig_max - bg_floor:.3g}) : "
               f"signal tres epars, le volume sera presque binaire", flush=True)
     if subsample is not None and subsample.size:
-        median = float(np.median(subsample))
+        median = float(np.median(subsample, overwrite_input=True))
         if bg_floor > median * 1.5 and bg_floor - median > 2.0:
             print(f"    [!] bruit des coins ({bg_floor:.2f}) bien au-dessus de la mediane du volume "
                   f"({median:.2f}) : un coin touche peut-etre l'echantillon (tuiles, rognage) "

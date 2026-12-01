@@ -146,7 +146,8 @@ await test('Auto Threshold: 32-bit refused with a sentence, Show threshold value
   const id = t.activeId();
   const src = A(await t.pixels(id, 0));
   await t.runCommand('adjustAutoThreshold', { method: 'Triangle', showValues: true });
-  assert.ok(t.log.status.some((s) => /Triangle: \d+/.test(String(s))), 'the level in the status bar: ' + JSON.stringify(t.log.status.slice(-3)));
+  // "Show threshold values in log window": IJ.log, the Log of the macro package (api.log)
+  assert.ok(t.macroLog().some((s) => /^Triangle: \d+$/.test(String(s))), 'the level in the Log: ' + JSON.stringify(t.macroLog().slice(-3)));
   await t.runCommand('editUndo');
   // Try all
   const n0 = (await t.docs()).length;
@@ -175,7 +176,8 @@ await test('Auto Threshold: 32-bit refused with a sentence, Show threshold value
   for (let i = 0; i < 12 && t.activeId() !== id; i++) await t.runCommand('windowNext');
   assert.equal(t.activeId(), id);
   await t.runCommand('adjustAutoThreshold', { method: 'Try all', showValues: true });
-  const line = String(t.log.status.filter((x) => /Default: \d+/.test(String(x))).pop());
+  // one Log line per method (IJ.log of Auto_Threshold)
+  const line = t.macroLog().filter((x) => /^[A-Za-z0-9]+(?:\(\w+\))?: \d+$/.test(String(x))).join('\n');
   for (const m of IJThr.FIJI_METHODS) assert.ok(new RegExp(m.replace(/[()]/g, '\\$&') + ': \\d+').test(line), m + ' in ' + line);
   const docs2 = await t.docs(), mont2 = docs2[docs2.length - 1];
   assert.notEqual(mont2.docId, mont.docId);

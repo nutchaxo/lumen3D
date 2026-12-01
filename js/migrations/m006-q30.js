@@ -66,7 +66,8 @@
         const h = root.LumenMigrationHandlers && root.LumenMigrationHandlers[DEP];
         if (!h || typeof h.probe !== 'function') return { available: false, reasons: ['no_handler'] };
         const r = await h.probe();
-        return { available: !!r.available, reasons: (r.reasons || []).filter((x) => x !== 'no_compression_stream') };
+        const reasons = (r.reasons || []).filter((x) => x !== 'no_compression_stream');
+        return { available: reasons.length === 0, reasons };
     }
 
     const handler = {

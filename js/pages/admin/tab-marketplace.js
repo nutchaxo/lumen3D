@@ -12,11 +12,18 @@
 'use strict';
 
 import { API_ADMIN, t, escHtml, apiFetch, apiFetchStatus, toast, el, refreshIcons, askPassword, throttleText } from './shared.js';
-import { runPluginUpdates, installErrorText } from './plugin-update.js';
+import { runPluginUpdates, installErrorText, isBusy } from './plugin-update.js';
 import { INSTALL_ERROR_KEYS } from './stale-code.js';
 
 let _data = { configured: false, signed: false, plugins: [] };
 let _busy = false;
+let _state = 'idle';   // idle | loading | loaded | error
+
+function pluginOpBusy() {
+  if (!_busy && !isBusy()) return false;
+  toast(t('admin.pluginBusy', 'Une opération sur les plugins est déjà en cours.'), 'warning');
+  return true;
+}
 
 // A plugin's on-install trust posture: only toolbar action/toggle plugins are
 // sandboxable; shaders/channels/studio run with full in-page trust (higher bar).
@@ -90,6 +97,17 @@ function render() {
   const root = el('marketplace-root');
   if (!root) return;
 
+  if (_state !== 'loaded' && !_loadedAt) {
+    const failed = _state === 'error';
+    root.innerHTML = `<div class="adm-page-head"><div><h2 class="adm-page-title">${escHtml(t('mkt.title', 'Catalogue de plugins'))}</h2>
+      ${failed ? '' : `<p class="adm-page-sub">${escHtml(t('mkt.loading', 'Chargement du catalogue…'))}</p>`}</div>
+      ${failed ? `<button class="adm-btn adm-btn-ghost adm-btn-sm" id="mkt-refresh"><i data-lucide="refresh-cw"></i> ${escHtml(t('mkt.refresh', 'Actualiser'))}</button>` : ''}</div>
+      ${failed ? `<div class="adm-gate-error" style="display:flex">${escHtml(t('mkt.loadFailed', 'Impossible de charger le catalogue.'))}</div>` : `<div class="adm-loading"><span class="spinner spinner-lg"></span></div>`}`;
+    el('mkt-refresh')?.addEventListener('click', load);
+    refreshIcons(root);
+    return;
+  }
+
   if (!_data.configured) {
     root.innerHTML = `<div class="adm-page-head"><div><h2 class="adm-page-title">${escHtml(t('mkt.title', 'Catalogue de plugins'))}</h2>
       <p class="adm-page-sub">${escHtml(t('mkt.notConfigured', "Aucune source de catalogue configurée (_MARKETPLACE_CATALOG_URL). Le marketplace est inactif."))}</p></div></div>`;
@@ -139,8 +157,11 @@ function load() {
   if (_loading) return _loading;
   _loading = (async () => {
     try {
+      _state = 'loading';
+      if (!_loadedAt) render();
       const data = await apiFetch(`${API_ADMIN}?action=marketplace_catalog`);
-      if (data) { _data = data; _loadedAt = Date.now(); }
+      if (data) { _data = data; _loadedAt = Date.now(); _state = 'loaded'; }
+      else _state = _loadedAt ? 'loaded' : 'error';
       render();
     } finally { _loading = null; }
   })();
@@ -148,7 +169,7 @@ function load() {
 }
 
 async function install(id) {
-  if (_busy) return;
+  if (pluginOpBusy()) return;
   const pw = await askPassword(t('mkt.installConfirm', "Installer ce plugin ? Confirmez avec votre mot de passe administrateur :"));
   if (!pw) return;
   _busy = true;
@@ -157,9 +178,10 @@ async function install(id) {
   _busy = false;
   if (r.ok && r.data?.ok) { toast(t('mkt.installed2', 'Plugin installé et approuvé ✓'), 'success'); await load(); }
   else {
-    const err = r.data?.error || 'error';
+    const err = (r.data?.detail === 'trust_write' && 'trust_write_failed') || r.data?.error || 'error';
     if (err === 'catalog_rollback') { toast(catalogError(r.data), 'error'); return; }
     if (throttleText(r.data)) { toast(throttleText(r.data), 'error'); return; }
+    if (err === 'trust_write_failed') { toast(t('admin.err.trustWriteFailed', 'The plugin approval could not be saved. Check that the server can write to its data folder, then try again.'), 'error'); return; }
     const map = { bad_password: t('mkt.badPassword', 'Mot de passe incorrect.'), already_installed: t('mkt.alreadyInstalled', 'Déjà installé.'), incompatible: t('mkt.incompatible', 'incompatible'), install_failed: t('mkt.installFailed', "Échec de l'installation (vérification échouée)."), catalog_fetch_failed: t('mkt.catalogFail', 'Catalogue inaccessible.') };
     const known = INSTALL_ERROR_KEYS[err];
     if (known) { toast(installErrorText(err, r.data), 'error'); return; }
@@ -168,7 +190,7 @@ async function install(id) {
 }
 
 async function update(ids) {
-  if (_busy) return;
+  if (pluginOpBusy()) return;
   _busy = true;
   const r = await runPluginUpdates(ids);
   _busy = false;
@@ -176,12 +198,16 @@ async function update(ids) {
 }
 
 async function uninstall(path) {
-  if (_busy) return;
+  if (pluginOpBusy()) return;
   if (!confirm(t('mkt.uninstallConfirm', 'Désinstaller ce plugin ?'))) return;
   _busy = true;
   const r = await apiFetchStatus(`${API_ADMIN}?action=uninstall_plugin`, { method: 'POST', body: JSON.stringify({ path }) });
   _busy = false;
   if (r.ok && r.data?.ok) { toast(t('mkt.uninstalled', 'Plugin désinstallé.'), 'success'); await load(); }
+  else if (r.data?.error === 'trust_write_failed' || r.data?.detail === 'trust_write') {
+    toast(t('admin.err.trustWriteFailed', 'The plugin approval could not be saved. Check that the server can write to its data folder, then try again.'), 'error');
+    await load();
+  }
   else toast(r.data?.error === 'last_shader' ? t('mkt.lastShader', 'Impossible : dernier mode de rendu.') : t('mkt.uninstallFailed', 'Échec de la désinstallation.'), 'error');
 }
 

@@ -277,7 +277,12 @@ assert.ok(/getStudioSliceRange/.test(viewerSrc), 'viewer asks the browser for th
 // test_zstack_studio_orientation.mjs): its value is the slab centre c on the +Z face
 // and 1 − c on the −Z one, which puts it at texture depth c either way.
 assert.ok(/const c = \(lo \+ n \/ 2\) \/ z;/.test(viewerSrc) && /value: pose\.back \? 1 - c : c,/.test(viewerSrc), 'plane centred on the slab');
-assert.ok(/slabThickness: n,\s*slabStepNorm: 1 \/ z,\s*projection: n > 1 \? 'mip' : 'single'/.test(viewerSrc), 'one sample per slice, MIP when thicker than one slice');
+assert.ok(/const steps = Math\.max\(1, Math\.min\(1024, n\)\);[\s\S]*?slabThickness: steps,\s*slabStepNorm: n \/ \(z \* steps\),\s*projection: steps > 1 \? 'mip' : 'single'/.test(viewerSrc), 'one sample per slice up to 1024, the whole range sampled evenly beyond');
+for (const [n, z] of [[1500, 1500], [10, 100], [1024, 2000]]) {
+  const steps = Math.max(1, Math.min(1024, n));
+  const stepNorm = n / (z * steps);
+  assert.ok(steps <= 1024 && Math.abs(steps * stepNorm - n / z) < 1e-12, `slab of ${n}/${z} spans its whole range`);
+}
 assert.ok(/_renderStudioPreviewSlice\(_zstackActive \? _zstackStudioSpec\(\) : null\)/.test(viewerSrc), 'Studio opens on that plane (then upgrades to native)');
 assert.ok(/const spec = options\.spec \|\| VolumeSlicer\.getPlaneSpec\(\);/.test(viewerSrc), 'native pass renders the same plane');
 // The bricks of a projected slab come from the slicer's own slab geometry (every

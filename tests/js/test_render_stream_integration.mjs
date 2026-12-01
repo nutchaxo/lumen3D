@@ -599,4 +599,42 @@ const isStorage = (s, w, h, d) => s.w === w && s.h === h && s.d === d;
   console.log('cancelDisplayLoad keeps the frame on screen and its replay: OK');
 }
 
+// ── 8. a batch that fails outright releases what it allocated ─────────────────
+{
+  const W = makeWorld();
+  W.SVR.setVramBudget(1024 * MiB);
+  W.VV.init('webgl-canvas');
+  const meta = serveDataset(W, 'D/h');
+  const failing = async () => { const e = new Error('index unavailable'); e.code = 'BRICKS_INDEX_HTTP'; throw e; };
+  const realTasks = W.BL.loadBrickTasks;
+  const scene = W.VV.getScene();
+  const baseBytes = W.SVR.liveAtlasBytes();
+  const baseChildren = scene.children.length;
+
+  W.BL.loadBrickTasks = failing;
+  const pre = await W.VV.loadBrickedVolumeStream('D/h', meta, null, null, { quality: '256x256', preload: true });
+  assert.equal(pre.available, false, 'a preload whose batch fails reports unavailable');
+  assert.equal(pre.code, 'BRICKS_INDEX_HTTP', 'with the loader code');
+  assert.equal(W.SVR.liveAtlasBytes(), baseBytes, 'and its atlas is released');
+
+  // Put a frame on screen, then fail a deferred (timepoint) stream on top of it.
+  W.BL.loadBrickTasks = realTasks;
+  await W.VV.loadBrickedVolumeStream('D/h', meta, 1, null, { quality: '256x256' });
+  const shownBytes = W.SVR.liveAtlasBytes();
+  const shownChildren = scene.children.length;
+  W.BL.loadBrickTasks = failing;
+  await assert.rejects(
+    W.VV.loadBrickedVolumeStream('D/h', meta, 2, null, { quality: 'native', deferActivation: true, hideTransition: true }),
+    (err) => err?.code === 'BRICKS_INDEX_HTTP',
+    'a deferred stream rethrows the loader error');
+  assert.equal(scene.children.length, shownChildren, 'its transition cube is removed from the scene');
+  assert.equal(W.SVR.liveAtlasBytes(), shownBytes, 'and its atlas is released');
+  assert.equal(W.VV.getDisplayedTimepoint(), 1, 'the frame on screen stays');
+  assert.ok(baseChildren <= shownChildren);
+  W.BL.loadBrickTasks = realTasks;
+  W.VV.dispose();
+  W.SVR.setVramBudget(null);
+  console.log('a failing batch releases its atlas and transition: OK');
+}
+
 console.log('VolumeViewer streaming integration (dense, sparse, budget, holes, coarse-first, pick, denoise, context loss, dispose): OK');

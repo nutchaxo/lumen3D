@@ -141,7 +141,12 @@
         const v = await api.dialog({
           title: api.tr('dlg.ana.ioTitle'), okLabel: api.tr('dlg.ok'),
           fields: [
+            // Options.io(): "JPEG quality (0-100):", "GIF and PNG transparent index:" (the JPEG writer of the macros reads io.jpegQuality)
+            { type: 'number', id: 'jpeg', labelKey: 'dlg.ana.ioJpeg', value: Number(s.get('io.jpegQuality') || 85), min: 0, max: 100, integer: true, decimals: 0 },
+            { type: 'number', id: 'gif', labelKey: 'dlg.ana.ioGif', value: Number(s.get('ana.transparentIndex') === undefined || s.get('ana.transparentIndex') === null ? -1 : s.get('ana.transparentIndex')), min: -1, max: 255, integer: true, decimals: 0 },
             { type: 'string', id: 'ext', labelKey: 'dlg.ana.ioExt', value: String(s.get('ana.ext') || '.csv') },
+            { type: 'check', id: 'useFile', labelKey: 'dlg.ana.ioUseFile', value: s.get('ana.useFileChooser') === true },
+            { type: 'check', id: 'intel', labelKey: 'dlg.ana.ioIntel', value: s.get('ana.intelByteOrder') === true },
             { type: 'message', id: 'tableOptions', labelKey: 'dlg.ana.ioTableOptions' },
             { type: 'check', id: 'copyHeaders', labelKey: 'dlg.ana.ioCopyHeaders', value: s.get('ana.copyHeaders') === true },
             { type: 'check', id: 'copyRowNumbers', labelKey: 'dlg.ana.ioCopyRowNumbers', value: s.get('ana.copyRowNumbers') !== false },
@@ -154,6 +159,13 @@
         let ext = String(v.ext === undefined || v.ext === null ? '' : v.ext);
         if (!ext.startsWith('.')) ext = '.' + ext;
         s.set('ana.ext', ext);
+        // FileSaver.setJpegQuality: "if (quality<0) quality = 0; if (quality>100) quality = 100"
+        const q = Math.max(0, Math.min(100, Math.trunc(Number(v.jpeg))));
+        try { s.set('io.jpegQuality', q); } catch (err) { console.error('[advanced-studio] io.jpegQuality', err); }
+        s.set('ana.jpegQuality', q);
+        s.set('ana.transparentIndex', Math.max(-1, Math.min(255, Math.trunc(Number(v.gif)))));
+        s.set('ana.useFileChooser', !!v.useFile);
+        s.set('ana.intelByteOrder', !!v.intel);
         s.set('ana.copyHeaders', !!v.copyHeaders);
         s.set('ana.copyRowNumbers', !!v.copyRowNumbers);
         s.set('ana.saveHeaders', !!v.saveHeaders);
@@ -172,11 +184,19 @@
         const v = await api.dialog({
           title: api.tr('dlg.ana.plotsTitle'), okLabel: api.tr('dlg.ok'),
           fields: [
+            // PlotWindow / Profiler options of "Plot Defaults" (1.54p): the size and font of new plot windows, ticks, auto-close, list values, live
+            { type: 'number', id: 'width', labelKey: 'dlg.ana.plotsWidth', value: Number(s.get('ana.plotWidth') || 530), min: 100, max: 10000, integer: true, decimals: 0 },
+            { type: 'number', id: 'height', labelKey: 'dlg.ana.plotsHeight', value: Number(s.get('ana.plotHeight') || 300), min: 100, max: 10000, integer: true, decimals: 0 },
+            { type: 'number', id: 'font', labelKey: 'dlg.ana.plotsFont', value: Number(s.get('ana.plotFont') || 12), min: 6, max: 72, integer: true, decimals: 0 },
+            { type: 'check', id: 'drawTicks', labelKey: 'dlg.ana.plotsTicks', value: s.get('ana.drawTicks') !== false },
+            { type: 'check', id: 'autoClose', labelKey: 'dlg.ana.plotsAutoClose', value: s.get('ana.autoClose') === true },
+            { type: 'check', id: 'list', labelKey: 'dlg.ana.plotsList', value: s.get('ana.listValues') === true },
             { type: 'check', id: 'fixedScale', labelKey: 'dlg.ana.plotsFixed', value: was },
             { type: 'number', id: 'ymin', labelKey: 'dlg.ana.plotsYMin', value: lo0, step: 'any', decimals: 2 },
             { type: 'number', id: 'ymax', labelKey: 'dlg.ana.plotsYMax', value: hi0, step: 'any', decimals: 2 },
             { type: 'check', id: 'vertical', labelKey: 'dlg.ana.plotsVertical', value: s.get('ana.vertical') === true },
-            { type: 'check', id: 'interpolate', labelKey: 'dlg.ana.plotsInterpolate', value: s.get('ana.interpolate') !== false }
+            { type: 'check', id: 'interpolate', labelKey: 'dlg.ana.plotsInterpolate', value: s.get('ana.interpolate') !== false },
+            { type: 'check', id: 'live', labelKey: 'dlg.ana.plotsLive', value: s.get('ana.liveProfile') === true }
           ]
         });
         if (!v) return;
@@ -190,6 +210,8 @@
         s.set('ana.ymax', hi);
         s.set('ana.vertical', !!v.vertical);
         s.set('ana.interpolate', !!v.interpolate);
+        s.set('ana.plotWidth', Math.trunc(v.width)); s.set('ana.plotHeight', Math.trunc(v.height)); s.set('ana.plotFont', Math.trunc(v.font));
+        s.set('ana.drawTicks', !!v.drawTicks); s.set('ana.autoClose', !!v.autoClose); s.set('ana.listValues', !!v.list); s.set('ana.liveProfile', !!v.live);
       }
     }
   ];

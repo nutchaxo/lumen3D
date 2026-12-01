@@ -1,7 +1,7 @@
 {
   "id": "tracking-surface",
   "name": "Tracking Surface",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": ">=1.60.7",
   "dataTypes": [
     "live"

@@ -7,5 +7,6 @@
   "opacity": "Opacity",
   "colorBy": "Colour by",
   "colorRegion": "Region",
-  "colorSpeed": "Speed"
+  "colorSpeed": "Speed",
+  "tooLarge": "This timelapse has too many trajectories to draw. Shorten the trail length."
 }

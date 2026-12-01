@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadMacroPage, lang, LANGS, lookup, tr, sleep, until, byClass, buttonByText, DIR } from './ij_macro_page_fakes.mjs';
+import { loadMacroPage, lang, LANGS, lookup, tr, sleep, until, byClass, buttonByText, find, DIR } from './ij_macro_page_fakes.mjs';
 
 if (!fs.existsSync(path.join(DIR, 'ij-cmds-macro.js'))) { console.log('SKIP ij-cmds-macro.js is absent'); process.exit(0); }
 
@@ -19,8 +19,15 @@ const done = (o) => Object.assign({ ok: true, aborted: false, exited: false, err
   assert.equal(s.pkg, 'macro');
   const byId = Object.fromEntries(s.commands.map((c) => [c.id, c]));
   // + the commands of the macro extras (EXTRAS.md §4.3), checked by test_ij_macro_extras_page.mjs
-  deq(Object.keys(byId).sort(), ['batchMacro', 'macEdit', 'macInstall', 'macRecord', 'macRemoveInstalled', 'macRun', 'macStartup', 'mathMacro', 'optStartup', 'windowLog']);
+  // + FINISH.md (PE): Run… is a file picker, Run code… the code box, File › New › Text Window (and its dialog form), the Macro Tools window
+  deq(Object.keys(byId).sort(), ['batchMacro', 'fileTextWindow', 'fileTextWindowDialog', 'macEdit', 'macInstall', 'macRecord', 'macRemoveInstalled', 'macRun', 'macRunCode',
+    'macStartup', 'macTools', 'mathMacro', 'optStartup', 'windowLog']);
   deq(byId.macRun.menu, ['Plugins', 'Macros']); assert.equal(byId.macRun.order, 20);
+  assert.equal(byId.macRun.gesture, true, 'Run… opens the file picker in the click');
+  deq(byId.macRunCode.menu, ['Plugins', 'Macros']); assert.equal(byId.macRunCode.order, 21);
+  deq(byId.fileTextWindow.menu, ['File', 'New']);
+  deq(byId.fileTextWindowDialog.menu, ['Plugins', 'New'], 'Plugins › New › Text Window…');
+  deq(s.tools.map((x) => [x.id, x.hidden]), [['macroTool', true]], 'the drawing tool of the Macro Tools window');
   deq(byId.macEdit.menu, ['Plugins', 'Macros']); assert.equal(byId.macEdit.order, 30);
   deq(byId.windowLog.menu, ['Window']); assert.equal(byId.windowLog.order, 52);
   for (const c of s.commands.filter((x) => ['macEdit', 'macRun', 'windowLog'].includes(x.id))) {
@@ -28,7 +35,7 @@ const done = (o) => Object.assign({ ok: true, aborted: false, exited: false, err
     assert.equal(c.labelKey, undefined, c.id + ' uses its cmd.<id> label');
     assert.equal(c.shortcut, undefined, c.id + ': Ctrl+R is the browser reload, no shortcut (PLAN D12)');
   }
-  deq(Object.keys(s.panels).sort(), ['batchProcess', 'macroEditor', 'macroError', 'macroLog', 'macroOutputs', 'macroRecorder', 'macroStartup', 'macroText']);
+  deq(Object.keys(s.panels).sort(), ['batchProcess', 'macroEditor', 'macroError', 'macroLog', 'macroOutputs', 'macroRecorder', 'macroStartup', 'macroText', 'macroTools']);
   const titles = { macroEditor: 'dlg.mac.editorTitle', macroLog: 'dlg.mac.logTitle', macroError: 'dlg.mac.errorTitle', macroText: 'dlg.mac.textTitle' };
   for (const id of Object.keys(titles)) { assert.equal(s.panels[id].titleKey, titles[id]); assert.equal(s.panels[id].persist, true, id + ' persists'); }
   deq(s.errors, { IJ_MACRO_BUSY: 'err.macBusy', IJ_MACRO_STEP_BUSY: 'err.macStepBusy', IJ_MACRO_GROUP: 'err.macUndoDuringRun',
@@ -55,7 +62,7 @@ const done = (o) => Object.assign({ ok: true, aborted: false, exited: false, err
     'warn.macUndoDropped'];
   // the binding English texts of §9.1
   const EN = {
-    'menu.Macros': 'Macros', 'cmd.macRun': 'Run...', 'cmd.macEdit': 'Edit...', 'cmd.windowLog': 'Log', 'op.macRun': 'Running macro',
+    'menu.Macros': 'Macros', 'cmd.macRun': 'Run…', 'cmd.macEdit': 'Edit…', 'cmd.windowLog': 'Log', 'op.macRun': 'Running macro',
     'dlg.mac.line': 'Line {n}', 'dlg.mac.linesDropped': '… {n} lines dropped', 'dlg.mac.invalidValue': '{title}: {message} ({key})',
     'err.macBusy': 'A macro is already running.', 'err.macNetwork': 'Macros cannot use the network.', 'err.macExec': 'exec() is not available in the browser.',
     'err.macPageTimeout': 'The page did not answer ({method}).', 'err.macRefused': '{command} is not available to macros: {reason}',
@@ -83,7 +90,9 @@ const done = (o) => Object.assign({ ok: true, aborted: false, exited: false, err
   for (const m of src.matchAll(/ij-mac-[a-z-]+/g)) assert.ok(css.includes('.' + m[0]), 'ij-style.css styles .' + m[0]);
   // security rules of §8 in this file
   const code = src.split('\n').map((l) => l.replace(/(^|\s)\/\/.*$/, '')).join('\n');
-  for (const bad of [/\bfetch\s*\(/, /XMLHttpRequest/, /sendBeacon/, /WebSocket/, /EventSource/, /importScripts/, /new\s+Worker/, /window\.open/, /\blocation\b/, /E\.fetch/, /\beval\s*\(/, /new\s+Function/, /WebAssembly/, /innerHTML/, /ctx\.studio/, /library/i]) {
+  for (const bad of [/\bfetch\s*\(/, /XMLHttpRequest/, /sendBeacon/, /WebSocket/, /EventSource/, /importScripts/, /new\s+Worker/, /window\.open/,
+    // the page's address (the `location` field of a dialog — Dialog.setLocation — is its place on screen, not a navigation)
+    /\b(?:window|document|self|globalThis|root|top|parent)\s*\.\s*location\b/, /\blocation\s*\.\s*(?:href|assign|replace|reload)\b/, /E\.fetch/, /\beval\s*\(/, /new\s+Function/, /WebAssembly/, /innerHTML/, /ctx\.studio/, /library/i]) {
     assert.ok(!bad.test(code), 'ij-cmds-macro.js must not contain ' + bad);
   }
   assert.ok(!/\.(textContent|innerText)\s*=\s*[^;]*\.message/.test(code), 'err.message never goes to the DOM');
@@ -261,7 +270,8 @@ const done = (o) => Object.assign({ ok: true, aborted: false, exited: false, err
     assert.equal(spec.fields[0].type, 'textarea'); assert.equal(spec.fields[0].labelKey, 'dlg.mac.runPrompt'); assert.equal(spec.fields[0].value, 'print("ed");');
     return { code: 'print(41+1);' };
   });
-  const p = cmd('macRun').run(t.api, { source: 'menu' });
+  // Run code…: the box Run… used to be (Run… itself is a file picker now, tests/js/test_ij_macro_page.mjs below)
+  const p = cmd('macRunCode').run(t.api, { source: 'menu' });
   await until(() => t.lane, 'Run… started a run');
   assert.equal(t.startArgs().source, 'print(41+1);');
   t.finish(done({ ok: false, error: { message: 'E', line: 1, dialogText: 'E in line 1\n \n<print>', silent: false } }));
@@ -271,24 +281,24 @@ const done = (o) => Object.assign({ ok: true, aborted: false, exited: false, err
   assert.equal(t.panel('macroError').inst._state().show.hidden, true);
   // the same text as the editor: the line is the editor's
   answers.push((spec) => ({ code: spec.fields[0].value }));
-  const p2 = cmd('macRun').run(t.api, { source: 'menu' });
+  const p2 = cmd('macRunCode').run(t.api, { source: 'menu' });
   await until(() => t.lane, 'run 2');
   t.finish(done({ ok: false, error: { message: 'E', line: 1, dialogText: 'E in line 1', silent: false } }));
   await p2;
   assert.equal(t.ctx.IJMacroPage._internals.state().lastError.editorLine, 1);
   // cancelled / empty
   answers.push(() => null);
-  await cmd('macRun').run(t.api, {});
+  await cmd('macRunCode').run(t.api, {});
   answers.push(() => ({ code: '  ' }));
-  await cmd('macRun').run(t.api, {});
+  await cmd('macRunCode').run(t.api, {});
   deq(t.log.toasts.pop(), ['dlg.mac.empty', undefined]);
   assert.equal(t.log.calls.filter((c) => c[0] === 'macro.start').length, 2);
   // a run refused because one is running: the rejection reaches the app (which reports err.macBusy)
   answers.push(() => ({ code: 'a=1;' }));
-  const p3 = cmd('macRun').run(t.api, {});
+  const p3 = cmd('macRunCode').run(t.api, {});
   await until(() => t.lane, 'run 3');
   answers.push(() => ({ code: 'b=1;' }));
-  await assert.rejects(cmd('macRun').run(t.api, {}), (e) => e.code === 'IJ_MACRO_BUSY');
+  await assert.rejects(cmd('macRunCode').run(t.api, {}), (e) => e.code === 'IJ_MACRO_BUSY');
   t.finish(done());
   await p3;
   // Edit… and Log open their panels
@@ -393,3 +403,58 @@ const done = (o) => Object.assign({ ok: true, aborted: false, exited: false, err
 }
 
 console.log('test_ij_macro_page: ok');
+
+// ── tool macros of an installed set (FINISH.md §7.2 installPlan.tools / popup): the Macro Tools window, an Action Tool runs on a click, a
+// drawing tool is selected and runs at each press in an image, a Menu Tool passes its item as the argument ──
+{
+  const plan = { rows: [], count: 0, keysInUse: [], keysReserved: [], notices: [], autoRun: null, anonymous: null,
+    tools: [
+      { name: 'Hello Action Tool', kind: 'action', icon: null, entry: { index: 1, name: 'Hello Action Tool' }, menu: null, options: null, selected: null },
+      { name: 'Paint Tool', kind: 'tool', icon: null, entry: { index: 2, name: 'Paint Tool' }, menu: null, options: { index: 3, name: 'Paint Tool Options' }, selected: null },
+      { name: 'Pick Menu Tool', kind: 'menu', icon: null, entry: { index: 4, name: 'Pick Menu Tool' }, menu: ['one', 'two'], options: null, selected: null }],
+    popup: { entry: { index: 5, name: 'Popup Menu' }, items: ['Copy', 'Paste'] } };
+  const P = { installPlan: () => plan, parse: () => ({ hasParams: false }) };
+  const t = loadMacroPage({ globals: { IJMacroParams: P, TextEncoder, TextDecoder } });
+  await t.page._internals.extras.install('macro "Hello Action Tool - C000" { print(1); }', { origin: 'file', autoRun: false, persist: false, boxes: false, prepare: false });
+  await until(() => t.panel('macroTools'), 'the Macro Tools window opens for a set that brings tools');
+  const win = t.panel('macroTools').el;
+  const buttons = find(win, (x) => x.tagName === 'BUTTON');
+  const byTitle = (title) => buttons.find((b) => b.getAttribute('title') === title);
+  assert.ok(byTitle('Hello Action Tool') && byTitle('Paint Tool') && byTitle('Pick Menu Tool'), 'one button a tool');
+  byTitle('Hello Action Tool').click();
+  await until(() => t.lane, 'the action tool runs');
+  assert.equal(t.startArgs().entry.index, 1); assert.equal(t.startArgs().entry.name, 'Hello Action Tool');
+  t.finish();
+  await until(() => !t.lane, 'run ended');
+  await sleep(20);
+  // a drawing tool: selected, then each press in an image runs it
+  byTitle('Paint Tool').click();
+  deq(t.log.calls.filter((c) => c[0] === 'setTool').pop().slice(1), ['macroTool']);
+  t.spec.tools[0].onPointer(t.api, { type: 'move', docId: 1, x: 3, y: 4 });
+  assert.equal(t.lane, null, 'a move runs nothing');
+  t.spec.tools[0].onPointer(t.api, { type: 'down', docId: 1, x: 3, y: 4, button: 0 });
+  await until(() => t.lane, 'a press runs the tool macro');
+  assert.equal(t.startArgs().entry.index, 2);
+  t.finish();
+  await until(() => !t.lane, 'run 2 ended');
+  await sleep(20);
+  // a Menu Tool: its items, the item as getArgument()
+  const fresh = () => find(t.panel('macroTools').el, (x) => x.tagName === 'BUTTON');
+  fresh().find((b) => b.getAttribute('title') === 'Pick Menu Tool').click();
+  const item = fresh().find((b) => b.textContent === 'two');
+  assert.ok(item, 'the menu items');
+  item.click();
+  await until(() => t.lane, 'the menu item runs');
+  assert.equal(t.startArgs().arg, 'two'); assert.equal(t.startArgs().entry.index, 4);
+  t.finish();
+  await until(() => !t.lane, 'run 3 ended');
+  await sleep(20);
+  // the Popup Menu
+  fresh().find((b) => b.textContent === tr('dlg.mac.tools.popup')).click();
+  fresh().find((b) => b.textContent === 'Paste').click();
+  await until(() => t.lane, 'a popup item runs');
+  assert.equal(t.startArgs().arg, 'Paste'); assert.equal(t.startArgs().entry.index, 5);
+  t.finish();
+}
+console.log('tool macros: ok');
+

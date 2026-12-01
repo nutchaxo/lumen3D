@@ -33,10 +33,13 @@ function stripComments(src) {
   return out.replace(/([{,]\s*)[A-Za-z_$][\w$]*\s*:(?!:)/g, '$1:');
 }
 const FORBIDDEN = [/\bfetch\s*\(/, /\bXMLHttpRequest\b/, /\bsendBeacon\b/, /\bWebSocket\b/, /\bEventSource\b/, /\bimportScripts\b/, /\bnew\s+Worker\b/,
-  /\bwindow\.open\b/, /\blocation\b/, /\bE\.fetch\b/, /\beval\s*\(/, /\bnew\s+Function\b/, /\bWebAssembly\b/];
+  /\bwindow\.open\b/,
+  // the page's address (the `location` of a dialog — Dialog.setLocation — is a place on screen, not a navigation)
+  /\b(?:window|document|self|globalThis|root|top|parent)\s*\.\s*location\b/, /\blocation\s*\.\s*(?:href|assign|replace|reload)\b/, /^\s*location\s*=/m, /\bE\.fetch\b/, /\beval\s*\(/, /\bnew\s+Function\b/, /\bWebAssembly\b/];
 let checked = 0;
 // + the files of the extras phase (EXTRAS.md §16): the Recorder, the #@ parser, the Math macro op
-for (const f of ['ij-proc-macro.js', 'ij-macro-vfs.js', 'ij-macro-cmds.js', 'ij-cmds-macro.js', 'ij-macro-rec.js', 'ij-macro-params.js', 'ij-macro-math.js']) {
+// + the worker extensions of the finish phase (FINISH.md §2.1)
+for (const f of ['ij-proc-macro.js', 'ij-macro-vfs.js', 'ij-macro-cmds.js', 'ij-cmds-macro.js', 'ij-macro-rec.js', 'ij-macro-params.js', 'ij-macro-math.js', 'ij-macro-io.js', 'ij-macro-gfx.js']) {
   const p = path.join(DIR, f);
   if (!fs.existsSync(p)) { console.log('SKIP static check of ' + f + ': absent'); continue; }
   const code = stripComments(fs.readFileSync(p, 'utf8'));

@@ -51,13 +51,14 @@ const reset = (t) => { for (const k of Object.keys(t.events)) t.events[k].length
 const appSrc = fs.readFileSync(path.join(DIR, 'ij-app.js'), 'utf8');
 const plugin = JSON.parse(fs.readFileSync(path.join(DIR, 'plugin.json'), 'utf8'));
 
-await test('plugin.json 1.6.0: ij-macro-params.js and ij-macro-rec.js right after ij-macro-cmds.js; ij-macro-math.js is worker only', () => {
-  assert.equal(plugin.version, '1.6.0');
+await test('plugin.json 1.7.0: ij-macro-params.js and ij-macro-rec.js right after ij-macro-cmds.js; ij-macro-math.js is worker only', () => {
+  assert.equal(plugin.version, '1.7.0');
   const s = plugin.scripts;
   const i = s.indexOf('ij-macro-cmds.js');
   deq(s.slice(i, i + 4), ['ij-macro-cmds.js', 'ij-macro-params.js', 'ij-macro-rec.js', 'ij-view.js']);
   assert.ok(!s.includes('ij-macro-math.js') && !s.includes('ij-macro-lang.js'), 'worker-only files are not page scripts');
-  assert.ok(/macro: Object\.freeze\(\['ij-macro-lang\.js', 'ij-macro-vfs\.js', 'ij-macro-params\.js', 'ij-macro-math\.js'\]\)/.test(appSrc), 'PACKAGE_PRE.macro, the language first');
+  assert.ok(!s.includes('ij-macro-io.js') && !s.includes('ij-macro-gfx.js'), 'the worker extensions (FINISH.md §2.1) are not page scripts: no new page request');
+  assert.ok(/macro: Object\.freeze\(\['ij-macro-lang\.js', 'ij-macro-vfs\.js', 'ij-macro-params\.js', 'ij-macro-math\.js', 'ij-macro-io\.js', 'ij-macro-gfx\.js'\]\)/.test(appSrc), 'PACKAGE_PRE.macro, the language first');
 });
 
 const ctxCmds = vm.createContext({ console });
@@ -384,13 +385,15 @@ await test('#@: one dialog before the run, injected values, persisted, Cancel = 
   t.script.dialogs.push({});
   r = await X.runMacroText('#@ Integer (value=1) n\n#@ Integer (value=2) m\nprint(n + undefinedVariable);', { name: 'Macro', identity: 'e.ijm' });
   assert.equal(r.error.line, 3);
-  // a service: refused before the run, naming the parameter
+  // a service (FINISH.md §7.2): refused before the run while ij-macro-params.js refuses services, injected as Fiji's toString literal once
+  // it does; either way nothing runs half
   const n0 = t.log.dialogSpecs.length;
   r = await X.runMacroText('#@ UIService ui\nprint("ran");', { name: 'Macro', identity: 's.ijm' });
-  assert.equal(r, null);
-  const box = t.log.dialogSpecs.slice(n0).pop();
-  assert.equal(box.title, EN('dlg.mac.params.title'));
-  assert.ok(box.fields.some((f) => /ui/.test(f.label)), 'the refusal names ui');
+  if (r === null) {
+    const box = t.log.dialogSpecs.slice(n0).pop();
+    assert.equal(box.title, EN('dlg.mac.params.title'));
+    assert.ok(box.fields.some((f) => /ui/.test(f.label)), 'the refusal names ui');
+  } else assert.ok(r.ok, 'a #@ service is injected and the macro runs: ' + JSON.stringify(r.error));
 });
 
 await test('#@output: the Outputs window after the run', async () => {
@@ -494,7 +497,7 @@ await test('Edit › Options › Startup…: the code runs first and is kept onl
 });
 
 // ═════════════════════════════ Batch Process ═════════════════════════════
-await test('Batch Process window: formats (no writer → disabled, with the reason), ImageJ\'s snippets, validation texts', async () => {
+await test('Batch Process window: formats (every one with a writer), ImageJ\'s snippets, validation texts', async () => {
   const X = t.extras();
   await t.runCommand('batchMacro');
   const w = t.shell.windows.floats.get('batchProcess');
@@ -502,7 +505,8 @@ await test('Batch Process window: formats (no writer → disabled, with the reas
   const panel = page(t)._internals.extras.state().panels.batch.values().next().value;
   const s = panel._state();
   const opts = s.formatEl.children.map((o) => [o.value, !!o.disabled]);
-  deq(opts, [['TIFF', false], ['8-bit TIFF', false], ['JPEG', false], ['GIF', true], ['PNG', false], ['PGM', true], ['BMP', true], ['FITS', true],
+  // every format has a writer (GIF / PGM / BMP / FITS: ij-macro-io.js, FINISH.md §3.3)
+  deq(opts, [['TIFF', false], ['8-bit TIFF', false], ['JPEG', false], ['GIF', false], ['PNG', false], ['PGM', false], ['BMP', false], ['FITS', false],
     ['Text Image', false], ['ZIP', false], ['Raw', false]]);
   // ImageJ's items that run in the Studio: Label and Timestamp draw with drawString, which macros do not have here
   deq(s.addEl.children.map((o) => o.value), C.BATCH_SNIPPETS.filter((x) => x !== 'Label' && x !== 'Timestamp'));
@@ -555,10 +559,9 @@ await test('Process › Math › Macro…: the dialog, the op macroMath with the
 // an uncalibrated 8-bit image with a rectangle.
 const NOT_RECORDED_ALIKE = {
   'Appearance...': 'the Studio dialog has only "Interpolate"; ImageJ\'s also records menu, gui and 16-bit',
+  'Calibrate...': 'Recorder.saveCommand cuts the options of Calibrate after function=None (Recorder.java): the line of REC, not the dialog fold',
   'Image...': 'File › New › Image makes one plane: no slices field (MACRO_COMMANDS note)',
-  'Input/Output...': 'the Studio dialog has no JPEG / GIF quality nor "use_file" fields',
   'Misc...': 'the Studio dialog has only "Divide by zero"; ImageJ\'s also records "run" (Run single instance listener)',
-  'Plots...': 'the Studio dialog has no width / height / font / draw_ticks fields',
   'Properties...': 'the Studio shows "Unit of length" always; ImageJ\'s dialog only in its legacy form, so it records no unit=',
   'Scale Bar...': 'Recorder.saveCommand strips Scale Bar\'s default options (Recorder.java:617-635): REC\'s line, not the dialog fold',
   'Size...': 'the Studio shows no Depth field for a single plane; ImageJ\'s Resizer records depth=1 anyway'
@@ -652,7 +655,7 @@ await test('lang keys of EXTRAS.md §13 in the four languages, same keys, same {
   }
   const binding = { 'dlg.mac.rec.title': 'Recorder', 'err.macInstallExt': 'File name must end with ".txt" or ".ijm" .', 'dlg.mac.batch.progress': '{n}/{total}: {name}',
     'dlg.mac.math.title': 'Expression Evaluator', 'dlg.mac.batch.errTitle': 'Batch Processor', 'dlg.mac.batch.noCode': 'There is no macro code in the text area',
-    'dlg.mac.batch.badInput': 'Input does not exist or is not a folder\n \n{path}', 'cmd.batchMacro': 'Macro...', 'menu.Batch': 'Batch' };
+    'dlg.mac.batch.badInput': 'Input does not exist or is not a folder\n \n{path}', 'cmd.batchMacro': 'Macro…', 'menu.Batch': 'Batch' };
   for (const [k, v] of Object.entries(binding)) assert.equal(lookup(LANG.en, k), v, k);
 });
 

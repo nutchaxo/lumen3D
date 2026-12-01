@@ -14,6 +14,10 @@ const VolumeSourceManager = (() => {
     // path that is present but not a string.
     const normalized = listed
       .filter((source) => {
+        if (!source || typeof source !== 'object' || Array.isArray(source)) {
+          console.warn('[VolumeSourceManager] dropping a volume source that is not an object');
+          return false;
+        }
         const kind = (source && source.kind) || 'webstack';
         if (!ALLOWED_KINDS.has(kind)) {
           console.warn(`[VolumeSourceManager] dropping volume source with unknown kind "${source && source.kind}"`);

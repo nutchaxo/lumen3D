@@ -37,6 +37,7 @@ import { setUnsaved, registerDirtyGuard, navigateTo } from './bus.js';
 import { renderFields, renderGroups } from './pages-controls.js';
 import { renderTranslatePanel } from './pages-translate.js';
 import { renderVariablesPanel } from './pages-variables.js';
+import { add as addPageVersion, errorText as pageVersionErrorText } from './pages-io-api.js';
 
 const SPECIAL = [{ slug: 'home', builtin: true }, { slug: 'about', builtin: true }];
 
@@ -63,6 +64,9 @@ let _loadFailed = false;            // the current page could not be read: savin
 let _autosaveFailed = false;        // the last background save failed (chip turns red, retries run)
 let _lockedOut = false;             // another editor tab holds this page: this tab does not autosave
 let _rev = null;                    // server revision of the page this tab last read or wrote (409 when it moved on)
+let _conflict = false;              // the server refused a save as stale: someone else (another browser, another operator) wrote the page
+let _conflictRev = null;            // the server's revision carried by that refusal
+let _resolving = false;             // the conflict dialog is open or its snapshot is on the wire
 const _langDicts = {};              // locale code → loaded i18n dict (for faithful templates)
 
 const _id = (p) => p + Math.random().toString(36).slice(2, 9);
@@ -97,6 +101,13 @@ function _histPush() {
   _histIndex = _history.length - 1;
   _updateHistButtons();
 }
+// Panel-side edits that bypass the field controls: history, frame and autosave like every other edit.
+function _afterPanelEdit({ rerender, debounced } = {}) {
+  _mark(true); _syncFrame();
+  if (debounced) _histPushDebounced(); else _histPush();
+  _requestAutosave();
+  if (rerender) renderSettings();
+}
 function _histPushDebounced() { clearTimeout(_histTimer); _histTimer = setTimeout(() => { _histTimer = null; _histPush(); }, 450); }
 function _flushHist() { if (_histTimer) { clearTimeout(_histTimer); _histTimer = null; _histPush(); } }
 function _histRestore(snap) {
@@ -122,6 +133,7 @@ function _updateSaveChip() {
   const c = el('pe-status'); if (!c) return;
   c.style.cursor = '';
   if (_loadFailed) { c.textContent = '⚠ ' + t('pages.loadFailed', 'Page illisible — rechargez avant de modifier'); c.style.color = 'var(--color-error,#e5484d)'; }
+  else if (_lockedOut && _conflict) { c.textContent = '⚠ ' + t('pages.conflictRemote', 'Modifiée ailleurs — cliquez pour choisir'); c.style.color = 'var(--color-warning,#e6a817)'; c.style.cursor = 'pointer'; }
   else if (_lockedOut) { c.textContent = '🔒 ' + t('pages.lockedOther', 'Ouverte dans un autre onglet — cliquez pour reprendre'); c.style.color = 'var(--color-warning,#e6a817)'; c.style.cursor = 'pointer'; }
   else if (_autosaveFailed) { c.textContent = '⚠ ' + t('pages.autosaveFailed', 'Échec de la sauvegarde auto — cliquez pour réessayer'); c.style.color = 'var(--color-error,#e5484d)'; c.style.cursor = 'pointer'; }
   else if (_dirty) { c.textContent = '● ' + t('pages.unsaved', 'Non enregistré'); c.style.color = 'var(--color-warning,#e6a817)'; }
@@ -250,7 +262,19 @@ function _migrate(src) {
 }
 const _isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 // Members of a props object that hold an object the controls write into by path.
-const _PROP_OBJECTS = ['style', 'badge', 'cta', 'link'];
+const _PROP_OBJECTS = ['style', 'badge', 'cta', 'cta2', 'link'];
+const _LIST_KEYS = ['items', 'stats', 'images', 'sections', 'columns', 'widgets', 'blocks'];
+// Empty arrays under an object key are PHP-stored empty objects, except real lists.
+function _fixEmptyArrays(v) {
+  if (Array.isArray(v)) return v.map((x) => (x && typeof x === 'object' ? _fixEmptyArrays(x) : x));
+  if (!v || typeof v !== 'object') return v;
+  const out = {};
+  for (const k of Object.keys(v)) {
+    const x = v[k];
+    out[k] = Array.isArray(x) && !x.length && !_LIST_KEYS.includes(k) ? {} : _fixEmptyArrays(x);
+  }
+  return out;
+}
 // A PHP host before web 1.82.0 stored every empty object as `[]`. The controls then
 // set named members on that array, which JSON.stringify drops: the setting vanished
 // at the next save. Props and their object members are always objects here.
@@ -268,7 +292,9 @@ function _sanitizeSections(list) {
       id: c.id || _id('c'), width: Math.min(12, Math.max(1, +c.width || 12)), props: _sanitizeProps(c.props),
       widgets: (Array.isArray(c.widgets) ? c.widgets.filter(_isObj) : []).map((w) => {
         const nw = Object.assign({ id: w.id || _id('w') }, w);
-        nw.props = _sanitizeProps(nw.props);
+        nw.props = _sanitizeProps(_fixEmptyArrays(nw.props));
+        if (_isObj(nw.text)) nw.text = _fixEmptyArrays(nw.text);
+        else if (Array.isArray(nw.text)) nw.text = {};
         // Legacy buttons kept the variant in props.style (a string); the generic
         // style panel now owns props.style (an object), so move it to props.variant
         // — otherwise the first style edit would clobber the variant and vice-versa.
@@ -388,7 +414,8 @@ function _minimalTemplate(slug) {
   }
   return [];
 }
-function _hasTemplateFor(slug) { return _defaultTemplate(slug).length > 0; }
+// Only home and about have a starter template (_defaultTemplate always yields one for them); computing it just to test its length ran on every edit.
+function _hasTemplateFor(slug) { return slug === 'home' || slug === 'about'; }
 function loadDefaultTemplate() {
   const tpl = _defaultTemplate(_slug);
   if (!tpl.length) return;
@@ -949,9 +976,25 @@ function _gradPresets() {
 async function _saveGradPresets(list) {
   if (!_instance || typeof _instance !== 'object' || Array.isArray(_instance)) _instance = {};
   _instance.editor = (_instance.editor && typeof _instance.editor === 'object') ? _instance.editor : {};
-  _instance.editor.gradientPresets = (Array.isArray(list) ? list : []).slice(0, 40);
   try {
+    const server = await _pullInstance();
+    if (!server) { toast(t('pages.saveError', "Échec de l'enregistrement."), 'error'); return; }
+    const want = (Array.isArray(list) ? list : []).slice(0, 40);
+    const base = _ownedBase ? _ownedBase.gradientPresets : [];
+    const srv = (_isObj(server.editor) && Array.isArray(server.editor.gradientPresets)) ? server.editor.gradientPresets : [];
+    const key = (x) => JSON.stringify(x);
+    let out = want;
+    if (key(srv) !== key(base)) {
+      // The list changed elsewhere meanwhile: keep its entries, minus the ones removed here, plus the ones added here.
+      const wantKeys = new Set(want.map(key)), baseKeys = new Set(base.map(key)), seen = new Set();
+      out = [];
+      for (const p of srv) { const k = key(p); if ((baseKeys.has(k) && !wantKeys.has(k)) || seen.has(k)) continue; seen.add(k); out.push(p); }
+      for (const p of want) { const k = key(p); if (!seen.has(k)) { seen.add(k); out.push(p); } }
+      out = out.slice(0, 40);
+    }
+    _instance.editor.gradientPresets = out;
     const ok = await _saveInstancePaths(['editor.gradientPresets']);
+    if (ok) { _ownedBase = _ownedBase || { variables: {}, gradientPresets: [] }; _ownedBase.gradientPresets = JSON.parse(JSON.stringify(out)); }
     if (!ok) toast(t('pages.saveError', "Échec de l'enregistrement."), 'error');
     else toast(t('pages.pc.presetSaved', 'Préréglages de dégradés mis à jour.'), 'success');
   } catch (_) {}
@@ -1082,9 +1125,33 @@ function enterEditor() {
   if (w) return;
   _mode = 'editor'; _sel = null; _side = 'elements'; render();
 }
-function exitEditor() {
+async function exitEditor() {
   if (_editorOnly) {
-    if ((_dirty || _autosaveFailed) && !confirm(t('pages.exitUnsaved', 'Modifications non enregistrées. Quitter sans publier ?'))) return;
+    // Closing the tab kills the debounce timer, a retry wait and any request on the wire:
+    // write the pending draft first, and ask only when that did not work.
+    if (!_lockedOut && !_loadFailed && (_dirty || _autosaveFailed)) {
+      const btn = el('pe-exit');
+      if (btn) btn.disabled = true;
+      _cancelAutosave(); _cancelRetry();
+      const gen = _editGen;
+      let timer = null;
+      const r = await Promise.race([
+        _enqueueSave(() => _persistDraft()).catch(() => null),
+        new Promise((resolve) => { timer = setTimeout(() => resolve(null), 8000); }),
+      ]);
+      clearTimeout(timer);
+      if (btn) btn.disabled = false;
+      if (r && r.ok) {
+        _autosaveFailed = false; _retryCount = 0; _lastSavedAt = new Date();
+        if (_editGen === gen) _mark(false); else _updateSaveChip();
+      }
+    }
+    if (_dirty || _autosaveFailed) {
+      const msg = (_lockedOut || _loadFailed)
+        ? t('pages.exitUnsaved', 'Modifications non enregistrées. Quitter sans publier ?')
+        : t('pages.exitSaveFailed', 'Les modifications n\u2019ont pas pu être enregistrées. Quitter quand même ?');
+      if (!confirm(msg)) { if (!_lockedOut && _dirty) _requestAutosave(); return; }
+    }
     _dirty = false; _autosaveFailed = false;                                     // let beforeunload proceed silently
     window.close();                                     // script-opened tab → closes
     setTimeout(() => { location.href = 'admpan.html#pages'; }, 250);  // direct-URL tab → back to admin
@@ -1139,6 +1206,18 @@ function _cleanSel(s) {
   if (si === null) return null;
   return { si, ci: s.ci == null ? null : _ix(s.ci), wi: s.wi == null ? null : _ix(s.wi) };
 }
+// A selection naming something the model does not hold (frame one message behind an undo, a delete, a page switch).
+function _validSel(s) {
+  if (!s) return null;
+  const sec = _sections[s.si];
+  if (!sec) return null;
+  if (s.ci != null) {
+    const col = sec.columns[s.ci];
+    if (!col) return null;
+    if (s.wi != null && !col.widgets[s.wi]) return null;
+  } else if (s.wi != null) return null;
+  return s;
+}
 
 function _onMessage(e) {
   const f = _frameEl();
@@ -1148,7 +1227,7 @@ function _onMessage(e) {
   if (!m || typeof m !== 'object') return;
   switch (m.type) {
     case 'LUMEN_EDIT_READY': _syncFrame(); break;
-    case 'LUMEN_EDIT_SELECT': _sel = m.sel == null ? null : _cleanSel(m.sel); _side = 'settings'; renderSidebar(); _syncFrame(); break;
+    case 'LUMEN_EDIT_SELECT': _sel = m.sel == null ? null : _validSel(_cleanSel(m.sel)); _side = 'settings'; renderSidebar(); _syncFrame(); break;
     case 'LUMEN_EDIT_DROP': _applyDrop(m.target, m.payload); break;
     case 'LUMEN_EDIT_RESIZE': if (_ix(m.si) !== null && _ix(m.ci) !== null && Number.isFinite(m.leftWidth)) _applyResize(m.si, m.ci, m.leftWidth); break;
     case 'LUMEN_EDIT_ACTION': if (typeof m.action === 'string') _applyAction(m.action, _cleanSel(m.sel) || {}, m.arg); break;
@@ -1193,9 +1272,10 @@ function _applyResize(si, ci, leftWidth) {
 
 function _applyAction(action, sel, arg) {
   if (action !== 'addSection' && action !== 'loadDefault') {
-    if (!Number.isInteger(sel.si)) return;
-    if (/Column|Widget/.test(action) && !Number.isInteger(sel.ci)) return;
+    if (!Number.isInteger(sel.si) || !_sections[sel.si]) return;
+    if (/Column|Widget/.test(action) && action !== 'addColumn' && !Number.isInteger(sel.ci)) return;
     if (/Widget/.test(action) && !Number.isInteger(sel.wi)) return;
+    if (!_validSel({ si: sel.si, ci: Number.isInteger(sel.ci) ? sel.ci : null, wi: Number.isInteger(sel.wi) ? sel.wi : null })) return;
     if (/^move/.test(action)) arg = Number(arg) < 0 ? -1 : 1;
   }
   switch (action) {
@@ -1220,7 +1300,7 @@ function _applyAction(action, sel, arg) {
 function _applySetText(sel, arg) {
   const w = _sections[sel.si] && _sections[sel.si].columns[sel.ci] && _sections[sel.si].columns[sel.ci].widgets[sel.wi];
   if (!w) return;
-  if (typeof w.text !== 'object' || w.text == null) w.text = {};
+  if (typeof w.text !== 'object' || w.text == null || Array.isArray(w.text)) w.text = {};
   w.text[_editLoc] = (arg && arg.value != null) ? String(arg.value) : '';
   _afterMutate();
 }
@@ -1292,7 +1372,9 @@ async function _persistDraft(draftOverride) {
   const r = await apiFetchStatus(`${API_SITE}?action=save_draft&doc=pages/${encodeURIComponent(slug)}${rev}`, { method: 'POST', body: JSON.stringify(body) });
   if (token !== _loadToken) return { ok: false, stale: true };
   if (r.status === 409) {
-    _lockedOut = true; _cancelAutosave(); _updateSaveChip();
+    _lockedOut = true; _conflict = true;
+    _conflictRev = (r.data && typeof r.data.rev === 'string') ? r.data.rev : null;
+    _cancelAutosave(); _updateSaveChip();
     return { ok: false, conflict: true, status: 409 };
   }
   if (!r.ok) return { ok: false, status: r.status };
@@ -1344,7 +1426,8 @@ async function _runAutosave() {
 }
 
 function _onChipClick() {
-  if (_lockedOut) { _takeOver(); _runAutosave(); }
+  if (_lockedOut && _conflict) _resolveConflict();
+  else if (_lockedOut) { if (_confirmTakeOver()) _runAutosave(); }
   else if (_autosaveFailed) { _retryCount = 0; _runAutosave(); }
 }
 
@@ -1365,14 +1448,47 @@ function _initLock() {
     if (m.t === 'hello') { if (!_lockedOut) _chan.postMessage({ t: 'here', slug: _slug, id: _tabId, to: m.id }); }
     else if (m.t === 'here' && m.to === _tabId) { _lockedOut = true; _updateSaveChip(); }
     else if (m.t === 'takeover') { _lockedOut = true; _cancelAutosave(); _updateSaveChip(); }
-    else if (m.t === 'bye' && _lockedOut) { _lockedOut = false; _updateSaveChip(); if (_dirty) _requestAutosave(); }
+    else if (m.t === 'bye' && _lockedOut && !_conflict) { _lockedOut = false; _updateSaveChip(); if (_dirty) _requestAutosave(); }
   };
   window.addEventListener('pagehide', () => _post({ t: 'bye' }));
   window.addEventListener('online', () => { if (_autosaveFailed) { _retryCount = 0; _runAutosave(); } });
 }
 function _post(m) { try { _chan?.postMessage(Object.assign({ slug: _slug, id: _tabId }, m)); } catch (_) { /* channel closed */ } }
 function _announce() { if (_isEditing()) _post({ t: 'hello' }); }
-function _takeOver() { _lockedOut = false; _rev = null; _post({ t: 'takeover' }); _updateSaveChip(); }
+function _takeOver() { _lockedOut = false; _conflict = false; _conflictRev = null; _rev = null; _post({ t: 'takeover' }); _updateSaveChip(); }
+
+// A 409 that no other tab of this browser explains: the page was written elsewhere.
+// Either reload what the server holds (this tab's edits are dropped) or overwrite it
+// against the revision the server just reported, after filing its current content in
+// the page's history so nothing is lost for good.
+async function _resolveConflict() {
+  if (!_conflict || _resolving) return;
+  _resolving = true;
+  const slug = _slug;
+  try {
+    if (confirm(t('pages.conflictOverwriteConfirm', 'Cette page a été modifiée ailleurs. Enregistrer ici écrasera ces modifications (une copie est conservée dans l\u2019historique). Continuer ?'))) {
+      const latest = await apiFetchStatus(`${API_SITE}?action=get&doc=pages/${encodeURIComponent(slug)}`);
+      if (slug !== _slug) return;
+      if (!_readablePageDoc(latest)) { toast(t('pages.saveError', "Échec de l'enregistrement."), 'error'); return; }
+      const live = _isObj(latest.data) ? latest.data : {};
+      if (_isObj(live.published) || _isObj(live.draft)) {
+        const content = {};
+        for (const k of ['title', 'published', 'draft']) if (live[k] !== undefined) content[k] = live[k];
+        const snap = await addPageVersion(slug, { origin: 'auto', label: t('pages.conflictSnapshotLabel', 'Avant écrasement'), content });
+        // A host without page histories has nothing to file the copy in; any other refusal (history full, content rejected) keeps the page untouched.
+        if (!snap.ok && snap.error !== 'unsupported') { toast(pageVersionErrorText(snap), 'error'); return; }
+      }
+      if (slug !== _slug) return;
+      _rev = latest.rev || _conflictRev || null;
+      _conflict = false; _conflictRev = null; _lockedOut = false;
+      _post({ t: 'takeover' });
+      _updateSaveChip();
+      await _runAutosave();
+    } else if (confirm(t('pages.conflictReloadConfirm', 'Recharger la version du serveur ? Les modifications de cet onglet seront perdues.'))) {
+      await selectPage(slug);
+    }
+  } finally { _resolving = false; }
+}
 
 // The editor tab holds a single _instance snapshot for its whole lifetime and
 // never re-fetches; a concurrent Identity (tab-branding) save in another tab
@@ -1399,9 +1515,47 @@ async function _saveInstancePaths(paths) {
   return r.ok;
 }
 
-async function _saveInstanceDoc() {
-  await _reconcileInstance();
-  return _saveInstancePaths([..._INSTANCE_OWNED]);
+// What this tab last read or wrote of the keys it owns. A save sends the difference
+// between this and the working copy, applied onto what the server holds now, so a
+// variable added elsewhere since (the import tab, another editor tab) is not erased.
+let _ownedBase = null;
+function _snapshotOwned() {
+  const v = (_instance && _isObj(_instance.variables)) ? _instance.variables : {};
+  const g = (_instance && _isObj(_instance.editor) && Array.isArray(_instance.editor.gradientPresets)) ? _instance.editor.gradientPresets : [];
+  _ownedBase = JSON.parse(JSON.stringify({ variables: v, gradientPresets: g }));
+}
+async function _pullInstance() {
+  const r = await apiFetchStatus(`${API_SITE}?action=get&doc=instance`);
+  return (r.ok && _isObj(r.data)) ? r.data : null;
+}
+const _own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+// One at a time: a second save reads the server only after the first has landed and moved the base.
+let _instSaveChain = Promise.resolve();
+function _saveInstanceDoc() {
+  const run = _instSaveChain.then(_saveInstanceDocNow, _saveInstanceDocNow);
+  _instSaveChain = run.catch(() => {});
+  return run;
+}
+async function _saveInstanceDocNow() {
+  const server = await _pullInstance();
+  if (!server) return false;
+  if (!_isObj(_instance)) _instance = {};
+  for (const k of Object.keys(server)) if (!_INSTANCE_OWNED.has(k)) _instance[k] = server[k];
+  if (!_isObj(_instance.variables)) _instance.variables = {};
+  const local = _instance.variables;
+  const base = _ownedBase ? _ownedBase.variables : {};
+  const merged = _isObj(server.variables) ? JSON.parse(JSON.stringify(server.variables)) : {};
+  for (const k of Object.keys(local)) if (!_own(base, k) || JSON.stringify(base[k]) !== JSON.stringify(local[k])) merged[k] = local[k];
+  for (const k of Object.keys(base)) if (!_own(local, k)) delete merged[k];
+  // In place: the Variables panel holds this object.
+  for (const k of Object.keys(local)) delete local[k];
+  Object.assign(local, merged);
+  // What was sent, not what the panel holds once the answer is back: an edit typed meanwhile must stay a difference.
+  const sent = JSON.parse(JSON.stringify(merged));
+  const ok = await _saveInstancePaths(['variables']);
+  if (ok) { _ownedBase = _ownedBase || { variables: {}, gradientPresets: [] }; _ownedBase.variables = sent; }
+  return ok;
 }
 
 // The draft/published SOURCE object: sections + optional page background.
@@ -1451,14 +1605,14 @@ function _renderBackgroundPanel(body) {
     return b;
   };
   const none = mkTile('', t('pages.bgNone', 'Aucun fond'), '', 'circle-slash-2');
-  none.addEventListener('click', () => { _background = null; _mark(true); _syncFrame(); _renderBackgroundPanel(body); refreshIcons(body); });
+  none.addEventListener('click', () => { _background = null; _afterPanelEdit(); _renderBackgroundPanel(body); refreshIcons(body); });
   grid.appendChild(none);
   const ICONS = { drift: 'sparkles', waves: 'waves', aurora: 'cloud-sun', stars: 'star', grid: 'grip', constellation: 'share-2', orbs: 'circle-dot', ripples: 'radio', flow: 'wind', spotlight: 'sun' };
   presets.forEach((ps) => {
     const tile = mkTile(ps.key, t('pages.bgpreset.' + ps.key, ps.name), ps.mode === 'mouse' ? t('pages.bgMouse', 'Souris') : t('pages.bgPassive', 'Passif'), ICONS[ps.key] || 'sparkles');
     tile.addEventListener('click', () => {
       _background = { preset: ps.key, params: {} };
-      _mark(true); _syncFrame();
+      _afterPanelEdit();
       _renderBackgroundPanel(body); refreshIcons(body);
     });
     grid.appendChild(tile);
@@ -1589,6 +1743,8 @@ function renderSettings() {
   if (!host) return;
   const w = _selWidget();
   if (w) return _widgetSettings(host, w);
+  if (_sel && !_sections[_sel.si]) _sel = null;
+  else if (_sel && _sel.ci != null && !_sections[_sel.si].columns[_sel.ci]) _sel = { si: _sel.si, ci: null, wi: null };
   if (_sel && _sel.ci != null) return _columnSettings(host, _sections[_sel.si], _sel.si, _sel.ci);
   if (_sel && _sel.si != null) return _sectionSettings(host, _sections[_sel.si], _sel.si);
   return _pageSettings(host);
@@ -1605,7 +1761,7 @@ function _pageSettings(host) {
       ? `<label class="adm-field" style="flex-direction:row;justify-content:space-between;align-items:center"><span class="adm-field-label" style="margin:0">${escHtml(t('pages.showInMenu', 'Visible dans le menu'))}</span><input type="checkbox" id="pb-page-show" ${(!pg || pg.show !== false) ? 'checked' : ''}></label>`
       : `<p class="adm-page-sub" style="font-size:12px">${escHtml(t('pages.builtinNavHint', 'La visibilité des pages intégrées se règle dans l\'onglet Identité (Navigation).'))}</p>`) +
     `<p class="adm-page-sub" style="font-size:12px;margin-top:10px">${escHtml(t('pages.selectHint', 'Cliquez une section, une colonne ou un widget dans la page pour l\'éditer.'))}</p>`;
-  el('pb-page-title').addEventListener('input', (e) => { if (typeof _doc.title !== 'object' || !_doc.title) _doc.title = {}; _doc.title[_editLoc] = e.target.value; _mark(true); });
+  el('pb-page-title').addEventListener('input', (e) => { if (typeof _doc.title !== 'object' || !_doc.title) _doc.title = {}; _doc.title[_editLoc] = e.target.value; _mark(true); _requestAutosave(); });
   el('pb-page-show')?.addEventListener('change', (e) => _setPageVisibility(_slug, e.target.checked));
   refreshIcons(host);
 }
@@ -1701,7 +1857,7 @@ function _sectionContentBody(host, sec, ctx) {
     const old = sec.columns;
     sec.columns = widths.map((wd, i) => (old[i] ? Object.assign(old[i], { width: wd }) : _newColumn(wd)));
     if (old.length > widths.length) { const extra = old.slice(widths.length).flatMap((c) => c.widgets); sec.columns[sec.columns.length - 1].widgets.push(...extra); }
-    _mark(true); renderSettings(); _syncFrame();
+    _afterPanelEdit({ rerender: true });
   }));
   const fbox = document.createElement('div');
   fbox.style.cssText = 'display:flex;flex-direction:column;gap:10px;margin-top:10px';
@@ -1731,10 +1887,11 @@ function _columnContentBody(host, sec, si, ci, col, ctx) {
   rng.addEventListener('input', () => {
     const nv = +rng.value;
     const other = sec.columns[ci + 1] || sec.columns[ci - 1];
-    if (other) { const total = col.width + other.width; other.width = Math.max(1, total - nv); }
-    col.width = nv;
-    if (valEl) valEl.textContent = nv + '/12';
-    _mark(true); _syncFrame();
+    let w = nv;
+    if (other) { const total = col.width + other.width; w = Math.min(total - 1, Math.max(1, nv)); col.width = w; other.width = total - w; rng.value = w; }
+    else col.width = w;
+    if (valEl) valEl.textContent = w + '/12';
+    _afterPanelEdit({ debounced: true });
   });
   const fbox = document.createElement('div');
   fbox.style.cssText = 'display:flex;flex-direction:column;gap:10px;margin-top:10px';
@@ -1753,7 +1910,7 @@ function _columnContentBody(host, sec, si, ci, col, ctx) {
       bg: 'var(--bg-surface)', radius: 12, borderWidth: 1, borderColor: 'var(--border-subtle)',
       shadow: 'sm', padTop: 24, padRight: 24, padBottom: 24, padLeft: 24,
     });
-    _mark(true); renderSettings(); _syncFrame();
+    _afterPanelEdit({ rerender: true });
   });
   host.appendChild(cardBtn);
   refreshIcons(host);
@@ -1812,15 +1969,15 @@ function addSection(widths) {
   _afterMutate();
 }
 function deleteSection(si) { if (!confirm(t('pages.delSectionConfirm', 'Supprimer cette section ?'))) return; _sections.splice(si, 1); _sel = null; _afterMutate(); }
-function duplicateSection(si) { const clone = JSON.parse(JSON.stringify(_sections[si])); clone.id = _id('s'); clone.columns.forEach((c) => { c.id = _id('c'); c.widgets.forEach((w) => w.id = _id('w')); }); _sections.splice(si + 1, 0, clone); _sel = { si: si + 1, ci: null, wi: null }; _afterMutate(); }
+function duplicateSection(si) { if (!_sections[si]) return; const clone = JSON.parse(JSON.stringify(_sections[si])); clone.id = _id('s'); clone.columns.forEach((c) => { c.id = _id('c'); c.widgets.forEach((w) => w.id = _id('w')); }); _sections.splice(si + 1, 0, clone); _sel = { si: si + 1, ci: null, wi: null }; _afterMutate(); }
 function moveSection(si, dir) { const to = si + dir; if (to < 0 || to >= _sections.length) return; const [s] = _sections.splice(si, 1); _sections.splice(to, 0, s); _sel = { si: to, ci: null, wi: null }; _afterMutate(); }
-function addColumn(si) { const sec = _sections[si]; if (sec.columns.length >= 6) { toast(t('pages.maxCols', 'Maximum 6 colonnes.'), 'warning'); return; } sec.columns.push(_newColumn(Math.max(1, Math.round(12 / (sec.columns.length + 1))))); _rebalance(sec); _afterMutate(); }
-function removeColumn(si, ci) { const sec = _sections[si]; if (sec.columns.length <= 1) return; const [dead] = sec.columns.splice(ci, 1); if (dead.widgets.length && sec.columns[0]) sec.columns[0].widgets.push(...dead.widgets); _rebalance(sec); _sel = { si, ci: null, wi: null }; _afterMutate(); }
+function addColumn(si) { const sec = _sections[si]; if (!sec) return; if (sec.columns.length >= 6) { toast(t('pages.maxCols', 'Maximum 6 colonnes.'), 'warning'); return; } sec.columns.push(_newColumn(Math.max(1, Math.round(12 / (sec.columns.length + 1))))); _rebalance(sec); _afterMutate(); }
+function removeColumn(si, ci) { const sec = _sections[si]; if (!sec || !sec.columns[ci] || sec.columns.length <= 1) return; const [dead] = sec.columns.splice(ci, 1); if (dead.widgets.length && sec.columns[0]) sec.columns[0].widgets.push(...dead.widgets); _rebalance(sec); _sel = { si, ci: null, wi: null }; _afterMutate(); }
 function duplicateColumn(si, ci) { const sec = _sections[si]; if (!sec) return; if (sec.columns.length >= 6) { toast(t('pages.maxCols', 'Maximum 6 colonnes.'), 'warning'); return; } const clone = JSON.parse(JSON.stringify(sec.columns[ci])); clone.id = _id('c'); (clone.widgets || []).forEach((w) => (w.id = _id('w'))); sec.columns.splice(ci + 1, 0, clone); _rebalance(sec); _sel = { si, ci: ci + 1, wi: null }; _afterMutate(); }
 function moveColumn(si, ci, dir) { const sec = _sections[si]; if (!sec) return; const to = ci + dir; if (to < 0 || to >= sec.columns.length) return; const [c] = sec.columns.splice(ci, 1); sec.columns.splice(to, 0, c); _sel = { si, ci: to, wi: null }; _afterMutate(); }
 function _rebalance(sec) { const n = sec.columns.length; const base = Math.floor(12 / n); let rem = 12 - base * n; sec.columns.forEach((c) => { c.width = base + (rem-- > 0 ? 1 : 0); }); }
-function duplicateWidget(si, ci, wi) { const col = _sections[si].columns[ci]; const clone = JSON.parse(JSON.stringify(col.widgets[wi])); clone.id = _id('w'); col.widgets.splice(wi + 1, 0, clone); _sel = { si, ci, wi: wi + 1 }; _afterMutate(); }
-function deleteWidget(si, ci, wi) { _sections[si].columns[ci].widgets.splice(wi, 1); _sel = { si, ci, wi: null }; _afterMutate(); }
+function duplicateWidget(si, ci, wi) { const col = _sections[si]?.columns[ci]; if (!col || !col.widgets[wi]) return; const clone = JSON.parse(JSON.stringify(col.widgets[wi])); clone.id = _id('w'); col.widgets.splice(wi + 1, 0, clone); _sel = { si, ci, wi: wi + 1 }; _afterMutate(); }
+function deleteWidget(si, ci, wi) { if (!_sections[si]?.columns[ci]?.widgets[wi]) return; _sections[si].columns[ci].widgets.splice(wi, 1); _sel = { si, ci, wi: null }; _afterMutate(); }
 // ── Copy / paste widgets (sessionStorage clipboard → survives the per-page
 // editor-tab reload, so it works across pages) ──────────────────
 const _CLIP_KEY = 'lumenWidgetClip';
@@ -1901,6 +2058,12 @@ async function switchPage(slug) {
   await selectPage(slug);
 }
 
+// A page read is trustworthy only when the body was JSON: a missing page comes back as {} (Python) or []
+// (PHP), while a firewall or proxy page answering 200 parses to nothing and must not open as a blank page.
+function _readablePageDoc(got) {
+  return !!got && got.ok === true && (_isObj(got.data) || (Array.isArray(got.data) && got.data.length === 0));
+}
+
 async function selectPage(slug) {
   // A pending autosave must not fire across a page switch: at fire time it would
   // persist the NEW page's just-loaded state (for a built-in page, that silently
@@ -1916,7 +2079,9 @@ async function selectPage(slug) {
     if (token === _loadToken) _switching = false;
   }
   if (token !== _loadToken) return;   // a newer selection superseded this one
-  if (!got.ok && _slug) {
+  const readable = _readablePageDoc(got);
+  if (got.ok && !readable) console.error('page read: non-JSON', got.status);
+  if (!readable && _slug) {
     toast(t('pages.loadFailed', 'Page illisible — rechargez avant de modifier'), 'error');
     ['pages-select', 'pe-select'].forEach((id) => { const s = el(id); if (s) s.value = _slug; });
     if (_dirty) _requestAutosave();
@@ -1924,9 +2089,9 @@ async function selectPage(slug) {
   }
   _post({ t: 'bye' });
   _slug = slug;
-  _rev = got.ok ? (got.rev || null) : null;
-  _loadFailed = !got.ok;
-  _autosaveFailed = false; _retryCount = 0; _lockedOut = false;
+  _rev = readable ? (got.rev || null) : null;
+  _loadFailed = !readable;
+  _autosaveFailed = false; _retryCount = 0; _lockedOut = false; _conflict = false; _conflictRev = null;
   const data = got.data;
   // A MISSING doc comes back as [] on PHP hosts (site.php) and {} on the Python
   // dev server. `typeof [] === 'object'`, so without the Array guard _doc became
@@ -1963,14 +2128,19 @@ async function newPage() {
   if (!raw) return;
   const slug = raw.trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(slug)) { toast(t('pages.badSlug', 'Identifiant invalide.'), 'error'); return; }
+  // This tab's page list can predate pages created or imported elsewhere: refresh it before judging the name.
+  await _reconcileInstance();
+  _buildPageList();
   if (_pages.some((p) => p.slug === slug)) { toast(t('pages.dupSlug', 'Cette page existe déjà.'), 'error'); return; }
   const label = prompt(t('pages.newLabel', 'Libellé dans le menu :'), slug) || slug;
-  const created = await apiFetchStatus(`${API_SITE}?action=save&doc=pages/${encodeURIComponent(slug)}`, { method: 'POST', body: JSON.stringify({ title: { [_editLoc]: label }, published: { sections: [] }, draft: { sections: [] } }) });
+  // create=1: a server that knows it refuses (409) to replace a page file that already exists.
+  const created = await apiFetchStatus(`${API_SITE}?action=save&create=1&doc=pages/${encodeURIComponent(slug)}`, { method: 'POST', body: JSON.stringify({ title: { [_editLoc]: label }, published: { sections: [] }, draft: { sections: [] } }) });
   // Nothing below may run for a page that was not written: the menu entry would
   // point at a missing file and the editor would open on it.
   if (!created.ok) {
     console.error('page creation refused:', created.status, created.data);
-    toast(t('pages.saveError', 'Save failed.'), 'error');
+    if (created.status === 409) toast(t('pages.dupSlug', 'Cette page existe déjà.'), 'error');
+    else toast(t('pages.saveError', 'Save failed.'), 'error');
     return;
   }
   // Add to nav HIDDEN (show:false): an empty page must not leak into the public
@@ -1980,8 +2150,9 @@ async function newPage() {
   _instance.nav = _instance.nav || {};
   _instance.nav.customPages = Array.isArray(_instance.nav.customPages) ? _instance.nav.customPages : [];
   _instance.nav.customPages.push({ slug, label: { [_editLoc]: label }, show: false });
-  await _saveInstancePaths(['nav.customPages']);
+  const navOk = await _saveInstancePaths(['nav.customPages']);
   _buildPageList();
+  if (!navOk) toast(t('pages.navSaveError', 'Page enregistrée, mais le menu n\u2019a pas pu être mis à jour.'), 'warning');
   toast(t('pages.created', 'Page créée. Elle apparaîtra dans le menu après publication.'), 'success');
   await selectPage(slug);
   enterEditor();
@@ -2018,16 +2189,21 @@ async function deletePage() {
   await _reconcileInstance();
   _instance.nav = _instance.nav || {};
   _instance.nav.customPages = (Array.isArray(_instance.nav.customPages) ? _instance.nav.customPages : []).filter((p) => p.slug !== _slug);
-  await _saveInstancePaths(['nav.customPages']);
+  const navOk = await _saveInstancePaths(['nav.customPages']);
   _buildPageList();
-  toast(t('pages.deleted', 'Page supprimée.'), 'success');
+  if (!navOk) toast(t('pages.navDeleteError', 'Page deleted, but the menu could not be updated.'), 'warning');
+  else toast(t('pages.deleted', 'Page supprimée.'), 'success');
   await selectPage('home');
 }
 
 // A manual save/publish from a tab that another editor tab has the page open in:
 // the operator decides explicitly (last writer wins otherwise).
+function _toastLocked() {
+  toast(_conflict ? t('pages.conflictRemote', 'Modifiée ailleurs — cliquez pour choisir') : t('pages.lockedOther', 'Ouverte dans un autre onglet — cliquez pour reprendre'), 'warning');
+}
 function _confirmTakeOver() {
   if (!_lockedOut) return true;
+  if (_conflict) { _resolveConflict(); return false; }
   if (!confirm(t('pages.takeoverConfirm', 'Cette page est ouverte dans un autre onglet. Enregistrer ici écrasera ses modifications. Continuer ?'))) return false;
   _takeOver();
   return true;
@@ -2040,7 +2216,7 @@ async function saveDraft() {
   const gen = _editGen;
   const r = await _enqueueSave(() => _persistDraft());
   if (r.stale) return;
-  if (r.conflict) { toast(t('pages.lockedOther', 'Ouverte dans un autre onglet — cliquez pour reprendre'), 'warning'); return; }
+  if (r.conflict) { _toastLocked(); return; }
   if (r.ok) {
     _autosaveFailed = false; _retryCount = 0;
     _lastSavedAt = new Date();
@@ -2077,16 +2253,28 @@ async function publish() {
   // save can slip between the two, and none can land after.
   const slug = _slug;
   const gen = _editGen;
+  const token = _loadToken;
   const outcome = await _enqueueSave(async () => {
     const s = await _persistDraft();
     if (!s.ok) return { step: 'save', s };
     const p = await apiFetchStatus(`${API_SITE}?action=publish&doc=pages/${encodeURIComponent(slug)}`, { method: 'POST', body: '{}' });
     return { step: 'publish', p };
   });
+  if (token !== _loadToken) {
+    // Another page was opened meanwhile: the result belongs to the page that was published, not to this one.
+    _restorePublishBtn(btn);
+    if (outcome.step === 'publish' && outcome.p.ok) {
+      await _revealPageInNav(slug);
+      toast(t('pages.published', 'Page publiée ✓'), 'success');
+    } else if (!(outcome.step === 'save' && outcome.s.stale)) {
+      toast(t('pages.publishOtherFailed', 'The page you just left was not published.'), 'error');
+    }
+    return;
+  }
   if (outcome.step === 'save' && outcome.s.stale) { _restorePublishBtn(btn); return; }
   if (outcome.step === 'save' && outcome.s.conflict) {
     _restorePublishBtn(btn);
-    toast(t('pages.lockedOther', 'Ouverte dans un autre onglet — cliquez pour reprendre'), 'warning');
+    _toastLocked();
     return;
   }
   if (outcome.step === 'save') { _restorePublishBtn(btn); toast(t('pages.saveError', "Échec de l'enregistrement."), 'error'); return; }
@@ -2097,7 +2285,7 @@ async function publish() {
     _lastSavedAt = new Date();
     if (_editGen === gen) _mark(false); else _updateSaveChip();
     _doc.published = JSON.parse(JSON.stringify(_doc.draft || _draftSource())); _seeded = false; renderSidebar();
-    await _revealPageInNav(_slug);   // first publish of a custom page → make it visible in the menu
+    await _revealPageInNav(slug);   // first publish of a custom page → make it visible in the menu
     toast(t('pages.published', 'Page publiée ✓'), 'success');
     if (btn) { btn.disabled = false; btn.innerHTML = `<i data-lucide="check"></i> ${escHtml(t('pages.publishedBtn', 'Publié ✓'))}`; try { refreshIcons(btn.parentElement || document); } catch (_) {} setTimeout(() => _restorePublishBtn(btn), 2600); }
   } else { _restorePublishBtn(btn); toast(t('pages.saveError', "Échec de l'enregistrement."), 'error'); }
@@ -2121,8 +2309,10 @@ async function revert() {
   // from _doc.published purely client-side, then persist draft==published.
   if (!confirm(t('pages.discardDraftConfirm', 'Annuler les modifications non publiées et revenir à la version publiée ?'))) return;
   // The published version as it is on the server NOW, not as this tab last saw it.
-  const latest = await apiFetchStatus(`${API_SITE}?action=get&doc=pages/${encodeURIComponent(_slug)}`);
-  if (!latest.ok) { toast(t('pages.saveError', "Échec de l'enregistrement."), 'error'); return; }
+  const token = _loadToken, slug = _slug;
+  const latest = await apiFetchStatus(`${API_SITE}?action=get&doc=pages/${encodeURIComponent(slug)}`);
+  if (token !== _loadToken || slug !== _slug) return;   // another page was opened meanwhile
+  if (!_readablePageDoc(latest)) { toast(t('pages.saveError', "Échec de l'enregistrement."), 'error'); return; }
   const pub = (_isObj(latest.data) && _isObj(latest.data.published)) ? latest.data.published : { sections: [] };
   _rev = latest.rev || null;
   _sections = _sanitizeSections(_migrate(pub));
@@ -2130,10 +2320,17 @@ async function revert() {
   _sel = null; _seeded = false;
   if (!_isObj(_doc)) _doc = _emptyDoc();
   const r = await _enqueueSave(() => _persistDraft(JSON.parse(JSON.stringify(pub))));
-  _mark(false);
+  if (r.stale) return;
   _histReset();
-  renderSidebar(); _syncFrame();
+  if (r.ok) { _mark(false); _autosaveFailed = false; _retryCount = 0; }
+  else {
+    // The server still holds the discarded draft: stay dirty so the guard and the retry cover it.
+    _mark(true);
+    if (!r.conflict) _requestAutosave();
+  }
+  renderSidebar(); _syncFrame(); _updateSaveChip();
   if (r.ok) toast(t('pages.draftDiscarded', 'Modifications annulées.'), 'success');
+  else if (r.conflict) _toastLocked();
   else toast(t('pages.saveError', "Échec de l'enregistrement."), 'error');
 }
 
@@ -2149,7 +2346,8 @@ async function load() {
   if (!_keysBound) { _keysBound = true; window.addEventListener('keydown', _onKey); }
   _initLock();
   const inst = await apiFetch(`${API_SITE}?action=get&doc=instance`);
-  _instance = (inst && typeof inst === 'object') ? inst : {};
+  _instance = (inst && typeof inst === 'object' && !Array.isArray(inst)) ? inst : {};
+  _snapshotOwned();
   try { _editLoc = (I18n && I18n.getLanguage) ? I18n.getLanguage() : 'en'; } catch (_) { _editLoc = 'en'; }
   // Pre-load every available locale's dict so the built-in-page starter template
   // can mirror the real landing/about strings in all languages (see _richTemplate).

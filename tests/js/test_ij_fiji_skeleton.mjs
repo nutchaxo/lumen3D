@@ -146,18 +146,18 @@ const go = (rows, o) => { const { a, w, h } = img(rows); return SK.analyze(a, w,
   assert.equal(two.sp[0].length, 2); assert.equal(two.sp[1].length, 2);
 }
 
-// ── 2b. cycle pruning cancels and reports progress: a lattice of 128 x 128 has ~230 cycles ──
+// ── 2b. cycle pruning cancels and reports progress: a lattice of 400 x 400 has ~10 000 cycles ──
 {
-  const w = 128, h = 128, lat = new Uint8Array(w * h);
-  for (let y = 0; y < h; y += 8) for (let x = 0; x < w; x++) lat[y * w + x] = 255;
-  for (let x = 0; x < w; x += 8) for (let y = 0; y < h; y++) lat[y * w + x] = 255;
+  const w = 400, h = 400, lat = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x++) lat[y * w + x] = 255;
+  for (let x = 0; x < w; x += 4) for (let y = 0; y < h; y++) lat[y * w + x] = 255;
   let checks = 0, ticks = 0;
   const ok = await SK.analyze(lat, w, h, { prune: 'shortest' }, { check() { checks++; }, async tick() { ticks++; } });
   assert.ok(ok.cycleCuts > 200, 'the lattice has many cycles: ' + ok.cycleCuts);
   assert.ok(checks >= 8 && ticks >= 8, `check / tick during the pruning: ${checks} / ${ticks}`);
   let n = 0;
   await assert.rejects(SK.analyze(lat, w, h, { prune: 'shortest' }, { check() { if (++n === 9) throw Object.assign(new Error('cancelled'), { code: 'IJ_CANCELLED' }); }, async tick() {} }), (e) => e.code === 'IJ_CANCELLED');
-  assert.equal(Array.from(lat).filter((v) => v === 255).length, 2 * 16 * 128 - 16 * 16, 'the input is untouched');
+  assert.equal(Array.from(lat).filter((v) => v === 255).length, 2 * 100 * 400 - 100 * 100, 'the input is untouched');
 }
 
 // ── 3. Prune ends and the table; Exclude ROI ──

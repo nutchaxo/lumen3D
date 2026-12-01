@@ -1,0 +1,12 @@
+setBatchMode(true);
+newImage("m","8-bit black",12,12,1);
+makeRectangle(1,1,3,3); roiManager("add"); makeRectangle(6,6,4,2); roiManager("add");
+setForegroundColor(200,200,200);
+roiManager("deselect"); roiManager("fill");
+print(getPixel(2,2)+" "+getPixel(7,6)+" "+getPixel(0,0)+" "+getValue("RawIntDen"));
+run("Select None"); setColor(0); fillRect(0,0,12,12);
+roiManager("select",1); roiManager("draw");
+run("Select None"); s=""; for(y=5;y<9;y++){for(x=5;x<11;x++) s=s+(getPixel(x,y)>0); s=s+"/";} print(s);
+run("Select None"); setColor(0); fillRect(0,0,12,12);
+makeRectangle(2,8,2,2); roiManager("add & draw");
+run("Select None"); print(roiManager("count")+" "+getPixel(2,8)+" "+getPixel(3,9)+" "+getPixel(2,9));

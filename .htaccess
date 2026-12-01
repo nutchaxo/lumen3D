@@ -24,14 +24,14 @@
     # secrets/ holds the Ed25519 SIGNING SEEDS; uploads/ holds imported bytes that
     # have NOT passed validation (the admin preview reads them through
     # api/upload.php?action=blob, never a URL). Nginx equivalent:
-    #   location ~ ^/(secrets|logs|backups|uploads)/ { deny all; }
+    #   location ~* ^/(secrets|logs|backups|uploads)/ { deny all; }
     #   location ~ /\.(?!well-known) { deny all; }
-    RewriteRule ^(secrets|logs|backups|uploads)(/|$) - [R=404,L]
+    RewriteRule ^(secrets|logs|backups|uploads)(/|$) - [R=404,L,NC]
     # Every dot-segment (.git, .htaccess, api/.sessions, the updater's
     # .update-staging-*, .install-lock…), .well-known excepted; and the sources an
     # update parks beside the live ones, which would be served as text.
-    RewriteRule (^|/)\.(?!well-known(/|$)) - [R=404,L]
-    RewriteRule \.lumen-(old|new|backup)$ - [R=404,L]
+    RewriteRule (^|/)\.(?!well-known(/|$)) - [R=404,L,NC]
+    RewriteRule \.lumen-(old|new|backup)$ - [R=404,L,NC]
 
     # Directory index → _serve.php (serves index.html with the nonce + CSP).
     RewriteRule ^$ _serve.php [L]
@@ -42,7 +42,7 @@
     # top-level pages and answers 404 for any other .html (a plugin folder, a
     # dataset) — those are never served raw, with no CSP. Real files that are not
     # .html (assets, api/*.php) never match, so Apache serves them directly.
-    RewriteRule ^(.+)\.html$ _serve.php [L,QSA]
+    RewriteRule ^(.+)\.(html|htm|xhtml|shtml)$ _serve.php [NC,L,QSA]
     # The implicit /favicon.ico probe of a bare document: pages declare
     # assets/favicon.svg, so with no such file it is answered 204, not a 404 in the
     # logs (a real favicon.ico dropped in by the operator is served as it is).

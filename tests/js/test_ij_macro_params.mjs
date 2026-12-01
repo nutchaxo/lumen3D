@@ -110,10 +110,10 @@ const pick = (it, keys) => Object.fromEntries(keys.map((k) => [k, it[k]]));
   deq(t('Context'), ['org.scijava.Context', 'service']);
   deq(t('CommandService'), ['org.scijava.command.CommandService', 'service']);
   deq(t('OpService'), ['net.imagej.ops.OpService', 'service']);
-  deq(t('File[]'), ['[Ljava.io.File;', 'unknown']);
+  deq(t('File[]'), ['[Ljava.io.File;', 'files'], 'a list of files (picked in the granted folders)');
   deq(t('Character'), ['java.lang.Character', 'char'], '(Fiji) a Character is injected as a one-letter string');
   deq(t('char'), ['char', 'char']);
-  deq(t('Date'), ['java.util.Date', 'unknown']);
+  deq(t('Date'), ['java.util.Date', 'date']);
   ok();
 }
 
@@ -188,14 +188,9 @@ const pick = (it, keys) => Object.fromEntries(keys.map((k) => [k, it[k]]));
 // ═══ check ═══
 {
   const p = P.parse('#@ UIService ui\n#@ LogService log\n#@ Context ctx\n#@ CommandService cs\n#@ ImgPlus c\n#@ File[] fs\n#@ String (style="password") pw\n#@ ImagePlus imp\n#@output Object out');
-  deq(P.check(p), [
-    { key: 'err.macParamService', params: { type: 'UIService', name: 'ui' } },
-    { key: 'err.macParamService', params: { type: 'LogService', name: 'log' } },
-    { key: 'err.macParamService', params: { type: 'Context', name: 'ctx' } },
-    { key: 'err.macParamService', params: { type: 'CommandService', name: 'cs' } },
-    { key: 'err.macParamType', params: { type: 'ImgPlus', name: 'c' } },
-    { key: 'err.macParamType', params: { type: 'File[]', name: 'fs' } },
-    { key: 'err.macParamPassword', params: { name: 'pw' } }]);
+  // the common services are injected as Fiji's text (svc-* goldens), a password is a masked String, File[] the picked files (FINISH.md PC)
+  deq(P.check(p), [{ key: 'err.macParamType', params: { type: 'ImgPlus', name: 'c' } }]);
+  deq(P.check(P.parse('#@ FancyService f')), [{ key: 'err.macParamService', params: { type: 'FancyService', name: 'f' } }], 'a service the Studio does not know stays refused');
   deq(P.check(p, { images: [] }).slice(-1), [{ key: 'err.macParamNoImage', params: { type: 'ImagePlus', name: 'imp' } }]);
   deq(P.check(P.parse('#@ Integer n\n#@ String s\n#@ Foo bar')), [], 'an unknown type is ignored as Fiji does, not refused');
   ok();
@@ -252,7 +247,7 @@ const pick = (it, keys) => Object.fromEntries(keys.map((k) => [k, it[k]]));
   const r = P.valuesOf(p, vals);
   deq(r.problems, []);
   deq(r.values, { n: 4, s: 'b', flag: true, d: 1.25, d2: 0.5, sb: 3, txt: 'line1\nline2', rh: 'y', rv: 'b', dir: '/Data/in', out: '/tmp/out.png',
-    col: '10,20,30', imp: 'd1', msg: 'Read me', inv: 'hid', tr: 'typed', emptyLab: 'e', b: -5 });
+    col: '10,20,30', imp: 'd1', msg: 'Read me', inv: 'hid', tr: 'typed', emptyLab: 'e', b: -5, ui: 'org.scijava.ui.DefaultUIService [priority = 0.0]' }, 'a service: the text Fiji injects');
   const bad = P.valuesOf(p, Object.assign({}, vals, { p11: '300,0,0', p9: '', p16: '' }));
   deq(bad.problems, [{ name: 'dir', key: 'view.invalid.required' }, { name: 'col', key: 'view.invalid.color' }, { name: 'emptyLab', key: 'view.invalid.required' }]);
   deq(P.valuesOf(P.parse('#@ String (required=false) s'), { p0: '' }).values, { s: '' });
@@ -430,9 +425,11 @@ else {
     const refused = P.check(p).length > 0;
     const persisted = {};
     for (const r of c.runs || []) {
-      if (r.thrown) { assert.ok(refused, id + ': Fiji throws, the Studio refuses before the run'); continue; }
       const pr = r.source ? P.parse(r.source) : p;
-      if (pr.items.some((i) => i.kind === 'image' || i.kind === 'service' || i.kind === 'unknown')) continue;
+      // a File[] needs the file-list widget: headless Fiji fails, the Studio asks (its dialog field, checked below)
+      if (pr.items.some((i) => i.kind === 'files')) continue;
+      if (r.thrown) { assert.ok(refused, id + ': Fiji throws, the Studio refuses before the run'); continue; }
+      if (pr.items.some((i) => i.kind === 'image' || i.kind === 'unknown')) continue;
       if (/\{DIR\}/.test(r.source || c.source)) continue;
       const values = P.headlessValues(pr, persisted);
       for (const it of pr.inputs) if (r.inputs && r.inputs[it.name]) values[it.name] = inputValue(it, r.inputs[it.name]);
@@ -449,7 +446,9 @@ else {
       const lines = (a) => (a.length ? a.join('\n').split('\n') : []);   // the capture reads stdout line by line
       // java.io.File prints with the Windows separator on the capture machine; the Studio's paths are virtual and use '/'
       const sep = (a) => (pr.inputs.some((i) => i.kind === 'file') ? a.map((x) => x.replace(/\\/g, '/')) : a);
-      deq(lines(log), sep(lines(r.log)), id + ': log');
+      // an identity hash (Context, Logger, an array) is "<hash>" in the capture
+      const hash = (a) => a.map((x) => x.replace(/@[0-9a-f]{6,8}\b/g, '@<hash>'));
+      deq(hash(lines(log)), sep(lines(r.log)), id + ': log');
       const err = res.error ? J(res.error) : null;
       // Fiji's script engine prefixes every macro; the Studio runs a macro without parameter lines as ImageJ does (same message
       // and line, an excerpt without the prefix)
@@ -484,13 +483,48 @@ else {
       for (const it of p2.inputs) if (it.kind === 'image') { values[it.name] = 'doc'; imageIds[it.name] = -2; imageTitles[it.name] = 'img-' + id; }
       let gold = c.program.filter((l) => l.indexOf('IJ1MacroEngine.saveInterpreter') < 0);
       if (p2.inputs.some((i) => i.kind === 'file')) gold = gold.map((l) => l.replace(/\\\\/g, '/'));
-      deq(dump(P.inject(p2, values, { imageIds, imageTitles }), N), gold, id + ': program');
+      // an identity hash (Context, Logger) is "<hash>" in the capture
+      deq(dump(P.inject(p2, values, { imageIds, imageTitles }), N).map((l) => l.replace(/@[0-9a-f]{6,8}\b/g, '@<hash>')), gold, id + ': program');
       programs++;
     }
     cases++;
   }
   console.log('  params-golden: ' + cases + ' cases, ' + runs + ' runs, ' + programs + ' programs' + (canReadVars ? ', ' + outs + ' outputs' : '') + ' compared');
   if (!canReadVars) console.log('  note: IJMacro.run has no readVars yet (EXTRAS.md L5): the golden outputs are not compared');
+}
+
+// ═══ password, Date and File[] fields, services in the dialog (FINISH.md §4.1, §7.2) ═══
+{
+  const p = P.parse('#@ String (style="password") pw\n#@ Date d\n#@ File[] fs\n#@ UIService ui\n#@ Integer n\n');
+  const spec = P.dialogSpec(p, {});
+  deq(spec.fields.map((f) => [f.type, f.password === true, f.pathKind || null]), [['string', true, null], ['date', false, null], ['path', false, 'files'], ['number', false, null]], 'no field for a service');
+  assert.equal(spec.fields[0].remember, false, 'a password is never remembered');
+  deq(P.persistable(p), ['d', 'n'], 'password, file list and service are not kept (a day is)');
+  const vo = P.valuesOf(p, { p0: 's3cr et', p1: '2026-02-01', p2: ['/R/a.tif', '/R/b.tif'], p4: 3 });
+  deq(vo.problems, []);
+  const text = P.inject(p, vo.values, {});
+  assert.ok(text.includes('pw = "s3cr et";'), 'the password is injected as a String');
+  assert.ok(text.includes('d = "Sun Feb 01 00:00:00 UTC 2026";'), 'Date.toString (UTC)');
+  assert.ok(/fs = "\[Ljava\.io\.File;@[0-9a-f]{8}";/.test(text), "File[] reaches the macro as the array's toString, as in Fiji");
+  assert.ok(text.includes('ui = "org.scijava.ui.DefaultUIService [priority = 0.0]";'));
+  deq(P.valuesOf(p, { p0: 'x', p1: 'not a day', p2: [], p4: 1 }).problems.map((q) => q.name), ['d', 'fs'], 'a required date / file list');
+  ok();
+}
+
+// ═══ installPlan: tool macros, Action / Menu tools, their Options / Selected macros, the Popup Menu (MacroInstaller + Toolbar 1.54p) ═══
+{
+  const src = 'macro "Brush Tool - C037L1e1e" { print(1); }\nmacro "Brush Tool Options" { }\nmacro "Brush Tool Selected" { }\n'
+    + 'macro "Do It Action Tool - C900T0f12A" {}\nvar m = newMenu("Stack Menu Tool", newArray("Add", "Delete"));\nmacro "Stack Menu Tool - C000" { cmd = getArgument(); }\n'
+    + 'var p = newMenu("Popup Menu", newArray("One", "Two"));\nmacro "Popup Menu" { }\nmacro "Plain" {}\n';
+  const plan = P.installPlan(src, {});
+  deq(plan.tools.map((t2) => [t2.label, t2.kind, t2.icon, t2.entry, t2.menu, t2.options, t2.selected]), [
+    ['Brush Tool', 'tool', 'C037L1e1e', 0, null, 1, 2], ['Do It Action Tool', 'action', 'C900T0f12A', 3, null, null, null], ['Stack Menu Tool', 'menu', 'C000', 4, ['Add', 'Delete'], null, null]]);
+  deq(plan.popup, { entry: 5, items: ['One', 'Two'] });
+  deq(plan.rows.map((r) => r.name), ['Plain'], 'the menu rows are unchanged');
+  assert.equal(plan.toolCount, 3);
+  deq(P.installPlan('macro "A" {}\n', {}).tools, []);
+  assert.equal(P.installPlan('macro "A" {}\n', {}).popup, null);
+  ok();
 }
 
 console.log('test_ij_macro_params: ' + n + ' groups passed');

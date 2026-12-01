@@ -228,7 +228,7 @@ PluginRegistry.implement('measure-distance', {
       this._ctx.measurements.update('viewer', id, { label: e.target.value });
       this._measurements = this._ctx.measurements.list('viewer');
       this._ctx.viewer.setMeasurements(this._measurements);
-      this._render();
+      // No re-render: it would detach the control whose mousedown caused this blur and drop its click.
     }
     if (action === 'toggle-color' && e.type === 'click') {
       const btn = e.target.closest('[data-volume-measure-action="toggle-color"]');

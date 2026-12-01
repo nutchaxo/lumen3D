@@ -742,6 +742,10 @@ def cut_depth(voxel_size) -> int:
     LEVEL's voxel: a cut brick of 32 × 32 × bz voxels is about a cube in µm."""
     vx, vy, vz = _usable_voxel(voxel_size)
     r = 32.0 * max(vx, vy) / vz
+    if not math.isfinite(r) or r >= 32 * math.sqrt(2):
+        return 32
+    if r < math.sqrt(2):
+        return 1
     return int(min(32, max(1, 2 ** round(math.log2(r)))))
 
 
@@ -1030,6 +1034,12 @@ def bricks_problem(dataset_dir, fmt: int | None = 5) -> str | None:
     have = schema_format(manifest.get("schema")) if isinstance(manifest, dict) else None
     if have is None or (fmt is not None and have != fmt):
         return "not a v%s manifest" % (fmt or "5/6")
+    for i, L in enumerate(manifest.get("levels") or []):
+        vs = L.get("voxelSize") if isinstance(L, dict) else None
+        if vs is not None and not (isinstance(vs, dict) and all(
+                isinstance(vs.get(a), (int, float)) and not isinstance(vs.get(a), bool)
+                and math.isfinite(vs[a]) and vs[a] > 0 for a in "xyz")):
+            return f"manifest: level {i} voxelSize must be positive numbers"
     for rel in tree_rels(manifest):
         p = tree_problem(bricks, manifest, rel)
         if p:

@@ -279,7 +279,7 @@ const PlaneLoader = (() => {
   }
 
   function _terminatePool() {
-    if (_pool) _pool.forEach(r => { try { r.w.terminate(); } catch (e) { /* gone */ } });
+    if (_pool) _pool.forEach(r => { r.alive = false; try { r.w.terminate(); } catch (e) { /* gone */ } });
     _pool = null;
   }
 
@@ -315,6 +315,8 @@ const PlaneLoader = (() => {
     if (!options) return;
     const stall = Number(options.fetchStallMs);
     if ('fetchStallMs' in options && Number.isFinite(stall)) _stallMs = Math.max(1000, stall);
+    const cap = Number(options.maxInFlight);
+    if ('maxInFlight' in options && Number.isFinite(cap)) _maxInFlight = Math.max(1, Math.min(16, Math.round(cap)));
     if (!('workers' in options)) return;
     const n = Number(options.workers);
     _maxWorkers = options.workers === null || !Number.isFinite(n) ? 0 : Math.max(1, Math.min(4, Math.round(n)));
@@ -331,7 +333,7 @@ const PlaneLoader = (() => {
       // The survivors are terminated with the dead one: whatever they still owed (a band,
       // a MIP accumulator) is lost, so its caller must hear it rather than wait forever.
       const old = new Set(_pool);
-      _pool.forEach(r => { try { r.w.terminate(); } catch (e) { /* gone */ } });
+      _pool.forEach(r => { r.alive = false; try { r.w.terminate(); } catch (e) { /* gone */ } });
       const err = _planeError('PLANES_DECODE', 'plane decode workers restarted');
       for (const [id, p] of _pending) if (old.has(p.rec)) { _pending.delete(id); p.reject(err); }
     }
@@ -357,6 +359,7 @@ const PlaneLoader = (() => {
   }
 
   function _post(rec, msg, transfer) {
+    if (!rec.alive) return Promise.reject(_planeError('PLANES_DECODE', 'plane decode worker unavailable'));
     const id = ++_seq;
     return new Promise((resolve, reject) => {
       _pending.set(id, { resolve, reject, rec });
@@ -411,6 +414,45 @@ const PlaneLoader = (() => {
     return out;
   }
 
+  // At most this many pack requests (a header, a run, a whole pack) are in flight across
+  // every tree of the page: sparse planes answer in a few ms, and a wide slab would
+  // otherwise fire them fast enough for a host to take it for an attack.
+  let _maxInFlight = 6;
+  let _inFlight = 0;
+  const _gateQueue = [];
+
+  async function _gated(fn, signal) {
+    if (_inFlight >= _maxInFlight) {
+      // A waiter that is cancelled leaves the queue at once: it never takes (or holds up) a slot.
+      await new Promise((resolve, reject) => {
+        const waiter = { resolve: null, onAbort: null };
+        waiter.resolve = () => {
+          if (signal) signal.removeEventListener('abort', waiter.onAbort);
+          resolve();
+        };
+        if (signal) {
+          waiter.onAbort = () => {
+            const i = _gateQueue.indexOf(waiter);
+            if (i >= 0) _gateQueue.splice(i, 1);
+            reject(_abortError());
+          };
+          if (signal.aborted) { waiter.onAbort(); return; }
+          signal.addEventListener('abort', waiter.onAbort, { once: true });
+        }
+        _gateQueue.push(waiter);
+      });
+    } else {
+      _inFlight++;
+    }
+    try {
+      if (signal && signal.aborted) throw _abortError();
+      return await fn();
+    } finally {
+      const next = _gateQueue.shift();
+      if (next) next.resolve(); else _inFlight--;
+    }
+  }
+
   // ── A tree ───────────────────────────────────────────────────────────────────
 
   function _makeTree(base, manifest, stamp, kind = KIND_PLANES) {
@@ -440,6 +482,10 @@ const PlaneLoader = (() => {
         if (end > whole.length) throw _planeError('PLANES_SHORT', `pack ${P}${z} is ${whole.length} bytes, needs ${end}`);
         return whole.subarray(start, end);
       }
+      return _gated(() => fetchRun(z, start, end, signal, onBytes), signal);
+    }
+
+    async function fetchRun(z, start, end, signal, onBytes) {
       const resp = await fetch(packUrl(z), { headers: { Range: `bytes=${start}-${end - 1}` }, signal });
       if (resp.status === 206) {
         const cr = resp.headers && typeof resp.headers.get === 'function' ? resp.headers.get('Content-Range') : null;
@@ -474,7 +520,11 @@ const PlaneLoader = (() => {
      * body is dropped (PLANES_RANGELESS) and read again under a caller's signal (wholeFile),
      * never by a shared read nobody can cancel.
      */
-    async function sharedRange(z, start, end, onBytes) {
+    function sharedRange(z, start, end, onBytes) {
+      return _gated(() => sharedRangeRead(z, start, end, onBytes));
+    }
+
+    async function sharedRangeRead(z, start, end, onBytes) {
       const controller = new AbortController();
       let stalled = false;
       let timer = null;
@@ -516,10 +566,11 @@ const PlaneLoader = (() => {
     function wholeFile(z, signal, onBytes) {
       let p = wholeFiles.get(z);
       if (!p) {
-        p = fetch(packUrl(z), { signal }).then((resp) => {
+        p = _gated(async () => {
+          const resp = await fetch(packUrl(z), { signal });
           if (!resp.ok) throw _planeError('PLANES_HTTP', `pack ${P}${z}: HTTP ${resp.status}`);
           return _readBody(resp, onBytes, signal);
-        });
+        }, signal);
         wholeFiles.set(z, p);
         const own = p;
         own.catch(() => { if (wholeFiles.get(z) === own) wholeFiles.delete(z); });
@@ -746,13 +797,19 @@ const PlaneLoader = (() => {
       let bytes = 0;
       let tiles = 0;
       let next = 0;
+      let failed = false;
       const lane = async () => {
-        while (next < pick.length) {
+        while (!failed && next < pick.length) {
           const z = pick[next++];
           const cached = headers.has(z);
-          const p = plan(await header(z, opts), list, r);
-          bytes += p.bytes + (cached ? 0 : headerBytes);
-          tiles += p.nonEmpty;
+          try {
+            const p = plan(await header(z, opts), list, r);
+            bytes += p.bytes + (cached ? 0 : headerBytes);
+            tiles += p.nonEmpty;
+          } catch (err) {
+            failed = true;
+            throw err;
+          }
         }
       };
       await Promise.all(Array.from({ length: Math.min(HEADER_FETCH_PARALLEL, pick.length) }, lane));

@@ -237,8 +237,8 @@ test('IJRoi mask ROIs: RLE, fromMask, inverse, translate', () => {
   assert.deepEqual(IJRoi.bounds(mr), { x: 1, y: 0, w: 2, h: 2 });
   assert.ok(IJRoi.contains(mr, 2.5, 1.5)); assert.ok(!IJRoi.contains(mr, 1.5, 1.5));
   assert.equal(IJRoi.validate(mr), true);
-  assert.deepEqual(IJRoi.rleEncode(Uint8Array.from([1, 1, 0, 1])), [0, 2, 1, 1]);
-  assert.deepEqual(IJRoi.rleEncode(Uint8Array.from([0, 0, 0])), [3]);
+  assert.deepEqual(arr(IJRoi.rleEncode(Uint8Array.from([1, 1, 0, 1]))), [0, 2, 1, 1]);
+  assert.deepEqual(arr(IJRoi.rleEncode(Uint8Array.from([0, 0, 0]))), [3]);
   const empty = IJRoi.fromMask(new Uint8Array(6), 3, 2);
   assert.deepEqual([empty.w, empty.h, empty.rle.length], [0, 0, 0]);
   assert.equal(IJRoi.validate(empty), true); assert.equal(IJRoi.area(empty), 0);

@@ -87,6 +87,36 @@ window.createChannelPanel = function() {
     _channels.forEach((_, idx) => _notify(idx));
   }
 
+  const _WINDOW_DEFAULTS = { min: 0, max: 1, gamma: 1, opacity: 0.7, denoise_sigma: 0 };
+
+  // One channel's display window from untrusted values (metadata, workspace, a sibling's
+  // relayed edit): a missing or non-numeric field falls back to `fallback`, the rest is
+  // clamped. Gamma and midtone are derived from each other; the midtone given wins.
+  function _sanitizeWindow(src, fallback) {
+    const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
+    const pick = (v, d) => { const n = num(v); return Number.isFinite(n) ? n : d; };
+    const min = Math.min(_clamp01(pick(src.min, fallback.min)), 0.99);
+    const max = _clamp01(Math.max(_clamp01(pick(src.max, fallback.max)), min + 0.01));
+    const rawGamma = num(src.gamma);
+    const rawMid = num(src.midtone);
+    let gamma = Number.isFinite(rawGamma) ? _clamp(rawGamma, 0.18, 5.5) : (Number.isFinite(fallback.gamma) ? fallback.gamma : 1);
+    let midtone;
+    if (Number.isFinite(rawMid)) {
+      midtone = _clamp01(rawMid);
+      gamma = _midtoneToGamma((midtone - min) / Math.max(0.001, max - min));
+    } else if (Number.isFinite(rawGamma) || !Number.isFinite(fallback.midtone)) {
+      midtone = min + Math.pow(0.5, 1.0 / gamma) * (max - min);
+    } else {
+      midtone = fallback.midtone;
+    }
+    midtone = _clamp(midtone, min + 0.01, max - 0.01);
+    return {
+      min, max, gamma, midtone,
+      opacity: _clamp(pick(src.opacity, Number.isFinite(fallback.opacity) ? fallback.opacity : 0.7), 0.05, 1),
+      denoise_sigma: _clamp(pick(src.denoise_sigma, Number(fallback.denoise_sigma) || 0), 0, 5)
+    };
+  }
+
   function _buildChannels(metadata) {
     const numChannels = Math.max(1, Number(metadata?.dimensions?.c) || 1);
     const metaChannels = Array.isArray(metadata?.channels) ? metadata.channels : [];
@@ -116,45 +146,33 @@ window.createChannelPanel = function() {
       // Quand display_defaults est présent, on utilise ses valeurs de contraste/gamma.
       // Sinon, si preprocessing_applied: identité (min=0, max=1, gamma=1).
       // Sinon, fallback sur channelMeta (rétrocompatibilité).
-      let chMin, chMax, chGamma, chMidtone;
+      // Metadata is operator-editable: every value goes through the same clamps as a
+      // workspace restore. The midtone follows from the gamma (0.5^(1/gamma)) unless given.
+      let win;
       if (dd) {
-        chMin = dd.min ?? 0;
-        chMax = dd.max ?? 1;
-        chGamma = dd.gamma ?? 1;
-        // Calcul du midtone à partir du gamma : relativeMidtone = 0.5^(1/gamma)
-        const safeGamma = Math.max(0.18, chGamma);
-        const relativeMidtone = Math.pow(0.5, 1.0 / safeGamma);
-        chMidtone = chMin + relativeMidtone * (chMax - chMin);
+        win = _sanitizeWindow({ min: dd.min, max: dd.max, gamma: dd.gamma, opacity: dd.opacity ?? channelMeta?.opacity, denoise_sigma: dd.denoise_sigma }, _WINDOW_DEFAULTS);
       } else if (prepApplied) {
-        chMin = 0;
-        chMax = 1;
-        chGamma = 1;
-        chMidtone = 0.5;
+        win = _sanitizeWindow({ midtone: 0.5, opacity: channelMeta?.opacity }, _WINDOW_DEFAULTS);
       } else {
-        chMin = channelMeta?.min ?? 0;
-        chMax = channelMeta?.max ?? 1;
-        chGamma = channelMeta?.gamma ?? 1;
-        chMidtone = channelMeta?.midtone ?? channelMeta?.mid ?? null;
-        if (chMidtone === null) {
-          const safeGamma = Math.max(0.18, chGamma);
-          const relativeMidtone = Math.pow(0.5, 1.0 / safeGamma);
-          chMidtone = chMin + relativeMidtone * (chMax - chMin);
-        }
+        win = _sanitizeWindow({
+          min: channelMeta?.min, max: channelMeta?.max, gamma: channelMeta?.gamma,
+          midtone: channelMeta?.midtone ?? channelMeta?.mid, opacity: channelMeta?.opacity
+        }, _WINDOW_DEFAULTS);
       }
 
       _channels.push({
         idx: i,
         name,
         color,
-        min: chMin,
-        max: chMax,
-        midtone: chMidtone,
-        gamma: chGamma,
-        opacity: dd?.opacity ?? channelMeta?.opacity ?? 0.7,
+        min: win.min,
+        max: win.max,
+        midtone: win.midtone,
+        gamma: win.gamma,
+        opacity: win.opacity,
         enabled: dd ? (dd.enabled !== false) : ((channelMeta?.enabled !== undefined ? channelMeta.enabled : channelMeta?.active) !== false),
         expanded: channelMeta?.expanded !== undefined ? channelMeta.expanded : (i === 0),
         filterBackground: channelMeta?.filterBackground || false,
-        denoise_sigma: dd?.denoise_sigma ?? 0
+        denoise_sigma: win.denoise_sigma
       });
     }
   }
@@ -177,45 +195,31 @@ window.createChannelPanel = function() {
   }
 
   function getState() {
-    return _channels.map(channel => ({ ...channel, denoise_sigma: channel.denoise_sigma ?? 0 }));
+    return _channels.map(channel => ({ ...channel, denoise_sigma: Number(channel.denoise_sigma) || 0 }));
   }
 
   // The next state of channel `idx` given a (partial) item: every value clamped, the
   // midtone and gamma re-derived from each other. Shared by setState and patchChannel so
   // a workspace restore and a sibling's relayed edit clamp the same way.
   function _normalizeChannel(idx, item) {
-    // BUG-044: the +0.01 floor was applied AFTER clamping min and never re-clamped,
-    // so min===1.0 produced max=1.01 (>1) which propagated unclamped to the shader
-    // uniform. Cap min at 0.99 and re-clamp max into [0,1] while keeping max>min.
-    const nextMin = Math.min(_clamp01(item.min ?? _channels[idx].min), 0.99);
-    const nextMax = _clamp01(Math.max(_clamp01(item.max ?? _channels[idx].max), nextMin + 0.01));
-    
-    let nextGamma = Number.isFinite(item.gamma) ? item.gamma : _channels[idx].gamma;
-    let nextMidtone = item.midtone ?? item.mid ?? null;
-    if (nextMidtone === null && Number.isFinite(item.gamma)) {
-      const safeGamma = Math.max(0.18, nextGamma);
-      const relativeMidtone = Math.pow(0.5, 1.0 / safeGamma);
-      nextMidtone = nextMin + relativeMidtone * (nextMax - nextMin);
-    } else if (nextMidtone === null) {
-      nextMidtone = _channels[idx].midtone;
-    } else {
-      nextMidtone = _clamp01(nextMidtone);
-      nextGamma = _midtoneToGamma((nextMidtone - nextMin) / Math.max(0.001, nextMax - nextMin));
-    }
+    const cur = _channels[idx];
+    // BUG-044: min is capped at 0.99 and max re-clamped into [0,1] above min (see _sanitizeWindow).
+    const win = _sanitizeWindow({
+      min: item.min, max: item.max, gamma: item.gamma, midtone: item.midtone ?? item.mid,
+      opacity: item.opacity, denoise_sigma: item.denoise_sigma
+    }, cur);
 
     return {
-      ..._channels[idx],
-      color: _safeColor(item.color, _channels[idx].color),
-      min: nextMin,
-      max: nextMax,
-      midtone: nextMidtone,
-      gamma: nextGamma,
-      opacity: Number.isFinite(Number(item.opacity ?? _channels[idx].opacity))
-        ? _clamp(Number(item.opacity ?? _channels[idx].opacity), 0.05, 1)
-        : _channels[idx].opacity,
+      ...cur,
+      color: _safeColor(item.color, cur.color),
+      min: win.min,
+      max: win.max,
+      midtone: win.midtone,
+      gamma: win.gamma,
+      opacity: win.opacity,
       enabled: (item.enabled !== undefined ? item.enabled : item.active) !== false,
-      expanded: item.expanded === undefined ? _channels[idx].expanded : Boolean(item.expanded),
-      denoise_sigma: item.denoise_sigma ?? _channels[idx].denoise_sigma ?? 0
+      expanded: item.expanded === undefined ? cur.expanded : Boolean(item.expanded),
+      denoise_sigma: win.denoise_sigma
     };
   }
 
@@ -265,7 +269,7 @@ window.createChannelPanel = function() {
         button.setAttribute('aria-expanded', String(channel.expanded));
         const icon = button.querySelector('[data-lucide]');
         if (icon) icon.setAttribute('data-lucide', channel.expanded ? 'chevron-up' : 'chevron-down');
-        if (window.lucide) lucide.createIcons({ nodes: [button] });
+        if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([button]);
       }
     }
     _syncChannelUi(idx);
@@ -279,7 +283,7 @@ window.createChannelPanel = function() {
       + _layers.map(layer => _layerHtml(layer)).join('');
     _channels.forEach(channel => _bindChannel(channel.idx));
     _layers.forEach(layer => _bindLayer(layer));
-    if (window.lucide) lucide.createIcons({ nodes: [_container] });
+    if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([_container]);
     // The markup carries data-i18n keys with English fallback text; the page's
     // translation pass ran before this panel existed, so translate it here.
     if (typeof I18n !== 'undefined' && I18n.translateDOM) I18n.translateDOM(_container);
@@ -357,7 +361,7 @@ window.createChannelPanel = function() {
         const icon = disclosure.querySelector('i');
         if (icon) {
           icon.setAttribute('data-lucide', layer.expanded ? 'chevron-up' : 'chevron-down');
-          if (window.lucide) lucide.createIcons({ nodes: [disclosure] });
+          if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([disclosure]);
         }
       });
     }
@@ -382,7 +386,7 @@ window.createChannelPanel = function() {
         const el = _getEl(`layer-body-${layer.id}`);
         if (!el || typeof layer.body !== 'function') return;
         el.innerHTML = layer.body();
-        if (window.lucide) lucide.createIcons({ nodes: [el] });
+        if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([el]);
         layer.bind?.(_getEl(`layer-item-${layer.id}`));
       },
       remove() { _layers = _layers.filter(l => l.id !== layer.id); _renderAll(); }
@@ -500,7 +504,7 @@ window.createChannelPanel = function() {
         button.setAttribute('aria-expanded', String(_channels[idx].expanded));
         const icon = button.querySelector('[data-lucide]');
         if (icon) icon.setAttribute('data-lucide', _channels[idx].expanded ? 'chevron-up' : 'chevron-down');
-        if (window.lucide) lucide.createIcons({ nodes: [button] });
+        if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([button]);
         _notify(idx);
         return;
       }

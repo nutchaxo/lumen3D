@@ -21,7 +21,7 @@
 
   const AREA = { rect: 1, oval: 1, polygon: 1, freehand: 1, mask: 1 };
   // Deliberate departure from ImageJ (Prefs bs.background = true): this platform shows fluorescence, a dark background, and the default inverted such images.
-  const last = { radius: 50, light: false, create: false, sliding: false, noSmooth: false, saturated: 0.35, equalize: false };
+  const last = { radius: 50, light: false, separate: false, create: false, sliding: false, noSmooth: false, saturated: 0.35, equalize: false };
 
   function codeError(code) { return Object.assign(new Error(code), { code }); }
 
@@ -45,6 +45,8 @@
     const fields = [
       { type: 'number', id: 'radius', labelKey: 'dlg.bg.radius', value: last.radius, step: 5, decimals: 1, unitsKey: 'dlg.pixels' },
       { type: 'check', id: 'light', labelKey: 'dlg.bg.light', value: last.light },
+      // BackgroundSubtracter: "if (isRGB) gd.addCheckbox("Separate colors", separateColors)" — without it the HSB brightness is processed
+      ...(info.rgb ? [{ type: 'check', id: 'separate', labelKey: 'dlg.bg.separate', value: !!last.separate }] : []),
       { type: 'check', id: 'create', labelKey: 'dlg.bg.create', value: last.create },
       { type: 'check', id: 'sliding', labelKey: 'dlg.bg.sliding', value: last.sliding },
       { type: 'check', id: 'noSmooth', labelKey: 'dlg.bg.noSmooth', value: last.noSmooth }
@@ -62,6 +64,14 @@
     if (!values) return;
     last.radius = Number(values.radius); last.light = !!values.light; last.create = !!values.create;
     last.sliding = !!values.sliding; last.noSmooth = !!values.noSmooth;
+    if (info.rgb) last.separate = !!values.separate;
+    if (info.rgb && !values.separate) {
+      // rollingBallBrightnessBackground: the brightness of the slice on screen
+      const pos = api.position(info.docId) || { z: 0, t: 0 };
+      const nZ = info.nZ || 1;
+      await api.run('subtractBackgroundHsb', Object.assign(params(values), { n: (pos.t || 0) * nZ + (pos.z || 0) }), { docId: info.docId, noRoi: true, labelKey: 'op.subtractBackground' });
+      return;
+    }
     await api.run('subtractBackground', params(values), { docId: info.docId, channel: values.all ? 'all' : st.activeChannel, noRoi: true, labelKey: 'op.subtractBackground' });
   }
 
@@ -96,11 +106,24 @@
     const normalize = !composite && (!!v.normalize || (processAll && !v.equalize));
     const maxValue = info.bitDepth === 32 ? 1 : info.bitDepth === 16 ? 65535 : 255;
     if (stackSize > 1 && (v.useStack || (processAll && v.equalize))) {
-      // StackStatistics over every slice, and a stack equalised with the first slice's histogram, are not built in this version
-      const name = api.tr('cmd.procEnhanceContrast') + ' (' + api.tr(v.useStack ? 'dlg.bg.useStack' : 'dlg.bg.equalize') + ')';
-      const err = Object.assign(new Error('enhance contrast stack option'), { code: 'IJ_MACRO_OPTIONS', macroText: api.tr('err.macNotInBrowser', { name }) });
-      if (o && o.source === 'macro') throw err;
-      api.toast('err.macNotInBrowser', { name });
+      // ContrastEnhancer.stretchHistogram / equalize with "Use stack histogram" (StackStatistics) or an equalized stack (slice 1's histogram)
+      const sat = Math.min(100, Math.max(0, Number(v.saturated)));
+      const st2 = await api.compute('enhanceStackHistogram', { saturated: sat, first: !v.useStack }, Object.assign({ docId: info.docId, channel: ch, labelKey: 'op.saturatedRange' }, v.useStack ? {} : { noRoi: true }));
+      if (!st2) return;
+      const planes = processAll ? 'all' : 'current';
+      if (v.equalize) {
+        if (info.bitDepth === 32) { api.error(codeError('IJ_BG_EQUALIZE_32')); return; }
+        const res = await api.run('enhanceEqualize', { classic: !!v.classic, histogram: st2.histogram }, { docId: info.docId, channel: ch, noRoi: true, planes, labelKey: 'op.enhanceEqualize' });
+        if (!res) return;
+        // equalize(imp) ends with resetMinAndMax (8-bit: 0-255; a 16-bit stack keeps the range the display had, the Studio's own rule)
+        if (info.bitDepth === 8) await api.setDisplay(info.docId, ch, { min: 0, max: 255 });
+        return;
+      }
+      if (!st2.valid) { if (normalize) await api.setDisplay(info.docId, ch, { min: 0, max: maxValue }); return; }
+      if (!normalize) { await api.setDisplay(info.docId, ch, { min: st2.displayMin, max: st2.displayMax }); return; }
+      const res = await api.run('enhanceNormalize', { min: st2.min, max: st2.max }, { docId: info.docId, channel: info.rgb ? 'all' : ch, noRoi: true, planes, labelKey: 'op.enhanceNormalize' });
+      if (!res) return;
+      await api.setDisplay(info.docId, ch, { min: 0, max: maxValue });
       return;
     }
     if (processAll) {

@@ -25,7 +25,6 @@ const EXTRA_KEYS = {
   'Size...#0': ['time'],                                                             // Resizer.java:97
   'Properties...#0': ['unit'],                                                       // ImageProperties.java:73 (legacy macro key)
   'Scale...#0': ['z', 'depth', 'process'],                                           // Scaler.java:275-319
-  'Rotate... #0': ['enlarge'],                                                       // Rotator.java:154
   'Bin...#0': ['z'],                                                                 // Binner.java:263
   'Options...#0': ['do'],                                                            // Binary.java:65 (with an image)
   'Gaussian Blur...#0': ['scaled'],                                                  // GaussianBlur.java:91 (calibrated image)
@@ -40,12 +39,24 @@ const EXTRA_KEYS = {
   'Directionality#0': [],
   'Z Project...#0': ['all'],                                                         // ZProjector.java:299 (hyperstack with frames)
   'Concatenate...#0': ['image4', 'image5', 'image6', 'image7', 'image8'],           // Concatenator.java:368 (one choice per open image)
-  'Enhance Contrast...#0': ['process_all', 'use']                                    // ContrastEnhancer.java:66-69 (stack)
+  'Enhance Contrast...#0': ['process_all', 'use'],                                   // ContrastEnhancer.java:66-69 (stack)
+  // the conditional fields of a calibrated / thresholded / RGB image or a line on a stack (the capture input was none of these)
+  'Analyze Particles...#0': ['pixel'],                                               // ParticleAnalyzer.java:345 (scaled image)
+  'Enlarge...#0': ['pixel'],                                                         // RoiEnlarger.java:74 (calibrated)
+  'Specify...#0': ['scaled'],                                                        // SpecifyROI.java:114 (calibrated)
+  'Find Maxima...#0': ['above'],                                                     // MaximumFinder.java:137 (thresholded)
+  'Reslice [/]...#0': ['slice_count'],                                               // Slicer.java:291 (line selection)
+  'Subtract Background...#0': ['separate'],                                          // BackgroundSubtracter.java:98 (RGB)
+  'Rotate... #0': ['enlarge', 'fill'],                                               // Rotator.java:152-154
+  'Coordinates...#0': ['x', 'y', 'z', 'front', 'back', 'z_unit'],                    // Coordinates.java:56-81 (one point; a stack)
+  'Auto Threshold#0': ['stack', 'use_stack_histogram']                               // Fiji Auto_Threshold on a stack (recorded macros)
 };
 // fields whose own ijKey is wrong: the table holds the jar's key (change requests to the owning package)
-const IJKEY_DIFF = { 'stackConcatenate.all': 'all_open', 'stackSubstack.do': 'do_not' };
+const IJKEY_DIFF = {};
 // fields a dialog shows only with more images open than this test keeps (Concatenate: one choice per open image)
 const SHOWN_WITH_MORE_IMAGES = { stackConcatenate: ['image4', 'image5', 'image6', 'image7', 'image8'] };
+// fields a dialog shows only for a selection of one point (Coordinates.java:56-60 "Point Coordinates"); this test's point input has two points
+const SHOWN_WITH_ONE_POINT = { adjustCoordinates: ['x', 'y', 'z'] };
 // fields a dialog shows only when a macro runs the command (this test runs them as the operator does): ImageJ's in-place Image Calculator,
 // RGBStackMerge closing its sources
 const MACRO_ONLY_FIELDS = { procImageCalculator: ['create'], colorMergeChannels: ['keep'] };
@@ -66,9 +77,17 @@ function plane(bd, kind, seed) {
 const CTX = {
   g8r: { bd: 8, roi: 'rect' }, comp: { bd: 8, nC: 2, roi: 'rect' }, stack16: { bd: 16, nZ: 3, roi: 'rect' }, hyper: { bd: 8, nC: 2, nZ: 3, nT: 2, hyper: true },
   rgbr: { bd: 8, rgb: true, roi: 'rect' }, g32r: { bd: 32, roi: 'rect' }, bin: { bd: 8, kind: 'bin' }, g16r: { bd: 16, roi: 'rect' }, g8: { bd: 8 },
-  line: { bd: 8, roi: 'line' }, point: { bd: 8, roi: 'point' }, poly: { bd: 8, roi: 'polygon' }, stack: { bd: 8, nZ: 3 }
+  line: { bd: 8, roi: 'line' }, point: { bd: 8, roi: 'point' }, poly: { bd: 8, roi: 'polygon' }, stack: { bd: 8, nZ: 3 },
+  cal8r: { bd: 8, roi: 'rect', cal: true }, calstack: { bd: 8, nZ: 3, cal: true, roi: 'rect' }, thr8: { bd: 8, thr: true }, thr16stack: { bd: 16, nZ: 3, thr: true },
+  thr32: { bd: 32, thr: true }, linestack: { bd: 8, nZ: 3, roi: 'line' }, oval: { bd: 8, roi: 'oval' }, timelapse: { bd: 8, nT: 3, hyper: true },
+  comp16: { bd: 16, nC: 2, roi: 'rect' }, calrgb: { bd: 8, rgb: true, cal: true }
 };
-const ROIS = { rect: { type: 'rect', x: 5, y: 6, w: 20, h: 15 }, line: { type: 'line', x1: 3, y1: 4, x2: 30, y2: 25 }, point: { type: 'point', points: [[10, 10], [20, 15]] },
+// the inputs of the conditional fields (calibrated, thresholded, line on a stack, RGB, 16-bit composite, oval, timelapse) first, then the
+// others: a command with dialogs runs on its first DIALOG_CONTEXTS inputs that show one (the suite's per-test time limit is 300 s)
+const CONTEXT_ORDER = ['calstack', 'cal8r', 'thr8', 'linestack', 'thr16stack', 'hyper', 'bin', 'thr32', 'calrgb', 'comp16', 'oval', 'timelapse',
+  'g8r', 'comp', 'stack16', 'rgbr', 'g32r', 'g16r', 'g8', 'line', 'point', 'poly', 'stack'];
+const DIALOG_CONTEXTS = 9;
+const ROIS = { rect: { type: 'rect', x: 5, y: 6, w: 20, h: 15 }, oval: { type: 'oval', x: 4, y: 5, w: 22, h: 16 }, line: { type: 'line', x1: 3, y1: 4, x2: 30, y2: 25 }, point: { type: 'point', points: [[10, 10], [20, 15]] },
   polygon: { type: 'polygon', points: [[4, 4], [30, 6], [25, 30], [6, 22]] } };
 
 const t = await boot({ firePreview: false, channels: 2 });
@@ -78,7 +97,8 @@ let serial = 0;
 async function make(name) {
   const c = CTX[name];
   const nC = c.rgb ? 3 : (c.nC || 1), NP = (c.nZ || 1) * (c.nT || 1);
-  const img = { name: name + '-' + (++serial), width: W, height: H, bitDepth: c.bd, calibration: { pixelWidth: 1, pixelHeight: 1, unit: 'pixel' }, channels: [] };
+  const img = { name: name + '-' + (++serial), width: W, height: H, bitDepth: c.bd,
+    calibration: c.cal ? { pixelWidth: 0.5, pixelHeight: 0.5, pixelDepth: 1, unit: 'µm' } : { pixelWidth: 1, pixelHeight: 1, unit: 'pixel' }, channels: [] };
   if (c.rgb) img.rgb = true;
   if (NP > 1) { img.nZ = c.nZ || 1; img.nT = c.nT || 1; img.hyperstack = !!c.hyper; }
   for (let k = 0; k < nC; k++) {
@@ -88,6 +108,8 @@ async function make(name) {
   }
   const id = await api.addDoc(img, { placement: 'tab' });
   if (c.roi) api.setRoi(ROIS[c.roi], { docId: id });
+  // a thresholded image: the Threshold window holds a range for it (what the Find Maxima "above" / Analyze Particles paths read)
+  if (c.thr) { await api.openTool('threshold'); await api.setThreshold(id, 0, { lower: c.bd === 32 ? 100 : (c.bd === 16 ? 5000 : 100), upper: c.bd === 32 ? 250 : (c.bd === 16 ? 12000 : 250), dark: true }); }
   return id;
 }
 // a second image for the commands that take two (Combine, Concatenate… consume their sources: it is made again when gone)
@@ -133,7 +155,7 @@ for (const c of t.IJApp.COMMANDS) {
   const expectDialogs = entry.dialogs.length > 0;
   seenFields[c.id] = new Set();
   let ok = 0, ranAny = false;
-  for (const cx of Object.keys(CTX)) {
+  for (const cx of CONTEXT_ORDER) {
     await ensureSecond();
     try { await make(cx); } catch (e) { failures.push('make ' + cx + ': ' + e.message); continue; }
     let enabled = false;
@@ -152,6 +174,7 @@ for (const c of t.IJApp.COMMANDS) {
     if (!expectDialogs) {
       check(specs.length === 0, c.id + ' (' + cx + '): shows a dialog the table does not list (' + (specs[0] && specs[0].title) + ')');
       await closeExtra();
+      // a command without dialog: checked on the first input it takes (a calibrated stack first: a stack must not grow a dialog either)
       break;
     }
     for (const d of await t.docs()) everIds.add(String(d.docId));
@@ -199,10 +222,11 @@ for (const c of t.IJApp.COMMANDS) {
     }
     if (err && specs.length === 0 && String(err.message) === 'timeout') failures.push(c.id + ' (' + cx + '): timed out');
     await closeExtra();
-    if (specs.length && ++ok >= 7) break;
+    // the conditional contexts come first, so every command meets them; the last ones only complete the type coverage
+    if (specs.length && ++ok >= DIALOG_CONTEXTS) break;
   }
   if (expectDialogs && ranAny) {
-    for (const d of entry.dialogs) for (const id of Object.keys(d.keys)) check(seenFields[c.id].has(id) || (SHOWN_WITH_MORE_IMAGES[c.id] || []).includes(id) || (MACRO_ONLY_FIELDS[c.id] || []).includes(id), c.id + ': the table names field "' + id + '" the command never showed');
+    for (const d of entry.dialogs) for (const id of Object.keys(d.keys)) check(seenFields[c.id].has(id) || (SHOWN_WITH_MORE_IMAGES[c.id] || []).includes(id) || (SHOWN_WITH_ONE_POINT[c.id] || []).includes(id) || (MACRO_ONLY_FIELDS[c.id] || []).includes(id), c.id + ': the table names field "' + id + '" the command never showed');
   }
   if (!ranAny && expectDialogs) failures.push(c.id + ': enabled on no test input (its dialogs were not checked)');
 }

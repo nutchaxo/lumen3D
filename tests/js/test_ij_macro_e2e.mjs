@@ -244,9 +244,10 @@ await test('errors: ImageJ\'s texts and lines, the translated refusals, the Macr
     '\t Value or variable name: "abc"'));
   const r7 = await run(t, 'run("Rotate... ", "angle=15 grid=1 interpolation=Nope");');
   assert.equal(r7.error.message, '"Nope" is not a valid choice for "interpolation"');
-  // a single image's Z Project reads the site's dataset: refused before its dialog
+  // Z Project of a single plane in a macro: the text of ZProjector (the figure entry of the Studio, which reads the site's dataset, is
+  // never offered to a macro that has an image)
   const r8 = await run(t, 'run("Z Project...", "projection=[Max Intensity]");');
-  assert.equal(r8.error.message, tr(t, 'err.macRefused', { command: 'Z Project...', reason: tr(t, 'err.macReasonLibrary') }));
+  assert.equal(r8.error.message, 'Stack required');
   t.close();
 });
 

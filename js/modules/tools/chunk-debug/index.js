@@ -377,9 +377,22 @@ PluginRegistry.implement('chunk-debug', {
     const st = (this._ctx && this._ctx._state) || {};
     let ps = {};
     try { ps = VolumeViewer.getPlaneSpec() || {}; } catch (e) {}
+    // Mount identity (one per timelapse frame) and the level actually resident: neither
+    // is visible through the quality name or the plane.
+    let mount = '';
+    try { mount = String(BrickLoader.getBasePath() || ''); } catch (e) {}
+    let level = -1;
+    try {
+      const a = VolumeViewer.getActiveLevel && VolumeViewer.getActiveLevel();
+      if (a && Number.isInteger(a.level)) level = a.level;
+    } catch (e) {}
+    const range = this._zstackRange(st);
     return [
+      mount,
+      level,
       st.zstackActive ? 1 : 0,
       st.zstackCurrentSlice | 0,
+      range ? range.lo + ':' + range.hi : '',
       ps.visible ? 1 : 0,
       ps.mode || '',
       (+ps.value || 0).toFixed(4),
@@ -568,15 +581,33 @@ PluginRegistry.implement('chunk-debug', {
     return { bytes: found ? bytes : null, file };
   },
 
+  // The z-stack bar's kept slices {lo, hi}, when the host publishes them on the shared
+  // state; null otherwise (the single centre slice is outlined then).
+  _zstackRange(st) {
+    const r = st && st.zstackSliceRange;
+    if (!r || !Number.isFinite(+r.lo) || !Number.isFinite(+r.hi)) return null;
+    const lo = Math.floor(+r.lo), hi = Math.floor(+r.hi);
+    return hi >= lo ? { lo, hi } : null;
+  },
+
   _sliceMode() {
     const st = (this._ctx && this._ctx._state) || {};
     if (st.zstackActive) {
+      // The browser's 3D (notch) mode reports slice -1: no plane, every chunk is shown.
+      if (Number(st.zstackCurrentSlice) < 0) return { type: 'box' };
       const meta = this._ctx.dataset.getMeta();
       const z = Number(meta && meta.dimensions && meta.dimensions.z) || 1;
-      const s = Number(st.zstackCurrentSlice) || 0;
-      const normZ = z > 1 ? (s + 0.5) / z : 0.5;
       const n = new THREE.Vector3(0, 0, 1);
       const basis = this._planeBasis(n);
+      const range = this._zstackRange(st);
+      if (range && range.hi > range.lo && z > 1) {
+        return {
+          type: 'slice', n, d: ((range.lo + range.hi + 1) / 2) / z - 0.5,
+          u: basis.u, v: basis.v, h: (range.hi + 1 - range.lo) / (2 * z)
+        };
+      }
+      const s = Number(st.zstackCurrentSlice) || 0;
+      const normZ = z > 1 ? (s + 0.5) / z : 0.5;
       return { type: 'slice', n, d: normZ - 0.5, u: basis.u, v: basis.v, h: 0 };
     }
     let ps = null;
@@ -652,7 +683,14 @@ PluginRegistry.implement('chunk-debug', {
         c.poly2 = null;
       }
     } else {
+      const n = mode.n, h = mode.h || 0;
       for (const c of this._chunks) {
+        // A box whose centre lies farther from the plane than its support radius (plus the
+        // slab half-thickness) cannot touch it: skip the clip and its allocations.
+        const m = c.localMin, M = c.localMax;
+        const r = Math.abs(n.x) * (M.x - m.x) / 2 + Math.abs(n.y) * (M.y - m.y) / 2 + Math.abs(n.z) * (M.z - m.z) / 2;
+        const dc = n.x * (m.x + M.x) / 2 + n.y * (m.y + M.y) / 2 + n.z * (m.z + M.z) / 2 - mode.d;
+        if (Math.abs(dc) > r + h + 1e-9) { c.corners = null; c.edges = null; c.poly2 = null; continue; }
         const shape = mode.h > 0
           ? this._clipBoxBySlab(c.localMin, c.localMax, mode)
           : this._thinSliceShape(c.localMin, c.localMax, mode);
@@ -694,8 +732,7 @@ PluginRegistry.implement('chunk-debug', {
       [m.x, m.y, m.z], [M.x, m.y, m.z], [M.x, M.y, m.z], [m.x, M.y, m.z],
       [m.x, m.y, M.z], [M.x, m.y, M.z], [M.x, M.y, M.z], [m.x, M.y, M.z]
     ];
-    const E = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
-    for (const [ia, ib] of E) {
+    for (const [ia, ib] of this._BOX_EDGES) {
       const seg = this._clipSegmentToSlab(c[ia], c[ib], n, d, h);
       if (!seg) continue;
       const base = corners.length;
@@ -742,10 +779,9 @@ PluginRegistry.implement('chunk-debug', {
       [m.x, m.y, m.z], [M.x, m.y, m.z], [M.x, M.y, m.z], [m.x, M.y, m.z],
       [m.x, m.y, M.z], [M.x, m.y, M.z], [M.x, M.y, M.z], [m.x, M.y, M.z]
     ];
-    const e = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
     const dist = c.map(p => n.x * p[0] + n.y * p[1] + n.z * p[2] - d);
     const pts = [];
-    for (const [a, b] of e) {
+    for (const [a, b] of this._BOX_EDGES) {
       const sa = dist[a], sb = dist[b];
       if ((sa <= 0 && sb > 0) || (sb <= 0 && sa > 0)) {
         const t = sa / (sa - sb);
@@ -761,9 +797,10 @@ PluginRegistry.implement('chunk-debug', {
     let cu = 0, cv = 0;
     for (const p of pts) { cu += p.dot(u); cv += p.dot(v); }
     cu /= pts.length; cv /= pts.length;
-    pts.sort((p, q) =>
-      Math.atan2(p.dot(v) - cv, p.dot(u) - cu) - Math.atan2(q.dot(v) - cv, q.dot(u) - cu));
-    return pts;
+    return pts
+      .map(p => ({ p, a: Math.atan2(p.dot(v) - cv, p.dot(u) - cu) }))
+      .sort((x, y) => x.a - y.a)
+      .map(o => o.p);
   },
 
   // ── hover / depth cycling / copy ─────────────────────────────────────────────

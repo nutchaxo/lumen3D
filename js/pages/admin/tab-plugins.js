@@ -184,7 +184,7 @@ function render() {
 
 async function onUpdate(ids) {
   const r = await runPluginUpdates(ids);
-  if (!r.cancelled) await load();
+  if (!r.cancelled) await load(true);
 }
 
 // Approve an untrusted plugin, PINNED to the exact content hash the server sees.
@@ -209,9 +209,11 @@ async function onApprove(path, mode) {
   });
   if (r.ok && r.data?.ok) {
     toast(t('admin.pluginApproved', 'Plugin approuvé ✓ (rechargez le viewer)'));
-    load();
+    load(true);
   } else if (throttleText(r.data)) {
     toast(throttleText(r.data), 'error');
+  } else if (r.data?.error === 'trust_write_failed') {
+    toast(t('admin.err.trustWriteFailed', 'The plugin approval could not be saved. Check that the server can write to its data folder, then try again.'), 'error');
   } else if (r.data?.error === 'bad_password') {
     toast(t('admin.badPassword', 'Mot de passe incorrect.'), 'error');
   } else if (r.data?.error === 'hash_mismatch') {
@@ -226,7 +228,8 @@ async function onRevoke(path) {
   const r = await apiFetchStatus(`${API_ADMIN}?action=revoke_plugin`, {
     method: 'POST', body: JSON.stringify({ path }),
   });
-  if (r.ok && r.data?.ok) { toast(t('admin.pluginRevoked', 'Approbation révoquée ✓')); load(); }
+  if (r.ok && r.data?.ok) { toast(t('admin.pluginRevoked', 'Approbation révoquée ✓')); load(true); }
+  else if (r.data?.error === 'trust_write_failed') toast(t('admin.err.trustWriteFailed', 'The plugin approval could not be saved. Check that the server can write to its data folder, then try again.'), 'error');
   else toast(t('admin.pluginError', 'Erreur lors de la révocation.'), 'error');
 }
 
@@ -253,8 +256,12 @@ async function onToggle(cb) {
 }
 
 async function fetchList() {
-  _state = 'loading';
-  render();
+  // A populated list stays on screen while it refreshes; the spinner is only for
+  // a first load or a retry after an error.
+  if (!_plugins.length || _state === 'error') {
+    _state = 'loading';
+    render();
+  }
   const data = await apiFetch(`${API_ADMIN}?action=plugins`);
   if (data && Array.isArray(data.plugins)) { _plugins = data.plugins; _state = 'loaded'; }
   else { _state = 'error'; }
@@ -263,13 +270,17 @@ async function fetchList() {
 
 let _loading = null;
 let _loadAgain = false;
+let _forceUpdates = false;
+let _updatesAt = 0;
+const UPDATES_FRESH_MS = 5 * 60 * 1000;
 
 /**
  * One listing at a time. A load asked for while one is in flight (an approval,
  * a retry) may follow a server change that the running request already missed,
  * so it is not dropped: the list is fetched once more when the running one ends.
  */
-function load() {
+function load(forceUpdates = false) {
+  if (forceUpdates) _forceUpdates = true;
   if (_loading) { _loadAgain = true; return _loading; }
   _loading = (async () => {
     try {
@@ -279,18 +290,24 @@ function load() {
     // Deliberately NOT awaited: enabling and disabling plugins is this tab's job
     // and must not wait on the network, nor break when it is unavailable — the
     // update affordances simply appear once (and if) the catalog answers.
-    loadUpdates();
+    const force = _forceUpdates;
+    _forceUpdates = false;
+    loadUpdates(force);
   })();
   return _loading;
 }
 
 let _loadingUpdates = null;
-function loadUpdates() {
+function loadUpdates(force = false) {
   if (_loadingUpdates) return _loadingUpdates;
+  // The catalog is a signed download from GitHub: revisits within a few minutes
+  // reuse the answer; a plugin change asks for a fresh one.
+  if (!force && _updatesAt && Date.now() - _updatesAt < UPDATES_FRESH_MS) return Promise.resolve();
   _loadingUpdates = (async () => {
     try {
       const r = await fetchPluginUpdates();
       _updates = r.error ? {} : r.byPath;
+      _updatesAt = r.error ? 0 : Date.now();
       if (_state === 'loaded') render();
     } finally { _loadingUpdates = null; }
   })();

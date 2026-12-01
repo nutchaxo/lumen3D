@@ -85,10 +85,13 @@ const fakeLoader = {
     }
     for (const t of tasks) {
       const r = t.region, w = r.x1 - r.x0, h = r.y1 - r.y0, d = r.z1 - r.z0;
-      const data = new Uint8Array(w * h * d);
+      // Every other brick arrives as a view onto a larger buffer: that one must be copied.
+      const asView = (t.bx + t.by + t.bz) % 2 === 1;
+      const data = asView ? new Uint8Array(new ArrayBuffer(w * h * d + 8), 8, w * h * d) : new Uint8Array(w * h * d);
       for (let z = 0; z < d; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         data[(z * h + y) * w + x] = value(t.lod, t.channel, t.bx * 64 + r.x0 - 1 + x, t.by * 64 + r.y0 - 1 + y, t.bz * 64 + r.z0 - 1 + z);
       }
+      if (!asView) delivered.add(data.buffer);
       opts.onBrickLoaded({ bx: t.bx, by: t.by, bz: t.bz, channel: t.channel, lod: t.lod, data });
       await null;
     }
@@ -102,6 +105,8 @@ const web = { TextEncoder, Blob, Response, CompressionStream, BigInt, AbortContr
 // The worker, in its own context, reached through a Worker stand-in; `encodeDelay` holds a
 // shard in the encoder so a test can fail the other runner while it is there.
 let encodeDelay = 0;
+// Buffers the fake loader delivered (exactly sized) vs. what reached the encoder.
+const delivered = new Set(), ownedSent = [], copiedSent = [];
 function makeWorkerClass() {
   return class FakeWorker {
     constructor() {
@@ -112,7 +117,11 @@ function makeWorkerClass() {
       vm.runInContext(readFileSync(path.join(ROOT, 'js/workers/ome-zarr-worker.js'), 'utf8'), ctx);
       this._ctx = ctx;
     }
-    postMessage(m) { setTimeout(() => this._ctx.onmessage({ data: m }), encodeDelay); }
+    postMessage(m) {
+      for (const b of m.bricks || []) (delivered.has(b.data) ? ownedSent : copiedSent).push(b.data);
+      setTimeout(() => this._ctx.onmessage({ data: m }), encodeDelay);
+    }
+    terminate() {}
   };
 }
 
@@ -136,6 +145,8 @@ const res = await OmeZarrExport.run({
 });
 assert.ok(res.shards > 0 && res.chunks > 0, JSON.stringify(res));
 assert.equal(progress.at(-1).done, progress.at(-1).total);
+assert.ok(ownedSent.length > 0, 'an exactly-sized brick is transferred without a copy');
+assert.ok(copiedSent.length > 0, 'a view is copied');
 assert.ok(fakeLoader.pins.length === res.shards && fakeLoader.pins.every(m => m === FRAME_A), 'every shard read is pinned to the planned tree');
 
 // A timepoint mounted after the second shard started: the export fails with the mount code.

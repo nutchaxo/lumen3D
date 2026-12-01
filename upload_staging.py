@@ -141,9 +141,17 @@ _JOURNAL_LOCKS: dict[str, threading.Lock] = {}
 _JOURNAL_LOCKS_GUARD = threading.Lock()
 
 
-def configure(root: Path) -> None:
+# Serialises read-modify-writes of a published metadata.json with the host's own
+# editor saves. The host passes its lock to configure(); lock order is always the
+# dataset journal lock first, then this one.
+META_LOCK = threading.RLock()
+
+
+def configure(root: Path, meta_lock=None) -> None:
     """Point the whole store at ``root`` (used by the dev server and the tests)."""
-    global ROOT, UPLOADS_DIR, STAGING_DIR, STATE_DIR, DATA_WEB
+    global ROOT, UPLOADS_DIR, STAGING_DIR, STATE_DIR, DATA_WEB, META_LOCK
+    if meta_lock is not None:
+        META_LOCK = meta_lock
     ROOT = Path(root).resolve()
     UPLOADS_DIR = ROOT / "uploads"
     STAGING_DIR = UPLOADS_DIR / "staging"
@@ -172,7 +180,7 @@ def _journal_lock(key: str) -> threading.Lock:
 TIER_CORE, TIER_PREVIEW, TIER_MID, TIER_FULL, TIER_EXTRA = 0, 1, 2, 3, 4
 
 _RE_PACK = re.compile(r"^lod(\d{1,2})/(c\d{1,2}|rgba)/pack_\d{1,6}\.bin\Z", re.ASCII)
-_RE_TIMEPOINT = re.compile(r"^t(\d{1,6})/(.+)$")
+_RE_TIMEPOINT = re.compile(r"^t(\d{1,6})/(.+)\Z", re.ASCII)
 # Format-2 plane copy of the native level (DOCS/dataset-migrations/SPEC.md §3): one
 # tree at planes/ (a 3d dataset, or a single-frame timelapse), one per frame at
 # planes/tNNN/ (a timelapse). Nothing else is ever written there by the pipeline.
@@ -239,6 +247,11 @@ _IMAGE_2D_FILES = {
 _MOUNT_KINDS = frozenset({"manifest", "preview"})
 
 
+# A percent-encoded dot or separator would decode to a traversal on a host that
+# unescapes the url.
+_PCT_DOT_SEP = re.compile(r"%(?:2e|2f|5c)", re.IGNORECASE)
+
+
 def _safe_rel(rel) -> str | None:
     """Normalise a client-supplied relative path, or None if it is unusable.
 
@@ -257,7 +270,11 @@ def _safe_rel(rel) -> str | None:
     for seg in segments:
         if seg in ("", ".", "..") or seg.startswith("."):
             return None
+        if _PCT_DOT_SEP.search(seg):
+            return None
         if len(seg) > 200:
+            return None
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in seg):
             return None
     return "/".join(segments)
 
@@ -675,7 +692,7 @@ def _fold_log(journal: dict, type_dir: str, folder: str) -> int:
         entry["bits"] = _bitmap_encode(bits)
         # Same rule as the per-chunk journal write it replaces: a file whose every
         # chunk is in reads done; only finalize_file ever takes that back.
-        if nbits and _bit_count(bits) == nbits:
+        if nbits and _bit_count(bits) == nbits and "invalid" not in entry:
             entry["done"] = True
     if applied:
         lp = log_path(type_dir, folder)
@@ -826,6 +843,8 @@ def _new_journal(type_dir: str, folder: str) -> dict:
         # later re-drop of the same folder must NOT overwrite their work with the
         # pipeline's original metadata.json — see plan().
         "metaLocked": False,
+        # Same rule for the preview image the operator picked in the editor.
+        "thumbLocked": False,
         "publishedAt": None,
         "nextId": 0,
     }
@@ -1027,6 +1046,7 @@ def _plan_one(type_dir: str, folder: str, files, chunk_size: int, budget=None) -
             journal = _new_journal(type_dir, folder)
         jfiles = journal.setdefault("files", {})
         _ensure_ids(journal)
+        stale_paths: list = []
 
         # Bytes this drop still has to write: everything not already stored. Refused
         # up front, before the journal changes, when the volume cannot hold it — a
@@ -1070,6 +1090,11 @@ def _plan_one(type_dir: str, folder: str, files, chunk_size: int, budget=None) -
                 item["received"] = item["size"]
                 item["done"] = True
                 continue
+            if rel == "thumbnail.webp" and journal.get("thumbLocked") and entry and entry.get("done"):
+                item["skip"] = "locked"
+                item["received"] = item["size"]
+                item["done"] = True
+                continue
             if entry and int(entry.get("size", -1)) == item["size"] and entry.get("done"):
                 item["received"] = item["size"]
                 item["done"] = True
@@ -1089,6 +1114,11 @@ def _plan_one(type_dir: str, folder: str, files, chunk_size: int, budget=None) -
                 item["fileId"] = entry["id"]
                 continue
             # New file, or the size changed (a re-run of the pipeline) — start over.
+            # The old incarnation's bytes (or a stray file with no entry) would
+            # otherwise outlive the new, shorter file and make its finalize fail
+            # on the size forever. Cleared once the plan is on disk.
+            if entry is not None or item["size"] == 0:
+                stale_paths.append((rel, item["size"]))
             nbits = _bits_len(item["size"], chunk_size)
             fresh = {
                 "size": item["size"], "chunkSize": chunk_size, "kind": item["kind"],
@@ -1122,8 +1152,28 @@ def _plan_one(type_dir: str, folder: str, files, chunk_size: int, budget=None) -
                     orphan.unlink()
                 except OSError:
                     pass
-        save_journal(journal)
-        _write_table(journal)
+        try:
+            save_journal(journal)
+            _write_table(journal)
+        except OSError as exc:
+            return {
+                "key": key, "type": type_dir, "folder": folder,
+                "error": "insufficient_disk" if _is_disk_full(exc) else "write_failed",
+                "files": [], "rejected": rejected[:200],
+            }
+        for rel, size in stale_paths:
+            stale = staged_file_path(type_dir, folder, rel)
+            if stale is None:
+                continue
+            try:
+                if size == 0:
+                    _make_dir(stale.parent)
+                    with open(stale, "wb"):
+                        pass
+                else:
+                    stale.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     total = sum(i["size"] for i in accepted)
     done = sum(i.get("received", 0) for i in accepted)
@@ -1132,6 +1182,7 @@ def _plan_one(type_dir: str, folder: str, files, chunk_size: int, budget=None) -
         "published": already_published,
         "state": dataset_state(type_dir, folder, journal),
         "metaLocked": bool(journal.get("metaLocked")),
+        "thumbLocked": bool(journal.get("thumbLocked")),
         "files": accepted, "rejected": rejected[:200],
         "totalBytes": total, "receivedBytes": done,
     }
@@ -1178,7 +1229,7 @@ def write_chunk(type_dir: str, folder: str, rel: str, index: int,
 
     tag = _path_tag(rel)
     tp = table_path(type_dir, folder)
-    if not isinstance(file_id, int) or rel == "metadata.json" or not tp.exists():
+    if not isinstance(file_id, int) or rel in ("metadata.json", "thumbnail.webp") or not tp.exists():
         return _write_chunk_journal(type_dir, folder, rel, index, data, dest)
     record = read_table_record(type_dir, folder, file_id)
     if record is None or record[2] != tag:
@@ -1195,6 +1246,13 @@ def write_chunk(type_dir: str, folder: str, rel: str, index: int,
     expected_len = min(chunk_size, size - offset)
     if len(data) != expected_len:
         return 400, {"error": "bad_chunk_length", "expected": expected_len, "actual": len(data)}
+    jp = journal_path(type_dir, folder)
+    with _journal_lock(key):
+        # A discarded or published dataset has no journal: the write below would
+        # recreate its staging folder with nothing to ever reclaim it.
+        now = read_table_record(type_dir, folder, file_id)
+        if now is None or now[2] != tag or now[:2] != record[:2] or not jp.exists():
+            return 409, {"error": "file_not_planned"}
     try:
         _write_at(dest, offset, data)
     except OSError as exc:
@@ -1203,14 +1261,40 @@ def write_chunk(type_dir: str, folder: str, rel: str, index: int,
         # Re-read under the lock: a plan or a reset in between may have retired this
         # id, and a record must never name a file it does not belong to.
         again = read_table_record(type_dir, folder, file_id)
-        jp = journal_path(type_dir, folder)
         if again is None or again[2] != tag or again[:2] != record[:2] or not jp.exists():
+            if not jp.exists():
+                _drop_orphan_chunk_file(type_dir, folder, dest)
             return 409, {"error": "file_not_planned"}
         try:
             _append_log(type_dir, folder, file_id, index)
         except OSError as exc:
             return _write_error(exc, len(data))
     return 200, {"ok": True, "index": index, "chunks": nbits}
+
+
+def _drop_orphan_chunk_file(type_dir: str, folder: str, dest: Path) -> None:
+    """A late chunk recreated a file of a discarded dataset: remove it and the
+    empty folders it needed, never climbing above the dataset's staging folder."""
+    try:
+        dest.unlink(missing_ok=True)
+    except OSError:
+        return
+    ds_dir = staging_dataset_dir(type_dir, folder)
+    if ds_dir is None:
+        return
+    parent = dest.parent
+    while True:
+        try:
+            parent.relative_to(ds_dir)
+        except ValueError:
+            return
+        try:
+            parent.rmdir()
+        except OSError:
+            return
+        if parent == ds_dir:
+            return
+        parent = parent.parent
 
 
 def _write_at(dest: Path, offset: int, data: bytes) -> None:
@@ -1251,6 +1335,8 @@ def _write_chunk_journal(type_dir: str, folder: str, rel: str, index: int,
             return 409, {"error": "file_not_planned"}
         if rel == "metadata.json" and journal.get("metaLocked") and entry.get("done"):
             # Not an error: the operator edited it, the client just doesn't know yet.
+            return 200, {"ok": True, "skipped": "locked", "received": entry.get("size", 0)}
+        if rel == "thumbnail.webp" and journal.get("thumbLocked") and entry.get("done"):
             return 200, {"ok": True, "skipped": "locked", "received": entry.get("size", 0)}
 
         size = int(entry.get("size", 0))
@@ -1327,6 +1413,14 @@ def finalize_file(type_dir: str, folder: str, rel: str, root_hex: str | None) ->
             on_disk = dest.stat().st_size
         except OSError:
             return 409, {"error": "missing_on_disk"}
+        if on_disk > size:
+            # Every chunk of [0, size) is verified; what lies past it is a stale
+            # tail of an earlier, longer incarnation.
+            try:
+                os.truncate(dest, size)
+                on_disk = size
+            except OSError:
+                pass
         if on_disk != size:
             # The file was truncated or grown behind our back — drop the bitmap so
             # the next plan() re-sends it rather than publishing a corrupt pack.
@@ -1335,6 +1429,10 @@ def finalize_file(type_dir: str, folder: str, rel: str, root_hex: str | None) ->
             _new_id(journal, entry)
             save_journal(journal)
             _write_table(journal)
+            try:
+                dest.unlink()
+            except OSError:
+                pass
             return 409, {"error": "size_mismatch", "expected": size, "actual": on_disk}
 
         # The journal is about to declare this file complete; make sure its bytes
@@ -1348,9 +1446,14 @@ def finalize_file(type_dir: str, folder: str, rel: str, root_hex: str | None) ->
 
         ok, reason = _validate_file_content(type_dir, rel, dest, entry.get("kind"))
         if not ok:
+            # Zero the bitmap and take a new id so the next plan() re-sends the file
+            # (a same-size corrected copy would otherwise look complete).
+            entry["bits"] = _bitmap_encode(bytearray((nbits + 7) // 8))
             entry["done"] = False
             entry["invalid"] = reason
+            _new_id(journal, entry)
             save_journal(journal)
+            _write_table(journal)
             return 422, {"error": "invalid_content", "reason": reason}
 
         entry.pop("invalid", None)
@@ -1648,6 +1751,13 @@ def _validate_manifest_v5(man: dict, fmt: int = 5):
             d = level.get(key)
             if not isinstance(d, dict) or not all(_int(d.get(a)) and d[a] > 0 for a in ("x", "y", "z")):
                 return False, f"manifest_level_{i}_bad_{key}"
+        vs = level.get("voxelSize")
+        if vs is not None:
+            def _pos(v):
+                return (isinstance(v, (int, float)) and not isinstance(v, bool)
+                        and v == v and v not in (float("inf"), float("-inf")) and v > 0)
+            if not isinstance(vs, dict) or not all(_pos(vs.get(a)) for a in ("x", "y", "z")):
+                return False, f"manifest_level_{i}_bad_voxelSize"
     cols = man.get("columns")
     if not isinstance(cols, list) or [c.get("id") if isinstance(c, dict) else None for c in cols] != list(columns):
         return False, f"manifest_v{fmt}_bad_columns"
@@ -1783,10 +1893,14 @@ def _cross_check_v5(ds_dir: Path, man: dict) -> list[str]:
                         lambda _k, c, p, k=k: f"cuts/l{k}/c{c}/p{p:05d}.bin")
         for k, L in enumerate(levels):
             d = L["dimensions"]
-            rels = [f"xy/l{k}/z{z:05d}.bin" for z in range(d["z"])] if k else []
-            for kind, n in (("xz", d["y"]), ("yz", d["x"])):
-                rels += [f"{kind}/l{k}/c{c}/b{b:05d}.bin" for c in range(channels) for b in range(-(-n // 64))]
-            for rel in rels:
+            def store_rels(k=k, d=d):
+                if k:
+                    yield from (f"xy/l{k}/z{z:05d}.bin" for z in range(d["z"]))
+                for kind, n in (("xz", d["y"]), ("yz", d["x"])):
+                    for c in range(channels):
+                        for b in range(-(-n // 64)):
+                            yield f"{kind}/l{k}/c{c}/b{b:05d}.bin"
+            for rel in store_rels():
                 if not (tree / rel).is_file():
                     errors.append(f"missing_store:{label}/{rel}")
                     break
@@ -1946,7 +2060,8 @@ def validate_dataset(type_dir: str, folder: str) -> dict:
 
     # Anything planned but not finished blocks the publish — a dataset is published
     # whole or not at all.
-    incomplete = [rel for rel, e in (journal.get("files") or {}).items() if not e.get("done")]
+    incomplete = [rel for rel, e in (journal.get("files") or {}).items()
+                  if not e.get("done") or "invalid" in e]
     if incomplete:
         errors.append("incomplete_files")
         warnings.extend(sorted(incomplete)[:20])
@@ -2042,13 +2157,22 @@ def _collect_pack_extents(transport, needed: dict, prefix: str | None) -> list[s
     return []
 
 
+_RE_PHP_TMP = re.compile(r"\.tmp-[0-9a-f]{12}")
+
+
+def _is_tmp_name(name: str) -> bool:
+    """An atomic-write temp file of either backend (never an arbitrary dotfile)."""
+    return (name.startswith(_TMP_PREFIX) or name.startswith(".tmp-cred-")
+            or _RE_PHP_TMP.fullmatch(name) is not None)
+
+
 def _find_stray(ds_dir: Path, type_dir: str) -> list[str]:
     """Every file physically present that the allowlist would refuse."""
     stray = []
     for dirpath, dirnames, filenames in os.walk(ds_dir):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for name in filenames:
-            if name.startswith(_TMP_PREFIX):
+            if _is_tmp_name(name):
                 continue
             full = Path(dirpath) / name
             try:
@@ -2160,6 +2284,7 @@ def describe(type_dir: str, folder: str) -> dict | None:
         "fileCount": len(files),
         "doneCount": sum(1 for e in files.values() if e.get("done")),
         "metaLocked": bool(journal.get("metaLocked")),
+        "thumbLocked": bool(journal.get("thumbLocked")),
         "rejected": journal.get("rejected") or [],
         "publishedExists": (DATA_WEB / type_dir / folder / "metadata.json").exists(),
         "updatedAt": journal.get("updatedAt"),
@@ -2262,25 +2387,24 @@ def write_staged_metadata(type_dir: str, folder: str, meta: dict) -> tuple[int, 
     if not isinstance(meta, dict):
         return 400, {"error": "bad_body"}
 
-    existing = _read_json(ds_dir / "metadata.json") or {}
-    merged = dict(existing)
-    merged.update({k: v for k, v in meta.items() if k not in _COMPUTED_META_KEYS})
-    if "volumeSources" in merged:
-        merged["volumeSources"], _ = canonical_volume_sources(merged["volumeSources"], type_dir, folder)
-    merged["type"] = type_dir
-    merged["folderName"] = folder
-    merged["id"] = dataset_key(type_dir, folder)   # one id shape everywhere: '<type>/<folder>'
-    merged["configured"] = True
-    merged["lastModified"] = datetime.now().isoformat()
-    ok, reason = _validate_metadata(merged, type_dir)
-    if not ok:
-        return 400, {"error": reason}
-
     key = dataset_key(type_dir, folder)
     with _journal_lock(key):
         journal = load_journal(type_dir, folder)
         if journal is None:
             return 409, {"error": "not_staged"}
+        existing = _read_json(ds_dir / "metadata.json") or {}
+        merged = dict(existing)
+        merged.update({k: v for k, v in meta.items() if k not in _COMPUTED_META_KEYS})
+        if "volumeSources" in merged:
+            merged["volumeSources"], _ = canonical_volume_sources(merged["volumeSources"], type_dir, folder)
+        merged["type"] = type_dir
+        merged["folderName"] = folder
+        merged["id"] = dataset_key(type_dir, folder)   # one id shape everywhere: '<type>/<folder>'
+        merged["configured"] = True
+        merged["lastModified"] = datetime.now().isoformat()
+        ok, reason = _validate_metadata(merged, type_dir)
+        if not ok:
+            return 400, {"error": reason}
         _make_dir(ds_dir)
         _atomic_write_json(ds_dir / "metadata.json", merged)
         journal["metaLocked"] = True
@@ -2309,6 +2433,7 @@ def save_staged_thumbnail(type_dir: str, folder: str, image_bytes: bytes) -> tup
         _atomic_write_bytes(ds_dir / "thumbnail.webp", image_bytes)
         entry = journal.setdefault("files", {}).setdefault(
             "thumbnail.webp", {"chunkSize": DEFAULT_CHUNK_SIZE, "kind": "thumbnail", "tier": TIER_CORE})
+        journal["thumbLocked"] = True
         entry["size"] = len(image_bytes)
         entry["done"] = True
         entry["bits"] = _bitmap_encode(bytearray(1))
@@ -2336,11 +2461,7 @@ def publish_dataset(type_dir: str, folder: str, *, overwrite: bool = False,
     type_dir, folder = safe
     src = staging_dataset_dir(type_dir, folder)
     if src is None or not src.is_dir():
-        return 404, {"error": "not_staged"}
-
-    verdict = validate_dataset(type_dir, folder)
-    if not verdict.get("ok"):
-        return 409, {"error": "validation_failed", **verdict}
+        return 409, {"error": "not_staged"}
 
     dest_base = (DATA_WEB / type_dir).resolve()
     dest = (dest_base / folder).resolve()
@@ -2354,70 +2475,125 @@ def publish_dataset(type_dir: str, folder: str, *, overwrite: bool = False,
     key = dataset_key(type_dir, folder)
     carried = {"carriedKeys": [], "carriedGallery": False}
     with _journal_lock(key):
-        meta = _read_json(src / "metadata.json") or {}
-        changed = False
-        if dest.exists():
-            # Re-publishing over a live dataset replaces what the pipeline measures,
-            # not what the operator curated (orientation, names, gallery…): those keys
-            # are carried over unless the new upload states them itself.
-            old_meta = _read_json(dest / "metadata.json") or {}
-            for k in CURATED_KEYS:
-                if k in old_meta and k not in meta:
-                    meta[k] = old_meta[k]
-                    carried["carriedKeys"].append(k)
-                    changed = True
-        if hidden:
-            meta["hidden"] = True
-            changed = True
-        if changed:
-            _atomic_write_json(src / "metadata.json", meta)
+        # A concurrent publish of the same dataset may have finished while this one
+        # waited: everything is decided again under the lock.
+        if load_journal(type_dir, folder) is None or not src.is_dir():
+            return 409, {"error": "not_staged"}
+        verdict = validate_dataset(type_dir, folder)
+        if not verdict.get("ok"):
+            return 409, {"error": "validation_failed", **verdict}
+        if dest.exists() and not overwrite:
+            return 409, {"error": "already_exists"}
         _sweep_tmp_files(src)
-
+        incoming = None
         _make_dir(dest_base)
-        replaced = None
-        tmp = None
         try:
-            if dest.exists():
-                # Dot-prefixed, so neither the catalog nor a static URL ever sees it
-                # (dev_server skips dot-folders and dot-segments).
-                replaced = dest_base / f".replaced-{folder}-{int(time.time())}"
-                _replace_retry(dest, replaced)
+            cross_device = os.stat(src).st_dev != os.stat(dest_base).st_dev
+        except OSError:
+            cross_device = False
+        if cross_device:
+            # The slow copy happens before the metadata lock is taken, so editor
+            # saves of other datasets never wait on it.
+            incoming = dest_base / f".incoming-{folder}-{int(time.time())}"
             try:
-                _replace_retry(src, dest)
-            except OSError:
-                # Cross-device (staging on another volume): copy to a temp sibling,
-                # then rename it into place so `dest` is never partially populated.
-                tmp = dest_base / f".incoming-{folder}-{int(time.time())}"
-                if tmp.exists():
-                    shutil.rmtree(tmp, ignore_errors=True)
-                shutil.copytree(src, tmp)
-                _replace_retry(tmp, dest)
-                tmp = None
+                if incoming.exists():
+                    shutil.rmtree(incoming, ignore_errors=True)
+                shutil.copytree(src, incoming)
+            except OSError as exc:
+                shutil.rmtree(incoming, ignore_errors=True)
+                if _is_disk_full(exc):
+                    return 507, {"error": "insufficient_disk", "freeBytes": _free_bytes(DATA_WEB)}
+                return 500, {"error": "publish_failed", "detail": exc.__class__.__name__}
+        with META_LOCK:
+            status, payload, discard = _publish_locked(
+                type_dir, folder, src, incoming, dest_base, dest, key, hidden, carried)
+        if discard is not None:
+            # A file still held open (a viewer streaming a pack, an AV scan on
+            # Windows) makes this fail; whatever survives is dot-named, invisible,
+            # and reclaimed by recover_publish_leftovers() at the next start.
+            shutil.rmtree(discard, ignore_errors=True)
+        return status, payload
+
+
+def _publish_locked(type_dir, folder, src, incoming, dest_base, dest, key, hidden, carried):
+    """Swap the staged tree into place; returns (status, payload, path to delete)."""
+    tree = incoming if incoming is not None else src
+    meta = _read_json(tree / "metadata.json") or {}
+    changed = False
+    if dest.exists():
+        # Re-publishing over a live dataset replaces what the pipeline measures,
+        # not what the operator curated (orientation, names, gallery…): those keys
+        # are carried over unless the new upload states them itself.
+        old_meta = _read_json(dest / "metadata.json") or {}
+        for k in CURATED_KEYS:
+            if k in old_meta and k not in meta:
+                meta[k] = old_meta[k]
+                carried["carriedKeys"].append(k)
+                changed = True
+    if hidden:
+        meta["hidden"] = True
+        changed = True
+    if changed:
+        _atomic_write_json(tree / "metadata.json", meta)
+
+    replaced = None
+    tmp = None
+    try:
+        if dest.exists():
+            # Dot-prefixed, so neither the catalog nor a static URL ever sees it
+            # (dev_server skips dot-folders and dot-segments).
+            replaced = dest_base / f".replaced-{folder}-{int(time.time())}"
+            _replace_retry(dest, replaced)
+        try:
+            _replace_retry(tree, dest)
+            if incoming is not None:
                 shutil.rmtree(src, ignore_errors=True)
-        except OSError as exc:
-            if tmp is not None:
+        except OSError:
+            # Cross-device (staging on another volume): copy to a temp sibling,
+            # then rename it into place so `dest` is never partially populated.
+            tmp = dest_base / f".incoming-{folder}-{int(time.time())}"
+            if tmp.exists():
                 shutil.rmtree(tmp, ignore_errors=True)
-            if replaced is not None and not dest.exists():
-                try:
-                    _replace_retry(replaced, dest)
-                    replaced = None
-                except OSError:
-                    pass
-            if _is_disk_full(exc):
-                return 507, {"error": "insufficient_disk", "freeBytes": _free_bytes(DATA_WEB)}
-            return 500, {"error": "publish_failed", "detail": exc.__class__.__name__}
+            shutil.copytree(src, tmp)
+            _replace_retry(tmp, dest)
+            tmp = None
+            shutil.rmtree(src, ignore_errors=True)
+    except OSError as exc:
+        if tmp is not None:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if incoming is not None:
+            shutil.rmtree(incoming, ignore_errors=True)
+        if replaced is not None and not dest.exists():
+            try:
+                _replace_retry(replaced, dest)
+                replaced = None
+            except OSError:
+                pass
+        if _is_disk_full(exc):
+            return 507, {"error": "insufficient_disk", "freeBytes": _free_bytes(DATA_WEB)}, None
+        return 500, {"error": "publish_failed", "detail": exc.__class__.__name__}, None
 
-        if replaced is not None:
-            carried["carriedGallery"] = _carry_gallery(replaced, dest)
-            # A file still held open (a viewer streaming a pack, an AV scan) makes
-            # this fail on Windows; whatever survives is dot-named, invisible, and
-            # reclaimed by recover_publish_leftovers() at the next start.
-            shutil.rmtree(replaced, ignore_errors=True)
+    discard = None
+    if replaced is not None:
+        carried["carriedGallery"] = _carry_gallery(replaced, dest)
+        # The swap is complete: say so before deleting, so a husk left by a file
+        # still held open is never mistaken for the live dataset by
+        # recover_publish_leftovers().
+        discard = replaced
+        renamed = dest_base / f".discard-{folder}-{int(time.time())}"
+        try:
+            _replace_retry(replaced, renamed)
+            discard = renamed
+        except OSError:
+            try:
+                (replaced / _DISCARD_MARKER).touch()
+            except OSError:
+                pass
 
-        _remove_state_files(type_dir, folder)
-        _prune_empty(STAGING_DIR / type_dir)
+    _remove_state_files(type_dir, folder)
+    _prune_empty(STAGING_DIR / type_dir)
 
-    return 200, {"ok": True, "id": key, "hidden": hidden, **carried}
+    return 200, {"ok": True, "id": key, "hidden": hidden, **carried}, discard
 
 
 # Twin of preprocess/run_preprocess.py CURATED_KEYS — read, not imported (the
@@ -2486,7 +2662,7 @@ def _sweep_tmp_files(ds_dir: Path) -> None:
     for dirpath, dirnames, filenames in os.walk(ds_dir):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for name in filenames:
-            if name.startswith(_TMP_PREFIX):
+            if _is_tmp_name(name):
                 try:
                     os.unlink(os.path.join(dirpath, name))
                 except OSError:
@@ -2495,6 +2671,8 @@ def _sweep_tmp_files(ds_dir: Path) -> None:
 
 _RE_REPLACED = re.compile(r"^\.replaced-(.+)-(\d+)$")
 _RE_INCOMING = re.compile(r"^\.incoming-(.+)-(\d+)$")
+_RE_DISCARD = re.compile(r"^\.discard-(.+)-(\d+)$")
+_DISCARD_MARKER = ".lumen-discard"
 
 
 def recover_publish_leftovers() -> list[str]:
@@ -2521,7 +2699,8 @@ def recover_publish_leftovers() -> list[str]:
             if m:
                 folder = m.group(1)
                 live = base / folder
-                if _SAFE_FOLDER_RE.match(folder) and not live.exists():
+                if (_SAFE_FOLDER_RE.match(folder) and not live.exists()
+                        and not (path / _DISCARD_MARKER).exists()):
                     try:
                         _replace_retry(path, live)
                         log.append(f"restored {type_dir}/{folder} from an interrupted publish")
@@ -2532,7 +2711,7 @@ def recover_publish_leftovers() -> list[str]:
                 shutil.rmtree(path, ignore_errors=True)
                 log.append(("removed " if not path.exists() else "could not fully remove ")
                            + f"{type_dir}/{name}")
-            elif _RE_INCOMING.match(name):
+            elif _RE_INCOMING.match(name) or _RE_DISCARD.match(name):
                 shutil.rmtree(path, ignore_errors=True)
                 log.append(("removed " if not path.exists() else "could not fully remove ")
                            + f"{type_dir}/{name}")

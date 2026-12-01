@@ -27,7 +27,7 @@ const controls = await import(pathToFileURL(path.join(ROOT, 'js/pages/admin/page
 
 // ── 1. Every answer of dataset_trash.py / api/_trash_lib.php has words of its own ──
 {
-  const codes = ['busy', 'use_import_discard', 'trash_unavailable', 'corrupt_entry', 'purge_incomplete',
+  const codes = ['busy', 'use_import_discard', 'trash_unavailable', 'insufficient_disk', 'corrupt_entry', 'purge_incomplete',
     'Dataset not found', 'Invalid dataset ID', 'Not in trash', 'Invalid folder name'];
   for (const twin of ['dataset_trash.py', 'api/_trash_lib.php']) {
     const src = readFileSync(path.join(ROOT, twin), 'utf8');

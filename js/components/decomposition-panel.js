@@ -187,7 +187,9 @@ const DecompositionPanel = (() => {
     // Release the post-render hook and drop the captured canvases so the
     // VolumeViewer↔DecompositionPanel coupling is not held until unload.
     if (typeof window !== 'undefined') {
-      window.addEventListener('pagehide', dispose);
+      // A page entering the back/forward cache is frozen, not unloaded: disposing would
+      // leave the restored page with a dead panel.
+      window.addEventListener('pagehide', (e) => { if (e && e.persisted) return; dispose(); });
     }
 
     _onChannelsUpdated = () => {
@@ -363,7 +365,7 @@ const DecompositionPanel = (() => {
     _focusables = focusables;
 
     if (typeof lucide !== 'undefined') {
-      lucide.createIcons({ nodes: [list] });
+      if (typeof Utils !== 'undefined' && Utils.renderIcons) Utils.renderIcons([list]);
     }
 
     if (want) {
@@ -615,12 +617,13 @@ const DecompositionPanel = (() => {
   }
 
   function _renderDecompositions(opts) {
-    _decompDirty = false; // ELE-27: consume the flag at the start of the real render
+    const draft = !!(opts && opts.draft); // ELE-31: half-res live frame during motion
+    // A draft leaves the flag set so the trailing full-resolution render still runs.
+    if (!draft) _decompDirty = false; // ELE-27: consume the flag at the start of the real render
     _lastDecompRenderTs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     if (_canvases.length === 0) return;
     if (typeof VolumeViewer === 'undefined') return;
 
-    const draft = !!(opts && opts.draft); // ELE-31: half-res live frame during motion
     const renderer = VolumeViewer.getRenderer();
     const scene = VolumeViewer.getScene();
     const camera = VolumeViewer.getCamera();

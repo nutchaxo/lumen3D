@@ -286,9 +286,13 @@ const InstanceConfig = (() => {
    */
   function _safeHref(url) {
     const u = typeof url === 'string' ? url.trim() : '';
-    if (!u || u.startsWith('//')) return null;
-    if (/^(https?:\/\/|mailto:)/i.test(u)) return u;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return null;
+    if (!u) return null;
+    // A URL parser drops tabs, newlines and leading controls before reading the
+    // scheme, so the check must look at the same flattened text.
+    const flat = u.replace(/[\u0000-\u0020\u007f-\u009f\u00ad\u200b-\u200f\u2028\u2029\u2060\ufeff]/g, '');
+    if (flat.replace(/\\/g, '/').startsWith('//')) return null;
+    if (/^(https?:\/\/|mailto:)/i.test(flat)) return u;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(flat)) return null;
     return u;
   }
 

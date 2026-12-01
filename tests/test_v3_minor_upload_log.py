@@ -195,8 +195,7 @@ class LogCase(unittest.TestCase):
         for i in range(3):
             us.write_chunk("3d", "DS", f["path"], i, self.chunk(i), sha(self.chunk(i)), f["fileId"])
         dest = us.STAGING_DIR / "3d/DS" / f["path"]
-        with open(dest, "ab") as fh:
-            fh.write(b"extra")
+        os.truncate(dest, len(self.blob) - 5)
         st, pl = us.finalize_file("3d", "DS", f["path"], None)
         self.assertEqual(st, 409)
         self.assertEqual(pl["error"], "size_mismatch")
@@ -205,6 +204,17 @@ class LogCase(unittest.TestCase):
         self.assertIsNone(us.read_table_record("3d", "DS", f["fileId"]))
         st, _ = us.write_chunk("3d", "DS", f["path"], 0, self.chunk(0), sha(self.chunk(0)), f["fileId"])
         self.assertEqual(st, 409)
+
+    def test_a_stale_longer_tail_is_cut_at_finalize(self):
+        (f,) = self.plan_py()
+        for i in range(3):
+            us.write_chunk("3d", "DS", f["path"], i, self.chunk(i), sha(self.chunk(i)), f["fileId"])
+        dest = us.STAGING_DIR / "3d/DS" / f["path"]
+        with open(dest, "ab") as fh:
+            fh.write(b"extra")
+        st, pl = us.finalize_file("3d", "DS", f["path"], None)
+        self.assertEqual(st, 200, pl)
+        self.assertEqual(dest.read_bytes(), self.blob)
 
     def test_a_fid_naming_another_path_is_refused(self):
         files = self.plan_py(extra=[{"path": "bricks/lod1/c0/pack_00.bin", "size": 7}])

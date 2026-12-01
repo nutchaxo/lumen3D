@@ -100,6 +100,41 @@ for (const [group, g] of [...perGroup].sort()) {
 }
 console.log(`  ${'TOTAL'.padEnd(24)} ${String(pass).padStart(4)} / ${pass + fail + pending.length}${pending.length ? '  (' + pending.length + ' wait for a host built-in, not counted as failures; IJM_STRICT=1 counts them)' : ''}${stale ? '  (' + stale + ' cases have no golden entry yet)' : ''}`);
 
+// ---------------------------------------------------------------- the host cases through the worker runtime
+// The cases above that wait for a host built-in run again through the REAL runtime (engine + package `macro`, the scripted page of
+// tests/js/ij_macro_rt_support.mjs): their Log and error must be the jar's, except HOST_DEVIATIONS (documented, FINISH.md package PA).
+const HOST_DEVIATIONS = {
+  'misc/call-bad': 'java.lang.System is outside the call() whitelist (CALL-WHITELIST.md): the translated refusal, not reflection',
+  'misc/getinfo-log': 'the golden is headless ImageJ, whose Log is no window: the Studio has a Log window, as GUI ImageJ has',
+  'log-window/getinfo-log': 'the golden is headless ImageJ, whose Log is no window: the Studio has a Log window, as GUI ImageJ has'
+};
+if (pending.length && !process.env.IJM_NO_HOST) {
+  const { rt } = await import('./ij_macro_rt_support.mjs');
+  const t = await rt({ packages: ['multi', 'geom', 'roi', 'ana', 'sel', 'io', 'stk'] });
+  let hostPass = 0, hostAccepted = 0;
+  for (const key of pending) {
+    const c = cases.find((x) => x.key === key);
+    const want = c.suite.data[key];
+    for (const im of t.page.images.slice()) { try { await t.ok('doc.close', { docId: im.docId, discard: true }); } catch (_) { /* gone */ } }
+    t.page.images = []; t.page.current = null; t.page.selections = {}; t.page.log.length = 0;
+    t.page.tables = { Results: { name: 'Results', size: 0, headings: [], columns: {}, labels: null, rev: 1 } };
+    const r = await t.run(readFileSync(c.file, 'utf8'));
+    const why = [];
+    if (!r.result) why.push('macro.run failed ' + sha(r.error));
+    else {
+      if (sha(r.log) !== sha(want.log)) why.push('log:\n    want ' + sha(want.log) + '\n    got  ' + sha(r.log));
+      const we = want.error ? { message: want.error.message, line: want.error.line } : null;
+      const ge = r.result.error ? { message: r.result.error.message, line: r.result.error.line } : null;
+      if (sha(we) !== sha(ge)) why.push('error:\n    want ' + sha(we) + '\n    got  ' + sha(ge));
+    }
+    if (!why.length) hostPass++;
+    else if (HOST_DEVIATIONS[key]) hostAccepted++;
+    else failures.push({ key: key + ' (runtime)', why });
+  }
+  t.close();
+  console.log(`  ${'host cases (runtime)'.padEnd(24)} ${String(hostPass).padStart(4)} / ${pending.length}  (${hostAccepted} documented deviations)`);
+}
+
 const shown = verbose ? failures : failures.slice(0, 40);
 for (const f of shown) console.log(`\nFAIL ${f.key}\n  ${f.why.join('\n  ')}`);
 if (failures.length > shown.length) console.log(`\n... ${failures.length - shown.length} more failures (IJM_VERBOSE=1 shows all)`);

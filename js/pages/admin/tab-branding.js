@@ -23,7 +23,8 @@ let _loading = null;
 let _saving = false;
 let _loaded = false;
 
-function _mark(on) { _dirty = on; setUnsaved(on, 'branding'); const s = el('branding-save'); if (s) s.disabled = !on || _saving; }
+let _editGen = 0;   // bumped by every edit: a save only clears what it actually sent
+function _mark(on) { if (on) _editGen++; _dirty = on; setUnsaved(on, 'branding'); const s = el('branding-save'); if (s) s.disabled = !on || _saving; }
 
 function _locales() {
   try {
@@ -234,6 +235,7 @@ async function save() {
   _saving = true;
   const btn = el('branding-save'); if (btn) btn.disabled = true;
   try {
+    const gen = _editGen;
     const owned = _collect();
     // The page editor (its own browser tab) and the Types tab write to the same
     // file, and this form may have been loaded long ago: the server replaces only
@@ -245,7 +247,7 @@ async function save() {
     const r = await apiFetchStatus(`${API_SITE}?action=save&doc=instance&merge=${encodeURIComponent(paths)}`,
       { method: 'POST', body: JSON.stringify(partial) });
     if (!r.ok) { toast(t('branding.saveError', "Échec de l'enregistrement."), 'error'); return; }
-    _mark(false);
+    _mark(_editGen !== gen);
     // Re-apply to the current admin chrome (brand emoji/monogram bindings).
     try { if (typeof InstanceConfig !== 'undefined') { await InstanceConfig.load(); InstanceConfig.applyDom(); } } catch (_) {}
     toast(t('branding.saved', 'Identité enregistrée.'), 'success');
@@ -291,7 +293,9 @@ function relabel() {
   // typed-but-unsaved values included) instead of re-fetching over it.
   if (_dirty && el('branding-root')?.querySelector('input')) _collect();
   render();
-  _mark(_dirty);
+  // A relabel is no edit: the flag is repainted without bumping _editGen, or an in-flight save would leave the form unsaved.
+  setUnsaved(_dirty, 'branding');
+  const s = el('branding-save'); if (s) s.disabled = !_dirty || _saving;
 }
 
 export const BrandingTab = {

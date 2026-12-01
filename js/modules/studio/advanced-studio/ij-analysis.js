@@ -1104,7 +1104,9 @@
     // vertices where the direction changes, like ij.gui.Wand. Pixels connected
     // only diagonally belong to the same object: the contour turns left around
     // the diagonal neighbour instead of cutting it off.
-    function traceOutline(work, w, h, sx, sy) {
+    // four = true: Wand.FOUR_CONNECTED — a pixel touching the traced one only by a corner is not part of the object: the contour turns left
+    // only when the pixel straight ahead is foreground too, and turns right as soon as it is not.
+    function traceOutline(work, w, h, sx, sy, four) {
       function fg(x, y) { return x >= 0 && y >= 0 && x < w && y < h && work[y * w + x] === 1; }
       const pts = [];
       let x = sx, y = sy, d = 0;
@@ -1119,7 +1121,8 @@
         else if (d === 2) { lx = x - 1; ly = y; rx = x - 1; ry = y - 1; }
         else { lx = x - 1; ly = y - 1; rx = x; ry = y - 1; }
         let nd;
-        if (fg(lx, ly)) nd = (d + 3) & 3;      // turn left
+        if (four) nd = fg(rx, ry) ? (fg(lx, ly) ? (d + 3) & 3 : d) : (d + 1) & 3;
+        else if (fg(lx, ly)) nd = (d + 3) & 3;      // turn left
         else if (fg(rx, ry)) nd = d;           // straight on
         else nd = (d + 1) & 3;                 // turn right
         if (nd !== d) pts.push([x, y]);
@@ -1253,7 +1256,10 @@
       const minCirc = opts.minCirc != null ? opts.minCirc : 0;
       const maxCirc = opts.maxCirc != null ? opts.maxCirc : 1;
       const excludeEdges = !!opts.excludeEdges;
-      const includeHoles = !!opts.includeHoles;
+      // ParticleAnalyzer: "if (mOptions.contains("four")) wandMode = Wand.FOUR_CONNECTED;" and "if (wandMode==Wand.FOUR_CONNECTED) options |=
+      // INCLUDE_HOLES;" — a particle is everything inside its 4-connected outline
+      const four = opts.four === true;
+      const includeHoles = four || !!opts.includeHoles;
       const n = w * h;
 
       // Working copy: 1 = foreground not yet analysed. Analysed particles are
@@ -1306,7 +1312,7 @@
         if (tickN >= nextYield) { nextYield = tickN + 16384; yield start / n; }
         if (work[start] !== 1) continue;
         const sx = start % w, sy = (start - sx) / w;
-        let outline = traceOutline(work, w, h, sx, sy);
+        let outline = traceOutline(work, w, h, sx, sy, four);
         // ImageJ's Wand starts at the vertex below the end of the first row run
         // (xEnd, sy + 1), walking down, and its polygon begins with the first
         // corner at or after it; traceOutline starts on the top-left corner, so
@@ -1996,6 +2002,146 @@
     };
   })();
 
+  /*
+   * IJValueCal — the value calibration of Analyze › Calibrate… (ij.measure.Calibration.setFunction, CurveFitter.f of 1.54p): the pixel
+   * value → calibrated value function and the statistics ByteStatistics / ShortStatistics compute through Calibration.getCTable().
+   * A calibration = { function: a CurveFitter.fitList name | 'None' | 'Uncalibrated OD', coefficients: number[], unit, zeroClip, invertedLut }.
+   */
+  const IJValueCal = (function () {
+    const FIT_LIST = ['Straight Line', '2nd Degree Polynomial', '3rd Degree Polynomial', '4th Degree Polynomial', 'Exponential', 'Power', 'Log', 'Rodbard',
+      'Gamma Variate', 'y = a+b*ln(x-c)', 'Rodbard (NIH Image)', 'Exponential with Offset', 'Gaussian', 'Exponential Recovery', 'Inverse Rodbard',
+      'Exponential (linear regression)', 'Power (linear regression)', '5th Degree Polynomial', '6th Degree Polynomial', '7th Degree Polynomial',
+      '8th Degree Polynomial', 'Gaussian (no offset)', 'Exponential Recovery (no offset)', 'Chapman-Richards', 'Error Function'];
+    // CurveFitter.getNumParams by fit type
+    const FIT_PARAMS = [2, 3, 4, 5, 2, 2, 2, 4, 4, 3, 4, 3, 4, 3, 4, 2, 2, 6, 7, 8, 9, 3, 2, 3, 4];
+    const FIT_ALIAS = { Poly2: 1, Poly3: 2, Poly4: 3, Poly5: 17, Poly6: 18, Poly7: 19, Poly8: 20 };
+    const finite = (v) => typeof v === 'number' && isFinite(v);
+    function fitTypeOf(name) {
+      if (Object.prototype.hasOwnProperty.call(FIT_ALIAS, name)) return FIT_ALIAS[name];
+      return FIT_LIST.indexOf(name);
+    }
+    function clean(cal) {
+      if (!cal || typeof cal !== 'object') throw fail('IJ_BAD_ARGS', 'valueCalibration: object');
+      const fn = String(cal.function);
+      const ft = fitTypeOf(fn);
+      if (ft < 0 && fn !== 'None' && fn !== 'Uncalibrated OD') throw fail('IJ_BAD_ARGS', 'valueCalibration: function');
+      const coefficients = Array.isArray(cal.coefficients) ? cal.coefficients.slice() : [];
+      if (!coefficients.every(finite) || coefficients.length > 10 || (ft >= 0 && coefficients.length < FIT_PARAMS[ft])) throw fail('IJ_BAD_ARGS', 'valueCalibration: coefficients');
+      const unit = cal.unit === undefined || cal.unit === null ? 'Gray Value' : String(cal.unit).slice(0, 64);
+      return { function: ft >= 0 ? FIT_LIST[ft] : fn, coefficients, unit, zeroClip: !!cal.zeroClip, invertedLut: !!cal.invertedLut };
+    }
+    // CurveFitter.f(fitType, p, x) for STRAIGHT_LINE … EXP_RECOVERY (the types Calibration evaluates directly)
+    function fitValue(ft, p, x) {
+      switch (ft) {
+        case 0: return p[0] + x * p[1];
+        case 1: return p[0] + x * (p[1] + x * p[2]);
+        case 2: return p[0] + x * (p[1] + x * (p[2] + x * p[3]));
+        case 3: return p[0] + x * (p[1] + x * (p[2] + x * (p[3] + x * p[4])));
+        case 4: return p[0] * Math.exp(p[1] * x);
+        case 5: return p[0] * Math.pow(x, p[1]);
+        case 6: return x === 0 ? -1000 * p[0] : p[0] * Math.log(p[1] * x);
+        case 7: { const ex = Math.pow(x / p[2], p[1]); return p[3] + (p[0] - p[3]) / (1 + ex); }
+        case 8:
+          if (p[0] >= x) return 0;
+          if (p[1] <= 0 || p[2] <= 0 || p[3] <= 0) return NaN;
+          return p[1] * Math.pow(x - p[0], p[2]) * Math.exp(-(x - p[0]) / p[3]);
+        case 9: { const t = x - p[2]; return t <= 0 ? NaN : p[0] + p[1] * Math.log(t); }
+        case 10:   // RODBARD2 (after a 'Rodbard (NIH Image)' fit): c*((x-a)/(d-x))^(1/b), 0 outside a ≤ x < d
+          if (p[3] - x < 2 * Number.MIN_VALUE || x < p[0]) return 0;
+          return Math.pow((x - p[0]) / (p[3] - x), 1 / p[1]) * p[2];
+        case 11: return p[0] * Math.exp(-p[1] * x) + p[2];
+        case 12: return p[0] + (p[1] - p[0]) * Math.exp(-(x - p[2]) * (x - p[2]) / (2 * p[3] * p[3]));
+        case 13: return p[0] * (1 - Math.exp(-p[1] * x)) + p[2];
+        default: return 0;
+      }
+    }
+    // Calibration.od(v) of an Uncalibrated OD calibration
+    function od(v, inverted) {
+      if (inverted) { if (v === 255) v = 254.5; return 0.434294481 * Math.log(255 / (255 - v)); }
+      if (v === 0) v = 0.5;
+      return 0.434294481 * Math.log(255 / v);
+    }
+    /** Calibration.getCTable(): makeCTable (8-bit: fitted types zero-clipped, OD) / make16BitCTable (16-bit: fitted types, NOT clipped);
+     *  null when the calibration has no table (32-bit, None, the types past Exponential Recovery). */
+    function table(cal, bitDepth) {
+      if (!cal || cal.function === 'None') return null;
+      const ft = fitTypeOf(cal.function);
+      if (bitDepth === 8) {
+        const t = new Float32Array(256);
+        if (cal.function === 'Uncalibrated OD') { for (let i = 0; i < 256; i++) t[i] = od(i, cal.invertedLut); return t; }
+        if (ft < 0 || ft > 13) return null;
+        for (let i = 0; i < 256; i++) { const v = fitValue(ft, cal.coefficients, i); t[i] = cal.zeroClip && v < 0 ? 0 : v; }
+        return t;
+      }
+      if (bitDepth === 16) {
+        if (ft < 0 || ft > 13) return null;
+        const t = new Float32Array(65536);
+        for (let i = 0; i < 65536; i++) t[i] = fitValue(ft, cal.coefficients, i);
+        return t;
+      }
+      return null;
+    }
+    /** Calibration.getCValue(double value) (bitDepth for the table of Uncalibrated OD). */
+    function value(cal, x, bitDepth) {
+      if (!cal || cal.function === 'None') return x;
+      const ft = fitTypeOf(cal.function);
+      if (ft >= 0 && ft <= 13) { const v = fitValue(ft, cal.coefficients, x); return cal.zeroClip && v < 0 ? 0 : v; }
+      const t = table(cal, bitDepth);
+      const i = Math.trunc(x);
+      return t && i >= 0 && i < t.length ? t[i] : x;
+    }
+    /**
+     * The calibrated numbers of ByteStatistics / ShortStatistics over a channel image (8 or 16-bit), a mask box (null = all) and a
+     * limit range [lower, upper] in raw values (null = none): getCalibratedStatistics (mean, stdDev, mode = cTable[mode bin]),
+     * getCalibratedMinAndMax, calculateMedian (cal.getCValue of the median bin), IntDen = area · mean. null without a table.
+     */
+    function stats(img, mask, limit, cal, pixelArea) {
+      const t = table(cal, img.bitDepth);
+      if (!t) return null;
+      const n = img.bitDepth === 8 ? 256 : 65536;
+      const hist = new Float64Array(n);
+      const w = img.width, d = img.data;
+      const x0 = mask ? mask.x : 0, y0 = mask ? mask.y : 0, mw = mask ? mask.w : w, mh = mask ? mask.h : img.height;
+      for (let j = 0; j < mh; j++) {
+        const y = y0 + j;
+        if (y < 0 || y >= img.height) continue;
+        for (let i = 0; i < mw; i++) {
+          const x = x0 + i;
+          if (x < 0 || x >= w || (mask && !mask.data[j * mw + i])) continue;
+          hist[d[y * w + x]]++;
+        }
+      }
+      let first = 0, last = n - 1;
+      if (limit) { first = Math.max(0, Math.trunc(limit.lower)); last = Math.min(n - 1, Math.trunc(limit.upper)); }
+      let count = 0, sum = 0, sum2 = 0, maxCount = 0, mode = 0;
+      for (let i = first; i <= last; i++) {
+        const c = hist[i], v = t[i];
+        if (c > 0 && !Number.isNaN(v)) {
+          count += c; sum += v * c; sum2 += v * v * c;
+          if (c > maxCount) { maxCount = c; mode = i; }
+        }
+      }
+      let min = 0, max = 0;
+      if (count > 0) {
+        min = Number.MAX_VALUE; max = -Number.MAX_VALUE;
+        for (let i = first; i <= last; i++) if (hist[i] > 0) { const v = t[i]; if (v < min) min = v; if (v > max) max = v; }
+      }
+      let sd = 0;
+      if (count > 0) { sd = (count * sum2 - sum * sum) / count; sd = sd > 0 ? Math.sqrt(sd / (count - 1)) : 0; }
+      let median = NaN;
+      if (count > 0) {
+        let s = 0, i = first - 1;
+        const half = count / 2;
+        do { s += hist[++i]; } while (s <= half && i < last);
+        median = value(cal, i, img.bitDepth);
+      }
+      const mean = sum / count;
+      return { mean, stdDev: sd, min, max, mode: t[mode], median, intDen: count * (pixelArea || 1) * mean };
+    }
+    return { FIT_LIST, fitTypeOf, clean, table, value, stats };
+  })();
+
+  root.IJValueCal = IJValueCal;
   root.IJThreshold = IJThreshold;
   root.IJBinary = IJBinary;
   root.IJParticles = IJParticles;

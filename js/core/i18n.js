@@ -284,6 +284,7 @@ const I18n = (() => {
    * @returns {Promise<void>}
    */
   async function init() {
+    const bootSeq = _langSeq;
     const saved = _storageGet('iribhm-lang');
     const browserLang = (navigator.language || 'en').split('-')[0];
 
@@ -308,10 +309,19 @@ const I18n = (() => {
     // UI on a half-applied language — fall back cleanly.
     if (!_platformReady.has(lang)) lang = _fallbackLang;
 
-    _currentLang = lang;
-    _translations = _loaded[lang] || _loaded[_fallbackLang] || {};
-    _applyDocumentLang();
-    _applyTranslations(document);
+    // A setLanguage made while the boot was loading is the user's later choice.
+    if (bootSeq === _langSeq) {
+      _currentLang = lang;
+      _translations = _loaded[lang] || _loaded[_fallbackLang] || {};
+      _applyDocumentLang();
+      _applyTranslations(document);
+    } else {
+      // The superseding setLanguage may have returned without applying anything
+      // (same locale, refused, failed load): show the state as it stands.
+      _translations = _loaded[_currentLang] || _loaded[_fallbackLang] || {};
+      _applyDocumentLang();
+      _applyTranslations(document);
+    }
 
     // A language picked in another document of this origin (the Compare page over
     // its panels, a split-view host over its pane) reaches this one as a `storage`
@@ -332,16 +342,22 @@ const I18n = (() => {
    * @param {string} lang - Language code
    * @returns {Promise<void>}
    */
+  let _langSeq = 0;
   async function setLanguage(lang) {
+    // Taken before the early return: a switch back to the current locale also
+    // supersedes a slower switch still loading.
+    const seq = ++_langSeq;
     if (lang === _currentLang) return;
     if (!isAvailable(lang)) {
       console.warn(`[i18n] setLanguage("${lang}") ignored — not an available platform locale.`);
       return;
     }
     await loadLanguage(lang);
+    if (seq !== _langSeq) return;
     if (!_platformReady.has(lang)) return; // load failed → keep current language
 
     await Promise.all(Object.keys(_plugins).map(id => _ensurePluginLang(id, lang)));
+    if (seq !== _langSeq) return;
 
     _currentLang = lang;
     _tokenCache = null;

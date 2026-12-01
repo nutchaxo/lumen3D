@@ -55,7 +55,7 @@ const PlaneDecodeOps = (() => {
     const one = async (t) => {
       if (!(t.len > 0)) return;   // an all-zero tile: nothing to write, nothing to max
       if (t.off < 0 || t.off + t.len > bytes.length) throw new Error(`plane tile bytes out of range (${t.off}+${t.len} > ${bytes.length})`);
-      const img = await Codec().decodePngGray(bytes.subarray(t.off, t.off + t.len));
+      const img = await Codec().decodePngGray(bytes.subarray(t.off, t.off + t.len), { width: t.w, height: t.h });
       if (img.width !== t.w || img.height !== t.h) {
         throw new Error(`plane tile is ${img.width} × ${img.height}, expected ${t.w} × ${t.h}`);
       }

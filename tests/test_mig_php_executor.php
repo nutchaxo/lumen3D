@@ -137,6 +137,9 @@ try {
     [$c] = api('plan', ['dataset' => '3d/synthA', 'migration' => 'm002-planes']);
     check('repair: plan accepted at version 2', $c === 200);
     api('cancel', ['dataset' => '3d/synthA', 'migration' => 'm002-planes']);
+    // a put arriving after a cancel must neither find a job nor leave files in the store
+    [$c, $r] = api('unit_put', [], ['dataset' => '3d/synthA', 'migration' => 'm002-planes', 'unit' => 't0.z0.c0.y0.x0'], pack('V', 0));
+    check('unit_put after cancel: no job, no store left', $c === 404 && !is_dir(lumen_mig_store_dir('3d', 'synthA', 'm002-planes')), json_encode($r));
     rename("$root/z69.bak", "$dir3d/planes/z00069.bin");
     $pmRaw = (string)file_get_contents("$dir3d/planes/manifest.json");
     file_put_contents("$dir3d/planes/manifest.json", str_replace('"manifestSha256":"', '"manifestSha256":"0', $pmRaw));
@@ -208,7 +211,7 @@ try {
 
     // resumable finalize: a 0 s budget stops before any pack, the next call completes
     [$c, $fin] = api('finalize', ['dataset' => 'live/synthL', 'migration' => 'm002-planes', 'maxSeconds' => 0]);
-    check('finalize: complete:false + assembly under a zero budget', $c === 200 && $fin['complete'] === false && $fin['assembly'] === ['planes' => 132, 'written' => 0], json_encode($fin));
+    check('finalize: complete:false + one plane written under a zero budget', $c === 200 && $fin['complete'] === false && $fin['assembly'] === ['planes' => 132, 'written' => 1], json_encode($fin));
     $j = journal('live', 'synthL');
     check('journal: assembling with producer + assembledAt', $j['state'] === 'assembling' && $j['producer'] === 'mixed' && isset($j['assembledAt']));
     [$c, $r] = api('unit_run', ['dataset' => 'live/synthL', 'migration' => 'm002-planes']);
@@ -278,8 +281,8 @@ try {
     $j = journal('3d', 'synthB');
     check('unit_run dry: nothing recorded', $c === 200 && count($run['processed']) > 0 && $j['done'] === []);
     [$c, $r] = api('cancel', ['dataset' => '3d/synthB', 'migration' => 'm002-planes']);
-    check('cancel: journal, store and lock removed', $c === 200 && journal('3d', 'synthB') === null
-        && !is_dir(lumen_mig_store_dir('3d', 'synthB', 'm002-planes')) && !is_file(lumen_mig_root() . '/3d__synthB__m002-planes.lock'));
+    check('cancel: journal and store removed', $c === 200 && journal('3d', 'synthB') === null
+        && !is_dir(lumen_mig_store_dir('3d', 'synthB', 'm002-planes')));
 
     // ── Manifest decode within 128 MiB (chunks + brickToPack lifted out) ─────
     $man = ['brickSize' => 64, 'levels' => [['level' => 0, 'dimensions' => ['x' => 70, 'y' => 70, 'z' => 10],

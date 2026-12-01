@@ -997,6 +997,67 @@
     }
   });
 
+  /* ContrastEnhancer with "Use stack histogram" (new StackStatistics(imp)) or an equalized stack ("Process all" + "Equalize": slice 1's
+   * ip.getHistogram() serves every slice): the statistics of every plane of the channel at once (8 / 16-bit: 256 / 65536 bins of the
+   * values; 32-bit: 256 bins over the stack's min..max), or of the first plane only (`first`), inside an area selection's mask.
+   * → rangeOf(stats, saturated) + { histogram: number[] } (the bins equalize uses). */
+  define('enhanceStackHistogram', {
+    kind: 'compute', version: 1, stack: 'whole', rgb: 'gray', channels: 'one', roi: 'mask',
+    validate(p) {
+      if (!isNum(p.saturated) || p.saturated < 0 || p.saturated > 100) throw fail('IJ_BAD_ARGS', 'saturated');
+      if (p.first !== undefined && typeof p.first !== 'boolean') throw fail('IJ_BAD_ARGS', 'first');
+    },
+    scratchBytes: (info) => 65536 * 8 + info.width * info.height,
+    async run(view, params, roi, io) {
+      const c = Number.isInteger(io.channel) ? io.channel : (view.active || 0);
+      if (!(c >= 0 && c < view.channels.length)) throw fail('IJ_BAD_ARGS', 'channel');
+      const W = view.width, H = view.height, bd = view.bitDepth;
+      const ch = view.channels[c];
+      const planes = Array.isArray(ch.planes) && ch.planes.length ? ch.planes : [ch.data];
+      const list = params.first ? [planes[0]] : planes;
+      let rect = { x: 0, y: 0, w: W, h: H }, maskBox = null;
+      if (roi && io.dep('IJRoi').isArea(roi) && !params.first) { maskBox = io.roiMask(roi); rect = { x: maskBox.x, y: maskBox.y, w: maskBox.w, h: maskBox.h }; }
+      const inMask = (x, y) => !maskBox || maskBox.data[(y - maskBox.y) * maskBox.w + (x - maskBox.x)] !== 0;
+      let stats;
+      if (bd === 8 || bd === 16) {
+        const hist = new Int32Array(bd === 8 ? 256 : 65536);
+        let pixelCount = 0;
+        for (let k = 0; k < list.length; k++) {
+          const data = list[k];
+          for (let y = rect.y; y < rect.y + rect.h; y++) {
+            const row = y * W;
+            for (let x = rect.x; x < rect.x + rect.w; x++) if (inMask(x, y)) { hist[data[row + x]]++; pixelCount++; }
+          }
+          if ((k & 7) === 7) { io.check(); await io.tick((k + 1) / list.length, 'op.saturatedRange'); }
+        }
+        stats = { bitDepth: bd, pixelCount, histogram: hist, hist16: bd === 16 ? hist : null, histMin: 0, binSize: 1 };
+      } else {
+        // StackStatistics (float): the min and max of the stack, then 256 bins; ±Infinity and NaN are not counted
+        let mn = FLOAT_MAX, mx = -FLOAT_MAX;
+        for (const data of list) for (let y = rect.y; y < rect.y + rect.h; y++) {
+          const row = y * W;
+          for (let x = rect.x; x < rect.x + rect.w; x++) { if (!inMask(x, y)) continue; const v = data[row + x]; if (v >= -FLOAT_MAX && v <= FLOAT_MAX) { if (v < mn) mn = v; if (v > mx) mx = v; } }
+        }
+        const nBins = 256, binSize = (mx - mn) / nBins, scale = nBins / (mx - mn);
+        const histogram = new Int32Array(nBins);
+        let pixelCount = 0;
+        for (const data of list) for (let y = rect.y; y < rect.y + rect.h; y++) {
+          const row = y * W;
+          for (let x = rect.x; x < rect.x + rect.w; x++) {
+            if (!inMask(x, y)) continue;
+            const v = data[row + x];
+            if (v >= -FLOAT_MAX && v <= FLOAT_MAX && v >= mn && v <= mx) { pixelCount++; let i = d2i(scale * (v - mn)); if (i >= nBins) i = nBins - 1; histogram[i]++; }
+          }
+        }
+        stats = { bitDepth: bd, pixelCount, histogram, hist16: null, histMin: mn, binSize };
+      }
+      const r = rangeOf(stats, params.saturated);
+      r.bitDepth = bd;
+      r.histogram = Array.from(stats.hist16 || stats.histogram);
+      return r;
+    }
+  });
+
   define('enhanceNormalize', {
     kind: 'pixel', version: 1, stack: 'ask', rgb: 'each', channels: 'one', roi: 'mask', preview: false, display: true,
     validate(p) {
@@ -1022,6 +1083,11 @@
     kind: 'pixel', version: 1, stack: 'ask', rgb: 'each', channels: 'one', roi: 'ignore', preview: false, display: true, bitDepths: [8, 16],
     validate(p, info) {
       if (p.classic !== undefined && typeof p.classic !== 'boolean') throw fail('IJ_BAD_ARGS', 'classic');
+      // the histogram every plane is equalized with (a stack: slice 1's, or the stack histogram), 256 / 65536 counts
+      if (p.histogram !== undefined && p.histogram !== null) {
+        const n = info && info.bitDepth === 16 ? 65536 : 256;
+        if (!Array.isArray(p.histogram) || p.histogram.length !== n || !p.histogram.every((v) => Number.isInteger(v) && v >= 0)) throw fail('IJ_BAD_ARGS', 'histogram');
+      }
       if (p.rect !== undefined && p.rect !== null) {
         const r = p.rect;
         if (!r || !Number.isInteger(r.x) || !Number.isInteger(r.y) || !Number.isInteger(r.w) || !Number.isInteger(r.h) || r.w < 1 || r.h < 1 ||
@@ -1032,7 +1098,7 @@
     prepare(view, c, p) {
       const bd = view.bitDepth;
       const rect = p.rect || { x: 0, y: 0, w: view.width, h: view.height };
-      const hist = rectHistogram(view.channels[c].data, view.width, bd, rect);
+      const hist = Array.isArray(p.histogram) ? p.histogram : rectHistogram(view.channels[c].data, view.width, bd, rect);
       const lut = equalizeTable(hist, bd, !!p.classic);
       return { apron: { x: 0, y: 0 }, fn: (src) => applyTable(src.data, lut) };
     }

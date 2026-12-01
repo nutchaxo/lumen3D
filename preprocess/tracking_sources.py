@@ -42,6 +42,7 @@ import argparse
 import gzip
 import importlib.util
 import json
+import math
 import os
 import sys
 import uuid
@@ -50,7 +51,7 @@ from pathlib import Path
 
 import numpy as np
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 SIGNATURE = "IMARIS_TRACKER_V1"
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -581,6 +582,9 @@ def read_excel(path, default_unit=None) -> dict:
         factors_seen[label] = factor
         if factor is not None:
             x, y, z = x * factor, y * factor, z * factor
+        if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+            skipped += 1
+            continue
         entry = {"x": x, "y": y, "z": z}
         entry["timepoint"] = _as_float(raw[it]) if it is not None else 1.0
         entry["cell_id"] = _as_float(raw[iid]) if iid is not None else float(len(out) + 1)
@@ -595,7 +599,7 @@ def read_excel(path, default_unit=None) -> dict:
     if not out:
         raise ValueError(f"{path.name} / {sheet_name}: aucune ligne exploitable")
 
-    warnings = [f"{skipped} lignes ignorees (valeurs manquantes)"] if skipped else []
+    warnings = [f"{skipped} lignes ignorees (valeurs manquantes ou non finies)"] if skipped else []
     # The time column is read as a frame index. Imaris writes one there; a workbook whose
     # times are fractional was exported in seconds or hours and would be misplaced.
     fractional = sum(1 for e in out if float(e["timepoint"]) != int(e["timepoint"]))
@@ -636,9 +640,10 @@ def _as_float(value):
     if value is None or value == "":
         return None
     try:
-        return float(value)
+        v = float(value)
     except (TypeError, ValueError):
         return None
+    return v if math.isfinite(v) else None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -869,9 +874,17 @@ def _surface_beside(doc: dict, container: Path, verbose: bool):
 def write_container(doc: dict, path) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with gzip.open(str(path), "wb") as fh:
-        fh.write(SIGNATURE.encode() + b"\n")
-        fh.write(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    body = json.dumps(doc, ensure_ascii=False, separators=(",", ":"),
+                      allow_nan=False).encode("utf-8")
+    temp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    try:
+        with gzip.open(str(temp), "wb") as fh:
+            fh.write(SIGNATURE.encode() + b"\n")
+            fh.write(body)
+        os.replace(temp, path)
+    finally:
+        if temp.exists():
+            temp.unlink()
     return path
 
 

@@ -161,7 +161,8 @@
    *       (byte)(getInterpolatedPixel(xs, ys, pixels2)+0.5);  NONE: ixs = (int)(xs+0.5) ... pixels2[width*iys+ixs]
    *   } else pixels[index++] = (byte)bgColor;                    — background 0 (Rotator: ip.setBackgroundValue(0))
    *   BICUBIC: no bounds test, getBicubicInterpolatedPixel(xs, ys, ip2) (value (int)(q+0.5) clamped; float: (float)q) */
-  function rotateBand(src, W, H, bd, rr, angle, method, bx, by, bw, bh) {
+  function rotateBand(src, W, H, bd, rr, angle, method, bx, by, bw, bh, bg) {
+    const back = bg === undefined ? 0 : bg;
     const out = new src.constructor(bw * bh);
     if (bd === 8 && angle % 360 === 0) {
       for (let y = 0; y < bh; y++) out.set(src.subarray((by + y) * W + bx, (by + y) * W + bx + bw), y * bw);
@@ -195,7 +196,7 @@
             if (iys >= H) iys = H - 1;
             out[o] = src[W * iys + ixs];
           }
-        } else out[o] = 0;
+        } else out[o] = back;
       }
     }
     return out;
@@ -755,8 +756,9 @@
     }
   }
   // CanvasResizer.expandImage: createProcessor(wNew, hNew); fill 0 (zero fill); insert(ipOld, xOff, yOff) — clipped to the new canvas.
-  function canvasChannel(src, W, H, wNew, hNew, xOff, yOff) {
+  function canvasChannel(src, W, H, wNew, hNew, xOff, yOff, fill) {
     const out = new src.constructor(wNew * hNew);
+    if (fill) out.fill(fill);
     const x0 = M_max(0, xOff), x1 = M_min(wNew, xOff + W), y0 = M_max(0, yOff), y1 = M_min(hNew, yOff + H);
     if (x1 <= x0 || y1 <= y0) return out;
     for (let y = y0; y < y1; y++) {
@@ -825,6 +827,13 @@
   const isWhole = (r, W, H) => r.x === 0 && r.y === 0 && r.w === W && r.h === H;
   function displayOf(ch) { return ch && ch.display ? Object.assign({}, ch.display) : undefined; }
   function checkSizeDim(n, what) { if (!isInt(n) || n < 1 || n > 100000) throw bad(what); }
+  // params.fills: the value each channel's new pixels take ({ [channel]: number } or an array), set by the page from the background colour
+  function checkFills(p) {
+    if (p.fills === undefined || p.fills === null) return;
+    if (typeof p.fills !== 'object') throw bad('fills');
+    for (const k of Object.keys(p.fills)) if (!isNum(p.fills[k])) throw bad('fills');
+  }
+  const fillOf = (p, c) => (p.fills && p.fills[c] !== undefined && p.fills[c] !== null ? p.fills[c] : 0);
 
   // ─────────────────────────── the operations ───────────────────────────
 
@@ -834,14 +843,15 @@
       if (!isNum(p.angle) || M_abs(p.angle) > 36000) throw bad('angle');
       methodOf(p);
       if (p.rect !== undefined && p.rect !== null) checkRect(p.rect, info.width, info.height, 'rotate');
+      checkFills(p);
     },
     prepare(view, c, p, ctx) {
       const method = methodOf(p), bd = view.bitDepth, sc = (ctx && ctx.scale) || 1;
-      const W0 = view.width, H0 = view.height;
+      const W0 = view.width, H0 = view.height, bg = fillOf(p, c);
       return {
         // The source of every pixel is the whole image: the preview must work on all of it (apron = the image).
         apron: { x: W0, y: H0 },
-        region: (full, rect) => rotateBand(full.data, full.width, full.height, bd, levelRect(p.rect, W0, H0, sc, full.width, full.height), p.angle, method, rect.x, rect.y, rect.w, rect.h)
+        region: (full, rect) => rotateBand(full.data, full.width, full.height, bd, levelRect(p.rect, W0, H0, sc, full.width, full.height), p.angle, method, rect.x, rect.y, rect.w, rect.h, bg)
       };
     }
   });
@@ -851,6 +861,7 @@
     validate(p) {
       if (!isNum(p.angle) || M_abs(p.angle) > 36000) throw bad('angle');
       methodOf(p);
+      checkFills(p);
     },
     scratchBytes(info, p) {
       const e = enlargedSize(info.width, info.height, p.angle);
@@ -873,7 +884,7 @@
         const out = new canvas.constructor(e.w * e.h);
         for (let y = 0; y < e.h; y += rows) {
           const bh = M_min(rows, e.h - y);
-          out.set(rotateBand(canvas, e.w, e.h, bd, rr, p.angle, method, 0, y, e.w, bh), y * e.w);
+          out.set(rotateBand(canvas, e.w, e.h, bd, rr, p.angle, method, 0, y, e.w, bh, fillOf(p, i)), y * e.w);
           await io.tick((i + (y + bh) / e.h) / n, 'op.rotateEnlarge');
         }
         channels.push({ data: out, name: ch.name, color: ch.color, display: displayOf(ch) });
@@ -1100,6 +1111,7 @@
     validate(p) {
       checkSizeDim(p.width, 'width'); checkSizeDim(p.height, 'height');
       if (POSITIONS.indexOf(p.position) < 0) throw bad('position');
+      checkFills(p);
     },
     scratchBytes: (info, p) => info.channels * p.width * p.height * bppOf(info.bitDepth),
     async run(view, p, roi, io) {
@@ -1110,7 +1122,7 @@
       const channels = [];
       for (let i = 0; i < n; i++) {
         const ch = view.channels[i];
-        channels.push({ data: canvasChannel(ch.data, W, H, p.width, p.height, off.x, off.y), name: ch.name, color: ch.color, display: displayOf(ch) });
+        channels.push({ data: canvasChannel(ch.data, W, H, p.width, p.height, off.x, off.y, fillOf(p, i)), name: ch.name, color: ch.color, display: displayOf(ch) });
         await io.tick((i + 1) / n, 'op.canvasSize');
       }
       io.check();
@@ -1227,6 +1239,11 @@
       if (p.pixelDepth !== undefined && (!isNum(p.pixelDepth) || !(p.pixelDepth > 0))) throw bad('pixel depth');
       for (const k of ['frameInterval', 'fps']) if (p[k] !== undefined && (!isNum(p[k]) || p[k] < 0)) throw bad(k);
       if (p.timeUnit !== undefined && (typeof p.timeUnit !== 'string' || p.timeUnit.length > 32)) throw bad('time unit');
+      // Image › Properties / Image › Adjust › Coordinates: the origin (pixels), Invert Y, the units of y and z (Calibration.setYUnit / setZUnit;
+      // null = the x unit)
+      for (const k of ['xOrigin', 'yOrigin', 'zOrigin']) if (p[k] !== undefined && !isNum(p[k])) throw bad(k);
+      if (p.invertY !== undefined && typeof p.invertY !== 'boolean') throw bad('invertY');
+      for (const k of ['yUnit', 'zUnit']) if (p[k] !== undefined && p[k] !== null && (typeof p[k] !== 'string' || p[k].length > 32)) throw bad(k);
     },
     async run(view, p) {
       // Calibration only: the very same arrays come back, which the engine records as `changed.calibration`.
@@ -1235,7 +1252,8 @@
       const u0 = sanitizeUnit(p.unit);
       const unit = (u0 === 'pixels' || u0 === 'px') ? 'pixel' : u0;
       const cal = Object.assign({}, view.calibration || {}, { pixelWidth: p.pixelWidth, pixelHeight: p.pixelHeight, unit });
-      for (const k of ['pixelDepth', 'frameInterval', 'fps', 'timeUnit']) if (p[k] !== undefined) cal[k] = p[k];
+      for (const k of ['pixelDepth', 'frameInterval', 'fps', 'timeUnit', 'xOrigin', 'yOrigin', 'zOrigin', 'invertY']) if (p[k] !== undefined) cal[k] = p[k];
+      for (const k of ['yUnit', 'zUnit']) if (p[k] !== undefined) { if (p[k] === null || p[k] === unit) delete cal[k]; else cal[k] = sanitizeUnit(p[k]); }
       return { width: view.width, height: view.height, bitDepth: view.bitDepth, calibration: cal, channels: view.channels.map((c) => ({ data: c.data })) };
     }
   });

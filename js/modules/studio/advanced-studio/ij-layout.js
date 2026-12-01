@@ -444,6 +444,9 @@ const IJLayoutPure = (() => {
 
   function serialize(L) { return clone(L); }
 
+  /** Whether an image title shows nothing (empty or only white space): the tab, the dock and the Window menu show a placeholder. */
+  function isBlankTitle(title) { return typeof title !== 'string' || title.trim() === ''; }
+
   /** Never throws: unknown ids are dropped, known docs missing from the data become tabs of the first group. */
   function validate(json, knownDocIds) {
     const known = new Set((knownDocIds || []).filter(isId));
@@ -475,6 +478,7 @@ const IJLayoutPure = (() => {
       L.maximized = typeof src.maximized === 'string' ? src.maximized : null;
       L.seq = Math.max(0, Math.floor(num(src.seq, 0)));
       // ids are repaired to be unique
+      walk(L.root, (n) => { const m = /^[sg](\d+)$/.exec(n.id); if (m) L.seq = Math.max(L.seq, Number(m[1])); });
       const ids = new Set();
       walk(L.root, (n) => { if (ids.has(n.id) || !/^[sg]\d+$/.test(n.id)) { L.seq++; n.id = (n.type === 'group' ? 'g' : 's') + L.seq; } ids.add(n.id); });
     } catch (e) { return normalize(addMissing(empty(), knownDocIds || [])); }
@@ -492,7 +496,7 @@ const IJLayoutPure = (() => {
   return {
     MIN_W, MIN_H, minFraction, empty, normalize, addTab, split, gridWithSource, gridDims, remove, move, resize, equalize,
     float, dock, minimize, restore, tile, cascade, putBehind, activate, maximize, order, neighbour, dropZoneAt,
-    serialize, validate, groups, groupOf, findNode, parentOf, has, isFloating, isMinimized
+    serialize, validate, groups, groupOf, findNode, parentOf, has, isFloating, isMinimized, isBlankTitle
   };
 })();
 
@@ -835,7 +839,11 @@ void main() {
       let platformBudget = null, live = 0;
       const SV = opts.SVRManager || (typeof SVRManager !== 'undefined' ? SVRManager : null);
       if (SV && gl) {
-        try { platformBudget = SV.vramBudget({ getContext: () => gl }); live = SV.liveAtlasBytes(); } catch (e) { platformBudget = null; }
+        try {
+          const b = SV.vramBudget({ getContext: () => gl });
+          platformBudget = typeof b === 'number' ? b : (b && Number.isFinite(b.bytes) ? b.bytes : null);
+          live = SV.liveAtlasBytes();
+        } catch (e) { platformBudget = null; }
       }
       return P.tileBudgetBytes({ cap: budgetCap, platformBudget, liveBytes: live });
     }
@@ -848,6 +856,7 @@ void main() {
       if (gl && !lost && t.tex) gl.deleteTexture(t.tex);
     }
     function evictToBudget() {
+      if (lru.total <= 32 * MiB) return;
       const entries = lru.keys().map((k) => ({ key: k, bytes: tiles.get(k) ? tiles.get(k).bytes : 0, pinned: pinned.has(k) }));
       for (const key of S.planEviction(entries, lru.total, budgetBytes(), frameUsed)) deleteTile(key);
     }
@@ -954,6 +963,8 @@ void main() {
         pump();
       }).catch((e) => {
         if (inflight.get(key) === gen) inflight.delete(key);
+        const cur = docState(docId);
+        if (destroyed || !cur || genOf(cur, c, pi) !== gen) { pump(); return; }
         markFailed(key);
         if (!destroyed) {
           if (opts.onTileError) { try { opts.onTileError(e); } catch (x) { /* controller error */ } }
@@ -1202,9 +1213,12 @@ void main() {
       const list = Array.from(dirty).filter((v) => v._visible());
       dirty.clear();
       list.sort((a, b) => (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0) || b.area() - a.area());
-      for (const v of list) v._paint(api);
-      evictToBudget();
-      pump();
+      try {
+        for (const v of list) { try { v._paint(api); } catch (e) { console.error('IJRenderer paint', e); } }
+      } finally {
+        evictToBudget();
+        pump();
+      }
     }
 
     /** One full frame now (what a capture, a test or a hidden page without rAF needs): `view` is repainted, the others as usual. */
@@ -1356,7 +1370,11 @@ void main() {
         initGL();
         for (const v of views) v._contextRestored();
         if (opts.onContextRestored) opts.onContextRestored();
-      } catch (e) { console.error('IJRenderer restore', e); }
+      } catch (e) {
+        console.error('IJRenderer restore', e);
+        lost = true;
+        if (opts.onContextLost) { try { opts.onContextLost(); } catch (x) { console.error('IJRenderer onContextLost', x); } }
+      }
     });
     initGL();
 
@@ -1387,6 +1405,15 @@ const IJView = (() => {
   'use strict';
   const P = IJViewPure;
   const MAX_ANNOTATIONS_DRAWN = 10000;
+  /* Overlay labels per document (Overlay.drawLabels / useNamesAsLabels / setLabelColor / setLabelFontSize, Image › Overlay › Labels…),
+   * set by ij-cmds-ov.js through IJView.setOverlayLabels(docId, { show, names, color, fontSize, bold, background } | null). */
+  const OVERLAY_LABELS = new Map();
+  const LIVE_VIEWS = new Set();
+  function setOverlayLabels(docId, labels) {
+    if (labels && typeof labels === 'object') OVERLAY_LABELS.set(docId, labels); else OVERLAY_LABELS.delete(docId);
+    for (const v of LIVE_VIEWS) if (v.docId === docId) v._dirty();
+  }
+  const MAX_ROIS_DRAWN = 10000;
 
   /**
    * IJView.create(renderer, host, options) -> view
@@ -1456,6 +1483,7 @@ const IJView = (() => {
       _contextLost() { lost = true; dropPreviewTex(); },
       _contextRestored() { lost = false; self._dirty(); }
     };
+    LIVE_VIEWS.add(self);
 
     // ---- size / transform ------------------------------------------------------------------------------
     function measure() {
@@ -1685,7 +1713,12 @@ const IJView = (() => {
     function roiPath(roi, X, Y, z) {
       octx.beginPath();
       switch (roi.type) {
-        case 'rect': octx.rect(X(roi.x), Y(roi.y), roi.w * z, roi.h * z); return true;
+        case 'rect': {
+          const cd = roi.cornerDiameter > 0 ? roi.cornerDiameter : 0;
+          if (cd > 0 && typeof octx.roundRect === 'function') octx.roundRect(X(roi.x), Y(roi.y), roi.w * z, roi.h * z, Math.min(cd / 2, roi.w / 2, roi.h / 2) * z);
+          else octx.rect(X(roi.x), Y(roi.y), roi.w * z, roi.h * z);
+          return true;
+        }
         case 'oval': octx.ellipse(X(roi.x + roi.w / 2), Y(roi.y + roi.h / 2), Math.max(0, roi.w * z / 2), Math.max(0, roi.h * z / 2), 0, 0, Math.PI * 2); return true;
         case 'polygon': case 'freehand': {
           const pts = roi.points || [];
@@ -1708,11 +1741,50 @@ const IJView = (() => {
       octx.lineWidth = width; octx.strokeStyle = color; octx.stroke();
     }
     /** style = { stroke?, width?, fill? } of an entry of the ROI list / an annotation; absent = the selection colour. */
+    /** Arrow heads of an arrow line (FINISH.md §5.3 arrow: style filled | notched | open | headless | bar, headSize, double, outline). */
+    function arrowHeads(roi, col, width, X, Y, z) {
+      const a = roi.arrow || {};
+      if (a.style === 'headless') return;
+      const head = ((a.headSize > 0 ? a.headSize : 10) + (width > 1 ? width * 0.5 : 0)) * z;
+      const one = (x1, y1, x2, y2) => {
+        const ang = Math.atan2(Y(y2) - Y(y1), X(x2) - X(x1));
+        const spread = a.style === 'bar' ? Math.PI / 2 : Math.PI / 7;
+        const tx = X(x2), ty = Y(y2);
+        octx.beginPath();
+        octx.moveTo(tx - head * Math.cos(ang - spread), ty - head * Math.sin(ang - spread));
+        octx.lineTo(tx, ty);
+        octx.lineTo(tx - head * Math.cos(ang + spread), ty - head * Math.sin(ang + spread));
+        if (a.style === 'open' || a.style === 'bar') { haloStroke(col, Math.max(1, width * z)); return; }
+        if (a.style === 'notched') octx.lineTo(tx - head * 0.6 * Math.cos(ang), ty - head * 0.6 * Math.sin(ang));
+        octx.closePath();
+        if (a.outline) haloStroke(col, Math.max(1, width * z)); else { octx.fillStyle = col; octx.fill(); }
+      };
+      one(roi.x1, roi.y1, roi.x2, roi.y2);
+      if (a.double) one(roi.x2, roi.y2, roi.x1, roi.y1);
+    }
+    /** A text selection (makeText, a TextRoi of the overlay): its text from the top left of its box, in its font. */
+    function drawTextRoi(roi, col, X, Y, z) {
+      const tx = roi.text;
+      const size = Math.max(1, (tx.size || 12) * z);
+      const fam = /serif/i.test(tx.font || '') && !/sans/i.test(tx.font || '') ? 'serif' : /mono/i.test(tx.font || '') ? 'monospace' : 'sans-serif';
+      octx.font = ((tx.style & 2) ? 'italic ' : '') + ((tx.style & 1) ? 'bold ' : '') + size + 'px ' + fam;
+      octx.textBaseline = 'top'; octx.textAlign = 'left';
+      octx.fillStyle = tx.color || col;
+      String(tx.text || '').split('\n').forEach((l, k) => octx.fillText(l, X(roi.x) + z, Y(roi.y) + z + k * Math.ceil(1.27 * size + z)));
+      octx.setLineDash([3, 3]);
+      octx.beginPath(); octx.rect(X(roi.x), Y(roi.y), roi.w * z, roi.h * z); haloStroke(col, 1);
+      octx.setLineDash([]);
+    }
     function drawRoi(roi, color, label, X, Y, z, style) {
       if (!roi) return;
-      const st = style || {};
+      // the selection's own style (FINISH.md §5.3: stroke, fill, strokeWidth) unless the entry / item gives one
+      const st = Object.assign({ stroke: roi.stroke || null, fill: roi.fill || null, width: roi.strokeWidth > 0 ? roi.strokeWidth : 0 }, style || {});
+      if (style && !style.stroke && roi.stroke) st.stroke = roi.stroke;
+      if (style && !style.fill && roi.fill) st.fill = roi.fill;
+      if (style && !(style.width > 0) && roi.strokeWidth > 0) st.width = roi.strokeWidth;
       const col = st.stroke || color;
       const w = st.width > 0 ? st.width * z : 1.25;
+      if (roi.type === 'rect' && roi.text && typeof roi.text === 'object') { drawTextRoi(roi, col, X, Y, z); return; }
       if (roi.type === 'point') {
         for (const [x, y] of roi.points || []) {
           const sx = X(x), sy = Y(y);
@@ -1746,6 +1818,7 @@ const IJView = (() => {
         const closed = roiPath(roi, X, Y, z);
         if (closed && st.fill) { octx.fillStyle = st.fill; octx.fill(); }
         haloStroke(col, w);
+        if (roi.type === 'line' && roi.arrow && typeof roi.arrow === 'object') arrowHeads(roi, col, roi.width || st.width || 1, X, Y, z);
       }
       if (label) {
         const b = P.roiBounds(roi);
@@ -1763,12 +1836,26 @@ const IJView = (() => {
       const n = Math.min(items.length, MAX_ANNOTATIONS_DRAWN);
       for (let i = 0; i < n; i++) {
         const it = items[i];
-        if (!it || typeof it !== 'object') continue;
+        if (!it || typeof it !== 'object' || it.hidden) continue;
         if (it.position && !onPlane(it.position)) continue;
         octx.save();
         try {
           if (it.kind === 'roi' && it.roi) {
+            const lab = OVERLAY_LABELS.get(docId);
+            const text = lab && lab.show ? (lab.names && (it.name || it.roi.name) ? String(it.name || it.roi.name) : String(i + 1)) : null;
             drawRoi(it.roi, selectionColor, null, X, Y, z, { stroke: it.stroke, width: it.width, fill: it.fill });
+            if (text !== null) {
+              const b = P.roiBounds(it.roi);
+              if (b) {
+                const fs = Math.max(6, (lab.fontSize || 12) * (lab.scale ? z : 1));
+                octx.font = (lab.bold ? 'bold ' : '') + fs + 'px sans-serif';
+                octx.textBaseline = 'middle'; octx.textAlign = 'center';
+                const cx = X(b.x + b.w / 2), cy = Y(b.y + b.h / 2);
+                if (lab.background) { const tw = octx.measureText(text).width; octx.fillStyle = 'rgba(0,0,0,0.6)'; octx.fillRect(cx - tw / 2 - 2, cy - fs / 2 - 1, tw + 4, fs + 2); }
+                octx.fillStyle = lab.color || '#ffffff';
+                octx.fillText(text, cx, cy);
+              }
+            }
           } else if (it.kind === 'text' && typeof it.text === 'string') {
             const px = Math.max(1, (it.size || 12) * z);
             octx.font = `${it.bold ? 'bold ' : ''}${px}px ${it.serif ? 'serif' : 'sans-serif'}`;
@@ -1820,32 +1907,52 @@ const IJView = (() => {
       const z = view.zoom;
       const X = (x) => x * z + view.ox, Y = (y) => y * z + view.oy;
       if (rois.showAll) {
+        // only what can reach the viewport is drawn, and at most MAX_ROIS_DRAWN rows (the labels keep the row's number)
+        const mg = 12 / z;
+        const vx0 = -view.ox / z - mg, vy0 = -view.oy / z - mg, vx1 = (size.w - view.ox) / z + mg, vy1 = (size.h - view.oy) / z + mg;
+        let drawn = 0;
         rois.all.forEach((it, i) => {
-          // "Associate Show All ROIs with slices": a row tied to another plane is not drawn (the label keeps the row's number)
-          if (it && it.position && !onPlane(it.position)) return;
-          const roi = it && it.roi ? it.roi : it;
-          drawRoi(roi, '#00ffff', String(it && it.label != null ? it.label : i + 1), X, Y, z, it && it.roi ? { stroke: it.stroke, width: it.width, fill: it.fill } : null);
+          if (drawn >= MAX_ROIS_DRAWN) return;
+          octx.save();
+          try {
+            // "Associate Show All ROIs with slices": a row tied to another plane is not drawn
+            if (it && it.position && !onPlane(it.position)) return;
+            const roi = it && it.roi ? it.roi : it;
+            const b = P.roiBounds(roi);
+            if (b) {
+              const pad = (roi && Number.isFinite(roi.width) ? roi.width : 0) / 2 + 6 / z;
+              if (b.x + b.w + pad < vx0 || b.x - pad > vx1 || b.y + b.h + pad < vy0 || b.y - pad > vy1) return;
+            }
+            drawn++;
+            drawRoi(roi, '#00ffff', String(it && it.label != null ? it.label : i + 1), X, Y, z, it && it.roi ? { stroke: it.stroke, width: it.width, fill: it.fill } : null);
+          } catch (e) { /* a malformed row is skipped */ } finally { octx.restore(); }
         });
       }
       drawAnnotations(X, Y, z);
       if (rois.active) {
-        drawRoi(rois.active, selectionColor, null, X, Y, z, null);
-        if (rois.handles) {
-          for (const h of P.roiHandles(rois.active)) {
-            const sx = X(h.x), sy = Y(h.y);
-            octx.fillStyle = '#ffffff'; octx.strokeStyle = '#000000'; octx.lineWidth = 1;
-            octx.fillRect(sx - 3, sy - 3, 6, 6); octx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
+        octx.save();
+        try {
+          drawRoi(rois.active, selectionColor, null, X, Y, z, null);
+          if (rois.handles) {
+            for (const h of P.roiHandles(rois.active)) {
+              const sx = X(h.x), sy = Y(h.y);
+              octx.fillStyle = '#ffffff'; octx.strokeStyle = '#000000'; octx.lineWidth = 1;
+              octx.fillRect(sx - 3, sy - 3, 6, 6); octx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
+            }
           }
-        }
+        } catch (e) { /* a malformed selection is skipped */ } finally { octx.restore(); }
       }
       drawTransient(X, Y, z);
       if (draft) {
+        octx.save();
+        try {
         const pts = draft.points || [];
         octx.beginPath();
         pts.forEach(([x, y], i) => (i ? octx.lineTo(X(x), Y(y)) : octx.moveTo(X(x), Y(y))));
         if (draft.rubber && pts.length) octx.lineTo(X(draft.rubber[0]), Y(draft.rubber[1]));
         haloStroke('#ffff00', 1.25);
         for (const [x, y] of pts) { octx.fillStyle = '#ffffff'; octx.fillRect(X(x) - 2.5, Y(y) - 2.5, 5, 5); }
+        } catch (e) { /* a malformed draft is skipped */ } finally { octx.restore(); }
       }
       if (cursorMark) {
         const sx = X(cursorMark.x), sy = Y(cursorMark.y);
@@ -1857,6 +1964,7 @@ const IJView = (() => {
     function destroy() {
       if (destroyed) return;
       destroyed = true;
+      LIVE_VIEWS.delete(self);
       if (resizeObserver) resizeObserver.disconnect();
       if (winResize && win) win.removeEventListener('resize', winResize);
       dropPreviewTex();
@@ -1890,7 +1998,7 @@ const IJView = (() => {
     return self;
   }
 
-  return { create };
+  return { setOverlayLabels, create };
 })();
 
 /* ============================================================
@@ -1981,6 +2089,14 @@ const IJLayout = (() => {
     }
 
     // ---- rendering ----------------------------------------------------------------------------------------------
+    /** A title as the tab shows it: a blank one (rename(" "), ImagePlus.setTitle accepts any string) is a muted placeholder, the exact
+     *  title in the tooltip; getTitle() keeps the string. */
+    function showName(node, title) {
+      const blank = IJLayoutPure.isBlankTitle(title);
+      node.textContent = blank ? t('view.untitled', 'Untitled') : (title || '');
+      node.classList.toggle('ij-tab-untitled', blank);
+      if (blank) node.title = '"' + String(title || '') + '"'; else if (node.title && /^".*"$/.test(node.title)) node.removeAttribute('title');
+    }
     function makeTab(docId, { inFloat = false, groupId = null } = {}) {
       const inf = tabInfo(docId);
       const tab = el('div', 'ij-tab');
@@ -1988,7 +2104,8 @@ const IJLayout = (() => {
       tab.dataset.docId = String(docId);
       tab.tabIndex = 0;
       if (inf.dirty) tab.classList.add('is-dirty');
-      const name = el('span', 'ij-tab-name', inf.name || '');
+      const name = el('span', 'ij-tab-name', '');
+      showName(name, inf.name);
       const zoom = el('span', 'ij-tab-zoom', inf.zoomPct ? ` ${inf.zoomPct}%` : '');
       const dirtyMark = el('span', 'ij-tab-dirty', inf.dirty ? '*' : '');
       tab.append(name, dirtyMark, zoom);
@@ -2144,9 +2261,10 @@ const IJLayout = (() => {
       dock.hidden = !L.minimized.length;
       for (const m of L.minimized) {
         const chip = el('button', 'ij-dock-chip', tabInfo(m.docId).name || String(m.docId));
+        if (IJLayoutPure.isBlankTitle(tabInfo(m.docId).name)) showName(chip, tabInfo(m.docId).name);
         chip.type = 'button'; chip.dataset.docId = String(m.docId);
         chip.title = t('view.dockRestore', 'Restore');
-        chip.addEventListener('click', () => { if (!drag) api.restore(m.docId); });
+        chip.addEventListener('click', () => { if (drag || chip.dataset.dragged) { delete chip.dataset.dragged; return; } api.restore(m.docId); });
         chip.addEventListener('pointerdown', (e) => beginDrag(e, m.docId, chip, 'chip'));
         dock.appendChild(chip);
         const p = panes.get(m.docId);
@@ -2237,6 +2355,11 @@ const IJLayout = (() => {
       drag = null;
       d.cleanup();
       d.srcEl.classList.remove('is-dragging');
+      if (d.started && d.srcEl.dataset) {
+        // the click that follows the release of a real drag must not restore the chip
+        d.srcEl.dataset.dragged = '1';
+        setTimeout(() => { if (d.srcEl.dataset) delete d.srcEl.dataset.dragged; }, 400);
+      }
       if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
       if (dropEl) { if (dropEl.parentNode) dropEl.parentNode.removeChild(dropEl); dropEl = null; }
       if (!d.started || cancelled) return;
@@ -2315,6 +2438,8 @@ const IJLayout = (() => {
         set(next, min ? 'restore' : 'activate');
       },
       view: (docId) => (panes.get(docId) ? panes.get(docId).view : null),
+      // the pane element of an image (getLocationAndSize of a macro reads its box)
+      paneOf: (docId) => (panes.get(docId) ? panes.get(docId).el : null),
       views: () => Array.from(panes.values()).map((p) => p.view),
       has: (docId) => LP.has(L, docId),
       active: () => L.active,
@@ -2362,12 +2487,12 @@ const IJLayout = (() => {
         const tab = ws.querySelector('.ij-tab[data-doc-id="' + docId + '"]');
         if (tab && o.hidden === undefined) {
           const n = tab.querySelector('.ij-tab-name'), z = tab.querySelector('.ij-tab-zoom'), dm = tab.querySelector('.ij-tab-dirty');
-          if (n) n.textContent = cur.name || '';
+          if (n) showName(n, cur.name);
           if (z) z.textContent = cur.zoomPct ? ` ${cur.zoomPct}%` : '';
           if (dm) dm.textContent = cur.dirty ? '*' : '';
           tab.classList.toggle('is-dirty', !!cur.dirty);
           const chip = dock.querySelector('.ij-dock-chip[data-doc-id="' + docId + '"]');
-          if (chip) chip.textContent = cur.name || String(docId);
+          if (chip) { if (IJLayoutPure.isBlankTitle(cur.name)) showName(chip, cur.name); else { chip.classList.remove('ij-tab-untitled'); chip.textContent = cur.name || String(docId); } }
         } else render();
         emit('tabinfo');
       },

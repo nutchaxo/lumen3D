@@ -29,6 +29,8 @@ export function loadWorker(opts = {}) {
   files.push('ij-macro-lang.js');
   // the virtual file system loads with the language (FILES.md F2) once it exists; opts.vfs === false keeps it out (stand-in tests)
   if (opts.vfs !== false && fs.existsSync(path.join(DIR, 'ij-macro-vfs.js'))) files.push('ij-macro-vfs.js');
+  // opts.pre: other worker-only files of PACKAGE_PRE.macro (ij-macro-params.js, ij-macro-io.js, ij-macro-gfx.js …), loaded as the worker does
+  for (const f of opts.pre || []) if (fs.existsSync(path.join(DIR, f))) files.push(f);
   files.push('ij-proc-macro.js');
   for (const f of files) vm.runInContext((opts.sources && opts.sources[f]) || fs.readFileSync(path.join(DIR, f), 'utf8'), sandbox, { filename: f });
   return sandbox;
@@ -111,7 +113,8 @@ export async function rt(opts = {}) {
     log: [], rpc: [], writes: [], status: [], progress: [], shown: [], closedWindows: [], printed: [], dialogs: [],
     answers: {},                // method → (args) => result | Promise  (a test's own answers)
     noReply: new Set(),         // methods the page never answers (timeouts, aborts)
-    sentTables: new Map()
+    sentTables: new Map(),
+    props: {}, pasteMode: 'Copy', roiDefaults: {}
   };
   async function infoOf(docId) { return (await ok('doc.info', { docId })).info || (await ok('doc.info', { docId })); }
   function register(docId, name, hidden) {
@@ -128,7 +131,7 @@ export async function rt(opts = {}) {
       images.push({
         docId: im.docId, id: im.id, title: im.title, width: info.width, height: info.height, bitDepth: info.bitDepthIJ, nC: info.nC, nZ: info.nZ, nT: info.nT,
         hyperstack: info.hyperstack, rgb: info.rgb, hidden: im.hidden, ephemeral: !!info.ephemeral, changes: im.changes, mode: info.mode, active: info.active,
-        pos: { c: info.active, z: info.z, t: info.t }, visible: info.visible, calibration: info.calibration,
+        pos: { c: info.active, z: info.z, t: info.t }, visible: info.visible, calibration: info.calibration, props: Object.assign({}, page.props[im.docId] || {}),
         display: info.channels.map((c) => ({ min: c.display.min, max: c.display.max, lut: c.display.lut, invert: !!c.display.invert }))
       });
     }
@@ -169,6 +172,11 @@ export async function rt(opts = {}) {
       case 'tool.set': page.tool = a.id; break;
       case 'status.show': page.status.push(a.text); break;
       case 'progress.show': page.progress.push(a.fraction); break;
+      // FINISH.md §3.2: property.set = the document's session meta (mirrored as images[i].props), the others recorded
+      case 'property.set': { const m = page.props[a.docId] = page.props[a.docId] || {}; if (a.value === null) delete m[a.key]; else m[a.key] = a.value; break; }
+      case 'paste.mode': page.pasteMode = a.mode; break;
+      case 'roi.defaults': Object.assign(page.roiDefaults, a); break;
+      case 'overlay.set': case 'font.set': break;
       default: throw new Error('unknown write op ' + op);
     }
     return null;
@@ -202,7 +210,9 @@ export async function rt(opts = {}) {
         for (const f of a.fields) if (f.type !== 'message') values[f.id] = f.value;
         return { values };
       }
-      case 'run': return { status: 'unrecognized', text: 'Unrecognized command: "' + a.name + '"', current: page.current, created: [], closed: [] };
+      // Edit › Selection › Select None, the one menu command the golden suites use
+      case 'run': if (a.name === 'Select None') { page.selections[a.current] = null; return { status: 'ok', current: a.current, created: [], closed: [] }; }
+        return { status: 'unrecognized', text: 'Unrecognized command: "' + a.name + '"', current: page.current, created: [], closed: [] };
       default: throw new Error('the page has no method ' + name);
     }
   }
@@ -266,4 +276,45 @@ export function okRun(r, what) {
   assert.ok(r.result, (what || 'run') + ': macro.run failed ' + JSON.stringify(r.error));
   assert.equal(r.result.error, null, (what || 'run') + ': macro error ' + JSON.stringify(r.result.error));
   return r.log;
+}
+
+/**
+ * Runs every case of a golden suite (tests/fixtures/ij-macro/<dir>/<group>/<case>.ijm against <golden>) through the runtime, each on
+ * an empty page; returns { passed, failed: [{ key, why }] }. o.only filters by substring, o.skip = { key: reason } (accepted
+ * deviations, reported, not failed), o.ignoreLines = { key: [line indices] } (one documented line of a case), o.page(t) sets the page's answers before the run, o.rt = rt options.
+ */
+export async function runGoldenSuite(dir, goldenFile, o = {}) {
+  const FIX = path.join(ROOT, 'tests', 'fixtures', 'ij-macro');
+  const golden = JSON.parse(fs.readFileSync(path.join(FIX, goldenFile), 'utf8'));
+  const t = await rt(o.rt || {});
+  if (o.page) o.page(t);
+  const failed = [], skipped = [];
+  let passed = 0;
+  for (const key of Object.keys(golden).sort()) {
+    if (o.only && key.indexOf(o.only) < 0) continue;
+    if (o.skip && o.skip[key]) { skipped.push(key + ': ' + o.skip[key]); continue; }
+    const src = fs.readFileSync(path.join(FIX, dir, key + '.ijm'), 'utf8');
+    for (const im of t.page.images.slice()) { try { await t.ok('doc.close', { docId: im.docId, discard: true }); } catch (_) { /* gone */ } }
+    t.page.images = []; t.page.current = null; t.page.selections = {}; t.page.thresholds = {};
+    t.page.roiManager = { list: [], selected: [], showAll: false, labels: false };
+    t.page.tables = { Results: { name: 'Results', size: 0, headings: [], columns: {}, labels: null, rev: 1 } };
+    t.page.colors = { foreground: [255, 255, 255], background: [0, 0, 0], selection: [255, 255, 0] };
+    t.page.log.length = 0;
+    const r = await t.run(src, o.run || {});
+    const g = golden[key];
+    const why = [];
+    if (!r.result) why.push('macro.run failed ' + JSON.stringify(r.error));
+    else {
+      const ign = (o.ignoreLines && o.ignoreLines[key]) || [];
+      if (JSON.stringify(r.log) !== JSON.stringify(g.log)) {
+        for (let i = 0; i < Math.max(r.log.length, g.log.length); i++) if (r.log[i] !== g.log[i] && !(ign.indexOf(i) >= 0 && r.log.length === g.log.length)) why.push('line ' + i + ': got ' + JSON.stringify(r.log[i]) + ' want ' + JSON.stringify(g.log[i]));
+      }
+      const ge = g.error ? { message: g.error.message, line: g.error.line } : null;
+      const re = r.result.error ? { message: r.result.error.message, line: r.result.error.line } : null;
+      if (JSON.stringify(ge) !== JSON.stringify(re)) why.push('error: got ' + JSON.stringify(re) + ' want ' + JSON.stringify(ge));
+    }
+    if (why.length) failed.push({ key, why }); else passed++;
+  }
+  t.close();
+  return { passed, failed, skipped };
 }

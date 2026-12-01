@@ -21,11 +21,22 @@ if (is_file(__DIR__ . '/api/_bootstrap.php')) require_once __DIR__ . '/api/_boot
 // then decode, then normalise to exactly what the server will open.
 $path = explode('?', (string)($_SERVER['REQUEST_URI'] ?? ''), 2)[0];
 $path = urldecode($path);
+// Win32 opens a backslash as a separator, drops trailing dots/spaces from a name and reads
+// 'name::$DATA' as an alternate stream: canonicalise to what the server will open.
+$path = str_replace(chr(92), '/', $path);
 $path = preg_replace('#/+#', '/', $path);      // '//api' | '///api' → '/api'
 $_segs = [];
 foreach (explode('/', $path) as $_s) {
     if ($_s === '' || $_s === '.') continue;
     if ($_s === '..') { array_pop($_segs); continue; }
+    if (strpos($_s, ':') !== false || strpos($_s, chr(0)) !== false) {
+        http_response_code(403);
+        header('Content-Type: text/plain');
+        echo 'Forbidden';
+        return true;
+    }
+    $_s = rtrim($_s, '. ');
+    if ($_s === '') continue;
     $_segs[] = $_s;
 }
 $path = '/' . implode('/', $_segs);
@@ -64,7 +75,7 @@ if ($path === '/DATA_WEB/catalog.json') {
 // HTML documents: inject a per-request CSP nonce + emit the enforcing nonce-CSP
 // (same policy as dev_server.py). Without this, `php -S` would serve the raw
 // {{CSP_NONCE}} placeholder with no CSP header, leaving the trust gate cosmetic.
-if ($path === '/' || substr($path, -5) === '.html') {
+if ($path === '/' || preg_match('#\.(html?|xhtml|shtml)$#i', $path)) {
     require_once __DIR__ . '/api/_html_server.php';
     if (lumen_serve_html(__DIR__, lumen_request_rel($_SERVER, __DIR__))) {
         return true;

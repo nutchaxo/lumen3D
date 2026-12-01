@@ -352,7 +352,7 @@
     if (angle < 0.0) angle += 180.0;
     // minimum caliper width: "The following code requires a counterclockwise convex hull with no duplicate points"
     let x0 = xp[n - 1], y0 = yp[n - 1];
-    let minFeret = Number.MAX_VALUE;
+    let minFeret = Number.MAX_VALUE, minPts = [0, 0, 0, 0];
     for (let i = 0; i < n; i++) {
       const xprev = x0, yprev = y0;
       x0 = xp[i]; y0 = yp[i];
@@ -360,19 +360,20 @@
       const normalizationFactor = 1 / Math.sqrt(xnorm * xnorm + ynorm * ynorm);
       xnorm *= normalizationFactor * pw;
       ynorm *= normalizationFactor * ph;
-      let maxDist = 0;
+      let maxDist = 0, jmax = 0;
       for (let j = 0; j < n; j++) {
         const dist = (xp[j] - x0) * xnorm + (yp[j] - y0) * ynorm;
-        if (dist > maxDist) maxDist = dist;
+        if (dist > maxDist) { maxDist = dist; jmax = j; }
       }
-      if (maxDist < minFeret) minFeret = maxDist;
+      // the two points of the minimum width (Roi.FERET_ARRAY_POINTOFFSET + 4…7): the farthest vertex and its foot on the edge's line
+      if (maxDist < minFeret) { minFeret = maxDist; const k = maxDist * normalizationFactor; minPts = [xp[jmax], yp[jmax], xp[jmax] - k * (y0 - yprev), yp[jmax] - k * (xprev - x0)]; }
     }
     // EllipseRoi.getFeretValues: "a[0] = major*pw; a[2] = minor*pw;" when "pw != ph" does not hold (the hull is the 72-gon)
     if (ell) {
       const major = Math.sqrt((ell.x2 - ell.x1) ** 2 + (ell.y2 - ell.y1) ** 2);
-      return { feret: major * pw, angle, min: major * ell.aspect * pw, x: xf1, y: yf1 };
+      return { feret: major * pw, angle, min: major * (ell.aspect !== undefined ? ell.aspect : ell.aspectRatio) * pw, x: xf1, y: yf1, points: [xf1, yf1, xf2, yf2].concat(minPts) };
     }
-    return { feret: Math.sqrt(diameterSqr), angle, min: minFeret, x: xf1, y: yf1 };
+    return { feret: Math.sqrt(diameterSqr), angle, min: minFeret, x: xf1, y: yf1, points: [xf1, yf1, xf2, yf2].concat(minPts) };
   }
 
   // ================================================================================================
@@ -408,11 +409,14 @@
   function perimeter(roi, pw, ph) {
     pw = pw || 1; ph = ph || 1;
     switch (roi.type) {
-      case 'rect': return 2.0 * roi.w * pw + 2.0 * roi.h * ph;
+      // a rounded rectangle (Roi.getLength with a corner diameter): each corner's two straight ends replaced by a quarter circle
+      case 'rect': return 2.0 * roi.w * pw + 2.0 * roi.h * ph - (roi.cornerDiameter > 0 ? (4.0 - Math.PI) * Math.min(roi.cornerDiameter, roi.w, roi.h) * (pw + ph) / 2 : 0);
       case 'oval': { const a = 0.5 * roi.w * pw, b = 0.5 * roi.h * ph; return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))); }
-      case 'polygon': if (roi.ellipse) return polyLength(roi.points, pw, ph, true); // EllipseRoi.getLength: the plain edge sum
+      // EllipseRoi.getLength / a RotatedRectRoi: the plain edge sum (never the traced-outline correction of an integer rectangle)
+      case 'polygon': if (roi.ellipse || roi.rotRect || roi.rotRectWidth !== undefined) return polyLength(roi.points, pw, ph, true);
         return roi.traced || isTracedPolygon(roi.points) ? IJRoi.tracedPerimeter(roi.points, pw, ph) : polyLength(roi.points, pw, ph, true);
-      case 'freehand': return smoothedLength(roi.points, pw, ph, true);
+      case 'freehand': if (roi.ellipse) return polyLength(roi.points, pw, ph, true); // EllipseRoi.getLength: the plain edge sum
+        return smoothedLength(roi.points, pw, ph, true);
       case 'line': return Math.sqrt(((roi.x2 - roi.x1) * pw) ** 2 + ((roi.y2 - roi.y1) * ph) ** 2);
       case 'polyline': return polyLength(roi.points, pw, ph, false);
       case 'mask': return maskPerimeter(roi, pw, ph);
@@ -1062,7 +1066,7 @@
       const m = roiMaskBox(roi, W, H);
       if (!(m.w > 0 && m.h > 0)) throw fail('IJ_EMPTY_ROI', 'the selection is outside the image');
       rect = { x: m.x, y: m.y, w: m.w, h: m.h };
-      if (roi.type !== 'rect') mask = m.data;
+      if (roi.type !== 'rect' || roi.cornerDiameter > 0) mask = m.data;
     }
     const eff = limit ? limitMask(img, rect, mask, a.thr) : mask;        // the pixels the statistics see
     const box = eff ? { x: rect.x, y: rect.y, w: rect.w, h: rect.h, data: eff } : (roi ? { x: rect.x, y: rect.y, w: rect.w, h: rect.h, data: new Uint8Array(rect.w * rect.h).fill(1) } : null);
@@ -1245,15 +1249,20 @@
     const calibration = { pixelWidth: pw, pixelHeight: ph };
     const want = new Set(a.keys || []);
     const rows = [];
+    // a.pointStats: ImagePlus.getStatistics of the PointRoi (List.setMeasurements, getValue of a measurement key): the pixel its coordinate
+    // truncates to and the coordinate as a float (ij-1.54p.jar: makePoint(5.5, 5.7) reads pixel (5, 5), Y 5.699999809265137)
+    const ps = !!a.pointStats;
     for (const p of a.roi.points) {
-      const ix = Math.floor(p[0]), iy = Math.floor(p[1]);
+      const ix = ps ? Math.floor(p[0] - 0.5) : Math.floor(p[0]), iy = ps ? Math.floor(p[1] - 0.5) : Math.floor(p[1]);
       if (ix < 0 || iy < 0 || ix >= W || iy >= H) throw fail('IJ_EMPTY_ROI', 'a point is outside the image');
       const st = IJOps.statistics(img, { x: ix, y: iy, w: 1, h: 1, data: Uint8Array.of(1) }, { calibration });
       const row = {};
       const set = (k, v) => { if (want.has(k)) row[k] = v; };
-      const x = p[0] - 0.5, y = p[1] - 0.5;
+      const x = ps ? Math.fround(p[0] - 0.5) : p[0] - 0.5, y = ps ? Math.fround(p[1] - 0.5) : p[1] - 0.5;
       set('area', 0); set('mean', st.mean); set('stdDev', st.stdDev); set('mode', st.mode); set('min', st.min); set('max', st.max);
       set('median', st.median); set('intDen', st.area * st.mean); set('rawIntDen', st.mean);
+      // the statistics of the 1 × 1 rectangle "ip.setRoi(x, y, 1, 1)": its bounds are the pixel read
+      set('bx', ix * pw); set('by', iy * ph); set('bw', pw); set('bh', ph);
       // "stats.xCenterOfMass = p.xpoints[i];" — the raw pixel coordinate, saveResults does not calibrate it
       set('xCenterOfMass', x); set('yCenterOfMass', y);
       row.xCentroid = x * pw; row.yCentroid = y * ph;           // "X" / "Y" of savePoints, always present

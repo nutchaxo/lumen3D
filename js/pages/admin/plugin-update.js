@@ -13,12 +13,26 @@
 
 'use strict';
 
-import { API_ADMIN, t, escHtml, apiFetch, apiFetchStatus, toast, askPassword } from './shared.js';
+import { API_ADMIN, t, escHtml, apiFetch, apiFetchStatus, toast, askPassword, throttleText } from './shared.js';
 import { INSTALL_ERROR_KEYS } from './stale-code.js';
 
 let _busy = false;   // module-wide: two tabs must not swap plugin folders at once
 
 export function isBusy() { return _busy; }
+
+/**
+ * Run `fn` while holding the module-wide plugin lock, so installs, uninstalls and
+ * updates from any tab exclude one another. Resolves { cancelled: true } (with the
+ * busy warning) when the lock is taken, else whatever `fn` resolves to.
+ */
+export async function withPluginLock(fn) {
+  if (_busy) {
+    toast(t('admin.pluginBusy', 'Une opération sur les plugins est déjà en cours.'), 'warning');
+    return { cancelled: true };
+  }
+  _busy = true;
+  try { return await fn(); } finally { _busy = false; }
+}
 
 /**
  * Catalog fetch, reshaped for merging into any plugin list.
@@ -52,7 +66,18 @@ export function installErrorText(err, data) {
   return text;
 }
 
+const BATCH_FATAL = new Set(['bad_password', 'too_many_attempts', 'lockout_store_unavailable',
+  'catalog_rollback', 'catalog_fetch_failed', 'marketplace_not_configured', 'stale_server_code']);
+
 export function pluginUpdateErrorText(err, data) {
+  const throttled = throttleText(data);
+  if (throttled) return throttled;
+  if (err === 'catalog_rollback') {
+    const rb = (data && data.rollback) || {};
+    return t('mkt.rollback',
+      `Catalogue refusé : il est plus ancien (n° ${rb.offered ?? '?'}) qu'un catalogue déjà accepté par ce serveur (n° ${rb.seen ?? '?'}). Il pourrait réinstaller des versions de plugins corrigées depuis.`,
+      { offered: rb.offered ?? '?', seen: rb.seen ?? '?' });
+  }
   const explained = installErrorText(err, data);
   if (explained) return explained;
   const map = {
@@ -94,29 +119,33 @@ async function updateOne(id, password) {
  * Resolves { done, lastError, cancelled }.
  */
 export async function runPluginUpdates(ids, { onBusy } = {}) {
-  if (_busy || !ids || !ids.length) return { done: 0, lastError: null, cancelled: true };
+  if (!ids || !ids.length) return { done: 0, lastError: null, cancelled: true };
+  return withPluginLock(() => _runUpdates(ids, onBusy));
+}
+
+async function _runUpdates(ids, onBusy) {
   const pw = await askPassword(t('admin.pluginUpdateConfirm', 'Mettre à jour ce(s) plugin(s) ? Confirmez avec votre mot de passe administrateur :'));
   if (!pw) return { done: 0, lastError: null, cancelled: true };
 
-  _busy = true;
   if (onBusy) onBusy(true);
   toast(t('admin.pluginUpdating', 'Mise à jour des plugins (téléchargement + vérification)…'), 'info');
 
   let done = 0;
   let lastError = null;
   let lastData = null;
-  for (const id of ids) {
-    const r = await updateOne(id, pw);
-    if (r.ok) done += 1;
-    else {
-      lastError = r.error;
-      lastData = r.data;
-      if (r.error === 'bad_password') break;   // the rest would fail identically
+  try {
+    for (const id of ids) {
+      const r = await updateOne(id, pw);
+      if (r.ok) done += 1;
+      else {
+        lastError = r.error;
+        lastData = r.data;
+        if (BATCH_FATAL.has(r.error)) break;   // the rest would fail identically
+      }
     }
+  } finally {
+    if (onBusy) onBusy(false);
   }
-
-  _busy = false;
-  if (onBusy) onBusy(false);
   if (done) toast(t('admin.pluginUpdated', '{n} plugin(s) mis à jour ✓', { n: done }).replace('{n}', done), 'success');
   if (lastError) toast(pluginUpdateErrorText(lastError, lastData), 'error');
   return { done, lastError, cancelled: false };

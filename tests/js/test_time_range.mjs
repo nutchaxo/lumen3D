@@ -186,6 +186,10 @@ for (const rel of ['preprocess/run_preprocess.py', 'upload_staging.py', 'api/_up
   const vjs = read('js/pages/viewer.js');
   assert.ok(vjs.includes('TimeRange.normalize(isAdmin ? null : datasetMeta.timeRange'), 'the admin preview always gets the whole series');
   assert.ok(vjs.includes("data.type === 'SET_TIMEPOINT' && isLive && _adminPreview"), 'SET_TIMEPOINT is admin-preview only');
+  assert.ok(vjs.includes('start: _timeRange.start, active: _timeRange.active'), 'SYNC_TIME carries the window start and state');
+  const cjs = read('js/pages/compare.js');
+  assert.ok(cjs.includes('panel.timeStart =') && cjs.includes('panel.timeActive = data.active === true'),
+    'the Compare host records each panel\'s window from its own reports');
 }
 {
   const keys = ['secTimeRange', 'timeRangeHint', 'timeRangeStart', 'timeRangeEnd', 'timeRangeSummary', 'timeRangeFull', 'timeRangeReset', 'timeRangeTrack'];

@@ -12,7 +12,7 @@
 
 'use strict';
 
-import { API_SITE, API_MEDIA, t, apiFetch, apiFetchStatus } from './shared.js';
+import { API_SITE, API_MEDIA, t, apiFetchStatus } from './shared.js';
 import { collectMediaRefs, collectTokens, planMedia, planVariables } from './pages-transfer.js';
 
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -49,6 +49,33 @@ async function postJson(url, body) {
   return apiFetchStatus(url, { method: 'POST', body: JSON.stringify(body == null ? {} : body) });
 }
 
+function base64Size(b64) {
+  const clean = String(b64).replace(/^data:[^,]*,/, '');
+  const pad = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  return Math.floor(clean.length * 3 / 4) - pad;
+}
+
+// The stem and extension api/media.php would store `name` under: lowercase stem,
+// runs of other characters folded to '-', stem cut to 60, extension proved by the bytes.
+function serverMediaName(name, b64) {
+  const base = String(name).replace(/\\/g, '/').split('/').pop();
+  const dot = base.lastIndexOf('.');
+  if (dot < 0) return null;
+  let stem = base.slice(0, dot).replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase().replace(/^-+|-+$/g, '');
+  if (!stem) stem = 'image';
+  let head;
+  try { head = atob(String(b64).replace(/^data:[^,]*,/, '').slice(0, 24)); } catch (_) { return null; }
+  const at = (i, n) => head.substr(i, n);
+  let ext = null;
+  if (at(0, 4) === 'RIFF' && at(8, 4) === 'WEBP') ext = 'webp';
+  else if (at(0, 8) === '\x89PNG\r\n\x1a\n') ext = 'png';
+  else if (at(0, 3) === '\xff\xd8\xff') ext = 'jpg';
+  else if (at(0, 6) === 'GIF87a' || at(0, 6) === 'GIF89a') ext = 'gif';
+  else if (at(4, 4) === 'ftyp' && (at(8, 4) === 'avif' || at(8, 4) === 'avis')) ext = 'avif';
+  if (!ext) ext = base.slice(dot + 1).toLowerCase();
+  return { stem: stem.slice(0, 60), ext };
+}
+
 /**
  * The images the pages use, written to the media library: an identical file already
  * there is reused, a different one gets the name the server picks. → Map oldName → newName
@@ -60,14 +87,27 @@ export async function importMedia(bundle, pagesIn, say, notes) {
   const renames = new Map();
   if (mediaIn.media.length) {
     const lib = await postJson(`${API_MEDIA}?action=list`, {});
-    const have = new Set(lib.ok && lib.data && Array.isArray(lib.data.files) ? lib.data.files.map((f) => f.name) : []);
+    const files = lib.ok && lib.data && Array.isArray(lib.data.files) ? lib.data.files : [];
     const library = new Map();
+    const stored = new Map();   // bundle name → library file holding the same bytes
     for (const m of mediaIn.media) {
-      if (!have.has(m.name)) continue;
-      const cur = await readLibraryFile(m.name);
-      library.set(m.name, { sameBytes: !!cur && cur.data === m.data });
+      const target = serverMediaName(m.name, m.data);
+      if (!target) continue;
+      const size = base64Size(m.data);
+      const rx = new RegExp('^' + target.stem + '(-\\d+)?\\.' + target.ext + '$');
+      for (const f of files) {
+        if (!f || typeof f.name !== 'string' || !rx.test(f.name)) continue;
+        if (typeof f.size === 'number' && f.size !== size) continue;
+        const cur = await readLibraryFile(f.name);
+        if (cur && cur.data === m.data) { stored.set(m.name, f.name); break; }
+      }
+      library.set(m.name, { sameBytes: stored.has(m.name) });
     }
     const mp = planMedia(mediaIn, library);
+    for (const name of mp.reuse) {
+      const found = stored.get(name);
+      if (found && found !== name) renames.set(name, found);
+    }
     for (let i = 0; i < mp.upload.length; i++) {
       const m = mp.upload[i];
       say(t('pages.xfer.uploadingMedia', 'Images… {n}/{total}').replace('{n}', i + 1).replace('{total}', mp.upload.length));
@@ -89,14 +129,18 @@ export async function importMedia(bundle, pagesIn, say, notes) {
 export async function importVariables(ctx, bundle, pagesIn, say, notes) {
   if (!Object.keys(bundle.variables).length) return;
   say(t('pages.xfer.savingVars', 'Variables de page…'));
-  const fresh = await apiFetch(`${API_SITE}?action=get&doc=instance`);
-  const stored = isObj(fresh) && isObj(fresh.variables) ? fresh.variables : {};
+  const read = await apiFetchStatus(`${API_SITE}?action=get&doc=instance`);
+  if (!read.ok || !isObj(read.data)) {
+    notes.push(t('pages.xfer.varsUnread', 'Les variables de page n\'ont pas pu être lues ; aucune n\'a été importée.'));
+    return;
+  }
+  const stored = isObj(read.data.variables) ? read.data.variables : {};
   const used = new Set(collectTokens(pagesIn));
   const vp = planVariables({ variables: Object.fromEntries(Object.entries(bundle.variables).filter(([k]) => used.has(k))) }, stored);
   if (Object.keys(vp.add).length) {
     const inst = ctx.instance();
     if (!isObj(inst.variables)) inst.variables = {};
-    Object.assign(inst.variables, stored, vp.add);
+    inst.variables = Object.assign({}, stored, vp.add);
     if (!(await ctx.saveInstancePaths(['variables']))) notes.push(t('pages.xfer.varsFailed', 'Les variables de page n\'ont pas pu être enregistrées.'));
   }
   if (vp.conflicts.length) notes.push(t('pages.xfer.varsKept', 'Variables déjà définies ici, gardées telles quelles : {list}').replace('{list}', vp.conflicts.join(', ')));

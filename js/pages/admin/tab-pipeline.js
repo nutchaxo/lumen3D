@@ -23,6 +23,9 @@ import { API_ADMIN, t, escHtml, apiFetch, toast, el, refreshIcons } from './shar
 
 let _info = null;
 let _loading = true;
+let _loadedAt = 0;
+let _inflight = null;
+const FRESH_MS = 10 * 60 * 1000;
 
 const unitMB = () => t('admin.pipelineUnitMB', 'Mo');
 
@@ -85,6 +88,13 @@ function editionCard(key, opts) {
                 <i data-lucide="external-link"></i> ${escHtml(t('admin.pipelineDownload', 'Télécharger'))}
               </a>`;
     note = t('admin.pipelineFromGithub', 'Téléchargé depuis la page des versions publiées ({tag}).', { tag: info.tag || '—' });
+  } else if (!_info) {
+    // The read itself failed: say so and offer a retry rather than claiming the
+    // editions are unpublished.
+    action = `<button class="adm-btn adm-btn-ghost adm-pl-dl" data-pipeline-retry>
+                <i data-lucide="refresh-cw"></i> ${escHtml(t('admin.retry', 'Réessayer'))}
+              </button>`;
+    note = t('admin.pipelineLoadError', "Impossible de lire l'état des packs de traitement.");
   } else {
     action = `<button class="adm-btn adm-btn-ghost adm-pl-dl" disabled>
                 <i data-lucide="download-cloud"></i> ${escHtml(t('admin.pipelineUnavailable', 'Indisponible'))}
@@ -215,16 +225,26 @@ function render() {
     </div>`;
 
   refreshIcons(root);
+  root.querySelectorAll('[data-pipeline-retry]').forEach((b) => b.addEventListener('click', () => load()));
 }
 
-async function load() {
+function load() {
+  if (_inflight) return _inflight;
+  _inflight = doLoad().finally(() => { _inflight = null; });
+  return _inflight;
+}
+
+async function doLoad() {
   _loading = true;
   render();
   // Reaches GitHub to look for the complete edition, so it can take a moment; the
   // light edition's availability is resolved locally and never blocks on that.
-  _info = await apiFetch(`${API_ADMIN}?action=pipeline_info`);
+  const info = await apiFetch(`${API_ADMIN}?action=pipeline_info`);
   _loading = false;
-  if (!_info) toast(t('admin.pipelineLoadError', 'Impossible de lire l\'état des packs de traitement.'), 'error');
+  const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+  const valid = isObj(info) && !info.error && (isObj(info.leger) || isObj(info.complet));
+  if (valid) { _info = info; _loadedAt = Date.now(); }
+  if (!valid) toast(t('admin.pipelineLoadError', 'Impossible de lire l\'état des packs de traitement.'), 'error');
   render();
 }
 
@@ -234,6 +254,6 @@ export const PipelineTab = {
   titleDefault: 'Pipeline',
   mounted: false,
   mount() { load(); },
-  activate() {},
+  activate() { if (!_inflight && (!_info || Date.now() - _loadedAt > FRESH_MS)) load(); },
   relabel() { render(); },
 };

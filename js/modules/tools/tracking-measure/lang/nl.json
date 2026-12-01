@@ -14,5 +14,6 @@
   "exportJson": "JSON van de afstanden",
   "hideMeasure": "Meting verbergen",
   "showMeasure": "Meting tonen",
-  "deleteMeasure": "Meting verwijderen"
+  "deleteMeasure": "Meting verwijderen",
+  "cellAbsentAtFrame": "Cel {track} is niet aanwezig in dit frame. Ga naar een frame waarin ze bestaat, of selecteer haar opnieuw."
 }

@@ -48,6 +48,8 @@ const ZIP_FILE   = '.install-download.zip';
 const MAX_ENTRIES            = 20000;                      // zip-bomb: entry count cap
 const MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024;          // zip-bomb: 500 MB uncompressed cap
 const MAX_ZIP_BYTES          = 512 * 1024 * 1024;          // sanity cap on the compressed archive
+const PERM_WALK_MAX          = 200000;                     // entries the final permission walk visits
+const MAX_STALL_TICKS        = 3;                          // download ticks without progress before giving up
 
 const TICK_BYTES        = 8 * 1024 * 1024;                 // per download tick (ranged hosts)
 const TICK_SECONDS      = 10;                              // per download tick (ranged hosts)
@@ -330,32 +332,58 @@ function is_secret_path(string $rel): bool {
         || $rel === STATE_FILE || $rel === STATE_FILE . '.tmp';
 }
 
+/** Operator data subtrees the permission walk never descends into (they can hold
+ *  thousands of files; the admin permissions repair covers them). */
+function is_perm_walk_pruned(string $rel): bool {
+    foreach (['DATA_WEB', 'uploads', 'api/page-versions'] as $prefix) {
+        if ($rel === $prefix) return true;
+    }
+    return false;
+}
+
 /**
- * Safety net over the extracted tree: re-apply the resolved modes everywhere, so a
- * write path added later cannot silently leave the operator locked out. No-op when
- * PHP already runs as the site owner. Symlinks are never followed.
- * @return array{0:int,1:int} [entries touched, failures]
+ * Safety net over the extracted tree: re-apply the per-path modes (code stays
+ * non-world-writable, only the data trees take the widened modes), so a write path
+ * added later cannot silently leave the operator locked out. Symlinks are never
+ * followed; the DATA_WEB / uploads contents are left alone.
+ * @return array{0:int,1:int,2:bool} [entries touched, failures, truncated]
  */
 function apply_tree_modes(): array {
-    if (DIRECTORY_SEPARATOR !== '/') return [0, 0];
+    if (DIRECTORY_SEPARATOR !== '/') return [0, 0, false];
+    @set_time_limit(300);
     $root = target_dir();
-    $dirMode = dir_mode(); $fileMode = file_mode();
-    $done = 0; $failed = 0; $seen = 0;
+    $rootNorm = norm_path($root);
+    $relOf = static function (string $path) use ($rootNorm): string {
+        return ltrim(substr(str_replace('\\', '/', $path), strlen($rootNorm)), '/');
+    };
+    $done = 0; $failed = 0; $seen = 0; $truncated = false;
+    foreach (['DATA_WEB', 'uploads', 'api/page-versions'] as $prunedRel) {       // the data roots themselves, never their contents
+        $prunedPath = $rootNorm . '/' . $prunedRel;
+        if (is_link($prunedPath) || !is_dir($prunedPath)) continue;
+        $want = dir_mode_for($prunedPath);
+        if ((@fileperms($prunedPath) & 0777) === $want) continue;
+        if (@chmod($prunedPath, $want)) $done++; else $failed++;
+    }
+    $dir = new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS | FilesystemIterator::UNIX_PATHS);
+    $filter = new RecursiveCallbackFilterIterator($dir, static function ($cur, $key, $iter) use ($relOf) {
+        return !($iter->hasChildren() && is_perm_walk_pruned($relOf((string)$key)));
+    });
     $it = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS | FilesystemIterator::UNIX_PATHS),
+        $filter,
         RecursiveIteratorIterator::SELF_FIRST,
         RecursiveIteratorIterator::CATCH_GET_CHILD          // an unreadable dir must not abort the walk
     );
     foreach ($it as $path => $info) {
-        if (++$seen > MAX_ENTRIES) break;                                    // same cap as the zip walk
+        if (++$seen > PERM_WALK_MAX) { $truncated = true; break; }
         if ($info->isLink()) continue;
-        $rel = ltrim(substr(str_replace('\\', '/', (string)$path), strlen(rtrim(str_replace('\\', '/', $root), '/'))), '/');
+        $rel = $relOf((string)$path);
         if ($rel === '' || is_secret_path($rel) || $rel === basename(__FILE__)) continue;
-        $want = $info->isDir() ? $dirMode : $fileMode;
+        if ($rel === ZIP_FILE || $rel === PART_FILE || $rel === LOCK_FILE) continue;
+        $want = $info->isDir() ? dir_mode_for((string)$path) : file_mode_for((string)$path);
         if ((@fileperms((string)$path) & 0777) === $want) continue;
         if (@chmod((string)$path, $want)) $done++; else $failed++;
     }
-    return [$done, $failed];
+    return [$done, $failed, $truncated];
 }
 
 // ── HTTPS client (curl preferred, stream fallback; https-only, max 5 redirects) ──
@@ -695,6 +723,19 @@ function curl_download_tick(string $url, $fp, int $offset, int $rangeEnd, ?int $
         $complete = ($cl === null) || ($ctx['written'] >= $cl);
         if ($ctx['total'] === null && $cl !== null) $ctx['total'] = $cl;
     }
+    if ($ctx['status'] === 200 && $ctx['capped'] && !$complete) {
+        // The last write may have crossed the deadline with every byte already on disk.
+        $len = $ctx['contentLength'] ?? $expectedTotal;
+        if ($len !== null && $ctx['written'] >= $len) {
+            $complete = true;
+            if ($ctx['total'] === null) $ctx['total'] = $len;
+        }
+    }
+    if ($ctx['status'] === 200 && $ctx['capped'] && !$complete) {
+        ftruncate($fp, 0);                                                   // the next tick would restart from zero anyway
+        if ($ctx['written'] >= MAX_ZIP_BYTES) return dl_err('too_large', 200);
+        return dl_err('norange_timeout', 200);
+    }
     return ['ok' => true, 'complete' => $complete, 'received' => 0 /* recomputed by caller */,
             'total' => $ctx['total'], 'noRange' => $ctx['noRange'], 'error' => null, 'status' => $ctx['status']];
 }
@@ -770,6 +811,18 @@ function stream_download_tick(string $url, $fp, int $offset, int $rangeEnd, ?int
     } elseif ($status === 200 && $eof && !$capped) {
         $complete = ($contentLength === null) || ($written >= $contentLength);
         if ($total === null && $contentLength !== null) $total = $contentLength;
+    }
+    if ($status === 200 && $capped && !$complete) {
+        $len = $contentLength ?? $expectedTotal;
+        if ($len !== null && $written >= $len) {
+            $complete = true;
+            if ($total === null) $total = $len;
+        }
+    }
+    if ($status === 200 && $capped && !$complete) {
+        ftruncate($fp, 0);
+        if ($written >= MAX_ZIP_BYTES) return dl_err('too_large', 200);
+        return dl_err('norange_timeout', 200);
     }
     return ['ok' => true, 'complete' => $complete, 'received' => 0, 'total' => $total, 'noRange' => $noRange, 'error' => null, 'status' => $status];
 }
@@ -1305,6 +1358,13 @@ function handle_check(): void {
     ]);
 }
 
+/** Consecutive download ticks that made no progress: reset by any growth or a finished download. */
+function progress_stalled(int $prevReceived, array $res, int $count): int {
+    if (!empty($res['complete'])) return 0;
+    if ((int)$res['status'] === 416 || (int)$res['received'] <= $prevReceived) return $count + 1;
+    return 0;
+}
+
 /** One download tick; promotes .part → .zip when complete. */
 function handle_download(): void {
     $s = require_state(['ready', 'downloading', 'downloaded']);
@@ -1315,6 +1375,7 @@ function handle_download(): void {
     if ($url === '') json_fail('no_state', 409);
     $expected = isset($s['release']['size']) && $s['release']['size'] !== null ? (int)$s['release']['size'] : null;
 
+    $prevReceived = (int)($s['received'] ?? 0);
     $res = download_tick($url, tpath(PART_FILE), $expected);
     if (!$res['ok']) {
         if ($res['error'] === 'http_403' || $res['error'] === 'http_429') json_fail('rate_limited', 200, ['retryAfterMin' => null]);
@@ -1322,6 +1383,7 @@ function handle_download(): void {
     }
 
     $s['phase'] = 'downloading';
+    $s['stallTicks'] = progress_stalled($prevReceived, $res, (int)($s['stallTicks'] ?? 0));
     $s['received'] = $res['received'];
     $s['noRange'] = $s['noRange'] || $res['noRange'];
     if ($res['total'] !== null && ($s['release']['size'] ?? null) === null) $s['release']['size'] = $res['total'];
@@ -1334,7 +1396,10 @@ function handle_download(): void {
         $s['phase'] = 'downloaded';
         $done = true;
     }
+    $stalled = !$done && $s['stallTicks'] >= MAX_STALL_TICKS;
+    if ($done || $stalled) $s['stallTicks'] = 0;                             // a retry gets a fresh allowance
     if (!write_state($s)) json_fail('state_write_failed', 500);
+    if ($stalled) json_fail('download_stalled', 200);
 
     $total = $s['release']['size'];
     json_out([
@@ -1406,6 +1471,7 @@ function handle_verify(): void {
     if (($s['extractedIndex'] ?? 0) < (int)($s['entriesTotal'] ?? 0)) json_fail('install_incomplete', 200, ['detail' => 'entry count mismatch']);
     $s['phase'] = 'installed';
     if (!write_state($s)) json_fail('state_write_failed', 500);
+    clear_artifacts(false);                                                  // nothing reads the archive past this point
     json_out(['ok' => true, 'stage' => 'install', 'warnings' => $warnings]);
 }
 
@@ -1497,12 +1563,6 @@ function handle_configure(): void {
         $p = tpath($d);
         if (!make_dir($p)) json_fail('mkdir_failed', 500);
     }
-    $catalog = tpath('DATA_WEB/catalog.json');
-    if (!file_exists($catalog)) {
-        if (file_put_contents($catalog, json_encode(['datasets' => []])) === false) json_fail('catalog_write_failed', 500);
-    }
-    fix_file_mode($catalog);
-
     $s['phase'] = 'configured';
     if (!write_state($s)) json_fail('state_write_failed', 500);
     json_out(['ok' => true]);
@@ -1511,16 +1571,20 @@ function handle_configure(): void {
 /** Write .install-lock, remove installer working files. */
 function handle_finalize(): void {
     $s = require_state(['configured']);
-    $lock = json_encode(['installedAt' => date('c'), 'version' => $s['release']['version'] ?? null]);
-    if (file_put_contents(tpath(LOCK_FILE), $lock) === false) json_fail('lock_write_failed', 500);
-    fix_file_mode(tpath(LOCK_FILE));
+    // The slow work runs BEFORE the lock exists, so a walk that dies leaves finalize
+    // retryable; the state file goes last, once the lock is written, or a live site
+    // would become re-installable.
+    clear_artifacts(false);
     // The release ships api/ca-bundle.pem from v1.23.0 on; once it is there the
     // installer's seed is redundant. Older releases keep it — it is their only store.
     if (is_readable(tpath('api/ca-bundle.pem'))) @unlink(tpath(CA_SEED_FILE));
-    [$fixed, $failed] = apply_tree_modes();                                  // last-mile guarantee
+    [$fixed, $failed, $truncated] = apply_tree_modes();                      // last-mile guarantee
+    $lock = json_encode(['installedAt' => date('c'), 'version' => $s['release']['version'] ?? null]);
+    if (file_put_contents(tpath(LOCK_FILE), $lock) === false) json_fail('lock_write_failed', 500);
+    fix_file_mode(tpath(LOCK_FILE));
     clear_artifacts(true);
     $leftover = is_file(tpath(STATE_FILE));
-    json_out(['ok' => true, 'stateCleared' => !$leftover, 'permsFixed' => $fixed, 'permsFailed' => $failed]);
+    json_out(['ok' => true, 'stateCleared' => !$leftover, 'permsFixed' => $fixed, 'permsFailed' => $failed, 'permsTruncated' => $truncated]);
 }
 
 /** Wipe installer working files so the user can restart from zero. */
@@ -1886,6 +1950,8 @@ const DICT = {
     err_zip_empty: "L'archive est vide.",
     err_zip_bad_entry: "Entrée dangereuse détectée dans l'archive — extraction refusée.",
     err_zip_missing: "L'archive a disparu du disque : le téléchargement va reprendre.",
+    err_norange_timeout: "Le serveur ne peut pas reprendre ce téléchargement et il est trop lent pour le faire d'un seul tenant.",
+    err_download_stalled: "Le téléchargement n'avance plus. Réessayez, ou vérifiez la connexion du serveur.",
     err_zip_changed: "L'archive a changé depuis sa vérification — réinitialisation nécessaire.",
     err_zip_entry_read: "Lecture d'une entrée du zip impossible.",
     err_zip_entry_overflow: "Une entrée du zip dépasse sa taille déclarée — archive rejetée.",
@@ -1999,6 +2065,8 @@ const DICT = {
     err_zip_empty: "The archive is empty.",
     err_zip_bad_entry: "Dangerous entry detected in the archive — extraction refused.",
     err_zip_missing: "The archive disappeared from disk: the download will restart.",
+    err_norange_timeout: "The server cannot resume this download and is too slow to fetch it in one go.",
+    err_download_stalled: "The download is no longer progressing. Try again, or check the server's connection.",
     err_zip_changed: "The archive changed since verification — a reset is required.",
     err_zip_entry_read: "Failed to read a zip entry.",
     err_zip_entry_overflow: "A zip entry exceeds its declared size — archive rejected.",
@@ -2189,7 +2257,11 @@ async function runCheck() {
   view(el('h2', { text: t('req_title') }), el('p', { class: 'sub', text: t('req_checking') }));
   let resp;
   try { resp = await api('check'); } catch (err) { renderError(err, runCheck); return; }
-
+  currentRender = () => renderCheck(resp);
+  renderCheck(resp);
+}
+function renderCheck(resp) {
+  setStep(1);
   const children = [
     el('h2', { text: t('req_title') }),
     el('p', { class: 'sub', text: t('req_sub') }),

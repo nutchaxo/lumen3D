@@ -128,6 +128,9 @@
     const st = api.state(), info = st.doc;
     if (!info || !OV()) return;
     const docId = info.docId, roi = st.roi;
+    // a macro's options string (run("Add Selection...", options)): `if (macroOptions!=null && macroOptions.indexOf("remove")!=-1) imp.setOverlay(null)`
+    const macroOptions = mods && mods.source === 'macro' && typeof mods.macroOptions === 'string' ? mods.macroOptions : null;
+    if (macroOptions !== null && macroOptions.indexOf('remove') !== -1) { api.annotations.set(docId, []); return; }
     if (!roi) {
       // `if (roi==null && imp.getOverlay()!=null)` the "No Selection" dialog; `if (roi==null) IJ.error("This command requires a selection.")`
       if (!itemsOf(api, docId).length) throw ovError('IJ_NEEDS_ROI');
@@ -146,11 +149,13 @@
     // `if (IJ.altKeyDown() || …) { RoiProperties rp = new RoiProperties("Add to Overlay", roi); if (!rp.showDialog()) return; … }`
     // RoiProperties.showDialog: a point has the stroke colour only, a line has no fill, any other selection stroke, width and fill.
     const isPoint = roi.type === 'point', isLine = roi.type === 'line' || roi.type === 'polyline' || roi.type === 'freeline' || roi.type === 'angle';
-    if (mods && mods.alt) {
-      const fields = [{ type: 'string', id: 'stroke', labelKey: isPoint ? 'dlg.ov.strokePoint' : 'dlg.ov.stroke', value: vals.stroke }];
-      if (!isPoint) fields.push({ type: 'number', id: 'width', labelKey: 'dlg.ov.width', value: vals.width, min: 0, step: 'any', decimals: Number.isInteger(vals.width) ? 0 : 1 });
-      if (!isPoint && !isLine) fields.push({ type: 'string', id: 'fill', labelKey: 'dlg.ov.fill', value: vals.fill });
-      fields.push({ type: 'check', id: 'newOverlay', labelKey: 'dlg.ov.newOverlay', value: false });
+    // `if (IJ.altKeyDown() || (IJ.macroRunning() && Macro.getOptions()!=null))` — in a macro RoiProperties offers fill "none" (IJ.isMacro())
+    if ((mods && mods.alt) || macroOptions !== null) {
+      if (macroOptions !== null) vals.fill = 'none';
+      const fields = [{ type: 'string', id: 'stroke', ijKey: 'stroke', labelKey: isPoint ? 'dlg.ov.strokePoint' : 'dlg.ov.stroke', value: vals.stroke }];
+      if (!isPoint) fields.push({ type: 'number', id: 'width', ijKey: 'width', labelKey: 'dlg.ov.width', value: vals.width, min: 0, step: 'any', decimals: Number.isInteger(vals.width) ? 0 : 1 });
+      if (!isPoint && !isLine) fields.push({ type: 'string', id: 'fill', ijKey: 'fill', labelKey: 'dlg.ov.fill', value: vals.fill });
+      fields.push({ type: 'check', id: 'newOverlay', ijKey: 'new', labelKey: 'dlg.ov.newOverlay', value: false });
       const v = await api.dialog({ title: api.tr('dlg.ov.addTitle'), okLabel: api.tr('dlg.ok'), fields });
       if (!v) return;
       vals = Object.assign({}, vals, v);
@@ -417,23 +422,464 @@
     if (ran) api.annotations.remove(docId, { tag: SB_TAG });          // `removeScalebar()` first: a previous overlay bar goes
   }
 
+  // ───────────────────────────── the overlay as ImageJ draws it into pixels (Flatten) ─────────────────────────────
+
+  /**
+   * burnItems(ctx, items, opts): the overlay items (and a selection) drawn at scale 1 the way ImageJ's Roi.drawOverlay does on a flattened
+   * image: 1-pixel outlines on whole pixels (a rectangle w × h outlines w + 1 × h + 1 pixels, java.awt drawRect), fills inside, the
+   * default stroke colour for items that have none, the stroke width of the item; text from its top-left anchor. opts = { selection,
+   * selectionColor (css), labels ({ show, names, color, fontSize, bold }), plane ({ c, z, t } 1-based, the plane being flattened) }.
+   * Antialiased ovals, polygons and text come from the browser's canvas: their edge pixels differ from Java2D's.
+   */
+  function burnItems(ctx, items, opts) {
+    const o = opts || {};
+    const selColor = o.selectionColor || '#ffff00';
+    const onPlane = (pos) => {
+      if (!pos || !o.plane) return true;
+      if (pos.n > 0 && o.plane.n > 0) return pos.n === o.plane.n;
+      return (!(pos.c > 0) || pos.c === o.plane.c) && (!(pos.z > 0) || pos.z === o.plane.z) && (!(pos.t > 0) || pos.t === o.plane.t);
+    };
+    const path = (roi) => {
+      ctx.beginPath();
+      switch (roi.type) {
+        case 'rect': {
+          const cd = roi.cornerDiameter > 0 ? roi.cornerDiameter : 0;
+          if (cd > 0 && typeof ctx.roundRect === 'function') ctx.roundRect(roi.x + 0.5, roi.y + 0.5, roi.w, roi.h, Math.min(cd / 2, roi.w / 2, roi.h / 2));
+          else ctx.rect(roi.x + 0.5, roi.y + 0.5, roi.w, roi.h);
+          return true;
+        }
+        case 'oval': ctx.ellipse(roi.x + roi.w / 2, roi.y + roi.h / 2, Math.max(0, roi.w / 2), Math.max(0, roi.h / 2), 0, 0, Math.PI * 2); return true;
+        case 'polygon': case 'freehand': case 'traced': {
+          (roi.points || []).forEach(([x, y], i) => (i ? ctx.lineTo(x + 0.5, y + 0.5) : ctx.moveTo(x + 0.5, y + 0.5)));
+          ctx.closePath();
+          return true;
+        }
+        case 'line': ctx.moveTo(roi.x1 + 0.5, roi.y1 + 0.5); ctx.lineTo(roi.x2 + 0.5, roi.y2 + 0.5); return false;
+        case 'polyline': case 'freeline': case 'angle':
+          (roi.points || []).forEach(([x, y], i) => (i ? ctx.lineTo(x + 0.5, y + 0.5) : ctx.moveTo(x + 0.5, y + 0.5)));
+          return false;
+        default: return false;
+      }
+    };
+    const arrowHead = (roi, color, width) => {
+      const a = roi.arrow || {};
+      if (a.style === 'headless') return;
+      const head = (a.headSize > 0 ? a.headSize : 10) + width * 0.5;
+      const one = (x1, y1, x2, y2) => {
+        const ang = Math.atan2(y2 - y1, x2 - x1);
+        const spread = a.style === 'bar' ? Math.PI / 2 : Math.PI / 7;
+        ctx.beginPath();
+        ctx.moveTo(x2 + 0.5, y2 + 0.5);
+        ctx.lineTo(x2 + 0.5 - head * Math.cos(ang - spread), y2 + 0.5 - head * Math.sin(ang - spread));
+        if (a.style === 'notched') ctx.lineTo(x2 + 0.5 - head * 0.6 * Math.cos(ang), y2 + 0.5 - head * 0.6 * Math.sin(ang));
+        ctx.lineTo(x2 + 0.5 - head * Math.cos(ang + spread), y2 + 0.5 - head * Math.sin(ang + spread));
+        if (a.style === 'open') { ctx.strokeStyle = color; ctx.stroke(); return; }
+        ctx.closePath();
+        ctx.fillStyle = color;
+        if (a.outline) { ctx.strokeStyle = color; ctx.stroke(); } else ctx.fill();
+      };
+      one(roi.x1, roi.y1, roi.x2, roi.y2);
+      if (a.double) one(roi.x2, roi.y2, roi.x1, roi.y1);
+    };
+    const drawText = (it) => {
+      const size = it.size || 12;
+      ctx.font = (it.bold ? 'bold ' : '') + size + 'px ' + (it.serif ? '"Times New Roman", serif' : 'Arial, sans-serif');
+      ctx.textBaseline = 'top';
+      ctx.textAlign = it.align === 'center' ? 'center' : it.align === 'right' ? 'right' : 'left';
+      const lines = String(it.text).split('\n');
+      const lh = Math.ceil(1.31 * size);
+      if (it.background) {
+        const w = Math.max(...lines.map((l) => ctx.measureText(l).width));
+        const left = it.align === 'center' ? it.x - w / 2 : it.align === 'right' ? it.x - w : it.x;
+        ctx.fillStyle = it.background; ctx.fillRect(left, it.y, w + 2, lh * lines.length + 2);
+      }
+      ctx.fillStyle = it.color || '#ffffff';
+      lines.forEach((l, k) => ctx.fillText(l, it.x + (it.align === 'left' || !it.align ? 1 : 0), it.y + 1 + k * lh));
+    };
+    const drawRoi = (roi, stroke, width, fill) => {
+      const color = stroke || (fill ? null : selColor);
+      ctx.lineWidth = width > 1 ? width : 1;
+      ctx.lineJoin = 'miter'; ctx.lineCap = 'butt';
+      if (roi.type === 'point') {
+        ctx.fillStyle = color || selColor;
+        for (const [x, y] of roi.points || []) ctx.fillRect(Math.floor(x) - 1, Math.floor(y) - 1, 3, 3);
+        return;
+      }
+      if (roi.type === 'mask') {
+        if (!roi.rle || !(roi.w > 0)) return;
+        ctx.fillStyle = fill || color || selColor;
+        let pos = 0, on = false;
+        for (const run of roi.rle) {
+          if (on) { let p = pos, rem = run; while (rem > 0) { const row = Math.floor(p / roi.w), c = p % roi.w, len = Math.min(rem, roi.w - c); ctx.fillRect(roi.x + c, roi.y + row, len, 1); p += len; rem -= len; } }
+          pos += run; on = !on;
+        }
+        return;
+      }
+      if (roi.type === 'rect' && roi.text && typeof roi.text === 'object') {
+        const fn = String(roi.text.font || '');
+        drawText({ x: roi.x, y: roi.y, text: roi.text.text, size: roi.text.size, bold: (roi.text.style & 1) === 1, serif: /serif/i.test(fn) && !/sans/i.test(fn),
+          align: 'left', color: stroke || roi.text.color || '#ffffff' });
+        return;
+      }
+      const closed = path(roi);
+      if (closed && fill) {
+        ctx.fillStyle = fill;
+        if (roi.type === 'rect' && !(roi.cornerDiameter > 0)) ctx.fillRect(roi.x, roi.y, roi.w, roi.h); else ctx.fill();
+        if (!stroke) return;
+      }
+      if (color) { ctx.strokeStyle = color; ctx.stroke(); }
+      if (roi.type === 'line' && roi.arrow) arrowHead(roi, color || selColor, width > 1 ? width : 1);
+    };
+    const label = (it, i) => {
+      const lab = o.labels;
+      if (!lab || !lab.show) return;
+      const roi = it.kind === 'roi' ? it.roi : null;
+      let b = null;
+      try { b = roi && typeof IJRoi !== 'undefined' ? IJRoi.bounds(roi) : null; } catch (e) { b = null; }
+      if (!b) return;
+      const text = lab.names && (it.name || (roi && roi.name)) ? String(it.name || roi.name) : String(i + 1);
+      const size = lab.fontSize > 0 ? lab.fontSize : 12;
+      ctx.font = (lab.bold ? 'bold ' : '') + size + 'px Arial, sans-serif';
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      ctx.fillStyle = lab.color || '#ffffff';
+      ctx.fillText(text, b.x + b.w / 2, b.y + b.h / 2);
+    };
+    (items || []).forEach((it, i) => {
+      if (!it || it.hidden || !onPlane(it.position)) return;
+      ctx.save();
+      try {
+        if (it.kind === 'roi' && it.roi) { drawRoi(it.roi, it.stroke || null, it.width || it.roi.strokeWidth || 0, it.fill || null); label(it, i); }
+        else if (it.kind === 'text') drawText(it);
+        else if (it.kind === 'rect') { ctx.fillStyle = it.fill || 'rgba(255,255,0,0.25)'; ctx.fillRect(it.x, it.y, it.w, it.h); }
+        else if (it.kind === 'marker') { ctx.fillStyle = it.color || '#ffff00'; ctx.fillRect(Math.floor(it.x) - 1, Math.floor(it.y) - 1, 3, 3); }
+        else if (it.kind === 'shapes') {
+          ctx.strokeStyle = it.stroke || selColor; ctx.fillStyle = it.stroke || selColor; ctx.lineWidth = it.width > 1 ? it.width : 1;
+          const L = it.lines || [], Cc = it.circles || [], Pp = it.points || [];
+          if (L.length >= 4) { ctx.beginPath(); for (let k = 0; k + 3 < L.length; k += 4) { ctx.moveTo(L[k] + 0.5, L[k + 1] + 0.5); ctx.lineTo(L[k + 2] + 0.5, L[k + 3] + 0.5); } ctx.stroke(); }
+          if (Cc.length >= 3) { ctx.beginPath(); for (let k = 0; k + 2 < Cc.length; k += 3) { ctx.moveTo(Cc[k] + Cc[k + 2], Cc[k + 1]); ctx.arc(Cc[k], Cc[k + 1], Math.max(0, Cc[k + 2]), 0, Math.PI * 2); } ctx.stroke(); }
+          for (let k = 0; k + 1 < Pp.length; k += 2) ctx.fillRect(Math.floor(Pp[k]), Math.floor(Pp[k + 1]), 1, 1);
+        }
+      } catch (e) { /* one bad item never stops the others */ }
+      ctx.restore();
+    });
+    if (o.selection) { ctx.save(); try { drawRoi(o.selection, o.selection.stroke || selColor, o.selection.strokeWidth || 0, o.selection.fill || null); } catch (e) { /* skipped */ } ctx.restore(); }
+  }
+  G.IJOvBurn = burnItems;
+
+  /** Overlay labels of a document (Overlay.drawLabels / useNamesAsLabels / setLabelColor / setLabelFontSize, Image › Overlay › Labels…): page
+   *  session state, drawn by the view (IJView.setOverlayLabels). */
+  const LABELS = new Map();
+  function setLabels(api, docId, labels) {
+    const clean = labels && typeof labels === 'object' ? {
+      show: !!labels.show, names: !!labels.names, bold: !!labels.bold, background: !!labels.background, scale: !!labels.scale,
+      color: typeof labels.color === 'string' && /^#[0-9a-f]{6}$/i.test(labels.color) ? labels.color : null,
+      fontSize: Number.isFinite(labels.fontSize) && labels.fontSize > 0 && labels.fontSize < 1000 ? labels.fontSize : 12
+    } : null;
+    if (clean) LABELS.set(docId, clean); else LABELS.delete(docId);
+    if (typeof IJView !== 'undefined' && typeof IJView.setOverlayLabels === 'function') IJView.setOverlayLabels(docId, clean);
+    return clean;
+  }
+
+  /** A picture the page is about to draw at w × h: refused before any canvas exists when it is larger than a canvas may be (64 Mpx) or when the
+   *  engine has no room for the RGB image it becomes (3 bytes a pixel) beside the RGBA read back (4 bytes a pixel, transferred to the worker). */
+  const PICTURE_MAX_PIXELS = 64 * 1024 * 1024;
+  function checkPicture(api, w, h) {
+    if (!(w > 0 && h > 0) || w * h > PICTURE_MAX_PIXELS) throw ovError('IJ_TOO_LARGE');
+    const free = api && typeof api.freeBytes === 'function' ? api.freeBytes() : Infinity;
+    if (w * h * 7 > free) throw ovError('IJ_OVER_BUDGET');
+  }
+  /** A 2D canvas of w × h (OffscreenCanvas when the browser has it). */
+  UI.surface = function (w, h) {
+    try {
+      let c = null;
+      if (typeof OffscreenCanvas !== 'undefined') c = new OffscreenCanvas(w, h);
+      else if (typeof document !== 'undefined' && document && typeof document.createElement === 'function') { c = document.createElement('canvas'); c.width = w; c.height = h; }
+      const ctx = c && typeof c.getContext === 'function' ? c.getContext('2d', { willReadFrequently: true }) : null;
+      return ctx ? { canvas: c, ctx } : null;
+    } catch (e) { return null; }
+  };
+  /** The image as displayed (its LUTs and display range, the plane on screen) at scale 1, drawn on a fresh surface. */
+  UI.displayed = async function (api, docId, w, h) {
+    const s = UI.surface(w, h);
+    if (!s) throw ovError('IJ_OV_LABEL_CANVAS');
+    const blob = await api.renderPng(docId);
+    const bmp = await createImageBitmap(blob);
+    s.ctx.drawImage(bmp, 0, 0);
+    if (typeof bmp.close === 'function') bmp.close();
+    return s;
+  };
+
+  /** ImagePlus.flatten (Image › Overlay › Flatten, Overlay.flatten): a new RGB image with the overlay and the selection burned in, titled by
+   *  WindowManager.getUniqueName. → the new document id. */
+  async function flattenDoc(api, docId) {
+    const st = api.state();
+    const info = (st.docs || []).find((d) => d.docId === docId) || (st.doc && st.doc.docId === docId ? st.doc : null);
+    if (!info) throw ovError('IJ_NEEDS_IMAGE');
+    const w = info.width, h = info.height;
+    checkPicture(api, w, h);
+    const s = await UI.displayed(api, docId, w, h);
+    const ann = api.annotations.get(docId);
+    const roi = st.doc && st.doc.docId === docId ? st.roi : null;
+    const sel = OV() ? OV().decodeColor(api.settings.get('colors.selection'), null) : null;
+    const pos = typeof api.position === 'function' ? api.position(docId) : null;
+    // `if (overlay2!=null && imp2.getRoi()!=null && !(imp2.getRoi() instanceof PointRoi)) imp2.deleteRoi();`
+    const keepRoi = roi && (!(ann && ann.items.length) || roi.type === 'point');
+    burnItems(s.ctx, ann && ann.visible !== false ? ann.items : [], { selection: keepRoi ? roi : null, selectionColor: sel ? OV().cssOpaque(sel) : '#ffff00',
+      labels: LABELS.get(docId) || null, plane: pos ? { c: (pos.c | 0) + 1, z: (pos.z | 0) + 1, t: (pos.t | 0) + 1 } : null });
+    const titles = (st.docs || []).map((d) => d.name);
+    const name = typeof IJEdit !== 'undefined' ? IJEdit.makeUniqueName(info.name, titles) : info.name + '-1';
+    // the RGBA pixels go to the worker as they are (transferred): the planes are split there, not on this thread
+    return api.addDoc({ name, width: w, height: h, calibration: info.calibration, rgba: s.ctx.getImageData(0, 0, w, h).data });
+  }
+
+  /** A plot drawn into an image (Plot.makeHighResolution): white background, black axes, as ImageJ's plot images are. */
+  function plotPicture(api, spec, w, h) {
+    checkPicture(api, w, h);
+    const s = UI.surface(w, h);
+    if (!s || typeof IJPlot === 'undefined') throw ovError('IJ_OV_LABEL_CANVAS');
+    const frameW = spec && spec.style && spec.style.frame && spec.style.frame.w > 0 ? spec.style.frame.w : 600;
+    IJPlot.draw(s.canvas, spec, { fg: '#000000', grid: 'rgba(0,0,0,0.12)', bg: '#ffffff', dpr: Math.max(1, w / (frameW + 96)) });
+    return s.ctx.getImageData(0, 0, w, h).data;
+  }
+  async function plotImage(api, spec, w, h, title) {
+    return api.addDoc({ name: String(title || 'Plot'), width: w, height: h, rgba: plotPicture(api, spec, w, h) });
+  }
+
+  // ───────────────────────────── macro host extension (FINISH.md §3.4) ─────────────────────────────
+  let macroPlotSeq = 0;
+  const MACRO_FONT = { last: null };
+  const MACRO_PLOTS = new Map();   // id → { spec, win, title }, when the app has no plots api yet
+  function plotsApiOf(api) { return api && api.plots && typeof api.plots.list === 'function' ? api.plots : null; }
+  /** The x / y values of a plot spec: the first series (Plot.getXValues of ImageJ: the main data set). */
+  function valuesOfSpec(spec) {
+    const ser = (spec && Array.isArray(spec.series) ? spec.series : []).filter((s) => s && s.x && s.y);
+    const first = ser[0] || { x: [], y: [] };
+    return { x: Array.from(first.x, Number), y: Array.from(first.y, Number), series: ser.map((s) => ({ label: s.label || null, x: Array.from(s.x, Number), y: Array.from(s.y, Number) })) };
+  }
+  const HOST = (G.IJMacroHostExt = Array.isArray(G.IJMacroHostExt) ? G.IJMacroHostExt : []);
+  HOST.push({
+    id: 'ov',
+    rpc: {
+      'overlay.get': async (api, x) => {
+        const a = api.annotations.get(x.docId);
+        return { visible: a.visible !== false, items: a.items, labels: LABELS.get(x.docId) || null };
+      },
+      'plot.show': async (api, x) => {
+        const spec = x && x.plot && typeof x.plot === 'object' ? x.plot : null;
+        if (!spec) throw ovError('IJ_BAD_ARGS');
+        const P = plotsApiOf(api);
+        if (x.id) {
+          if (P && P.update(x.id, spec)) return { id: x.id };
+          const m = MACRO_PLOTS.get(x.id);
+          if (m) { m.spec = spec; m.title = spec.title; if (m.win && typeof m.win.redraw === 'function') m.win.redraw(); return { id: x.id }; }
+        }
+        const win = api.openPlot(spec, { kind: 'macro' });
+        if (P) { const list = P.list(); const last = list[list.length - 1]; return { id: last ? last.id : null }; }
+        const id = 'mplot-' + (++macroPlotSeq);
+        MACRO_PLOTS.set(id, { spec, win, title: spec.title });
+        return { id };
+      },
+      'plot.values': async (api, x) => {
+        const P = plotsApiOf(api);
+        let rec = null;
+        if (P) {
+          if (x && x.id) rec = P.get(x.id);
+          else { const list = P.list(); const last = list[list.length - 1]; rec = last ? P.get(last.id) : null; }
+        } else {
+          const ids = Array.from(MACRO_PLOTS.keys());
+          const id = x && x.id ? x.id : ids[ids.length - 1];
+          const m = id ? MACRO_PLOTS.get(id) : null;
+          if (m) rec = { id, title: m.title, spec: m.spec };
+        }
+        if (!rec || !rec.spec) return { found: false };
+        return Object.assign({ found: true, id: rec.id, title: rec.title || '' }, valuesOfSpec(rec.spec));
+      },
+      'plot.image': async (api, x) => {
+        const w = Math.round(Number(x.width)), h = Math.round(Number(x.height));
+        if (!(w > 0 && h > 0 && w * h <= PICTURE_MAX_PIXELS)) throw ovError('IJ_BAD_ARGS');
+        return { docId: await plotImage(api, x.plot, w, h, x.title) };
+      },
+      // the plot window as ImageJ's PlotWindow image (Plot.show): its pixels at the image size, RGBA, for the worker to make the image the
+      // macro sees (title, size, pixels; ij-macro-gfx.js)
+      'plot.pixels': async (api, x) => {
+        const w = Math.round(Number(x.width)), h = Math.round(Number(x.height));
+        if (!(w > 0 && h > 0 && w * h <= PICTURE_MAX_PIXELS) || !x.plot || typeof x.plot !== 'object') throw ovError('IJ_BAD_ARGS');
+        return { width: w, height: h, rgba: plotPicture(api, x.plot, w, h) };
+      },
+      // close() of the image a shown plot is in a macro: its window goes too (ImageJ closes the PlotWindow)
+      'plot.close': async (api, x) => {
+        const id = x && typeof x.id === 'string' ? x.id : null;
+        if (!id) return { closed: false };
+        const m = MACRO_PLOTS.get(id);
+        if (m) { MACRO_PLOTS.delete(id); if (m.win && typeof m.win.close === 'function') m.win.close(); return { closed: true }; }
+        const P = plotsApiOf(api);
+        return { closed: !!(P && typeof P.close === 'function' && P.close(id)) };
+      },
+      'image.flatten': async (api, x) => ({ docId: await flattenDoc(api, x.docId) })
+    },
+    write: {
+      'overlay.set': (api, x) => {
+        if (Array.isArray(x.items)) api.annotations.set(x.docId, x.items);
+        if (typeof x.visible === 'boolean') api.annotations.setVisible(x.docId, x.visible);
+        if (x.labels !== undefined) setLabels(api, x.docId, x.labels);
+      },
+      'font.set': (api, x) => {
+        // the macro's last setFont, kept for this page session (Functions.setFont sets the macro's own font: the text tool's default font
+        // follows Edit › Options › Fonts, not this); not a package setting
+        if (x && typeof x.name === 'string') MACRO_FONT.last = { name: x.name, size: Number(x.size) || 12, style: String(x.style || 'plain'),
+          antialiased: !!x.antialiased, justification: ['left', 'center', 'right'].indexOf(x.justification) >= 0 ? x.justification : 'left' };
+      }
+    }
+  });
+
+  // ───────────────────────────── Image › Overlay: Flatten, Labels…, List Elements, Measure Overlay, Overlay Options… ─────────────────────────────
+
+  async function flattenRun(api) {
+    const st = api.state();
+    if (!st.doc) return;
+    await flattenDoc(api, st.doc.docId);
+  }
+
+  /** OverlayLabels.showDialog: colour, font size, show labels, names, backgrounds, bold — applied to the image's overlay labels. */
+  const LABEL_SIZES = ['7', '8', '9', '10', '12', '14', '18', '24', '28', '36', '48', '72'];
+  const LABEL_COLORS = ['red', 'green', 'blue', 'magenta', 'cyan', 'yellow', 'orange', 'black', 'white', 'gray', 'lightgray', 'darkgray', 'pink'];
+  async function labelsRun(api) {
+    const st = api.state();
+    if (!st.doc) return;
+    const docId = st.doc.docId;
+    const cur = LABELS.get(docId) || stored(api, 'ov.labels');
+    const colorName = (() => {
+      const c = typeof cur.color === 'string' ? cur.color.toLowerCase() : '#ffffff';
+      for (const n of LABEL_COLORS) { const d = OV() && OV().decodeColor(n, null); if (d && OV().cssOpaque(d) === c) return n; }
+      return 'white';
+    })();
+    const v = await api.dialog({ title: api.tr('dlg.ov.labelsTitle'), okLabel: api.tr('dlg.ok'), fields: [
+      { type: 'choice', id: 'color', ijKey: 'color', labelKey: 'dlg.ov.labelsColor', value: colorName, options: LABEL_COLORS.map((c) => ({ value: c, label: c })) },
+      { type: 'choice', id: 'fontSize', ijKey: 'font', labelKey: 'dlg.ov.labelsFont', value: String(cur.fontSize || 12), options: LABEL_SIZES.map((s) => ({ value: s, label: s })) },
+      { type: 'check', id: 'show', ijKey: 'show', labelKey: 'dlg.ov.labelsShow', value: !!cur.show },
+      { type: 'check', id: 'names', ijKey: 'use', labelKey: 'dlg.ov.labelsNames', value: !!cur.names },
+      { type: 'check', id: 'background', ijKey: 'draw', labelKey: 'dlg.ov.labelsBackground', value: !!cur.background },
+      { type: 'check', id: 'bold', ijKey: 'bold', labelKey: 'dlg.ov.labelsBold', value: !!cur.bold }] });
+    if (!v) return;
+    const d = OV() ? OV().decodeColor(v.color, null) : null;
+    // `if ((showNames&&!showNames2) || colorChanged || sizeChanged) showLabels = true`
+    const sizeChanged = Number(v.fontSize) !== (cur.fontSize || 12), colorChanged = v.color !== colorName;
+    const show = v.show || (v.names && !cur.names) || colorChanged || sizeChanged;
+    const labels = setLabels(api, docId, { show, names: v.names, background: v.background, bold: v.bold, fontSize: Number(v.fontSize) || 12,
+      color: d ? OV().cssOpaque(d) : '#ffffff' });
+    api.settings.set('ov.labels', labels);
+  }
+
+  /** OverlayCommands.listRois: a table "Overlay Elements of <title>", one row per element. */
+  const TYPE_NAMES = { rect: 'Rectangle', oval: 'Oval', polygon: 'Polygon', freehand: 'Freehand', traced: 'Traced', line: 'Straight Line', polyline: 'Polyline',
+    freeline: 'Freeline', angle: 'Angle', point: 'Point', mask: 'Composite' };
+  /** Colors.colorToString of a stored css colour ('#rrggbb' / '#rrggbbaa'): a name, '#aarrggbb' with alpha, or 'none'. */
+  function colorText(c) {
+    if (!c || typeof c !== 'string' || !OV()) return 'none';
+    const argb = c.length === 9 ? '#' + c.slice(7) + c.slice(1, 7) : c;
+    const d = OV().decodeColor(argb, null);
+    return d ? OV().colorName(d.rgb, d.alpha) : 'none';
+  }
+  function elementRows(items) {
+    return items.map((it, i) => {
+      const roi = it.kind === 'roi' ? it.roi : null;
+      let b = null;
+      try { b = roi && typeof IJRoi !== 'undefined' ? IJRoi.bounds(roi) : null; } catch (e) { b = null; }
+      if (!b && it.kind === 'text') b = { x: Math.round(it.x), y: Math.round(it.y), w: 0, h: 0 };
+      const type = roi ? (roi.type === 'line' && roi.arrow ? 'Arrow' : roi.type === 'rect' && roi.text ? 'Text' : TYPE_NAMES[roi.type] || roi.type)
+        : it.kind === 'text' ? 'Text' : it.kind === 'shapes' ? 'Composite' : 'Rectangle';
+      const width = it.width || (roi && roi.strokeWidth) || 0;
+      const pos = it.position || {};
+      const points = roi && Array.isArray(roi.points) ? roi.points.length : roi && roi.type === 'line' ? 2 : roi ? 4 : 0;
+      return [i, it.name || (roi && roi.name) || '', type, roi && roi.group > 0 ? String(roi.group) : 'none', b ? b.x : 0, b ? b.y : 0, b ? b.w : 0, b ? b.h : 0, points,
+        colorText(it.stroke || it.color || null), colorText(it.fill || null), OV() ? OV().d2s(width, width === Math.trunc(width) ? 0 : 1) : String(width),
+        pos.n > 0 ? pos.n : 0, pos.c | 0, pos.z | 0, pos.t | 0];
+    });
+  }
+  async function listRun(api) {
+    const st = api.state();
+    if (!st.doc) return;
+    const items = itemsOf(api, st.doc.docId);
+    if (!items.length) return;
+    api.openTable('Overlay Elements of ' + st.doc.name, ['Index', 'Name', 'Type', 'Group', 'X', 'Y', 'Width', 'Height', 'Points', 'Color', 'Fill', 'LWidth', 'Pos', 'C', 'Z', 'T'],
+      elementRows(items));
+  }
+
+  /** OverlayCommands.measure: every element measured as the selection (Analyze › Measure), the selection put back. */
+  async function measureRun(api) {
+    const st = api.state();
+    if (!st.doc) return;
+    const docId = st.doc.docId;
+    const items = itemsOf(api, docId);
+    if (!items.length) throw ovError('IJ_OV_NO_OVERLAY');
+    const roi0 = st.roi || null;
+    try {
+      for (const it of items) {
+        const roi = it.kind === 'roi' ? it.roi : null;
+        if (!roi) continue;
+        api.setRoi(roi, { docId });
+        await api.runCommand('analyzeMeasure');
+      }
+    } finally { api.setRoi(roi0, { docId }); }
+  }
+
+  /** OverlayCommands.options → RoiProperties("Overlay Options"): the default stroke / width / fill of new overlay elements; Apply sets them on
+   *  every element of the overlay; Show labels / Hide. */
+  async function optionsRun(api) {
+    const st = api.state();
+    const docId = st.doc ? st.doc.docId : null;
+    const memory = stored(api, 'ov.add');
+    const items = docId !== null ? itemsOf(api, docId) : [];
+    const fields = [
+      { type: 'string', id: 'stroke', ijKey: 'stroke', labelKey: 'dlg.ov.stroke', value: typeof memory.stroke === 'string' && memory.stroke ? memory.stroke : 'none' },
+      { type: 'number', id: 'width', ijKey: 'width', labelKey: 'dlg.ov.width', value: num(memory.width, 0), min: 0, step: 'any', decimals: 0 },
+      { type: 'string', id: 'fill', ijKey: 'fill', labelKey: 'dlg.ov.fill', value: typeof memory.fill === 'string' && memory.fill ? memory.fill : 'none' },
+      { type: 'check', id: 'setPositions', ijKey: 'set', labelKey: 'dlg.ov.setPositions', value: !!memory.setPositions }];
+    if (items.length) fields.push({ type: 'check', id: 'apply', ijKey: 'apply', labelKey: 'dlg.ov.apply', value: false },
+      { type: 'check', id: 'showLabels', ijKey: 'show', labelKey: 'dlg.ov.labelsShow', value: !!(LABELS.get(docId) || {}).show },
+      { type: 'check', id: 'hide', ijKey: 'hide', labelKey: 'dlg.ov.hide', value: false });
+    const v = await api.dialog({ title: api.tr('dlg.ov.optionsTitle'), okLabel: api.tr('dlg.ok'), fields });
+    if (!v) return;
+    api.settings.set('ov.add', { stroke: v.stroke, width: v.width, fill: v.fill, setPositions: !!v.setPositions });
+    if (!items.length || docId === null) return;
+    if (v.hide) { api.annotations.setVisible(docId, false); return; }
+    setLabels(api, docId, Object.assign({}, LABELS.get(docId) || {}, { show: !!v.showLabels, background: true }));
+    api.annotations.setVisible(docId, true);
+    if (!v.apply) return;
+    const stroke = OV() ? OV().decodeColor(v.stroke, null) : null, fill = OV() ? OV().decodeColor(v.fill, null) : null;
+    api.annotations.set(docId, items.map((it) => {
+      if (it.kind !== 'roi') return it;
+      const out = Object.assign({}, it);
+      if (stroke) out.stroke = OV().cssOpaque(stroke);
+      out.width = v.width;
+      out.fill = fill ? OV().cssRgba(fill) : null;
+      if (!v.setPositions) delete out.position;
+      return out;
+    }));
+  }
+
   const overlayOf = (fn) => async (api) => { const st = api.state(); if (st.doc) fn(api, st.doc.docId); };
 
   IJApp.extend({
     pkg: 'ov',
     errors: {
       IJ_OV_NO_OVERLAY: 'err.ovNoOverlay', IJ_OV_MANAGER_EMPTY: 'err.ovManagerEmpty', IJ_OV_NO_ROI_ITEMS: 'err.ovNoRoiItems',
-      IJ_OV_LABEL_TOO_LARGE: 'err.ovLabelTooLarge', IJ_OV_LABEL_CANVAS: 'err.ovLabelCanvas'
+      IJ_OV_LABEL_TOO_LARGE: 'err.ovLabelTooLarge', IJ_OV_LABEL_CANVAS: 'err.ovLabelCanvas', IJ_NEEDS_IMAGE: 'err.ovNoImage'
     },
     commands: [
-      // Image › Overlay (IJ_Props.txt overlay01-08; Add Image, List Elements, Flatten, Labels, Measure Overlay, Options are out of scope)
+      // Image › Overlay (IJ_Props.txt overlay01-14; Add Image… and Image to Selection… need an image element the Studio's overlay does not have)
       { id: 'overlayAddSelection', menu: ['Image', 'Overlay'], order: 10, shortcut: 'b', keys: ['b'], enabled: idle, run: addSelection },
+      { id: 'ovFlatten', menu: ['Image', 'Overlay'], order: 25, enabled: idle, run: flattenRun },
       { id: 'overlayHide', menu: ['Image', 'Overlay'], order: 30, enabled: idle, run: overlayOf((api, id) => api.annotations.setVisible(id, false)) },
       { id: 'overlayShow', menu: ['Image', 'Overlay'], order: 40, enabled: idle, run: overlayOf((api, id) => api.annotations.setVisible(id, true)) },
       { id: 'overlayFromManager', menu: ['Image', 'Overlay'], order: 50, enabled: idle, run: fromRoiManager },
       { id: 'overlayToManager', menu: ['Image', 'Overlay'], order: 60, enabled: idle, run: toRoiManager },
       { id: 'overlayRemove', menu: ['Image', 'Overlay'], order: 70, enabled: idle, run: overlayOf((api, id) => api.annotations.set(id, [])) },
       { id: 'overlayToggle', menu: ['Image', 'Overlay'], order: 80, enabled: idle, run: overlayOf((api, id) => api.annotations.setVisible(id, 'toggle')) },
+      { id: 'ovLabels', menu: ['Image', 'Overlay'], order: 90, separatorBefore: true, enabled: idle, run: labelsRun },
+      { id: 'ovListElements', menu: ['Image', 'Overlay'], order: 100, enabled: idle, run: listRun },
+      { id: 'ovMeasure', menu: ['Image', 'Overlay'], order: 110, enabled: idle, run: measureRun },
+      { id: 'ovOptions', menu: ['Image', 'Overlay'], order: 120, enabled: (st) => !st.busy, run: optionsRun },
       // Analyze › Tools
       { id: 'toolsScaleBar', menu: ['Analyze', 'Tools'], order: 60, enabled: idle, run: scaleBarRun },
       { id: 'toolsGrid', menu: ['Analyze', 'Tools'], order: 90, enabled: idle, run: gridRun }

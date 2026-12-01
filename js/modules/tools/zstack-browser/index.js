@@ -96,8 +96,8 @@ PluginRegistry.implement('zstack-browser', {
     const s = total > 0 && total !== z ? z / total : 1;
     const m = (v) => Math.round(Number(v) * s);
     if (Array.isArray(data.crop) && data.crop.length === 2) {
-      this._cropLo = m(data.crop[0]);
-      this._cropHi = m(data.crop[1]);
+      this._cropLo = data.crop[0] == null ? 0 : m(data.crop[0]);
+      this._cropHi = data.crop[1] == null ? Infinity : m(data.crop[1]);
     }
     if (Number.isFinite(Number(data.thickness))) this._thickness = Math.max(1, m(data.thickness));
     const spin = Number.isFinite(Number(data.spin)) ? ((Number(data.spin) % 360) + 360) % 360 : null;
@@ -126,7 +126,7 @@ PluginRegistry.implement('zstack-browser', {
       mode: this._mode,
       cursor: this._lo,
       thickness: this._thickness,
-      crop: [this._cropLo, this._cropHi],
+      crop: [this._cropLo, Number.isFinite(this._cropHi) ? this._cropHi : null],
       spin: this._spin
     };
   },
@@ -175,10 +175,10 @@ PluginRegistry.implement('zstack-browser', {
   },
 
   _restoreFields(s) {
-    const int = (v, fallback) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : fallback);
+    const int = (v, fallback) => (v != null && Number.isFinite(Number(v)) ? Math.round(Number(v)) : fallback);
     const crop = Array.isArray(s.crop) && s.crop.length === 2 ? s.crop : [0, Infinity];
     this._cropLo = int(crop[0], 0);
-    this._cropHi = Number(crop[1]) === Infinity ? Infinity : int(crop[1], Infinity);
+    this._cropHi = int(crop[1], Infinity);
     this._thickness = Math.max(1, int(s.thickness, 1));
     this._spin = Number.isFinite(Number(s.spin)) ? ((Number(s.spin) % 360) + 360) % 360 : 0;
     if (s.mode === '3d' || s.mode === 'slice') {
@@ -212,6 +212,7 @@ PluginRegistry.implement('zstack-browser', {
     if (this._mode === '3d') {
       if (this._viewLocked) { v.setRotationLocked(false); this._viewLocked = false; }
       st.zstackCurrentSlice = -1;
+      st.zstackSliceRange = null;
       lo = this._cropLo;
       hi = this._cropHi;
     } else {
@@ -222,6 +223,7 @@ PluginRegistry.implement('zstack-browser', {
       lo = this._lo;
       hi = this._lo + this._thickness - 1;
       st.zstackCurrentSlice = lo + Math.floor((this._thickness - 1) / 2);
+      st.zstackSliceRange = { lo, hi };
     }
     // Slice i occupies [i/z, (i+1)/z] of the normalised depth.
     v.setClipRange_z(lo / z, (hi + 1) / z);
@@ -591,6 +593,7 @@ PluginRegistry.implement('zstack-browser', {
       if (this._viewLocked) { v.setRotationLocked(false); this._viewLocked = false; }
       v.resetClipping();
       this._ctx._state.zstackCurrentSlice = 0;
+      this._ctx._state.zstackSliceRange = null;
       // The siblings that followed us into the stack follow us out of it.
       if (this._ctx.iframe.isIframe() && !this._ctx._state.suppressZstackSync) {
         this._ctx.iframe.postMessage({ type: 'SYNC_ZSTACK_SLICE', mode: 'off', sourceIndex: this._ctx.iframe.panelIndex() });

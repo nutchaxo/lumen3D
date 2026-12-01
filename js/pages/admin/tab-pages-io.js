@@ -48,6 +48,7 @@ const V = (() => { try { return new URL(import.meta.url).search; } catch (_) { r
 // only needed once something is imported or restored). Replaceable by a test.
 export const hooks = {
   loadNormalizer: async () => (await import(`./tab-pages.js${V}`)).normalizePageContent,
+  paceMs: 170,
 };
 
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -104,6 +105,7 @@ const S = {
   error: false,
   unsupported: false,      // the server has no api/page-versions.php: a retry cannot help, an update can
   loading: null,
+  gen: 0,                  // bumped by every write and per-page reload: a full read that began before one is stale
   again: false,
   platform: '',
   instance: {},
@@ -139,11 +141,22 @@ function announce(text) {
 }
 
 // ── Data ────────────────────────────────────────────────────────────────────
+// Every per-page request loop goes through here: at most 2 in flight and one start
+// per PACE_MS across all loops, so a site with many pages never bursts the host.
+const POOL_MAX = 2;
+let _nextStart = 0;
+async function pace() {
+  const now = Date.now();
+  const at = Math.max(now, _nextStart);
+  _nextStart = at + hooks.paceMs;
+  if (at > now) await new Promise((res) => setTimeout(res, at - now));
+}
+
 async function pool(items, size, fn) {
   const out = new Array(items.length);
   let next = 0;
-  const run = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } };
-  await Promise.all(Array.from({ length: Math.min(size, items.length) }, run));
+  const run = async () => { while (next < items.length) { const i = next++; await pace(); out[i] = await fn(items[i], i); } };
+  await Promise.all(Array.from({ length: Math.min(size, POOL_MAX, items.length) }, run));
   return out;
 }
 
@@ -211,6 +224,7 @@ function sanitizeHistories(pages) {
 }
 
 async function loadAll() {
+  const gen = S.gen;
   const [inst, hist, ver] = await Promise.all([
     apiFetchStatus(`${API_SITE}?action=get&doc=instance`),
     Api.list(),
@@ -224,12 +238,14 @@ async function loadAll() {
     renderAll();
     return;
   }
+  if (gen !== S.gen) { S.again = true; return; }
   S.error = false;
   S.unsupported = false;
   S.instance = isObj(inst.data) ? inst.data : {};
   S.hist = sanitizeHistories(hist.data.pages);
   buildPages();
   const lives = await pool(S.pages, 4, (p) => readLive(p.slug));
+  if (gen !== S.gen) { S.again = true; return; }
   S.live = Object.create(null);
   S.pages.forEach((p, i) => { S.live[p.slug] = lives[i]; });
   markDeleted();
@@ -262,6 +278,7 @@ function refresh() {
 
 /** One page again (its history, its live document), then its card. */
 async function reloadSlug(slug) {
+  S.gen++;
   const [hist, live, inst] = await Promise.all([Api.list(slug), readLive(slug), apiFetchStatus(`${API_SITE}?action=get&doc=instance`)]);
   if (inst.ok && isObj(inst.data)) S.instance = inst.data;
   if (hist.ok && isObj(hist.data.pages)) {
@@ -275,6 +292,7 @@ async function reloadSlug(slug) {
   markDeleted();
   const active = S.hist[slug] && S.hist[slug].versions.find((v) => v.isActive);
   if (active) await ensureSig(slug, active);
+  S.gen++;
   // The same pages: only this card changes (focus and scroll of the others stay).
   if (S.pages.map((p) => p.slug).join('|') === before) renderCard(slug); else renderList();
 }
@@ -702,6 +720,7 @@ async function guarded(slug, fn) {
   const a = document.activeElement;
   const key = card && a && card.contains(a) && a.dataset ? a.dataset.key : null;
   S.busy.add(slug);
+  S.gen++;
   renderCard(slug);
   let result;
   try {
@@ -878,6 +897,21 @@ async function purgeHistory(slug) {
 
 /** Save the live state as a version. Nothing is added when a version already holds it. */
 async function capture(slug) {
+  // The card may show a state older than the last write: build from what is stored now.
+  if (S.busy.has(slug) || S.importing) return;
+  const [fresh, hist] = await Promise.all([readLive(slug), Api.list(slug)]);
+  if (S.busy.has(slug) || S.importing) return;
+  if (fresh.ok) S.live[slug] = fresh;
+  if (hist.ok && isObj(hist.data.pages)) {
+    const one = sanitizeHistories(hist.data.pages);
+    if (one[slug]) S.hist[slug] = one[slug]; else delete S.hist[slug];
+  }
+  const known = S.hist[slug];
+  if (known) {
+    const missing = known.versions.filter((m) => !S.sigs.has(sigKey(slug, m)));
+    if (missing.length) await pool(missing, 3, (m) => ensureSig(slug, m));
+    if (S.busy.has(slug) || S.importing) return;
+  }
   const l = S.live[slug];
   if (!l || !l.ok || isEmptyDoc(l.doc)) { toast(t('pagesIo.err.nothingToSave', 'This page has no content of its own yet: there is nothing to save.'), 'info'); return; }
   const d = describeLive(l.doc, versionsForDescribe(slug));
@@ -1107,7 +1141,7 @@ function parseErrorText(e) {
 
 /** Does each slug have live content of its own (a page the lists above do not know)? The answers are kept in S.probed. */
 async function probeSlugs(slugs) {
-  const todo = [...new Set(slugs)].filter((slug) => typeof slug === 'string' && slug && !isBuiltinSlug(slug) && !S.pages.some((p) => p.slug === slug) && !S.probed.has(slug));
+  const todo = [...new Set(slugs)].filter((slug) => typeof slug === 'string' && slug && !isBuiltinSlug(slug) && !S.pages.some((p) => p.slug === slug) && !S.hist[slug] && !S.probed.has(slug));
   await pool(todo, 4, async (slug) => {
     const l = await readLive(slug);
     S.probed.set(slug, l.ok && !isEmptyDoc(l.doc));
@@ -1145,7 +1179,7 @@ async function readAndVerify(file, imp, current) {
   } else {
     let text = null;
     try { text = await file.text(); } catch (e) { console.error('pages-io read', e); }
-    parsed = text === null ? { ok: false, errors: [{ code: 'json' }] } : parseBundle(text, file.name);
+    parsed = text === null ? { ok: false, errors: [{ code: 'json' }] } : parseBundle(text, file.name, { lang: lang() });
   }
   if (!current()) return;
   // The pages and histories as they are NOW: the plan is made against them.
@@ -1221,6 +1255,7 @@ function buildReport(imp) {
   for (const w of compat.warnings) if (w.code === 'tokenUndefined') w.detail.forEach((x) => undef.add(x));
   if (undef.size) add('warn', tf('pagesIo.check.tokens', 'Variables used in the pages that this site does not define (they will show as written): {list}.', { list: [...undef].sort().map((x) => `{${x}}`).join(', ') }));
   else add('ok', t('pagesIo.check.tokensOk', 'Every variable used in the pages is defined.'));
+  if (imp.parsed.warnings.some((w) => w.code === 'titleString')) add('warn', t('pagesIo.check.titleString', 'A page title was a plain text: it is kept for the language of this panel only.'));
   if (imp.parsed.warnings.some((w) => w.code === 'title')) add('warn', t('pagesIo.check.titles', 'Some page titles were not understood and are left empty.'));
   const plan = imp.plan;
   const incl = plan.rows.filter((r) => r.include);
@@ -1437,7 +1472,8 @@ function closeImport() {
 async function contentOf(entry, target, renames) {
   const normalize = await getNormalizer();
   const c = {};
-  if (isObj(entry.title) && Object.keys(entry.title).length) c.title = clone(entry.title);
+  const entryTitle = typeof entry.title === 'string' && entry.title.trim() ? { [lang()]: entry.title } : entry.title;
+  if (isObj(entryTitle) && Object.keys(entryTitle).length) c.title = clone(entryTitle);
   if (entry.nav && !isBuiltinSlug(target)) c.nav = clone(entry.nav);
   if (entry.published) c.published = normalize(renameMediaRefs(entry.published, renames));
   if (entry.draft) c.draft = normalize(renameMediaRefs(entry.draft, renames));

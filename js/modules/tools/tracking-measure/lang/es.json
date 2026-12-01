@@ -14,5 +14,6 @@
   "exportJson": "JSON de distancias",
   "hideMeasure": "Ocultar la medida",
   "showMeasure": "Mostrar la medida",
-  "deleteMeasure": "Eliminar la medida"
+  "deleteMeasure": "Eliminar la medida",
+  "cellAbsentAtFrame": "La celda {track} no está presente en este fotograma. Vaya a un fotograma donde exista, o selecciónela de nuevo."
 }

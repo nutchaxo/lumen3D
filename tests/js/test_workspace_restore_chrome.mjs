@@ -49,6 +49,8 @@ function makeEnv({ iframe = false } = {}) {
     },
     window: { lucide: { createIcons: (opts) => icons.push(opts) } },
     lucide: { createIcons: (opts) => icons.push(opts) },
+    // viewer.js draws the button's icon through Utils.renderIcons([button]) (scoped, not the whole document).
+    Utils: { renderIcons: (nodes) => icons.push({ nodes }) },
     VolumeViewer: {
       setCameraState() {}, getCameraState: () => ({}), getCutPlaneState: () => null,
       getPlaneSpec: () => null, getPhysicalSize: () => null, getCacheStats: () => ({})
@@ -84,6 +86,7 @@ function makeEnv({ iframe = false } = {}) {
   assert.equal(env.sidebar.classList.contains('sidebar-hidden'), true);
   assert.equal(env.reopen.style.display, 'flex', 'a restored hidden sidebar must leave its reopen button on screen');
   assert.equal(env.icons.length, 1, 'the reopen button icon is drawn');
+  assert.ok(env.icons[0].nodes.length === 1 && env.icons[0].nodes[0] === env.reopen, 'and only that button is rendered');
   env.__api.apply({ ui: { sidebarHidden: false } });
   assert.equal(env.sidebar.classList.contains('sidebar-hidden'), false);
   assert.equal(env.reopen.style.display, 'none', 'an open sidebar hides the reopen button');

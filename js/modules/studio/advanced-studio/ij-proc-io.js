@@ -101,6 +101,9 @@
 
     /* ij.IJ.d2s(double n, int decimalPlaces) */
     function d2s(n, places) {
+      // the exact IJ.d2s lives in ij-proc-shared.js (HALF_UP at 0 places, DecimalFormat's digit rounding): used when loaded
+      const S = root.IJShared;
+      if (S && typeof S.d2s === 'function') return S.d2s(n, places);
       if (n !== n || n === Infinity || n === -Infinity) return String(n);
       if (n === 3.4028234663852886e38) return '3.4e38';
       if (places < 0) return sciHalfEven(n, Math.min(9, -places));
@@ -228,14 +231,19 @@
     const reader = ds.readable.getReader();
     const chunks = [];
     let total = 0;
-    for (;;) {
-      const r = await reader.read();
-      if (r.done) break;
-      chunks.push(r.value); total += r.value.length;
-      if (total > cap) {
-        try { reader.cancel().catch(() => {}); } catch (_) { /* the stream is dropped anyway */ }
-        throw cap < ZIP_ENTRY_MAX ? ijError('IJ_IO_ZIP_BAD', 'entry larger than declared') : ijError('IJ_IO_TOO_LARGE', 'entry');
+    try {
+      for (;;) {
+        const r = await reader.read();
+        if (r.done) break;
+        chunks.push(r.value); total += r.value.length;
+        if (total > cap) {
+          try { reader.cancel().catch(() => {}); } catch (_) { /* the stream is dropped anyway */ }
+          throw cap < ZIP_ENTRY_MAX ? ijError('IJ_IO_ZIP_BAD', 'entry larger than declared') : ijError('IJ_IO_TOO_LARGE', 'entry');
+        }
       }
+    } catch (err) {
+      if (err && typeof err.code === 'string' && err.code.indexOf('IJ_') === 0) throw err;
+      throw ijError('IJ_IO_ZIP_BAD', 'inflate');
     }
     const out = new Uint8Array(total);
     let at = 0;
@@ -281,7 +289,7 @@
       p += 46 + nl + el + cl;
       if (name.endsWith('/') || (only && !only(name))) continue;
       if (flags & 1) throw ijError('IJ_IO_ZIP_BAD', 'encrypted');
-      if (usize > ZIP_ENTRY_MAX) throw ijError('IJ_IO_TOO_LARGE', 'entry');
+      if (usize > ZIP_ENTRY_MAX || (o && typeof o.maxEntry === 'number' && usize > o.maxEntry)) throw ijError('IJ_IO_TOO_LARGE', 'entry');
       if (lho + 30 > zip.length || dv.getUint32(lho, true) !== 0x04034b50) throw ijError('IJ_IO_ZIP_BAD', 'local header');
       const ds = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
       if (ds + csize > zip.length) throw ijError('IJ_IO_ZIP_BAD', 'data');
@@ -698,8 +706,10 @@
       return zipStore(list);
     }
 
+    const ROI_SET_MAX_TOTAL = 256 * 1048576, ROI_ENTRY_MAX = 64 * 1048576;
+
     async function decodeSet(zip, o) {
-      const entries = await zipRead(zip, Object.assign({}, o || {}, { only: (n) => n.endsWith('.roi') }));
+      const entries = await zipRead(zip, Object.assign({ maxTotal: ROI_SET_MAX_TOTAL, maxEntry: ROI_ENTRY_MAX }, o || {}, { only: (n) => n.endsWith('.roi') }));
       const out = [];
       for (const e of entries) {
         // RoiManager.openZip: "if (name.endsWith(".roi"))" (case-sensitive) and the list label is "name.substring(0, name.length()-4)";
@@ -992,6 +1002,7 @@
     }
     const tableError = (code, text) => Object.assign(ijError(code, text), { ijText: text });
     const COMMA_SUBSTITUTE = String.fromCharCode(0x08b3);   // ResultsTable.commaSubstitute
+    const TABLE_MAX_BYTES = 256 * 1048576, TABLE_MAX_CELLS = 50e6;
 
     /* ResultsTable.open(path) 1.54p on the file's bytes (or its text): the delimiter from the name (".csv" / ".CSV" = comma, else tab),
      * quoted commas kept inside their cell, the header line (all-numeric headings = a header-less file: C1, C2…), a leading " " column =
@@ -1002,7 +1013,9 @@
     function readTable(input, o) {
       const name = String((o && o.name) || '');
       const path = String((o && o.path) || name);
+      if (input && typeof input.byteLength === 'number' && input.byteLength > TABLE_MAX_BYTES) throw ijError('IJ_IO_TOO_LARGE', 'table');
       let text = openAsStringText(input);
+      if (text.length > TABLE_MAX_BYTES) throw ijError('IJ_IO_TOO_LARGE', 'table');
       if (text.length === 0) return { name, size: 0, headings: [], columns: {}, labels: null, labelHeading: 'Label', showRowNumbers: false };
       if (text.indexOf('Error:') === 0) throw tableError('IJ_IO_TABLE_ERROR', 'Error opening ' + path);
       const csv = /\.csv$/.test(path) || /\.CSV$/.test(path);
@@ -1010,13 +1023,15 @@
       let commasReplaced = false;
       if (csv && text.indexOf('"') >= 0) {
         // replaceQuotedCommas
-        const c = text.split('');
-        let inQuotes = false;
-        for (let i = 0; i < c.length; i++) {
-          if (c[i] === '"') inQuotes = !inQuotes;
-          if (inQuotes && c[i] === ',') c[i] = COMMA_SUBSTITUTE;
+        const parts = [];
+        let inQuotes = false, from = 0;
+        for (let i = 0; i < text.length; i++) {
+          const ch = text.charCodeAt(i);
+          if (ch === 34) inQuotes = !inQuotes;
+          else if (inQuotes && ch === 44) { parts.push(text.substring(from, i), COMMA_SUBSTITUTE); from = i + 1; }
         }
-        text = c.join('');
+        parts.push(text.substring(from));
+        text = parts.join('');
         commasReplaced = true;
       }
       const lines = javaSplit(text, '\n');
@@ -1036,6 +1051,7 @@
         return v;
       });
       const firstRow = allNumeric ? 0 : 1;
+      if (headings.length * Math.max(0, lines.length - firstRow) > TABLE_MAX_CELLS) throw ijError('IJ_IO_TOO_LARGE', 'table');
       const labels = firstColumn === 1 && headings[1] === 'Label';
       // getTableType: what the second line holds
       let type = 0;
@@ -1304,6 +1320,7 @@
         if (p + 12 + len > b.length) throw ijError('IJ_IO_DECODE', 'png chunk');
         const body = b.subarray(p + 8, p + 8 + len);
         if (type === 'IHDR') {
+          if (len < 13 || p !== 8) throw ijError('IJ_IO_DECODE', 'png header');
           W = dv.getUint32(p + 8); H = dv.getUint32(p + 12); depth = b[p + 16]; ctype = b[p + 17]; interlace = b[p + 20];
           if (!(depth === 16 && ctype === 0)) return null;
           if (W < 1 || H < 1) throw ijError('IJ_IO_DECODE', 'png size');
@@ -1342,10 +1359,494 @@
       }
       let mn = 65535, mx = 0;
       for (let i = 0; i < data.length; i++) { const v = data[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
-      return { width: W, height: H, bitDepth: 16, calibration: { pixelWidth: 1, pixelHeight: 1, unit: 'px' },
+      return { width: W, height: H, bitDepth: 16, calibration: { pixelWidth: 1, pixelHeight: 1, unit: 'pixel' },
         channels: [{ data, name: 'C1', color: '#ffffff', display: { min: mn, max: mx, lut: 'Grays', invert: false } }] };
     }
-    return { encode, decode16 };
+    return { encode, decode16, inflate: (bytes, limit) => zlib(bytes, true, limit), deflate: (bytes) => zlib(bytes, false) };
+  })();
+
+  // ====================================================================================== IJPicture
+  /* The pictures ImageJ 1.54p opens itself, decoded as ImageJ does (never through a canvas where ImageJ keeps the indices):
+   *   PNG   Opener.openUsingImageIO → ImageIO + new ImagePlus(name, BufferedImage) (ImagePlus.setImage):
+   *           grey 8 bits → 8-bit (Grays); grey 1 / 2 / 4 bits and every palette PNG without transparency → 8-bit of the indices with the
+   *           file's colour table (ImageIO pads a palette shorter than 2^depth with its last entry); grey 16 bits → 16-bit; RGB 8 bits →
+   *           24-bit RGB even when every pixel is grey (only a JPEG is turned to 8 bits); RGB 16 bits → three 16-bit channels (a
+   *           CompositeImage); any alpha (colour types 4 and 6, a tRNS chunk) → drawn over WHITE into an ARGB image → 24-bit RGB,
+   *           with Java2D's SrcOver arithmetic (AlphaMath.mul8table): out = mul8(a, c) + mul8(255 − a, 255).
+   *   GIF   GIF_Reader: one frame → the AWT decoder (8-bit indices + the frame's colour table, global or local, transparency ignored);
+   *           several frames → GifDecoder's ARGB frames (dispose methods 1 – 3, the transparent index drawn as 0) as an RGB stack,
+   *           8 bits when every pixel is grey (Opener.convertGrayJpegTo8Bits → ImageConverter.convertToGray8).
+   *   BMP   BMP_Reader.BMPDecoder: 1 / 4 / 8 bits → 8-bit indices with the palette (colorsUsed entries, else 2^bits), 24 / 32 bits → RGB
+   *           (the fourth byte ignored), bottom-up unless the height is negative; a compressed BMP (RLE) is not read here.
+   *   JPEG  the browser's decoder (createImageBitmap, colour-space conversion and premultiplication off), 8-bit when R = G = B
+   *           (Opener.convertGrayJpegTo8Bits): a browser JPEG decoder is not Java's, the pixels may differ by a level.
+   *
+   *   decode(bytes, type: 'png'|'gif'|'bmp'|'jpeg') → Promise<{ width, height, bitDepth: 8 | 16 | 24, planes, lut?: Uint8Array(768),
+   *     lutSize?, alpha: false, frames?: [planes…] }>   (planes: one Uint8Array, three for 24-bit; 16 bits: Uint16Array planes)
+   *   decodeGifFrames(bytes) → { width, height, frames: [{ argb: Uint32Array, delay }] }   (GifDecoder, every frame)
+   *   toImage(pic, name) → stack image (createDoc shape): a colour table becomes the channel's look-up table, identified by name when
+   *     it is one of the registry's (IJLuts.identify).
+   *   rgbIsGrey / grey8(planes, n): ImageConverter.convertToGray8 of an RGB picture whose pixels are all grey (the red plane). */
+  const IJPicture = (() => {
+    const MAX_PIXELS = 268435456;
+    // Java2D AlphaMath.c: mul8table[a][b] ≈ a·b / 255, built exactly as the native table
+    const MUL8 = (() => {
+      const t = new Uint8Array(65536);
+      for (let i = 1; i < 256; i++) {
+        const inc = 0x10101 * i;
+        let val = inc + 8388608;
+        for (let j = 1; j < 256; j++) { t[i * 256 + j] = Math.floor(val / 16777216); val += inc; }
+      }
+      return t;
+    })();
+    const over = (a, c) => MUL8[a * 256 + c] + MUL8[(255 - a) * 256 + 255];
+    const decodeError = (m) => ijError('IJ_IO_DECODE', m);
+    function sizeOk(w, h) {
+      if (!(isInt(w) && isInt(h) && w > 0 && h > 0)) throw decodeError('picture size');
+      if (w * h > MAX_PIXELS) throw ijError('IJ_PICTURE_TOO_LARGE', 'picture');
+    }
+    function padTable(r, g, b, n) {
+      const lut = new Uint8Array(768);
+      for (let i = 0; i < n && i < 256; i++) { lut[i * 3] = r[i]; lut[i * 3 + 1] = g[i]; lut[i * 3 + 2] = b[i]; }
+      return lut;
+    }
+
+    // ---------------------------------------------------------------- PNG
+    const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
+    async function pngSamples(b) {
+      const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      const SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+      if (b.length < 33 || SIG.some((v, i) => b[i] !== v)) throw decodeError('not a png');
+      let p = 8, W = 0, H = 0, depth = 0, ct = -1, interlace = 0, plte = null, trns = null, idatLen = 0;
+      const idat = [];
+      while (p + 12 <= b.length) {
+        const len = dv.getUint32(p);
+        const type = String.fromCharCode(b[p + 4], b[p + 5], b[p + 6], b[p + 7]);
+        if (p + 12 + len > b.length) throw decodeError('png chunk');
+        const body = b.subarray(p + 8, p + 8 + len);
+        if (type === 'IHDR') { W = dv.getUint32(p + 8); H = dv.getUint32(p + 12); depth = b[p + 16]; ct = b[p + 17]; interlace = b[p + 20]; }
+        else if (type === 'PLTE') plte = body;
+        else if (type === 'tRNS') trns = body;
+        else if (type === 'IDAT') { idat.push(body); idatLen += len; }
+        else if (type === 'IEND') break;
+        p += 12 + len;
+      }
+      const spp = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[ct];
+      if (!spp || [1, 2, 4, 8, 16].indexOf(depth) < 0 || (ct === 3 && (depth > 8 || !plte)) || ((ct === 2 || ct === 4 || ct === 6) && depth < 8)) throw decodeError('png header');
+      sizeOk(W, H);
+      if (!idat.length) throw decodeError('png data');
+      const passes = interlace === 1 ? ADAM7 : [[0, 0, 1, 1]];
+      const bitsPP = spp * depth;
+      let expected = 0;
+      for (const [x0, y0, dx, dy] of passes) {
+        const pw = Math.ceil((W - x0) / dx), ph = Math.ceil((H - y0) / dy);
+        if (pw > 0 && ph > 0) expected += ph * (1 + Math.ceil(pw * bitsPP / 8));
+      }
+      const z = new Uint8Array(idatLen);
+      let at = 0;
+      for (const c of idat) { z.set(c, at); at += c.length; }
+      const raw = await IJPng.inflate(z, expected);
+      const S = depth === 16 ? new Uint16Array(W * H * spp) : new Uint8Array(W * H * spp);
+      const bpp = Math.max(1, bitsPP >> 3);
+      let off = 0;
+      for (const [x0, y0, dx, dy] of passes) {
+        const pw = Math.ceil((W - x0) / dx), ph = Math.ceil((H - y0) / dy);
+        if (pw <= 0 || ph <= 0) continue;
+        const stride = Math.ceil(pw * bitsPP / 8);
+        if (off + ph * (1 + stride) > raw.length) throw decodeError('png data');
+        const rows = new Uint8Array(ph * stride);
+        // PNG filters work on whole bytes; a pixel narrower than a byte filters against the previous byte (bpp 1)
+        let prev = null;
+        for (let y = 0; y < ph; y++) {
+          const ft = raw[off];
+          if (ft > 4) throw decodeError('png filter');
+          const src = raw.subarray(off + 1, off + 1 + stride), cur = rows.subarray(y * stride, (y + 1) * stride);
+          for (let i = 0; i < stride; i++) {
+            const a = i >= bpp ? cur[i - bpp] : 0, u = prev ? prev[i] : 0, c = prev && i >= bpp ? prev[i - bpp] : 0;
+            let v = src[i];
+            if (ft === 1) v += a;
+            else if (ft === 2) v += u;
+            else if (ft === 3) v += (a + u) >>> 1;
+            else if (ft === 4) { const q = a + u - c, pa = Math.abs(q - a), pb = Math.abs(q - u), pc = Math.abs(q - c); v += pa <= pb && pa <= pc ? a : (pb <= pc ? u : c); }
+            cur[i] = v & 255;
+          }
+          prev = cur;
+          off += 1 + stride;
+        }
+        for (let y = 0; y < ph; y++) {
+          const row = rows.subarray(y * stride, (y + 1) * stride);
+          const o = ((y0 + y * dy) * W + x0) * spp;
+          for (let x = 0; x < pw; x++) {
+            const dst = o + x * dx * spp;
+            for (let s = 0; s < spp; s++) {
+              const k = x * spp + s;
+              let v;
+              if (depth === 16) v = (row[k * 2] << 8) | row[k * 2 + 1];
+              else if (depth === 8) v = row[k];
+              else { const bit = k * depth; v = (row[bit >> 3] >> (8 - depth - (bit & 7))) & ((1 << depth) - 1); }
+              S[dst + s] = v;
+            }
+          }
+        }
+      }
+      return { W, H, depth, ct, spp, plte, trns, S };
+    }
+    async function decodePng(bytes) {
+      const { W, H, depth, ct, spp, plte, trns, S } = await pngSamples(bytes);
+      const n = W * H;
+      const alpha = ct === 4 || ct === 6 || !!trns;
+      const to8 = (v) => (depth === 16 ? Math.round(v / 257) : depth === 8 ? v : Math.round(v * 255 / ((1 << depth) - 1)));
+      // a grey image with alpha is a linear-grey colour model for ImageIO: drawing it into the ARGB image encodes the grey to sRGB
+      // (IEC 61966-2-1: 12.92·v below 0.0031308, else 1.055·v^(1/2.4) − 0.055), measured identical on the jar for every 8-bit level
+      const linGrey = (v) => { const x = v / ((1 << depth) - 1); const e = x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055; return Math.round(e * 255); };
+      if (alpha) {
+        // drawn over white: grey / RGB / palette sample + alpha → the RGB the ARGB image holds
+        const R = new Uint8Array(n), G = new Uint8Array(n), B = new Uint8Array(n);
+        let pr = null, pg = null, pb = null, pa = null;
+        if (ct === 3) {
+          const m = plte.length / 3 | 0;
+          pr = new Uint8Array(256); pg = new Uint8Array(256); pb = new Uint8Array(256); pa = new Uint8Array(256).fill(255);
+          for (let i = 0; i < 256; i++) { const k = Math.min(i, m - 1); pr[i] = plte[k * 3]; pg[i] = plte[k * 3 + 1]; pb[i] = plte[k * 3 + 2]; }
+          for (let i = 0; i < trns.length && i < 256; i++) pa[i] = trns[i];
+        }
+        const keyGrey = ct === 0 && trns && trns.length >= 2 ? (trns[0] << 8) | trns[1] : -1;
+        const keyRgb = ct === 2 && trns && trns.length >= 6 ? [(trns[0] << 8) | trns[1], (trns[2] << 8) | trns[3], (trns[4] << 8) | trns[5]] : null;
+        for (let i = 0; i < n; i++) {
+          let r, g, b, a;
+          if (ct === 3) { const k = S[i]; r = pr[k]; g = pg[k]; b = pb[k]; a = pa[k]; }
+          else if (ct === 0) { const v = S[i]; r = g = b = linGrey(v); a = v === keyGrey ? 0 : 255; }
+          else if (ct === 2) { const o = i * 3; r = to8(S[o]); g = to8(S[o + 1]); b = to8(S[o + 2]); a = keyRgb && S[o] === keyRgb[0] && S[o + 1] === keyRgb[1] && S[o + 2] === keyRgb[2] ? 0 : 255; }
+          else if (ct === 4) { const o = i * 2; r = g = b = linGrey(S[o]); a = to8(S[o + 1]); }
+          else { const o = i * 4; r = to8(S[o]); g = to8(S[o + 1]); b = to8(S[o + 2]); a = to8(S[o + 3]); }
+          R[i] = over(a, r); G[i] = over(a, g); B[i] = over(a, b);
+        }
+        return { width: W, height: H, bitDepth: 24, planes: [R, G, B], alpha: false };
+      }
+      if (ct === 0 && depth === 16) return { width: W, height: H, bitDepth: 16, planes: [Uint16Array.from(S)], alpha: false };
+      if (ct === 2 && depth === 16) {
+        const P = [new Uint16Array(n), new Uint16Array(n), new Uint16Array(n)];
+        for (let i = 0; i < n; i++) { P[0][i] = S[i * 3]; P[1][i] = S[i * 3 + 1]; P[2][i] = S[i * 3 + 2]; }
+        return { width: W, height: H, bitDepth: 16, planes: P, composite: true, alpha: false };
+      }
+      if (ct === 2) {
+        const P = [new Uint8Array(n), new Uint8Array(n), new Uint8Array(n)];
+        for (let i = 0; i < n; i++) { P[0][i] = S[i * 3]; P[1][i] = S[i * 3 + 1]; P[2][i] = S[i * 3 + 2]; }
+        return { width: W, height: H, bitDepth: 24, planes: P, alpha: false };
+      }
+      if (ct === 0 && depth === 8) return { width: W, height: H, bitDepth: 8, planes: [Uint8Array.from(S)], alpha: false };
+      // the indices with their table: a grey ramp of 2^depth entries, or the palette padded with its last entry to 2^depth
+      const size = 1 << depth;
+      const r = new Uint8Array(size), g = new Uint8Array(size), b = new Uint8Array(size);
+      if (ct === 0) for (let i = 0; i < size; i++) r[i] = g[i] = b[i] = Math.round(i * 255 / (size - 1));
+      else {
+        const m = Math.min(size, plte.length / 3 | 0);
+        for (let i = 0; i < size; i++) { const k = Math.min(i, m - 1); r[i] = plte[k * 3]; g[i] = plte[k * 3 + 1]; b[i] = plte[k * 3 + 2]; }
+      }
+      return { width: W, height: H, bitDepth: 8, planes: [Uint8Array.from(S)], lut: padTable(r, g, b, size), lutSize: size, alpha: false };
+    }
+
+    // ---------------------------------------------------------------- GIF (GifDecoder of GIF_Reader 1.54p for the frames; the AWT
+    // decoder's indices + table for a single frame)
+    function gifParse(bytes) {
+      const b = bytes;
+      let p = 0;
+      const rd = () => (p < b.length ? b[p++] : 0);
+      const rs = () => rd() | (rd() << 8);
+      let id = '';
+      for (let i = 0; i < 6; i++) id += String.fromCharCode(rd());
+      if (!id.startsWith('GIF')) throw decodeError('not a gif');
+      const width = rs(), height = rs();
+      const packed = rd();
+      const gctFlag = (packed & 0x80) !== 0, gctSize = 2 << (packed & 7);
+      const bgIndex = rd(); rd();
+      const table = (n) => { const t = new Uint8Array(n * 3); for (let i = 0; i < n * 3; i++) t[i] = rd(); return t; };
+      const gct = gctFlag ? table(gctSize) : null;
+      const blocks = () => { const out = []; for (;;) { const n = rd(); if (n <= 0 || p >= b.length) break; out.push(b.subarray(p, Math.min(b.length, p + n))); p += n; } return out; };
+      const images = [];
+      let gce = { dispose: 0, transparency: false, delay: 0, transIndex: 0 };
+      for (;;) {
+        if (p >= b.length) break;
+        const code = rd();
+        if (code === 0x2c) {
+          const ix = rs(), iy = rs(), iw = rs(), ih = rs();
+          const pk = rd();
+          const lctFlag = (pk & 0x80) !== 0, interlace = (pk & 0x40) !== 0, lctSize = 2 << (pk & 7);
+          const lct = lctFlag ? table(lctSize) : null;
+          const dataSize = rd();
+          // GifDecoder.resetFrame clears local copies only: the last control extension's values carry over to the next frames
+          images.push({ ix, iy, iw, ih, interlace, lct, lctSize, dataSize, data: blocks(), gce });
+        } else if (code === 0x21) {
+          const label = rd();
+          if (label === 0xf9) {
+            // GifDecoder.readGraphicControlExt shifts the disposal method by one bit only (1 → 2, 2 → 4): kept as ImageJ reads it
+            rd(); const pk = rd(); const delay = rs() * 10; const ti = rd(); rd();
+            gce = { dispose: (pk & 0x1c) >> 1, transparency: (pk & 1) !== 0, delay, transIndex: ti };
+          } else blocks();
+        } else break;
+      }
+      if (!images.length) throw decodeError('gif without image');
+      return { width, height, gct, gctSize, bgIndex, images };
+    }
+    // GifDecoder.decodeImageData: the LZW stream of one image (missing pixels 0)
+    function lzw(img) {
+      const npix = img.iw * img.ih;
+      const pixels = new Uint8Array(npix);
+      const MAX = 4096;
+      const prefix = new Int16Array(MAX), suffix = new Uint8Array(MAX), stack = new Uint8Array(MAX + 1);
+      const dataSize = img.dataSize;
+      if (dataSize > 11) return pixels;
+      const clear = 1 << dataSize, eoi = clear + 1;
+      let available = clear + 2, oldCode = -1, codeSize = dataSize + 1, codeMask = (1 << codeSize) - 1;
+      for (let c = 0; c < clear; c++) { prefix[c] = 0; suffix[c] = c; }
+      let datum = 0, bits = 0, first = 0, top = 0, pi = 0, blk = 0, bi = 0;
+      let block = img.data.length ? img.data[0] : new Uint8Array(0), count = block.length;
+      for (let i = 0; i < npix;) {
+        if (top === 0) {
+          if (bits < codeSize) {
+            if (count === 0) {
+              blk++;
+              if (blk >= img.data.length) break;
+              block = img.data[blk]; count = block.length; bi = 0;
+              if (count <= 0) break;
+            }
+            datum += block[bi] << bits; bits += 8; bi++; count--;
+            continue;
+          }
+          let code = datum & codeMask;
+          datum >>= codeSize; bits -= codeSize;
+          if (code > available || code === eoi) break;
+          if (code === clear) { codeSize = dataSize + 1; codeMask = (1 << codeSize) - 1; available = clear + 2; oldCode = -1; continue; }
+          if (oldCode === -1) { stack[top++] = suffix[code]; oldCode = code; first = code; continue; }
+          const inCode = code;
+          if (code === available) { stack[top++] = first; code = oldCode; }
+          while (code > clear) { stack[top++] = suffix[code]; code = prefix[code]; }
+          first = suffix[code];
+          if (available >= MAX) break;
+          stack[top++] = first;
+          prefix[available] = oldCode; suffix[available] = first;
+          available++;
+          if ((available & codeMask) === 0 && available < MAX) { codeSize++; codeMask += available; }
+          oldCode = inCode;
+        }
+        top--;
+        pixels[pi++] = stack[top];
+        i++;
+      }
+      return pixels;
+    }
+    // the rows of an image in file order → the rows of the frame (interlace passes 0/8, 4/8, 2/4, 1/2)
+    function gifRowOrder(ih, interlace) {
+      const rows = new Int32Array(ih);
+      if (!interlace) { for (let i = 0; i < ih; i++) rows[i] = i; return rows; }
+      let pass = 1, inc = 8, iline = 0;
+      for (let i = 0; i < ih; i++) {
+        if (iline >= ih) { pass++; if (pass === 2) iline = 4; else if (pass === 3) { iline = 2; inc = 4; } else if (pass === 4) { iline = 1; inc = 2; } }
+        rows[i] = iline; iline += inc;
+      }
+      return rows;
+    }
+    function decodeGifFrames(bytes) {
+      const g = gifParse(toU8(bytes));
+      const W = g.width, H = g.height;
+      sizeOk(W, H);
+      const frames = [];
+      const argbOf = (t, n) => { const out = new Uint32Array(256); if (t) for (let i = 0; i < n && i < 256; i++) out[i] = (0xff000000 | (t[i * 3] << 16) | (t[i * 3 + 1] << 8) | t[i * 3 + 2]) >>> 0; return out; };
+      const gctArgb = g.gct ? argbOf(g.gct, g.gctSize) : null;
+      let bgColor = gctArgb ? gctArgb[g.bgIndex] : 0;
+      let lastDispose = 0, lastRect = null, lastImage = null, lastBg = 0;
+      for (let f = 0; f < g.images.length; f++) {
+        const im = g.images[f];
+        const act = im.lct ? argbOf(im.lct, im.lctSize) : (gctArgb ? Uint32Array.from(gctArgb) : null);
+        if (!act) throw decodeError('gif without colour table');
+        if (!im.lct && g.bgIndex === im.gce.transIndex) bgColor = 0;
+        if (im.gce.transparency) act[im.gce.transIndex] = 0;
+        const pixels = lzw(im);
+        const dest = new Uint32Array(W * H);
+        if (lastDispose > 0) {
+          let prev = lastImage;
+          if (lastDispose === 3) { const n = frames.length - 1; prev = n > 0 ? frames[n - 1].argb : null; }
+          if (prev) {
+            dest.set(prev);
+            if (lastDispose === 2 && lastBg !== 0) {
+              for (let y = lastRect.y; y < Math.min(H, lastRect.y + lastRect.h); y++) for (let x = lastRect.x; x < Math.min(W, lastRect.x + lastRect.w); x++) dest[y * W + x] = lastBg;
+            }
+          }
+        }
+        const rows = gifRowOrder(im.ih, im.interlace);
+        for (let i = 0; i < im.ih; i++) {
+          const line = rows[i] + im.iy;
+          if (line >= H) continue;
+          const k = line * W;
+          let dx = k + im.ix;
+          let dlim = dx + im.iw;
+          if (k + W < dlim) dlim = k + W;
+          let sx = i * im.iw;
+          while (dx < dlim) dest[dx++] = act[pixels[sx++]];
+        }
+        frames.push({ argb: dest, delay: im.gce.delay });
+        lastDispose = im.gce.dispose; lastRect = { x: im.ix, y: im.iy, w: im.iw, h: im.ih }; lastImage = dest; lastBg = bgColor;
+      }
+      return { width: W, height: H, frames };
+    }
+    function decodeGif(bytes) {
+      const b = toU8(bytes);
+      const g = gifParse(b);
+      if (g.images.length > 1) {
+        const all = decodeGifFrames(b);
+        const n = all.width * all.height;
+        const planes = all.frames.map((fr) => { const R = new Uint8Array(n), G = new Uint8Array(n), B = new Uint8Array(n); for (let i = 0; i < n; i++) { const v = fr.argb[i]; R[i] = (v >>> 16) & 255; G[i] = (v >>> 8) & 255; B[i] = v & 255; } return [R, G, B]; });
+        const grey = planes.every(([R, G, B]) => rgbIsGrey([R, G, B], n));
+        if (grey) return { width: all.width, height: all.height, bitDepth: 8, planes: planes[0].slice(0, 1), frames: planes.map((p) => [p[0]]), alpha: false };
+        return { width: all.width, height: all.height, bitDepth: 24, planes: planes[0], frames: planes, alpha: false };
+      }
+      // one frame: the AWT decoder's IndexColorModel (the table of the frame, its declared size) over the logical screen
+      const W = g.width, H = g.height;
+      sizeOk(W, H);
+      const im = g.images[0];
+      const t = im.lct || g.gct;
+      if (!t) throw decodeError('gif without colour table');
+      const size = im.lct ? im.lctSize : g.gctSize;
+      const pixels = lzw(im);
+      const out = new Uint8Array(W * H);
+      const rows = gifRowOrder(im.ih, im.interlace);
+      for (let i = 0; i < im.ih; i++) {
+        const y = rows[i] + im.iy;
+        if (y >= H) continue;
+        for (let x = 0; x < im.iw && im.ix + x < W; x++) out[y * W + im.ix + x] = pixels[i * im.iw + x];
+      }
+      const r = new Uint8Array(size), gg = new Uint8Array(size), bb = new Uint8Array(size);
+      for (let i = 0; i < size; i++) { r[i] = t[i * 3]; gg[i] = t[i * 3 + 1]; bb[i] = t[i * 3 + 2]; }
+      return { width: W, height: H, bitDepth: 8, planes: [out], lut: padTable(r, gg, bb, size), lutSize: size, alpha: false };
+    }
+
+    // ---------------------------------------------------------------- BMP (BMP_Reader.BMPDecoder 1.54p)
+    function decodeBmp(bytes) {
+      const b = toU8(bytes);
+      if (b.length < 54 || b[0] !== 0x42 || b[1] !== 0x4d) throw decodeError('Not a BMP file');
+      const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      const bitmapOffset = dv.getInt32(10, true);
+      const width = dv.getInt32(18, true);
+      let height = dv.getInt32(22, true);
+      const bits = dv.getInt16(28, true), compression = dv.getInt32(30, true);
+      let colorsUsed = dv.getInt32(46, true);
+      if (bits === 24) colorsUsed = 0;
+      const topDown = height < 0;
+      if (topDown) height = -height;
+      if (compression !== 0) throw decodeError('Compression not supported');
+      sizeOk(width, height);
+      const scan = Math.floor((width * bits + 31) / 32) * 4;
+      const nColors = colorsUsed !== 0 ? colorsUsed : (bits < 16 ? 1 << bits : 0);
+      // BMPDecoder reads the palette right after the 40 bytes it parsed (whatever the header's own size says)
+      let p = 54;
+      const r = new Uint8Array(Math.max(1, nColors)), g = new Uint8Array(r.length), bl = new Uint8Array(r.length);
+      for (let i = 0; i < nColors; i++) { bl[i] = b[p]; g[i] = b[p + 1]; r[i] = b[p + 2]; p += 4; }
+      const start = Math.max(p, bitmapOffset);
+      if (start + scan * height > b.length) throw decodeError('Scan line ended prematurely');
+      const n = width * height;
+      // the file's rows are bottom-up unless the height is negative (BMPDecoder reads them backwards, then flips a top-down file)
+      const rowOf = (fileRow) => (topDown ? fileRow : height - 1 - fileRow);
+      if (bits === 24 || bits === 32) {
+        const R = new Uint8Array(n), G = new Uint8Array(n), B = new Uint8Array(n);
+        const step = bits / 8;
+        for (let fr = 0; fr < height; fr++) {
+          const y = rowOf(fr);
+          const at = start + fr * scan;
+          for (let x = 0; x < width; x++) { const k = at + x * step; B[y * width + x] = b[k]; G[y * width + x] = b[k + 1]; R[y * width + x] = b[k + 2]; }
+        }
+        return { width, height, bitDepth: 24, planes: [R, G, B], alpha: false };
+      }
+      if (bits !== 1 && bits !== 4 && bits !== 8) throw decodeError('Unsupported bits-per-pixel value: ' + bits);
+      const out = new Uint8Array(n);
+      const mask = (1 << bits) - 1;
+      for (let fr = 0; fr < height; fr++) {
+        const y = rowOf(fr);
+        const at = start + fr * scan;
+        for (let x = 0; x < width; x++) {
+          const bit = x * bits;
+          out[y * width + x] = (b[at + (bit >> 3)] >> (8 - bits - (bit & 7))) & mask;
+        }
+      }
+      return { width, height, bitDepth: 8, planes: [out], lut: padTable(r, g, bl, nColors), lutSize: nColors, alpha: false };
+    }
+
+    // ---------------------------------------------------------------- JPEG (the browser's decoder)
+    async function decodeJpeg(bytes) {
+      const cib = root.createImageBitmap, OC = root.OffscreenCanvas;
+      if (typeof cib !== 'function' || typeof OC !== 'function' || typeof root.Blob !== 'function') throw decodeError('no picture decoder');
+      let bmp;
+      try { bmp = await cib(new root.Blob([toU8(bytes)]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); } catch (_) { throw decodeError('jpeg'); }
+      try {
+        const w = bmp.width, h = bmp.height;
+        sizeOk(w, h);
+        const n = w * h;
+        const R = new Uint8Array(n), G = new Uint8Array(n), B = new Uint8Array(n);
+        const bandH = Math.max(1, Math.min(h, Math.floor(1048576 / w)));
+        let g;
+        try { g = new OC(w, bandH).getContext('2d', { willReadFrequently: true }); } catch (_) { throw ijError('IJ_PICTURE_TOO_LARGE', 'picture'); }
+        if (!g) throw decodeError('jpeg');
+        for (let y0 = 0; y0 < h; y0 += bandH) {
+          const bh = Math.min(bandH, h - y0);
+          g.clearRect(0, 0, w, bandH);
+          g.drawImage(bmp, 0, y0, w, bh, 0, 0, w, bh);
+          const px = g.getImageData(0, 0, w, bh).data;
+          const o = y0 * w;
+          for (let i = 0, m = w * bh; i < m; i++) { R[o + i] = px[i * 4]; G[o + i] = px[i * 4 + 1]; B[o + i] = px[i * 4 + 2]; }
+        }
+        if (rgbIsGrey([R, G, B], n)) return { width: w, height: h, bitDepth: 8, planes: [R], alpha: false };
+        return { width: w, height: h, bitDepth: 24, planes: [R, G, B], alpha: false };
+      } finally { if (bmp && typeof bmp.close === 'function') bmp.close(); }
+    }
+
+    function rgbIsGrey(planes, n) {
+      const [R, G, B] = planes;
+      for (let i = 0; i < n; i++) if (R[i] !== G[i] || R[i] !== B[i]) return false;
+      return true;
+    }
+
+    async function decode(input, type) {
+      const b = toU8(input);
+      if (type === 'png') return decodePng(b);
+      if (type === 'gif') return decodeGif(b);
+      if (type === 'bmp') return decodeBmp(b);
+      if (type === 'jpeg') return decodeJpeg(b);
+      throw bad('picture type');
+    }
+
+    function toImage(pic, name) {
+      const W = pic.width, H = pic.height;
+      const calibration = { pixelWidth: 1, pixelHeight: 1, unit: 'pixel' };
+      const frames = Array.isArray(pic.frames) && pic.frames.length ? pic.frames : [pic.planes];
+      const nZ = frames.length;
+      if (pic.bitDepth === 24) {
+        const rgb = [['Red', '#ff0000'], ['Green', '#00ff00'], ['Blue', '#0000ff']];
+        return { name, width: W, height: H, bitDepth: 8, nZ, nT: 1, rgb: true, hyperstack: false, calibration,
+          channels: rgb.map(([lut, color], k) => ({ name: lut, color, display: { min: 0, max: 255, lut, invert: false }, planes: frames.map((f) => f[k]) })) };
+      }
+      if (pic.bitDepth === 16) {
+        const range = (a) => { let mn = 65535, mx = 0; for (let i = 0; i < a.length; i++) { const v = a[i]; if (v < mn) mn = v; if (v > mx) mx = v; } return mn < mx ? { min: mn, max: mx } : { min: 0, max: 65535 }; };
+        if (pic.composite) {
+          const C = [['Red', '#ff0000'], ['Green', '#00ff00'], ['Blue', '#0000ff']];
+          return { name, width: W, height: H, bitDepth: 16, nZ: 1, nT: 1, rgb: false, hyperstack: true, mode: 'composite', calibration,
+            channels: pic.planes.map((p, k) => Object.assign({ name: 'C' + (k + 1), color: C[k][1], display: Object.assign(range(p), { lut: C[k][0], invert: false }), planes: [p] })) };
+        }
+        return { name, width: W, height: H, bitDepth: 16, nZ: 1, nT: 1, rgb: false, hyperstack: false, calibration,
+          channels: [{ name: 'C1', color: '#ffffff', display: Object.assign(range(pic.planes[0]), { lut: 'Grays', invert: false }), planes: [pic.planes[0]] }] };
+      }
+      let lut = 'Grays', invert = false;
+      if (pic.lut) {
+        const L = root.IJLuts;
+        let id = null;
+        try { id = L && typeof L.identify === 'function' ? L.identify(pic.lut) : null; } catch (_) { id = null; }
+        if (id) { lut = id.lut; invert = !!id.invert; } else lut = new Uint8Array(pic.lut);
+      }
+      const out = { name, width: W, height: H, bitDepth: 8, nZ, nT: 1, rgb: false, hyperstack: false, calibration,
+        channels: [{ name: 'C1', color: '#ffffff', display: { min: 0, max: 255, lut, invert }, planes: frames.map((f) => f[0]) }] };
+      // the colour model's map size (an IndexColorModel of 2, 4, 16 … entries): getLut answers that many entries
+      if (pic.lutSize > 0 && pic.lutSize < 256) out.lutSize = pic.lutSize;
+      return out;
+    }
+
+    return { decode, decodeGifFrames, toImage, rgbIsGrey, pngSamples, MUL8 };
   })();
 
   // ====================================================================================== IJLocalTiff
@@ -1377,11 +1878,16 @@
       const f = infos[0];
       const W = f.W, H = f.H, bd = f.bd, spp = f.spp;
       const Ctor = bd === 8 ? Uint8Array : bd === 16 ? Uint16Array : Float32Array;
-      const images = [];
       for (const info of infos) {
         if (info.W !== W || info.H !== H || info.bd !== bd || info.spp !== spp) throw unsupported('mixed planes');
         if (info.compression !== 1 && info.compression !== 8 && info.compression !== 32946) throw unsupported('compression');
         if (info.predictor !== 1 && info.predictor !== 2) throw unsupported('predictor');
+      }
+      if (!(W * H <= 0x7fffffff)) throw ijError('IJ_IO_TOO_LARGE', 'tiff plane');
+      // every decoded plane is allocated up front: ask the caller's budget before the first one exists
+      if (o && typeof o.room === 'function') o.room(infos.length * W * H * (bd / 8) * (spp === 3 ? 3 : 1));
+      const images = [];
+      for (const info of infos) {
         const strips = info.so.length;
         // planar RGB: the strips of the three samples follow one another (spp planes of ceil(H / rps) strips)
         const split = info.planarConfig === 2 && spp === 3;
@@ -1446,24 +1952,61 @@
       if (W * H > MASK_CAP) throw ijError('IJ_IO_TOO_LARGE', 'combined selection');
       const out = new Uint8Array(W * H);
       const L = new Uint8Array(W * H);
-      const STEP = 1 << 22;
-      // pass 2: each selection is painted into the scratch layer and folded into the accumulator at once
-      rois.forEach((r, k) => {
-        L.fill(0);
+      // pass 2: only the bounding rectangle of a selection is touched — painted, cleared and folded — so the cost follows the
+      // selections' own area, not n times the union box
+      const rectOf = (r) => {
+        let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity;
+        for (const m of areaOf(r)) {
+          if (!(m.w > 0 && m.h > 0)) continue;
+          if (m.x - x0 < a0) a0 = m.x - x0; if (m.y - y0 < b0) b0 = m.y - y0;
+          if (m.x - x0 + m.w > a1) a1 = m.x - x0 + m.w; if (m.y - y0 + m.h > b1) b1 = m.y - y0 + m.h;
+        }
+        return a0 === Infinity ? null : { x0: a0, y0: b0, x1: a1, y1: b1 };
+      };
+      const paint = (r, dst) => {
         for (const m of areaOf(r)) for (let j = 0; j < m.h; j++) {
           const row = (m.y - y0 + j) * W + (m.x - x0);
-          for (let i = 0; i < m.w; i++) if (m.data[j * m.w + i]) L[row + i] = 1;
+          for (let i = 0; i < m.w; i++) if (m.data[j * m.w + i]) dst[row + i] = 1;
           if (io && (j & 255) === 255) io.check();
         }
-        for (let a = 0; a < out.length; a += STEP) {
-          const e = Math.min(out.length, a + STEP);
-          if (k === 0) for (let i = a; i < e; i++) out[i] = L[i];
-          else if (op === 'and') for (let i = a; i < e; i++) out[i] &= L[i];
-          else if (op === 'or') for (let i = a; i < e; i++) out[i] |= L[i];
-          else for (let i = a; i < e; i++) out[i] ^= L[i];
-          if (io) io.check();
+      };
+      const clear = (q) => {
+        for (let y = q.y0; y < q.y1; y++) { L.fill(0, y * W + q.x0, y * W + q.x1); if (io && (y & 255) === 255) io.check(); }
+      };
+      let I = null;
+      for (let k = 0; k < rois.length; k++) {
+        const q = rectOf(rois[k]);
+        if (k === 0) {
+          if (q) paint(rois[k], out);
+          I = q;
+        } else if (op === 'or') {
+          if (q) paint(rois[k], out);
+        } else if (op === 'xor') {
+          if (q) {
+            clear(q); paint(rois[k], L);
+            for (let y = q.y0; y < q.y1; y++) {
+              for (let i = y * W + q.x0, e = y * W + q.x1; i < e; i++) out[i] ^= L[i];
+              if (io && (y & 255) === 255) io.check();
+            }
+          }
+        } else {
+          // and: nothing outside the running intersection of the rectangles can survive
+          if (!q || !I) return null;
+          const n = { x0: Math.max(I.x0, q.x0), y0: Math.max(I.y0, q.y0), x1: Math.min(I.x1, q.x1), y1: Math.min(I.y1, q.y1) };
+          if (n.x0 >= n.x1 || n.y0 >= n.y1) return null;
+          clear(q); paint(rois[k], L);
+          for (let y = I.y0; y < I.y1; y++) {
+            const inside = y >= n.y0 && y < n.y1;
+            for (let x = I.x0; x < I.x1; x++) {
+              const i = y * W + x;
+              out[i] = inside && x >= n.x0 && x < n.x1 ? out[i] & L[i] : 0;
+            }
+            if (io && (y & 255) === 255) io.check();
+          }
+          I = n;
         }
-      });
+        if (io) io.check();
+      }
       const r = IJRoi.fromMask(out, W, H);
       return r.w ? IJRoi.translate(r, x0, y0) : null;
     }
@@ -1626,4 +2169,5 @@
   root.IJLocalTiff = IJLocalTiff;
   root.IJFileKinds = IJFileKinds;
   root.IJPng = IJPng;
+  root.IJPicture = IJPicture;
 })(typeof self !== 'undefined' ? self : globalThis);

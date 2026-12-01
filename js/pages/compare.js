@@ -158,6 +158,7 @@ const CompareApp = (() => {
     if (!restored) {
       const params = new URLSearchParams(window.location.search);
       const added = params.getAll('add').slice(0, MAX_PANELS).map(id => _addPanel(id)).filter(Boolean);
+      added.forEach(panel => { panel.initial = true; });
       _initialPending = added.length;
     }
     document.addEventListener('keydown', _onKeydown);
@@ -215,7 +216,7 @@ const CompareApp = (() => {
     document.getElementById('compare-quality')?.addEventListener('change', (e) => {
       _qualityMode = e.target.value;
       // An explicit choice is a new request: a level that failed before is tried again.
-      _panels.forEach(p => { p.qualityFailed = null; });
+      _panels.forEach(p => { p.qualityFailed = null; p.qualityPinned = null; });
       _scheduleQuality();
     });
   }
@@ -407,8 +408,9 @@ const CompareApp = (() => {
       ready: false, failed: false, readyResolve: null,
       toolbar: { tools: [], toggles: [] }, features: {}, quality: null,
       qualityBytes: null, qualityFailed: null,
-      timeTotal: 0, timeExpect: [],
+      timeTotal: 0, timeStart: 0, timeActive: false, timeExpect: [],
       pendingState: restore?.state || null,
+      restoreState: restore?.state || null,
       pendingZstack: restore?.zstack || null,
       soloChannel: Number.isInteger(restore?.soloChannel) ? restore.soloChannel : null,
       zstackActive: false,
@@ -476,6 +478,7 @@ const CompareApp = (() => {
     panel.readyResolve?.(false);
     _rpc.dropPanel(panel.index);
     _panels = _panels.filter(p => p !== panel);
+    _settleInitial(panel);
     _loadQueue = _loadQueue.filter(p => p !== panel);
     _qualityQueue = _qualityQueue.filter(p => p !== panel);
     _emitPanelsChanged();
@@ -561,8 +564,13 @@ const CompareApp = (() => {
     Promise.resolve().then(_drainLoadQueue);
   }
 
+  // A panel that failed holds no volume: it must not take a share of the machine.
+  function _livePanels() {
+    return _panels.filter(p => p.type !== '2d' && !p.failed);
+  }
+
   function _volumePanelCount() {
-    return _panels.filter(p => p.type !== '2d').length;
+    return _livePanels().length;
   }
 
   /** The panel's address with the number of volume panels it shares the machine with. */
@@ -650,6 +658,9 @@ const CompareApp = (() => {
     panel.failed = false;
     panel.ready = false;
     panel.readyResolve = null;
+    panel.pendingState = panel.restoreState;
+    panel.restored = false;
+    _postResources();
     panel.iframe.dataset.src = _panelSrc(d, panel.index);
     _showPanelLoadState(panel, _t('compare.panelQueued', 'Waiting for a load slot…'));
     _queuePanelLoad(panel);
@@ -669,6 +680,9 @@ const CompareApp = (() => {
           panel.readyResolve = null;
           _showPanelLoadState(panel, _t('compare.panelFailed', 'Could not load this dataset.'), { retry: true });
           _updateActionButtons();
+          _postResources();
+          _scheduleQuality();
+          _settleInitial(panel);
           resolve(false);
         }
       });
@@ -684,6 +698,7 @@ const CompareApp = (() => {
       toggles: Array.isArray(data.toolbar?.toggles) ? data.toolbar.toggles : []
     };
     panel.features = data.features || {};
+    panel.noTimeEcho = data.features?.timeEcho === false;
     panel.qualityBytes = _cleanQualityBytes(data.features?.qualityBytes);
     panel.gpuBudget = Number(data.features?.gpuBudgetBytes) > 0 ? Number(data.features.gpuBudgetBytes) : null;
     panel.quality = data.quality || panel.quality;
@@ -713,6 +728,13 @@ const CompareApp = (() => {
     _postResources();
     _scheduleQuality();
     // The panels the URL asked for are the page's untouched state.
+    _settleInitial(panel);
+  }
+
+  /** A panel the URL asked for has finished (ready, failed or closed): once all have, the URL is rebaselined. */
+  function _settleInitial(panel) {
+    if (!panel.initial) return;
+    panel.initial = false;
     if (_initialPending > 0 && --_initialPending === 0 && !_restoredFromUrl && typeof UrlState !== 'undefined') {
       UrlState.rebaseline({ settleMs: 800 });
     }
@@ -770,6 +792,9 @@ const CompareApp = (() => {
     panel.readyResolve?.(false);
     panel.readyResolve = null;
     _updateActionButtons();
+    _postResources();
+    _scheduleQuality();
+    _settleInitial(panel);
   }
 
   function _setPanelTitle(panel, name) {
@@ -877,14 +902,20 @@ const CompareApp = (() => {
   // four bricked volumes at 1024 would not fit the GPU budget, so a burst of
   // additions (Decompose) settles at 512 from the first panel.
   function _countTarget() {
-    const volumes = _panels.filter(p => p.type !== '2d').length;
+    const volumes = _livePanels().length;
     return volumes <= 2 ? AUTO_QUALITY_CEILING : '512x512';
   }
 
   function _budgetPlan() {
-    const volumes = _panels.filter(p => p.type !== '2d');
-    const priced = volumes.filter(p => p.ready && p.qualityBytes && p.quality);
-    const reserve = (volumes.length - priced.length) * UNPRICED_PANEL_BYTES;
+    const volumes = _livePanels();
+    // A level chosen in a panel's own sidebar stays: its bytes are spent before the others share the rest.
+    const pinned = volumes.filter(p => p.ready && p.qualityPinned && p.quality);
+    const priced = volumes.filter(p => p.ready && p.qualityBytes && p.quality && !pinned.includes(p));
+    const pinnedBytes = pinned.reduce((sum, p) => {
+      const bytes = Number(p.qualityBytes?.[p.qualityPinned]);
+      return sum + (bytes > 0 ? bytes : UNPRICED_PANEL_BYTES);
+    }, 0);
+    const reserve = (volumes.length - priced.length - pinned.length) * UNPRICED_PANEL_BYTES + pinnedBytes;
     return CompareQuality.plan(
       priced.map(p => ({ key: p.index, quality: p.quality, bytes: p.qualityBytes })),
       _atlasBudget(), reserve, AUTO_QUALITY_CEILING);
@@ -911,7 +942,7 @@ const CompareApp = (() => {
    * qualities holds both at the swap, so it is given room for the two.
    */
   function _postResources() {
-    const volumes = _panels.filter(p => p.type !== '2d');
+    const volumes = _livePanels();
     const count = volumes.length;
     if (!count) return;
     const total = _gpuTotal();
@@ -933,7 +964,11 @@ const CompareApp = (() => {
 
   function _targetFor(panel, plan) {
     if (_qualityMode !== 'auto') return _qualityMode;
-    return (plan || _budgetPlan()).get(panel.index) || _countTarget();
+    if (panel.qualityPinned) return panel.qualityPinned;
+    const target = (plan || _budgetPlan()).get(panel.index) || _countTarget();
+    const cap = panel.restoredQuality;
+    if (cap && (QUALITY_RANK[target] ?? -1) > (QUALITY_RANK[cap] ?? -1)) return cap;
+    return target;
   }
 
   /** Reload the volume panels one at a time towards their target quality. A panel
@@ -980,7 +1015,9 @@ const CompareApp = (() => {
     }
     _qualityBusy = null;
     _postResources();
-    _drainQualityQueue();
+    // The target may have moved while the panel reloaded (select change, a panel that
+    // became ready meanwhile): plan again from what is on screen now.
+    _scheduleQuality();
   }
 
   function _onQualityStatus(panel, data) {
@@ -990,6 +1027,35 @@ const CompareApp = (() => {
     // lower quality: that target counts as failed too, or the queue would ask for it
     // again on every pass and reload the volume each time.
     const busy = _qualityBusy?.panel === panel ? _qualityBusy.target : null;
+    // A level the operator picked in the panel's own sidebar: it is the panel's choice now.
+    // It is never the answer to a host request, even one in flight (that answer carries `requested`).
+    if (data.origin === 'panel') {
+      if (data.phase === 'ready' && CompareQuality.isQuality(data.quality)) {
+        // Only a different resolution is the visitor's choice; a column-only change (Fast loading) is not.
+        // The level the host is requesting from this panel is not the visitor's choice either.
+        const changed = data.quality !== panel.quality && data.quality !== busy;
+        panel.quality = data.quality;
+        if (changed || panel.qualityPinned) panel.qualityPinned = data.quality;
+        _postResources();
+      }
+      return;
+    }
+    // A late reply of a request that timed out (or was replaced) is not the answer to
+    // the current one: it only tells what is on screen.
+    if (busy && data.requested && data.requested !== busy) {
+      if (data.phase === 'ready' && data.quality) panel.quality = data.quality;
+      return;
+    }
+    // The page already streams at the requested level when a timeline tick cut the reload short.
+    if (data.phase === 'superseded' && CompareQuality.isQuality(data.quality)) panel.quality = data.quality;
+    if (data.phase === 'superseded' && busy) {
+      panel.qualitySuperseded = panel.qualitySupersededTarget === busy ? (panel.qualitySuperseded || 0) + 1 : 1;
+      panel.qualitySupersededTarget = busy;
+      if (panel.qualitySuperseded >= 2) panel.qualityFailed = busy;
+    } else if (data.phase === 'ready') {
+      panel.qualitySuperseded = 0;
+      panel.qualitySupersededTarget = null;
+    }
     const settledBelow = data.phase === 'ready' && busy && (data.downgraded || (data.quality && data.quality !== busy));
     if (data.phase === 'ready' && data.quality) { panel.quality = data.quality; panel.qualityFailed = settledBelow ? busy : null; }
     if (data.phase === 'error' && busy) panel.qualityFailed = busy;
@@ -1068,7 +1134,7 @@ const CompareApp = (() => {
   }
 
   function _getWeights(key, count) {
-    if (!_layoutWeights[key]) _layoutWeights[key] = [];
+    if (!Array.isArray(_layoutWeights[key])) _layoutWeights[key] = [];
     while (_layoutWeights[key].length < count) _layoutWeights[key].push(1);
     _layoutWeights[key] = _layoutWeights[key]
       .slice(0, Math.max(count, _layoutWeights[key].length))
@@ -1234,6 +1300,14 @@ const CompareApp = (() => {
         if (data.id) panel.id = data.id;
         if (data.datasetType) panel.type = data.datasetType;
         if (data.name) _setPanelTitle(panel, data.name);
+        if (typeof data.calibrated === 'boolean') {
+          const was = panel.features.calibrated;
+          panel.features = { ...panel.features, calibrated: data.calibrated };
+          if (data.calibrated && was === false && _syncOptions.camera && _lastSync.WM_PHYSICAL_VIEW) {
+            _postTo(panel, { type: 'WM_SET_PHYSICAL_VIEW', view: _lastSync.WM_PHYSICAL_VIEW.view });
+          }
+        }
+        _emitPanelsChanged();
         break;
       case 'PLUGIN_STATE': _onPluginState(panel, data); break;
       case 'TOOL_CHANGED': if (data.tool && data.tool !== _tool) _setTool(data.tool, panel.index); break;
@@ -1343,7 +1417,12 @@ const CompareApp = (() => {
   // A report of the frame a panel was told to show is its answer to the order, not
   // a new action (CompareTimeSync): relaying it would pull the sender back.
   function _onSyncTime(panel, data) {
-    if (Number(data.total) > 0) panel.timeTotal = Number(data.total);
+    if (Number(data.total) > 0) {
+      panel.timeTotal = Number(data.total);
+      // The window the panel shows: where it starts and whether it is narrower than the series.
+      panel.timeStart = Number.isFinite(Number(data.start)) ? Number(data.start) : 0;
+      panel.timeActive = data.active === true;
+    }
     const now = Date.now();
     if (!_syncOptions.time || CompareTimeSync.isEcho(panel, data, now)) return;
     _remember('SYNC_TIME', data, panel);
@@ -1448,6 +1527,20 @@ const CompareApp = (() => {
   }
 
   async function _openCompareStudioOnce() {
+    try {
+      await _composeAndOpenCompareStudio();
+    } catch (err) {
+      console.error('[Compare] Studio could not be opened', err);
+      _showCompareLayout();
+      _toast(_t('compare.studioFailed', 'The figure could not be composed on this device.'));
+    }
+  }
+
+  function _showCompareLayout() {
+    document.querySelector('.compare-layout')?.classList.remove('hidden');
+  }
+
+  async function _composeAndOpenCompareStudio() {
     const grid = document.getElementById('compare-grid');
     if (!grid || typeof StudioEditor === 'undefined') return;
     const physical = document.getElementById('studio-scale-mode')?.value === 'physical';
@@ -1475,9 +1568,6 @@ const CompareApp = (() => {
       _toast(_t('compare.figureNotReady', 'No panel is ready for the Studio yet.'));
       return;
     }
-
-    // ── 2. Hide the compare layout ──
-    document.querySelector('.compare-layout')?.classList.add('hidden');
 
     // ── 3. Grid structure (cols × rows) from the panel positions ──
     const GAP = 6;
@@ -1523,11 +1613,13 @@ const CompareApp = (() => {
     });
 
     const MAX_CANVAS = 8192;
+    const MAX_CANVAS_AREA = 16777216;
     const baseLabelH = Math.max(48, Math.round(maxSliceH * 0.04));
     const baseResLabelH = Math.max(28, Math.round(maxSliceH * 0.035));
     const neededW = nCols * maxSliceW + (nCols - 1) * GAP;
     const neededH = nRows * (maxSliceH + baseLabelH + baseResLabelH) + (nRows - 1) * GAP;
-    const canvasScale = Math.min(1, MAX_CANVAS / Math.max(neededW, neededH));
+    const canvasScale = Math.min(1, MAX_CANVAS / Math.max(neededW, neededH),
+      Math.sqrt(MAX_CANVAS_AREA / (neededW * neededH)));
 
     const cellW = Math.round(maxSliceW * canvasScale);
     const cellH = Math.round(maxSliceH * canvasScale);
@@ -1541,6 +1633,11 @@ const CompareApp = (() => {
     canvas.width = canvasW;
     canvas.height = canvasH;
     const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      canvas.width = canvas.height = 0;
+      _toast(_t('compare.studioFailed', 'The figure could not be composed on this device.'));
+      return;
+    }
     const dark = Theme.isDark?.() !== false;
     // Also the backdrop the Studio lays a re-coloured cell on (layoutBackground).
     const backdrop = dark ? '#05070b' : '#ffffff';
@@ -1616,7 +1713,9 @@ const CompareApp = (() => {
     });
 
     // ── 6. Open ──
-    StudioEditor.open({
+    // The layout is hidden only now that the figure exists; a refused open shows it again.
+    document.querySelector('.compare-layout')?.classList.add('hidden');
+    const token = await StudioEditor.open({
       canvas, width: canvasW, height: canvasH,
       layoutBackground: backdrop,
       source: 'compare',
@@ -1625,6 +1724,8 @@ const CompareApp = (() => {
       channelState: combinedChannelState,
       dataset: { name: entries.map(e => e.datasetName).join(' vs ') }
     });
+    // The editor has already told the visitor why (or the visitor declined to replace a figure).
+    if (token == null) _showCompareLayout();
   }
 
   // ── Figure export (what is on screen, as one image) ───────
@@ -1731,7 +1832,6 @@ const CompareApp = (() => {
 
   function _drawPanelCanvas(ctx, source, x, y, w, h) {
     if (!source || !source.width || !source.height) return false;
-    if (_sampleCanvasNonzero(source) <= 16) return false;
     try {
       // Letterbox: the panel and its canvas share an aspect ratio, but a frame
       // mid-resize may not — never stretch the science.
@@ -1742,27 +1842,6 @@ const CompareApp = (() => {
       return true;
     } catch (err) {
       return false;
-    }
-  }
-
-  function _sampleCanvasNonzero(source) {
-    try {
-      const probe = document.createElement('canvas');
-      probe.width = 48;
-      probe.height = 48;
-      const ctx = probe.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return 0;
-      ctx.clearRect(0, 0, probe.width, probe.height);
-      ctx.drawImage(source, 0, 0, probe.width, probe.height);
-      const data = ctx.getImageData(0, 0, probe.width, probe.height).data;
-      let nonzero = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const rgb = data[i] + data[i + 1] + data[i + 2];
-        if (rgb > 12 || data[i + 3] > 12) nonzero++;
-      }
-      return nonzero;
-    } catch (err) {
-      return 0;
     }
   }
 
@@ -2064,21 +2143,39 @@ const CompareApp = (() => {
     };
   }
 
+  // A format-5/6 page saves its level with the column ('512x512@q30'); the ladder id is the part before '@'.
+  function _qualityBase(q) { return typeof q === 'string' ? q.split('@')[0] : q; }
+
+  function _cleanLayoutWeights(raw) {
+    const clean = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+    Object.keys(raw).forEach(key => {
+      if (!Array.isArray(raw[key])) return;
+      clean[key] = raw[key].slice(0, 8).map(v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 1; });
+    });
+    return clean;
+  }
+
   function _applyWorkspaceState(state = {}) {
-    const compareState = state.compare && Object.keys(state.compare).length ? state.compare : state;
+    if (!state || typeof state !== 'object') state = {};
+    const compareState = state.compare && typeof state.compare === 'object' && Object.keys(state.compare).length ? state.compare : state;
+    // The restored workspace is an operator action: it must not become the URL baseline
+    // because the panels the URL asked for are being replaced.
+    _panels.forEach(panel => { panel.initial = false; });
+    _initialPending = 0;
     [..._panels].forEach(panel => _removePanel(panel.index));
     _loadQueue = [];
     _qualityQueue = [];
     _qualityBusy = null;
     _clearLastSync();
 
-    if (compareState.layoutMode) {
+    if (['auto', 'columns', 'rows', 'grid'].includes(compareState.layoutMode)) {
       _layoutMode = compareState.layoutMode;
       const select = document.getElementById('compare-layout-mode');
       if (select) select.value = _layoutMode;
     }
     if (compareState.layoutWeights) {
-      _layoutWeights = { ..._layoutWeights, ...JSON.parse(JSON.stringify(compareState.layoutWeights)) };
+      _layoutWeights = { ..._layoutWeights, ..._cleanLayoutWeights(compareState.layoutWeights) };
     }
     if (compareState.sync) {
       _syncOptions = { ..._syncOptions, ...compareState.sync };
@@ -2102,17 +2199,34 @@ const CompareApp = (() => {
     _applyHostPlugins();
 
     const iframeStates = Array.isArray(compareState.iframeStates) ? compareState.iframeStates : [];
-    (compareState.panels || []).slice(0, MAX_PANELS).forEach((id, i) => {
+    (Array.isArray(compareState.panels) ? compareState.panels.filter(id => typeof id === 'string') : []).slice(0, MAX_PANELS).forEach((id, i) => {
       const zEntry = Array.isArray(compareState.panelZstackStates) ? compareState.panelZstackStates[i] : null;
       // Both the legacy boolean and the {active, slice} shape restore.
       const zActive = typeof zEntry === 'boolean' ? zEntry : Boolean(zEntry?.active);
       const zSlice = zEntry && typeof zEntry === 'object' && Number.isFinite(zEntry.slice) ? zEntry.slice : 0;
       const solo = Array.isArray(compareState.panelSoloChannels) ? compareState.panelSoloChannels[i] : null;
-      _addPanel(id, {
-        state: iframeStates[i] || null,
+      // A volume page applies its saved quality inside init(), before the host's share of
+      // the GPU reaches it: it boots at the default level and the host raises it within the budget.
+      let panelState = iframeStates[i] || null;
+      let restoredQuality = null;
+      if (panelState && typeof panelState === 'object' && Catalog.getById(id)?.type !== '2d') {
+        panelState = { ...panelState };
+        if (panelState.viewer && typeof panelState.viewer === 'object') {
+          panelState.viewer = { ...panelState.viewer };
+          const base = _qualityBase(panelState.viewer.qualityMode);
+          if (CompareQuality.isQuality(base)) restoredQuality = base;
+          delete panelState.viewer.qualityMode;
+        }
+        const topBase = _qualityBase(panelState.qualityMode);
+        if (CompareQuality.isQuality(topBase)) restoredQuality = restoredQuality || topBase;
+        delete panelState.qualityMode;
+      }
+      const added = _addPanel(id, {
+        state: panelState,
         zstack: zActive ? { slice: zSlice } : null,
         soloChannel: Number.isInteger(solo) ? solo : null
       });
+      if (added && restoredQuality) added.restoredQuality = restoredQuality;
     });
     _updateLayout();
   }

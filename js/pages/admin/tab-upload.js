@@ -113,7 +113,7 @@ async function begin(entries, retry = false) {
     _busyScan = true; render();
     const rr = await Upload.retryFailed();
     _busyScan = false;
-    if (!rr.ok) toast(Upload.getState().error || t('upl.errPlan', 'Le serveur a refusé le plan d\'import.'), 'error');
+    if (!rr.ok && !rr.cancelled) toast(Upload.getState().error || t('upl.errPlan', 'Le serveur a refusé le plan d\'import.'), 'error');
     render();
     return;
   }
@@ -125,7 +125,9 @@ async function begin(entries, retry = false) {
   render();
   const r = await Upload.startImport(entries);
   _busyScan = false;
-  if (!r.ok) {
+  if (r.cancelled) {
+    // Stop landed during scan or plan: nothing to report.
+  } else if (!r.ok) {
     toast(Upload.getState().error || t('upl.errPlan', 'Le serveur a refusé le plan d\'import.'), 'error');
   } else if (r.nothingToDo) {
     toast(t('upl.nothingToDo', 'Tout est déjà envoyé — rien à transférer.'));
@@ -403,6 +405,7 @@ function rejectReason(reason, path) {
     bad_size: t('upl.rjSize', 'taille invalide'),
     too_large: t('upl.tooLarge', `« ${name} » dépasse la taille qu'accepte le serveur pour un fichier.`, { name }),
     insufficient_disk: t('upl.rjDisk', 'espace disque insuffisant sur le serveur'),
+    write_failed: t('upl.rjWrite', 'le serveur n\'a pas pu écrire le fichier : vérifiez ses droits d\'écriture'),
     outside_dataset: t('upl.rjOutside', 'hors d\'un dossier de dataset (pas de metadata.json)'),
     invalid_dataset: t('upl.rjDataset', 'nom ou type de dataset invalide'),
     unreadable: t('upl.rjUnreadable', 'élément(s) illisible(s) lors de la lecture du dossier'),

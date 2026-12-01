@@ -53,7 +53,7 @@ import { t, refreshIcons, apiFetchStatus, API_MEDIA } from './shared.js';
 
 // ── Path + locale helpers ─────────────────────────────────────────
 export function pathGet(o, path) { let v = o; for (const s of path.split('.')) { if (v != null && typeof v === 'object') v = v[s]; else return undefined; } return v; }
-export function pathPut(o, path, val) { const s = path.split('.'); let c = o; for (let i = 0; i < s.length - 1; i++) { if (typeof c[s[i]] !== 'object' || c[s[i]] == null) c[s[i]] = {}; c = c[s[i]]; } c[s[s.length - 1]] = val; }
+export function pathPut(o, path, val) { const s = path.split('.'); let c = o; for (let i = 0; i < s.length - 1; i++) { const n = c[s[i]]; if (typeof n !== 'object' || n == null || (Array.isArray(n) && !n.length && !/^\d+$/.test(s[i + 1]))) c[s[i]] = {}; c = c[s[i]]; } c[s[s.length - 1]] = val; }
 function locVal(v, loc) { if (v == null) return ''; if (typeof v === 'string') return v; if (typeof v === 'object') return v[loc] || ''; return String(v); }
 
 // ── Shared popover dismissal (color + icon pickers) ───────────────
@@ -275,7 +275,7 @@ function ctlLText(obj, f, ctx, area) {
   inp.value = locVal(pathGet(obj, f.k), ctx.loc);
   inp.addEventListener('input', () => {
     let o = pathGet(obj, f.k);
-    if (typeof o !== 'object' || o == null) { o = {}; pathPut(obj, f.k, o); }
+    if (typeof o !== 'object' || o == null || Array.isArray(o)) { o = {}; pathPut(obj, f.k, o); }
     o[ctx.loc] = inp.value;
     ctx.onChange();
   });
@@ -363,6 +363,12 @@ function ctlSlider(obj, f, ctx) {
   range.value = isSet ? +cur : (f.dv != null ? f.dv : f.min);
   num.value = isSet ? String(+cur) : '';
   reset.style.display = clearable && isSet ? '' : 'none';
+  const clampTo = (v) => {
+    let c = v;
+    if (isFinite(+f.min)) c = Math.max(+f.min, c);
+    if (isFinite(+f.max)) c = Math.min(+f.max, c);
+    return c;
+  };
   const commit = (v) => {
     pathPut(obj, f.k, v);
     reset.style.display = clearable && v !== '' ? '' : 'none';
@@ -372,7 +378,14 @@ function ctlSlider(obj, f, ctx) {
   num.addEventListener('input', () => {
     if (num.value === '') { commit(''); range.value = f.dv != null ? f.dv : f.min; return; }
     const v = +num.value;
-    if (!isNaN(v)) { range.value = Math.max(+f.min, Math.min(+f.max, v)); commit(v); }
+    if (isNaN(v)) return;
+    range.value = clampTo(v);
+    if (clampTo(v) === v) commit(v);
+  });
+  num.addEventListener('change', () => {
+    if (num.value === '' || isNaN(+num.value)) return;
+    const c = clampTo(+num.value);
+    num.value = String(c); range.value = c; commit(c);
   });
   reset.addEventListener('click', () => { num.value = ''; range.value = f.dv != null ? f.dv : f.min; commit(''); });
   row.appendChild(range);

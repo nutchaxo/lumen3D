@@ -19,8 +19,8 @@ PluginRegistry.implement('toggle-grid', {
   getState() { return { gridMode: this._mode }; },
 
   setState(s) {
-    if (typeof s?.gridMode === 'number') {
-      this._mode = s.gridMode;
+    if (Number.isInteger(s?.gridMode) && s.gridMode >= 0) {
+      this._mode = s.gridMode % 3;
       if (typeof VolumeViewer !== 'undefined') VolumeViewer.setGridMode(this._mode);
       PluginRegistry.syncToolbarButton('toggle-grid', { active: this._mode > 0 });
     }

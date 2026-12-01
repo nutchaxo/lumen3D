@@ -1,7 +1,7 @@
 {
   "id": "toggle-grid",
   "name": "Toggle Grid",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "platformCompat": "1.x",
   "contexts": [
     "page",

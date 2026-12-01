@@ -202,14 +202,17 @@ const VolumeViewer = (() => {
   // Pool de Web Workers pour le flou gaussien (parallélisation par tranches de slices Z)
   const BLUR_POOL_SIZE = Math.min(4, (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 4) || 4);
   let _blurWorkerPool = null;
+  let _blurPoolFailures = 0;
   let _blurTaskId = 0;
   // taskId → { remaining: number, chunks: Uint8Array[], onDone: fn }
   const _blurAssemblers = new Map();
 
   function _getBlurWorkerPool() {
     if (!_blurWorkerPool) {
+      if (_blurPoolFailures >= 3) return null;
+      const pool = [];
       try {
-        _blurWorkerPool = [];
+        _blurWorkerPool = pool;
         for (let wi = 0; wi < BLUR_POOL_SIZE; wi++) {
           const w = new Worker('js/workers/gaussian-blur-worker.js');
           w.onmessage = (e) => {
@@ -221,6 +224,7 @@ const VolumeViewer = (() => {
               return;
             }
             if (msg.type === 'result') {
+              _blurPoolFailures = 0;
               const asm = _blurAssemblers.get(msg.taskId);
               if (!asm) return; // stale
               asm.chunks[msg.chunkIndex] = new Uint8Array(msg.blurredData);
@@ -244,13 +248,22 @@ const VolumeViewer = (() => {
           // chunks: every task still waiting on the pool is failed, not left pending.
           w.onerror = (err) => {
             console.error(`[VolumeViewer] Blur worker ${wi} error:`, err?.message);
-            for (const taskId of [..._blurAssemblers.keys()]) _failBlurTask(taskId, err?.message || 'blur worker failed');
+            // A worker that cannot run never answers again: retire the whole pool so the
+            // next task builds a fresh one (a late error of a retired pool touches nothing).
+            if (_blurWorkerPool === pool) {
+              _blurPoolFailures++;
+              pool.forEach(x => { try { x.terminate(); } catch (_) {} });
+              _blurWorkerPool = null;
+              for (const taskId of [..._blurAssemblers.keys()]) _failBlurTask(taskId, err?.message || 'blur worker failed');
+            }
           };
-          _blurWorkerPool.push(w);
+          pool.push(w);
         }
         console.debug(`[VolumeViewer] Blur worker pool initialized (${BLUR_POOL_SIZE} workers)`);
       } catch (err) {
         console.error('[VolumeViewer] Failed to create blur worker pool:', err);
+        pool.forEach(x => { try { x.terminate(); } catch (_) {} });
+        _blurPoolFailures++;
         _blurWorkerPool = null;
       }
     }
@@ -353,6 +366,36 @@ const VolumeViewer = (() => {
   };
   const CONCURRENT_IMAGE_LOADS = 10;
   const PRELOAD_IMAGE_LOADS = 6;
+  // A host that bans on request bursts must never see a slice stack fetched at
+  // 10 / RTT per second: one bucket shared by every slice load and preload.
+  const SLICE_RATE_CAPACITY = 8;
+  const SLICE_RATE_PER_SECOND = 20;
+  const SLICE_FAIL_STREAK_LIMIT = 8;
+  const _sliceRate = (() => {
+    let tokens = SLICE_RATE_CAPACITY;
+    let last = Date.now();
+    let chain = Promise.resolve();
+    const refill = () => {
+      const now = Date.now();
+      tokens = Math.min(SLICE_RATE_CAPACITY, tokens + (now - last) * SLICE_RATE_PER_SECOND / 1000);
+      last = now;
+    };
+    const take = () => {
+      const next = chain.then(async () => {
+        refill();
+        while (tokens < 1) {
+          await new Promise((r) => setTimeout(r, Math.ceil((1 - tokens) * 1000 / SLICE_RATE_PER_SECOND)));
+          refill();
+        }
+        tokens -= 1;
+      });
+      chain = next.catch(() => {});
+      return next;
+    };
+    return { take };
+  })();
+  const CAMERA_Z_MIN = 0.2;
+  const CAMERA_Z_MAX = 100;
   const BRICK_STREAM_CONCURRENCY = { 
     '4096x4096': 12, '2048x2048': 16, '1024x1024': 32, native: 16, '256x256': 16, '512x512': 32,
     high: 32, preview: 16, balanced: 32
@@ -1343,6 +1386,7 @@ const VolumeViewer = (() => {
       e.preventDefault();
       _contextLost = true;
       if (animationId) { cancelAnimationFrame(animationId); animationId = null; }
+      _frameStats.lastTs = 0;
       console.error('[VolumeViewer] WebGL context lost - rendering paused.');
       _perf()?.event('viewer.context_lost', { quality: _qualityTarget });
       _onWebglContextLost();
@@ -1662,12 +1706,14 @@ const VolumeViewer = (() => {
 
     // Hand an in-flight one-finger drag over to the gesture without leaving
     // half-applied state behind — a label caught mid-drag must still be committed.
+    function _commitLabelDrag() {
+      if (_draggedLabelSprite) _updateMeasurementLabelPositions(true, _draggedLabelSprite);
+      _draggedLabelSprite = null;
+      _activeDragSprite = null; // clear module-level ref
+    }
+
     function _releaseSingleDrag() {
-      if (_draggedLabelSprite) {
-        _updateMeasurementLabelPositions(true, _draggedLabelSprite);
-        _draggedLabelSprite = null;
-        _activeDragSprite = null;
-      }
+      _commitLabelDrag();
       planeDragState = null;
       _gridDragState = null;
       isDragging = false;
@@ -2089,11 +2135,7 @@ const VolumeViewer = (() => {
           _notifyCameraChange();
         }
       } else if (isDragging && dragMode === 'drag-label') {
-        if (_draggedLabelSprite) {
-           _updateMeasurementLabelPositions(true, _draggedLabelSprite);
-        }
-        _draggedLabelSprite = null;
-        _activeDragSprite = null; // clear module-level ref
+        _commitLabelDrag();
       } else if (moved < 6 && (typeof VolumeGrid !== 'undefined' && VolumeGrid.isAxesVisible()) && e.button === 0 && e.shiftKey) {
         _moveAxesToScreenPoint(e.clientX, e.clientY);
       } else if (isDragging && dragMode === 'rotate-gizmo') {
@@ -2113,6 +2155,7 @@ const VolumeViewer = (() => {
       }
       if (e.pointerId === _activePointerId) {
         _activePointerId = null;
+        if (dragMode === 'drag-label') _commitLabelDrag();
         _endInteraction();
       } else if (_activePointers.size === 0) {
         _endInteraction();
@@ -2226,9 +2269,11 @@ const VolumeViewer = (() => {
 
   function _endGpuTimer(query) {
     if (!query) return;
-    const gl = renderer.getContext();
-    gl.endQuery(_gpuTimer.ext.TIME_ELAPSED_EXT);
-    _gpuTimer.pending.push({ query });
+    try {
+      const gl = renderer.getContext();
+      gl.endQuery(_gpuTimer.ext.TIME_ELAPSED_EXT);
+      _gpuTimer.pending.push({ query });
+    } catch (_) { /* context lost: the query is gone with it */ }
   }
 
   function _pollGpuTimers() {
@@ -2238,8 +2283,11 @@ const VolumeViewer = (() => {
     const disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT);
     while (_gpuTimer.pending.length) {
       const head = _gpuTimer.pending[0];
-      if (!disjoint && !gl.getQueryParameter(head.query, gl.QUERY_RESULT_AVAILABLE)) break;
+      const available = disjoint ? true : gl.getQueryParameter(head.query, gl.QUERY_RESULT_AVAILABLE);
+      // null = an invalid query (never began, or its context went away): drop it, never wait on it.
+      if (available === false) break;
       _gpuTimer.pending.shift();
+      if (available === null) { try { gl.deleteQuery(head.query); } catch (_) {} continue; }
       const ms = disjoint ? 0 : gl.getQueryParameter(head.query, gl.QUERY_RESULT) / 1e6;
       gl.deleteQuery(head.query);
       if (!(ms > 0)) continue;
@@ -2273,14 +2321,39 @@ const VolumeViewer = (() => {
       // The failed frame did not reach its own re-arm. Count it as idle so a fault that
       // never clears lets the loop sleep, and the next _scheduleFrame tries once more.
       _idleFrameCount++;
+      _frameStats.lastTs = 0;
       if (_contextLost || !renderer || !scene || !camera || !cube || _idleFrameCount >= IDLE_SLEEP_FRAMES) animationId = null;
       else animationId = requestAnimationFrame(_animate);
     }
   }
 
+  // A sample is the time between two RENDERED frames: idle ticks and the pause of a
+  // sleeping loop are not frame times.
+  function _recordFrameSample(now) {
+    if (_frameStats.lastTs > 0) {
+      const dt = Math.max(0, now - _frameStats.lastTs);
+      _frameStats.samples.push(dt);
+      if (_frameStats.samples.length > _frameStats.sampleWindow) _frameStats.samples.shift();
+      if (_frameStats.samples.length >= 45 && (now - _frameStats.lastEmitAt) > 4000) {
+        const copy = [..._frameStats.samples].sort((a, b) => a - b);
+        const p50 = copy[Math.floor(copy.length * 0.5)] || 0;
+        const p95 = copy[Math.floor(copy.length * 0.95)] || 0;
+        const avg = copy.reduce((s, v) => s + v, 0) / Math.max(1, copy.length);
+        _perf()?.event('viewer.frame_time', {
+          sampleCount: copy.length,
+          avgMs: Math.round(avg * 100) / 100,
+          p50Ms: Math.round(p50 * 100) / 100,
+          p95Ms: Math.round(p95 * 100) / 100
+        });
+        _frameStats.lastEmitAt = now;
+      }
+    }
+    _frameStats.lastTs = now;
+  }
+
   function _animateFrame() {
     if (_contextLost) { animationId = null; return; }   // ELE-18: never draw on a lost context
-    if (!renderer || !scene || !camera || !cube) { animationId = null; return; }   // disposed
+    if (!renderer || !scene || !camera || !cube) { _frameStats.lastTs = 0; animationId = null; return; }   // disposed
     const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 
     if (_stepPoseAnimation(now)) _needsRender = true;
@@ -2309,26 +2382,6 @@ const VolumeViewer = (() => {
       }
     }
 
-    if (_frameStats.lastTs > 0) {
-      const dt = Math.max(0, now - _frameStats.lastTs);
-      _frameStats.samples.push(dt);
-      if (_frameStats.samples.length > _frameStats.sampleWindow) _frameStats.samples.shift();
-      if (_frameStats.samples.length >= 45 && (now - _frameStats.lastEmitAt) > 4000) {
-        const copy = [..._frameStats.samples].sort((a, b) => a - b);
-        const p50 = copy[Math.floor(copy.length * 0.5)] || 0;
-        const p95 = copy[Math.floor(copy.length * 0.95)] || 0;
-        const avg = copy.reduce((s, v) => s + v, 0) / Math.max(1, copy.length);
-        _perf()?.event('viewer.frame_time', {
-          sampleCount: copy.length,
-          avgMs: Math.round(avg * 100) / 100,
-          p50Ms: Math.round(p50 * 100) / 100,
-          p95Ms: Math.round(p95 * 100) / 100
-        });
-        _frameStats.lastEmitAt = now;
-      }
-    }
-    _frameStats.lastTs = now;
-
     const cameraChanged = !camera.position.equals(_lastCameraPos) || !camera.quaternion.equals(_lastCameraQuat);
     const cubeChanged = !cube.position.equals(_lastCubePos) || !cube.quaternion.equals(_lastCubeQuat);
 
@@ -2344,9 +2397,10 @@ const VolumeViewer = (() => {
       } catch (err) {
         console.warn('[VolumeViewer] Error in pre-render update:', err);
       }
+      _recordFrameSample(now);
+      // A throwing frame must still close its query, or the next beginQuery fails and the queue jams.
       const query = _beginGpuTimer();
-      _renderFrame();
-      _endGpuTimer(query);
+      try { _renderFrame(); } finally { _endGpuTimer(query); }
       if (_perfOverlayWanted()) _updatePerfOverlay(now);
       if (_onPostRender) _onPostRender();
       _lastCameraPos.copy(camera.position);
@@ -2357,6 +2411,7 @@ const VolumeViewer = (() => {
       _idleFrameCount = 0;
     } else {
       _idleFrameCount++;
+      _frameStats.lastTs = 0;
     }
 
     // Stop requestAnimationFrame loop immediately when idle to prevent GPU usage
@@ -2559,6 +2614,10 @@ const VolumeViewer = (() => {
     let completed = 0;
     let successfulLoads = 0;
     let failedLoads = 0;
+    let failStreak = 0;
+    let abandoned = false;
+    // failStreak counts files (slice x channel): the limit is in slices.
+    const failLimit = SLICE_FAIL_STREAK_LIMIT * channelCount;
     const sliceSize = width * height;
     const channelsLanded = new Uint8Array(depth);
     const sliceScratch = new Uint8Array(sliceSize * RGBA_TEXTURE_BYTES_PER_VOXEL);
@@ -2571,6 +2630,7 @@ const VolumeViewer = (() => {
     await _runLimited(tasks, runnerCount, async ({ zi, c, url }, runnerIndex) => {
       let ok = false;
       try {
+        if (failStreak >= failLimit) { abandoned = true; throw new Error('slice load abandoned'); }
         const img = await _loadImage(url);
         try {
           const reader = readers[runnerIndex] || readers[0] || _createSliceReader(width, height);
@@ -2584,9 +2644,11 @@ const VolumeViewer = (() => {
           img.close?.();
         }
         ok = true;
+        failStreak = 0;
         successfulLoads++;
         entry.successfulLoads = successfulLoads;
       } catch (e) {
+        failStreak++;
         failedLoads++;
         entry.failedLoads = failedLoads;
       } finally {
@@ -2621,7 +2683,10 @@ const VolumeViewer = (() => {
       });
       throw new Error(`No volume slices could be loaded from ${basePath}/${qualityInfo.directory}.`);
     }
-    if (failedLoads > 0) {
+    if (abandoned) {
+      _perf()?.end(perfId, { status: 'error', quality, failedLoads, totalLoads: tasks.length });
+      console.warn(`Volume load abandoned after repeated failures: ${failedLoads} of ${tasks.length} slice files could not be loaded from ${basePath}/${qualityInfo.directory}.`);
+    } else if (failedLoads > 0) {
       _perf()?.end(perfId, {
         status: 'partial',
         quality,
@@ -2647,11 +2712,13 @@ const VolumeViewer = (() => {
       active: quality,
       mode: 'slice',
       progress: 1,
-      message: failedLoads > 0
-        ? `${quality} ready — ${failedLoads} of ${tasks.length} slice images missing`
-        : `${quality} ready`
+      message: abandoned
+        ? _t('viewer.qSlicesUnavailable', '{quality} slices unavailable', { quality })
+        : failedLoads > 0
+          ? `${quality} ready — ${failedLoads} of ${tasks.length} slice images missing`
+          : `${quality} ready`
     });
-    _perf()?.end(perfId, {
+    if (!abandoned) _perf()?.end(perfId, {
       status: 'ok',
       fromCache: false,
       quality,
@@ -2712,11 +2779,16 @@ const VolumeViewer = (() => {
     const selected = _sampleArray(tasks, maxImages);
     let successfulLoads = 0;
     let failedLoads = 0;
+    let failStreak = 0;
+    const failLimit = SLICE_FAIL_STREAK_LIMIT * Math.min(channels || 1, 4);
     await _runLimited(selected, options.concurrency || PRELOAD_IMAGE_LOADS, async (url) => {
       try {
+        if (failStreak >= failLimit) throw new Error('slice preload abandoned');
         await _prefetchSliceFile(url);
+        failStreak = 0;
         successfulLoads++;
       } catch (err) {
+        failStreak++;
         failedLoads++;
       }
     });
@@ -2850,6 +2922,16 @@ const VolumeViewer = (() => {
     );
   }
 
+  /** A {min, max} box in um as Vector3s, or null unless both are 3 finite numbers with max > min. */
+  function _umBox(b) {
+    if (!b || !Array.isArray(b.min) || !Array.isArray(b.max) || b.min.length < 3 || b.max.length < 3) return null;
+    for (let i = 0; i < 3; i++) {
+      if (typeof b.min[i] !== 'number' || typeof b.max[i] !== 'number') return null;
+      if (!Number.isFinite(b.min[i]) || !Number.isFinite(b.max[i]) || !(b.max[i] > b.min[i])) return null;
+    }
+    return { min: new THREE.Vector3().fromArray(b.min), max: new THREE.Vector3().fromArray(b.max) };
+  }
+
   /** Declare the acquisition box and the (larger) box the stabilised series sweeps. */
   function setStabilizationSpace(extentUm, displayBoxUm) {
     // Without a stabilisation space the cube is the unit acquisition box again — a
@@ -2871,18 +2953,20 @@ const VolumeViewer = (() => {
       _scheduleFrame();
     };
     if (!extentUm) { clear(); return; }
-    const min = new THREE.Vector3().fromArray(extentUm.min);
-    const max = new THREE.Vector3().fromArray(extentUm.max);
-    const size = new THREE.Vector3().subVectors(max, min);
-    if (!(size.x > 0 && size.y > 0 && size.z > 0)) {
+    const acq = _umBox(extentUm);
+    if (!acq) {
       console.warn('[VolumeViewer] degenerate acquisition extent, stabilisation disabled');
       clear(); return;
     }
+    const { min, max } = acq;
+    const size = new THREE.Vector3().subVectors(max, min);
     _acqExtent = { min, max, size };
-    _displayBox = displayBoxUm
-      ? { min: new THREE.Vector3().fromArray(displayBoxUm.min),
-          max: new THREE.Vector3().fromArray(displayBoxUm.max) }
-      : { min: min.clone(), max: max.clone() };
+    let display = null;
+    if (displayBoxUm) {
+      display = _umBox(displayBoxUm);
+      if (!display) console.warn('[VolumeViewer] invalid stabilisation display box, using the acquisition box');
+    }
+    _displayBox = display || { min: min.clone(), max: max.clone() };
     _rebuildCubeGeometry();
   }
 
@@ -3384,6 +3468,19 @@ const VolumeViewer = (() => {
     return { budget, resident, available: Math.max(0, budget - resident) };
   }
 
+  /**
+   * Room for a temporary atlas of `bytes` (the Studio's native pass): cached
+   * volumes are evicted first; the atlas budget leaves out dense textures only.
+   */
+  function reserveGpuFor(bytes) {
+    _freeGpuFor(bytes);
+    const budget = _gpuBudgetBytes();
+    const live = typeof SVRManager !== 'undefined' ? SVRManager.liveAtlasBytes() : 0;
+    const resident = _residentGpuBytes();
+    // planeBudget also leaves out the live atlases and external plane textures: a plane texture lives beside them.
+    return { budget, atlasBudget: Math.max(0, budget - (resident - live)), planeBudget: Math.max(0, budget - resident) };
+  }
+
   // Where playback currently is, so eviction can keep the frames we are about to
   // need instead of the ones we just left.
   let _playhead = { basePath: null, quality: null, frame: 0, total: 0 };
@@ -3582,6 +3679,7 @@ const VolumeViewer = (() => {
    *  pixels are copied: nothing decoded is kept here. */
   async function _loadImage(url) {
     const perf = _perf();
+    await _sliceRate.take();
     const fetchPerfId = perf?.start('image.fetch.decode', { url });
     if (window.createImageBitmap && window.fetch) {
       try {
@@ -3626,7 +3724,8 @@ const VolumeViewer = (() => {
   function _prefetchSliceFile(url) {
     const pending = _imageCache.get(url);
     if (pending) return pending;
-    const p = fetch(url)
+    const p = _sliceRate.take()
+      .then(() => fetch(url))
       .then((resp) => {
         if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${url}`);
         return resp.arrayBuffer();
@@ -3777,6 +3876,7 @@ const VolumeViewer = (() => {
    */
   function updateChannel(idx, params) {
     if (idx < 0 || idx > 3) return;
+    if (!material?.uniforms) return;
 
     if (params.color) {
       // EDGE-026: reject malformed hex before parseInt — otherwise NaN reaches the color uniform.
@@ -3791,10 +3891,23 @@ const VolumeViewer = (() => {
       }
     }
 
-    if (params.min !== undefined) material.uniforms[`min${idx}`].value = params.min;
-    if (params.max !== undefined) material.uniforms[`max${idx}`].value = params.max;
-    if (params.gamma !== undefined) material.uniforms[`gamma${idx}`].value = Math.max(0.18, Math.min(5.5, params.gamma));
-    if (params.opacity !== undefined) material.uniforms[`opacity${idx}`].value = Math.max(0, Math.min(1, params.opacity));
+    const finiteParam = (name, lo, hi) => {
+      if (params[name] === undefined) return null;
+      const v = Number(params[name]);
+      if (!Number.isFinite(v)) {
+        console.warn(`[VolumeViewer] updateChannel: non-numeric ${name} for channel ${idx} — ignored`);
+        return null;
+      }
+      return Math.max(lo, Math.min(hi, v));
+    };
+    const vMin = finiteParam('min', 0, 1);
+    const vMax = finiteParam('max', 0, 1);
+    const vGamma = finiteParam('gamma', 0.18, 5.5);
+    const vOpacity = finiteParam('opacity', 0, 1);
+    if (vMin !== null) material.uniforms[`min${idx}`].value = vMin;
+    if (vMax !== null) material.uniforms[`max${idx}`].value = vMax;
+    if (vGamma !== null) material.uniforms[`gamma${idx}`].value = vGamma;
+    if (vOpacity !== null) material.uniforms[`opacity${idx}`].value = vOpacity;
     if (params.enabled !== undefined) {
       material.uniforms[`en${idx}`].value = params.enabled ? 1 : 0;
     }
@@ -5011,11 +5124,17 @@ const VolumeViewer = (() => {
     return () => _planeSpecListeners.delete(callback);
   }
 
+  function _fanOut(set, payload, label) {
+    for (const callback of Array.from(set)) {
+      try { callback(payload); } catch (err) { console.error(`[VolumeViewer] ${label} listener failed:`, err); }
+    }
+  }
+
   function _notifyPlaneChange() {
     const cutState = getCutPlaneState();
     const planeState = getPlaneSpec();
-    _cutPlaneListeners.forEach(callback => callback(cutState));
-    _planeSpecListeners.forEach(callback => callback(planeState));
+    _fanOut(_cutPlaneListeners, cutState, 'cut plane');
+    _fanOut(_planeSpecListeners, planeState, 'plane spec');
   }
 
   function _axisForMode(mode) {
@@ -5771,7 +5890,7 @@ const VolumeViewer = (() => {
     // Prevent default fitCameraToVolume from overwriting this restored state
     _hasLoadedVolume = true;
     let applied = false;
-    if (Number.isFinite(state.cameraZ)) { camera.position.z = state.cameraZ; applied = true; }
+    if (Number.isFinite(state.cameraZ)) { camera.position.z = Math.max(CAMERA_Z_MIN, Math.min(CAMERA_Z_MAX, state.cameraZ)); applied = true; }
     if (Number.isFinite(state.zDisplayScale)) {
       setZDisplayScale(state.zDisplayScale, { notify: false });
     }
@@ -5802,7 +5921,7 @@ const VolumeViewer = (() => {
     requestAnimationFrame(() => {
       _cameraSyncPending = false;
       const state = getCameraState();
-      _cameraListeners.forEach(callback => callback(state));
+      _fanOut(_cameraListeners, state, 'camera');
     });
   }
 
@@ -5837,7 +5956,7 @@ const VolumeViewer = (() => {
     // any other new message (ready, cancelled, an error) ends it.
     if (patch.message !== undefined && patch.streaming === undefined) patch = { ...patch, streaming: false };
     _qualityState = { ..._qualityState, ...patch };
-    _qualityListeners.forEach(callback => callback({ ..._qualityState }));
+    _fanOut(_qualityListeners, { ..._qualityState }, 'quality');
   }
 
   // --- Grid and Axes (delegated to VolumeGrid module) ---
@@ -5863,7 +5982,8 @@ const VolumeViewer = (() => {
     // dispose contract is actually honored (and per-iframe on the Compare page).
     if (typeof window !== 'undefined' && !_gridDisposeBound) {
       _gridDisposeBound = true;
-      window.addEventListener('pagehide', () => {
+      window.addEventListener('pagehide', (e) => {
+        if (e && e.persisted) return;
         if (typeof VolumeGrid !== 'undefined') VolumeGrid.dispose();
       });
     }
@@ -6646,6 +6766,7 @@ const VolumeViewer = (() => {
     setRawMarchScale,
     getCapabilities,
     getQualityFootprints,
+    reserveGpuFor,
     getQualityLevels,
     getQualityMatrix,
     getActiveLevel,
@@ -7014,7 +7135,7 @@ const VolumeViewer = (() => {
       const stopped = () => abortSlot.cancelled || superseded() || epoch !== _contextEpoch;
 
       // ── Level and texture, within the GPU budget ────────────────────────────────
-      const max3D = renderer?.capabilities?.max3DTextureSize || 2048;
+      const max3D = typeof SVRManager !== 'undefined' ? SVRManager.max3DTextureSize(renderer) : (renderer?.capabilities?.max3DTextureSize || 2048);
       const rgbaTransport = BrickLoader.getTransportEncoding?.() === 'raw-rgba-gzip';
       const SVRClass = typeof SVRManager !== 'undefined' ? SVRManager : (window.SVRManager || null);
       // A GPU-compressed display atlas (getGpuCompression): a raw RGBA transport is
@@ -7361,8 +7482,22 @@ const VolumeViewer = (() => {
           }
         }).catch((err) => {
           if (err?.code === 'BRICKS_MOUNT_CHANGED') return { mountChanged: true };
-          throw err;
+          return { loadError: err };
         });
+        if (result?.loadError) {
+          // The batch itself failed (a column index that would not load): release the atlas
+          // and the transition entry this stream allocated before the error goes up.
+          const err = result.loadError;
+          clearOwnTransition();
+          if (streamEntry !== _activeVolumeEntry) _disposeVolumeEntry(streamEntry);
+          if (streamSvrManager) streamSvrManager.onUploadError = null;
+          console.error('[VolumeViewer] Brick batch failed:', err);
+          _perf()?.end(perfId, { status: 'error', quality });
+          if (stopped()) return preload ? { available: false, reason: 'busy' } : { stale: true };
+          emitState({ active: shownQuality, mode: 'bricks', progress: 0, message: `${quality} bricks unavailable` });
+          if (preload) return { available: false, reason: String(err?.message || err), code: err?.code || 'BRICKS_LOAD_FAILED' };
+          throw err;
+        }
         if (result?.mountChanged) {
           clearOwnTransition();
           if (streamEntry !== _activeVolumeEntry) _disposeVolumeEntry(streamEntry);
@@ -7704,7 +7839,10 @@ const VolumeViewer = (() => {
     const scalar = channels === 1 && !rgbaTransport;
     const dense = dims.x * dims.y * dims.z * (scalar ? 1 : RGBA_TEXTURE_BYTES_PER_VOXEL);
     const activeBricks = BrickLoader.activeBrickCount(lod);
-    const useSVR = dims.x > max3D || dims.y > max3D || dims.z > max3D || dense >= MONOLITHIC_RGBA_LIMIT_BYTES;
+    // The path choice is capped at 2048 so a driver reporting a larger limit does not
+    // move a level from the compressed atlas to one uncompressed monolithic texture.
+    const pathMax3D = Math.min(max3D, 2048);
+    const useSVR = dims.x > pathMax3D || dims.y > pathMax3D || dims.z > pathMax3D || dense >= MONOLITHIC_RGBA_LIMIT_BYTES;
     const base = { lod, dims: { x: dims.x, y: dims.y, z: dims.z }, channels, activeBricks };
     if (!useSVR) {
       return { ...base, mode: 'monolithic', scalar, components: scalar ? 1 : RGBA_TEXTURE_BYTES_PER_VOXEL, stride: VOLUME_BRICK_SIZE, bytes: dense, planned: true };
@@ -7790,7 +7928,7 @@ const VolumeViewer = (() => {
     const levels = manifest?.levels;
     const levelCount = levels ? (Array.isArray(levels) ? levels.length : Object.keys(levels).length) : 1;
     const v3 = _isV3Manifest(manifest);
-    const max3D = renderer?.capabilities?.max3DTextureSize || 2048;
+    const max3D = typeof SVRManager !== 'undefined' ? SVRManager.max3DTextureSize(renderer) : (renderer?.capabilities?.max3DTextureSize || 2048);
     const budget = _gpuBudgetBytes();
     const rgbaTransport = BrickLoader.getTransportEncoding?.() === 'raw-rgba-gzip';
     const out = { budgetBytes: budget, levels: [], qualities: {} };
@@ -8101,6 +8239,7 @@ const VolumeViewer = (() => {
     _cancelStream(_preloadStreamAbort);
     _loadCounter++;
     if (animationId) { cancelAnimationFrame(animationId); animationId = null; }
+    _frameStats.lastTs = 0;
     if (_interactionTimeout) { clearTimeout(_interactionTimeout); _interactionTimeout = null; }
     if (_streamRedrawTimer) { clearTimeout(_streamRedrawTimer); _streamRedrawTimer = null; }
     _releaseAllVolumes();
@@ -8290,13 +8429,19 @@ const VolumeViewer = (() => {
     if (Number.isFinite(fromGlobal) && fromGlobal > 0) {
       return Math.max(2, Math.min(96, Math.round(fromGlobal)));
     }
-    return BRICK_STREAM_CONCURRENCY[quality] || 24;
+    return BRICK_STREAM_CONCURRENCY[_qualityBase(quality)] || 24;
   }
 
   function _yieldToPaint() {
     return new Promise(resolve => {
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => setTimeout(resolve, 0));
+      if (typeof document !== 'undefined' && document.hidden) {
+        // A hidden document never paints and suspends requestAnimationFrame.
+        setTimeout(resolve, 0);
+      } else if (typeof requestAnimationFrame === 'function') {
+        let done = false;
+        const finish = () => { if (!done) { done = true; resolve(); } };
+        requestAnimationFrame(() => setTimeout(finish, 0));
+        setTimeout(finish, 100);
       } else {
         setTimeout(resolve, 0);
       }

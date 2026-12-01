@@ -47,7 +47,21 @@ function loadTab() {
     console, setTimeout, clearTimeout, JSON, Math, Number, Array, Object, String, Boolean, Date,
     // ── stubs for what the module imports ──
     API_DATASETS: 'api/datasets.php',
-    Utils: { DATASET_TYPES: ['3d', '2d', 'live'], datasetTypeLabel: (x) => x, datasetPage: () => 'viewer.html' },
+    Utils: {
+      DATASET_TYPES: ['3d', '2d', 'live'], datasetTypeLabel: (x) => x, datasetPage: () => 'viewer.html',
+      isDatasetType: (x) => ['3d', '2d', 'live'].includes(x),
+      // Same rule as js/core/utils.js stageNumber for the normalised forms.
+      stageNumber: (s) => {
+        const m = String(s || '').match(/^E(\d+)(?:\.(\d+))?$/i);
+        if (!m) return 0;
+        if (m[2]) return parseFloat(`${m[1]}.${m[2]}`);
+        const d = m[1];
+        if (d.length <= 1) return parseFloat(d);
+        if (d.length === 2) return parseFloat(parseInt(d, 10) >= 50 ? `${d[0]}.${d[1]}` : d);
+        const f = parseInt(d.slice(0, 2), 10);
+        return parseFloat(f >= 10 && f <= 20 ? `${d.slice(0, 2)}.${d.slice(2)}` : `${d[0]}.${d.slice(1)}`);
+      },
+    },
     t: (_k, d) => d ?? '',
     escHtml: (v) => String(v ?? ''),
     apiFetch: async () => null,
@@ -84,6 +98,8 @@ function loadTab() {
   draft: () => _draft,
   discard: (o) => discardChanges(o),
   calibrate: (v) => { _isCalibratingOrientation = v; },
+  select: (id, list) => { _datasets = list; return selectDataset(id); },
+  setDirtyForTest: () => { _dirty = true; },
 };`;
   const ctx = vm.createContext({ ...sandbox, stubEl });
   vm.runInContext(src, ctx, { filename: 'tab-datasets.js' });
@@ -161,6 +177,23 @@ const { T } = loadTab();
   assert.equal(T.dirty(), true, 'a retyped stage is an unsaved change');
   assert.equal(T.draft().stage, 'E9.5', 'the typed value reached the draft');
   assert.equal(T.draft().stageNumeric, 9.5, 'stageNumeric is re-derived from it');
+}
+
+// ── 4b. Typed compact / comma / dash stages read like the pipeline ──
+{
+  const cases = { 'E85': 8.5, 'E105': 10.5, 'E8,5': 8.5, 'E8-5': 8.5, 'E8-25': 8.25, 'E10.5': 10.5, 'E9': 9 };
+  for (const [typed, want] of Object.entries(cases)) {
+    const meta = META();
+    const DOM = T.mount(structuredClone(meta), structuredClone(meta));
+    DOM.fStage.value = typed;
+    T.sync();
+    assert.equal(T.draft().stageNumeric, want, `${typed} -> ${want}`);
+  }
+  const meta = META();
+  const DOM = T.mount(structuredClone(meta), structuredClone(meta));
+  DOM.fStage.value = '';
+  T.sync();
+  assert.equal(T.draft().stageNumeric, 0, 'a cleared stage is the unknown value, not a stale number');
 }
 
 // ── 5. Values the UI cannot represent are not phantom edits ────
@@ -265,3 +298,17 @@ const { T } = loadTab();
 }
 
 console.log('admin dirty detection (value-based · echo-proof · discard honoured): OK');
+
+// ── 7. A failed switch after a confirmed discard repaints the form ──
+{
+  const meta = META();
+  const draft = structuredClone(meta);
+  const DOM = T.mount(draft, structuredClone(meta));
+  DOM.fName.value = 'Abandoned edit';
+  T.sync();
+  assert.equal(T.dirty(), true, 'the edit is pending');
+  await T.select('3d/other', [{ id: '3d/other', path: '3d/other' }, { id: draft.id, path: draft.path }]);
+  assert.equal(DOM.fName.value, meta.name, 'the form shows the restored name again');
+  T.sync();
+  assert.equal(T.dirty(), false, 'the abandoned text is not read back');
+}

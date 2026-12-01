@@ -48,8 +48,10 @@
     return x > 0 ? e : -e;
   }
 
-  // ---- Minimizer.java (Nelder-Mead, Lagarias et al. 1998). ImageJ runs two threads unless setMaximumThreads(1); the Studio
-  // runs ONE (deterministic): `useSingleThread` of the source (`maxLoopCount*=2`, only the main-thread minimizeOnce). ----
+  // ---- Minimizer.java (Nelder-Mead, Lagarias et al. 1998). ImageJ runs a second minimization in a thread ("Minimizer-1", seed
+  // randomSeed+1000000+i) beside the main one on a multi-core machine, unless setMaximumThreads(1) (CurveFitter does that for a custom
+  // equation: "macro interpreter does not allow multithreading"). The Studio runs the two one after the other: the same result set,
+  // deterministic. Single thread = `useSingleThread` of the source (`maxLoopCount*=2`, only the main-thread minimizeOnce). ----
   const M_SUCCESS = 0, M_INITIALIZATION_FAILURE = 1, M_ABORTED = 2, M_REINITIALIZATION_FAILURE = 3, M_MAX_ITERATIONS_EXCEEDED = 4, M_MAX_RESTARTS_EXCEEDED = 5;
   // Minimizer.java:62-67
   const STATUS_STRING = ['Success', 'Initialization failure; no result', 'Aborted', 'Re-initialization failure (inaccurate result?)',
@@ -66,7 +68,9 @@
       this.maxIter = 0; this.totalNumIter = 0; this.numCompletedMinimizations = 0; this.maxRestarts = 2; this.randomSeed = 0;
       this.status = M_SUCCESS; this.wasInitialized = false; this.result = null; this.resultsVector = null;
       this.evals = 0;
+      this.useSingleThread = false;   // Minimizer.java:113, a machine with more than one processor
     }
+    setMaximumThreads(n) { this.useSingleThread = n <= 1; }   // Minimizer.java:388-390
 
     setFunction(userFunction, numParams) {
       if (this.maxIter <= 0) {   // Minimizer.java:112-117
@@ -95,13 +99,16 @@
       vertex[this.numParams] = this.userFunction.userFunction(vertex, 0);
     }
 
-    // Minimizer.java:158-195 (Minimizer.minimize(double[], double[]) with useSingleThread = true)
+    // Minimizer.java:187-237 (Minimizer.minimize(double[], double[]))
     async minimize(initialParams, initialParamVariations) {
       this.status = M_SUCCESS;
       this.resultsVector = [];
       let maxLoopCount = this.maxRestarts + 1;
-      maxLoopCount *= 2;   // "if (useSingleThread) maxLoopCount*=2;  // if we have only one thread, loop twice as many times"
+      if (this.useSingleThread) maxLoopCount *= 2;   // "if we have only one thread, loop twice as many times"
       for (let i = 0; i < maxLoopCount; i++) {
+        // "if (maxRestarts>0 && !useSingleThread)" the second thread's minimization, seed randomSeed+1000000+i, then the main one;
+        // each adds its result to resultsVector and the best one is taken below whatever the order
+        if (this.maxRestarts > 0 && !this.useSingleThread) await this.minimizeOnce(initialParams, initialParamVariations, this.randomSeed + 1000000 + i);
         await this.minimizeOnce(initialParams, initialParamVariations, this.randomSeed + i);
         if (this.resultsVector.length === 0 && this.result === null) return this.status;
         if (this.result === null) this.result = this.resultsVector[0];
@@ -919,15 +926,18 @@
     for (let i = 0; i < p.x.length; i++) if (typeof p.x[i] !== 'number' || typeof p.y[i] !== 'number') throw ijError('IJ_BAD_ARGS', 'data');
     if (p.randomSeed !== undefined && !Number.isInteger(p.randomSeed)) throw ijError('IJ_BAD_ARGS', 'randomSeed');
     if (p.maxRestarts !== undefined && !(Number.isInteger(p.maxRestarts) && p.maxRestarts >= 0 && p.maxRestarts <= 20)) throw ijError('IJ_BAD_ARGS', 'maxRestarts');
+    if (p.maxThreads !== undefined && !(Number.isInteger(p.maxThreads) && p.maxThreads >= 1)) throw ijError('IJ_BAD_ARGS', 'maxThreads');
   }
 
-  /* fitCurve({ fitType, x, y, randomSeed?, maxRestarts? }, hooks?) → Promise<result>. `status` is Minimizer's status code; a fit that
-   * could not start (INITIALIZATION_FAILURE) answers `ok:false` with `statusString` (CurveFitter.getStatusString: the reason). */
+  /* fitCurve({ fitType, x, y, randomSeed?, maxRestarts?, maxThreads? }, hooks?) → Promise<result>. `status` is Minimizer's status code; a fit
+   * that could not start (INITIALIZATION_FAILURE) answers `ok:false` with `statusString` (CurveFitter.getStatusString: the reason).
+   * maxThreads 1 = Minimizer.setMaximumThreads(1) (the curve_fit.json golden is made that way); default = ImageJ on a multi-core machine. */
   async function fitCurve(p, hooks) {
     checkCurveParams(p);
     const cf = new CurveFitter(p.x, p.y, hooks);
     cf.minimizer.setRandomSeed(p.randomSeed === undefined ? 0 : p.randomSeed);
     if (p.maxRestarts !== undefined) cf.minimizer.setMaxRestarts(p.maxRestarts);
+    if (p.maxThreads !== undefined) cf.minimizer.setMaximumThreads(p.maxThreads);
     await cf.doFit(p.fitType);
     const status = cf.getStatus();
     const sse = cf.getSumResidualsSqr();
@@ -958,7 +968,7 @@
       validate(p) { checkCurveParams(p); },
       scratchBytes(info, p) { return 1048576 + 8 * 40 * ((p && p.x ? p.x.length : 0) + 1000); },
       async run(view, p, roi, io) {
-        io.tick(0, 'op.curveFit');
+        await io.tick(0, 'op.curveFit');
         return fitCurve(p, { check: () => io.check(), tick: (f) => io.tick(f, 'op.curveFit') });
       }
     });
@@ -978,7 +988,7 @@
         const w = view.width, h = view.height, data = ch.data;
         const out = new Float32Array(w * h);
         let min = Infinity, max = -Infinity;
-        io.tick(0, 'op.fitApply');
+        await io.tick(0, 'op.fitApply');
         for (let y = 0; y < h; y++) {
           io.check();
           for (let x = y * w, e = x + w; x < e; x++) {
@@ -987,7 +997,7 @@
             if (v < min && v > -Infinity) min = v;   // FloatProcessor.findMinAndMax skips infinities; NaN never compares
             if (v > max && v < Infinity) max = v;
           }
-          io.tick((y + 1) / h, 'op.fitApply');
+          if ((y & 31) === 31 || y === h - 1) await io.tick((y + 1) / h, 'op.fitApply');
         }
         if (!(min <= max)) { min = 0; max = 1; }
         return [{
@@ -1110,7 +1120,7 @@
       async run(view, p, roi, io) {
         const c = io.channel !== null && io.channel !== undefined ? io.channel : view.active;
         const ch = view.channels[c] || view.channels[0];
-        io.tick(0, 'op.fractalBoxCount');
+        await io.tick(0, 'op.fractalBoxCount');
         return fractalBoxCount(ch.data, view.width, view.height, p, { check: () => io.check(), tick: (f) => io.tick(f, 'op.fractalBoxCount') });
       }
     });
@@ -1218,6 +1228,7 @@
     const edt2 = e.edt2;
     // distance ridge: p is skipped when a neighbour q has r(q) >= r(p) + |p - q| (disc(p) ⊆ disc(q))
     let m = 0;
+    let centre = new Uint8Array(n);
     const NB = [[-1, -1, 2], [0, -1, 1], [1, -1, 2], [-1, 0, 1], [1, 0, 1], [-1, 1, 2], [0, 1, 1], [1, 1, 2]];
     const isCentre = (x, y, r2) => {
       const rp = Math.sqrt(r2);
@@ -1230,13 +1241,17 @@
       return true;
     };
     for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) { const r2 = edt2[y * w + x]; if (fgMask[y * w + x] && r2 > 0 && isCentre(x, y, r2)) m++; }
+      for (let x = 0; x < w; x++) { const r2 = edt2[y * w + x]; if (fgMask[y * w + x] && r2 > 0 && isCentre(x, y, r2)) { centre[y * w + x] = 1; m++; } }
       if ((y & 63) === 63) { hooks.check(); await hooks.tick(0.2 + 0.1 * y / h); }
     }
     reserve(m * 12);
     const cPix = new Int32Array(m), cR = new Int32Array(m);
     let j = 0;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const r2 = edt2[y * w + x]; if (fgMask[y * w + x] && r2 > 0 && isCentre(x, y, r2)) { cPix[j] = y * w + x; cR[j] = r2; j++; } }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) { const i = y * w + x; if (centre[i]) { cPix[j] = i; cR[j] = edt2[i]; j++; } }
+      if ((y & 63) === 63) { hooks.check(); await hooks.tick(0.3 + 0.02 * y / h); }
+    }
+    centre = null;
     const order = new Int32Array(m);
     for (let i = 0; i < m; i++) order[i] = i;
     // decreasing radius; equal radii in raster order (the value painted is the same whichever comes first)
@@ -1286,8 +1301,8 @@
     R.define('localThickness', {
       kind: 'newdoc', version: 1, stack: 'plane', rgb: false, bitDepths: [8], channels: 'one', roi: 'ignore', preview: false,
       validate(p) { checkThicknessParams(p); },
-      // object mask (1 B) + squared distances (4 B) + painted radii (4 B) + row jump table (4 B) + the float output (4 B), + the centre lists
-      scratchBytes(info) { return info.width * info.height * 17 + 4194304; },
+      // object mask (1 B) + squared distances (4 B) + centre flags (1 B) + painted radii (4 B) + row jump table (4 B) + the float output (4 B), + the centre lists
+      scratchBytes(info) { return info.width * info.height * 18 + 4194304; },
       async run(view, p, roi, io) {
         checkThicknessParams(p);
         const c = io.channel !== null && io.channel !== undefined ? io.channel : view.active;
@@ -1297,7 +1312,7 @@
         // "Threshold (1 to 255; value < thresh is background)" / "Inverse case (background when value >= thresh)"
         if (p.inverse) for (let i = 0; i < n; i++) fg[i] = data[i] < p.threshold ? 1 : 0;
         else for (let i = 0; i < n; i++) fg[i] = data[i] >= p.threshold ? 1 : 0;
-        io.tick(0, 'op.localThickness');
+        await io.tick(0, 'op.localThickness');
         const res = await localThickness(fg, w, h, { check: () => io.check(), tick: (f) => io.tick(f, 'op.localThickness') }, (b) => io.reserve(b));
         const base = String(view.name || 'Untitled').replace(/\.(tiff?|png|jpe?g|bmp|gif)$/i, '');
         return [{
@@ -1557,45 +1572,62 @@
     }
     for (const l of adj.values()) l.reverse();
     let ringPtr = 0, steps = 0;
-    const budget = async () => { if ((++steps & 2047) === 0) { hooks.check(); await hooks.tick(0.05 + 0.25 * Math.min(1, cuts.length / Math.max(1, G.edges.length))); } };
+    // One depth-first search kept across cuts. A cut only invalidates what was discovered below the cut tree edge, so that part is forgotten and
+    // the search goes on from its parent exactly as a search restarted from the first vertex would.
+    const nV = nG + G.N;
+    const seen = new Uint8Array(nV), onstack = new Int32Array(nV).fill(-1), disc = new Int32Array(nV);
+    const treeIdx = new Int32Array(G.edges.length).fill(-1);
+    const discList = [], path = [], pedges = [], frames = [];
+    let oi = 0;
     for (;;) {
       let cyc = null;
       while (ringPtr < G.edges.length && !(alive[ringPtr] && G.edges[ringPtr].ring)) ringPtr++;
       if (ringPtr < G.edges.length) cyc = [ringPtr];
-      if (!cyc) {
-        const seen = new Set();
-        for (const s of order) {
-          if (cyc) break;
-          if (seen.has(s) || !adj.has(s)) continue;
-          seen.add(s);
-          const path = [s], pedges = [], onstack = new Map([[s, 0]]);
-          const frames = [{ u: s, pe: -1, i: 0 }];
-          while (frames.length && !cyc) {
-            const f = frames[frames.length - 1];
-            const list = adj.get(f.u);
-            let advanced = false;
-            while (f.i < list.length) {
-              const [ei, v] = list[f.i++];
-              if (!alive[ei] || ei === f.pe) continue;
-              if (v === f.u) { cyc = [ei]; break; }
-              if (onstack.has(v)) { cyc = pedges.slice(onstack.get(v)).concat([ei]); break; }
-              if (!seen.has(v)) {
-                seen.add(v); onstack.set(v, path.length); path.push(v); pedges.push(ei);
-                frames.push({ u: v, pe: ei, i: 0 }); advanced = true; break;
-              }
-            }
-            if (cyc) break;
-            if (!advanced) { frames.pop(); onstack.delete(f.u); path.pop(); if (pedges.length) pedges.pop(); }
-            await budget();
+      while (!cyc) {
+        if (!frames.length) {
+          let s = -1;
+          while (oi < order.length) { const c = order[oi++]; if (!seen[c] && adj.has(c)) { s = c; break; } }
+          if (s < 0) break;
+          seen[s] = 1; disc[s] = discList.length; discList.push(s);
+          path.push(s); onstack[s] = 0; frames.push({ u: s, pe: -1, i: 0 });
+        }
+        const f = frames[frames.length - 1];
+        const list = adj.get(f.u);
+        let advanced = false;
+        while (f.i < list.length) {
+          const [ei, v] = list[f.i++];
+          if (!alive[ei] || ei === f.pe) continue;
+          if (v === f.u) { cyc = [ei]; break; }
+          if (onstack[v] >= 0) { cyc = pedges.slice(onstack[v]).concat([ei]); break; }
+          if (!seen[v]) {
+            seen[v] = 1; disc[v] = discList.length; discList.push(v);
+            onstack[v] = path.length; path.push(v); treeIdx[ei] = pedges.length; pedges.push(ei);
+            frames.push({ u: v, pe: ei, i: 0 }); advanced = true; break;
           }
         }
+        if (cyc) break;
+        if (!advanced) {
+          frames.pop(); onstack[f.u] = -1; path.pop();
+          if (pedges.length) treeIdx[pedges.pop()] = -1;
+        }
+        if ((++steps & 2047) === 0) { hooks.check(); await hooks.tick(0.05 + 0.25 * Math.min(1, cuts.length / Math.max(1, G.edges.length))); }
       }
       if (!cyc) break;
       const hit = pick(cyc);
       // the branch that was cut leaves the graph; a voxel inside the excluded ROI is kept (the cycle is then left as it is)
-      alive[hit ? hit[1] : cyc[0]] = false;
+      const cut = hit ? hit[1] : cyc[0];
+      alive[cut] = false;
       if (hit && !(inRoi && inRoi(G.pix[hit[0]]))) cuts.push(hit[0]);
-      await budget();
+      const jc = treeIdx[cut];
+      if (jc >= 0) {
+        const y = path[jc + 1];
+        for (let q = jc + 1; q < path.length; q++) onstack[path[q]] = -1;
+        for (let q = jc; q < pedges.length; q++) treeIdx[pedges[q]] = -1;
+        path.length = jc + 1; pedges.length = jc; frames.length = jc + 1;
+        for (let q = disc[y]; q < discList.length; q++) seen[discList[q]] = 0;
+        discList.length = disc[y];
+      }
+      if ((++steps & 2047) === 0) { hooks.check(); await hooks.tick(0.05 + 0.25 * Math.min(1, cuts.length / Math.max(1, G.edges.length))); }
     }
     return cuts;
   }
@@ -1660,9 +1692,14 @@
       for (let g = 0; g < nG; g++) vOrder.push(g);
       for (let k = 0; k < G.N; k++) if (tag[k] === SK_END) vOrder.push(nG + k);
       const point = (v) => { const k = v < nG ? G.gFirst[v] : v - nG; return [G.vx[k], G.vy[k]]; };
+      const vertsByTree = Array.from({ length: G.nTrees }, () => []);
+      for (const v of vOrder) vertsByTree[v < nG ? G.gTree[v] : G.tree[v - nG]].push(v);
+      // scratch of the all-sources search, grown to the largest tree and refilled per source
+      let D = new Float64Array(0), prev = new Int32Array(0), pe = new Int32Array(0);
       for (let t = 0; t < G.nTrees; t++) {
+        if ((t & 255) === 255) { hooks.check(); await hooks.tick(0.5 + 0.4 * t / G.nTrees); }
         const T = trees[t];
-        const verts = vOrder.filter((v) => (v < nG ? G.gTree[v] : G.tree[v - nG]) === t);
+        const verts = vertsByTree[t];
         const index = new Map(verts.map((v, i) => [v, i]));
         const adj = verts.map(() => []);
         // Two vertices joined by several branches: the one the longest-path search uses is the lower median of their lengths
@@ -1683,9 +1720,11 @@
           adj[index.get(vid(e.a))].push([index.get(vid(e.b)), e.len, ei]);
           adj[index.get(vid(e.b))].push([index.get(vid(e.a)), e.len, ei]);
         }
-        let best = 0, bestSrc = -1, bestDst = verts.length ? 0 : -1, bestPrev = null;
-        for (let s = 0; s < verts.length; s++) {
-          const D = new Float64Array(verts.length).fill(Infinity), prev = new Int32Array(verts.length).fill(-1), pe = new Int32Array(verts.length).fill(-1);
+        let best = 0, bestSrc = -1, bestDst = verts.length ? 0 : -1;
+        if (D.length < verts.length) { D = new Float64Array(verts.length); prev = new Int32Array(verts.length); pe = new Int32Array(verts.length); }
+        const nv = verts.length;
+        const dijkstra = (s) => {
+          D.fill(Infinity, 0, nv); prev.fill(-1, 0, nv); pe.fill(-1, 0, nv);
           D[s] = 0;
           const heap = [[0, s]];
           const push = (it) => { heap.push(it); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
@@ -1695,13 +1734,19 @@
             if (dd > D[u]) continue;
             for (const [v, L, ei] of adj[u]) if (dd + L < D[v]) { D[v] = dd + L; prev[v] = u; pe[v] = ei; push([D[v], v]); }
           }
-          for (let v = 0; v < verts.length; v++) {
-            if (D[v] < Infinity && D[v] > best + 1e-12) { best = D[v]; bestSrc = s; bestDst = v; bestPrev = { prev: prev.slice(), pe: pe.slice() }; }
+        };
+        for (let s = 0; s < verts.length; s++) {
+          dijkstra(s);
+          for (let v = 0; v < nv; v++) {
+            if (D[v] < Infinity && D[v] > best + 1e-12) { best = D[v]; bestSrc = s; bestDst = v; }
           }
           if ((s & 15) === 15) { hooks.check(); await hooks.tick(0.5 + 0.4 * (t + s / verts.length) / G.nTrees); }
         }
         const pathVox = [];
-        if (bestPrev) { for (let v = bestDst; v !== bestSrc && v >= 0; v = bestPrev.prev[v]) { const e = G.edges[bestPrev.pe[v]]; for (let i = 1; i < e.path.length - 1; i++) pathVox.push(e.path[i]); } }
+        if (bestSrc >= 0) {
+          dijkstra(bestSrc);   // deterministic: the same predecessors as when the record was set
+          for (let v = bestDst; v !== bestSrc && v >= 0; v = prev[v]) { const e = G.edges[pe[v]]; for (let i = 1; i < e.path.length - 1; i++) pathVox.push(e.path[i]); }
+        }
         const pt = bestDst >= 0 ? point(verts[bestDst]) : [0, 0];
         sp.push({ length: best, x: pt[0], y: pt[1], z: 0, pathVox });
       }
@@ -1807,7 +1852,7 @@
         for (let i = 0; i < data.length; i++) if (data[i] !== 0) nz++;
         if (nz === 0) throw ijError('IJ_FIJI_NO_SKELETON', 'no skeleton pixel');
         io.reserve(nz * 48);
-        io.tick(0, 'op.analyzeSkeleton');
+        await io.tick(0, 'op.analyzeSkeleton');
         const r = await analyzeSkeletonImage(data, view.width, view.height, p, skeletonHooks(io, 'op.analyzeSkeleton'), roiTester(io, p.excludeRoi ? roi : null, view.width));
         const out = { version: 1, columns: SKELETON_COLUMNS.concat(p.shortestPath ? SKELETON_PATH_COLUMNS : []), nTrees: r.nTrees, cycleCuts: r.cycleCuts, pruneEndsRemoved: r.removedEnds, rows: [] };
         r.rows.forEach((row, i) => out.rows.push(p.shortestPath ? row.concat([r.sp[i].length, r.sp[i].x, r.sp[i].y, r.sp[i].z]) : row.slice()));
@@ -1828,7 +1873,7 @@
         for (let i = 0; i < data.length; i++) if (data[i] !== 0) nz++;
         if (nz === 0) throw ijError('IJ_FIJI_NO_SKELETON', 'no skeleton pixel');
         io.reserve(nz * 48);
-        io.tick(0, 'op.skeletonTagged');
+        await io.tick(0, 'op.skeletonTagged');
         const r = await analyzeSkeletonImage(data, view.width, view.height, p, skeletonHooks(io, 'op.skeletonTagged'), roiTester(io, p.excludeRoi ? roi : null, view.width));
         const cal = view.calibration ? Object.assign({}, view.calibration) : view.calibration;
         const mk = (name, bd, arr, max) => ({ name, width: view.width, height: view.height, bitDepth: bd, calibration: cal,
@@ -1871,6 +1916,6 @@
     });
   }
 
-  root.IJSkeleton = { analyze: analyzeSkeletonImage, SKELETON_COLUMNS, SKELETON_PATH_COLUMNS, BRANCH_COLUMNS, TAGS: { END: SK_END, JUNCTION: SK_JUNCTION, SLAB: SK_SLAB, PATH: SK_PATH } };
+  root.IJSkeleton = { analyze: analyzeSkeletonImage, cycleCuts: skeletonCycleCuts, SKELETON_COLUMNS, SKELETON_PATH_COLUMNS, BRANCH_COLUMNS, TAGS: { END: SK_END, JUNCTION: SK_JUNCTION, SLAB: SK_SLAB, PATH: SK_PATH } };
 
 })(typeof self !== 'undefined' ? self : globalThis);

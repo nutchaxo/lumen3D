@@ -185,7 +185,11 @@ const ERRORS = {
   speedtest_sample_missing: () => t('dupd.errSample', 'the test block is missing from this installation'),
   body_truncated: () => bodyLimitText(),
   body_too_large: () => bodyLimitText(),
+  lock_unavailable: () => t('dupd.errLockUnavailable', 'the server cannot lock this update\'s journal file (check the permissions of uploads/migrations)'),
+  unit_over_memory: () => t('dupd.errUnitOverMemory', 'a converted unit needs more memory than the server allows; raise memory_limit in the PHP settings'),
 };
+/** Codes whose server detail is an internal name (a lock file): never shown. */
+const NO_DETAIL = new Set(['lock_unavailable', 'unit_over_memory']);
 /** A request body over the host's limit: on PHP that limit is post_max_size (status.server.maxUnitBody). */
 function bodyLimitText() {
   const limit = Number(_status && _status.server && _status.server.maxUnitBody) || 0;
@@ -195,7 +199,7 @@ function bodyLimitText() {
 /** A server/worker error code in words, with its detail when there is one. */
 function errorText(code, detail) {
   const base = code ? (ERRORS[code] ? ERRORS[code]() : code) : '';
-  if (detail && detail !== base) return base ? `${base} (${detail})` : String(detail);
+  if (detail && detail !== base && !NO_DETAIL.has(code)) return base ? `${base} (${detail})` : String(detail);
   return base || t('dupd.errUnknown', 'unknown error');
 }
 /**
@@ -224,6 +228,9 @@ function readJson(key, fallback) {
 }
 
 function keepPreviousOn() { return storageGet(KEEP_PREV_KEY) === '1'; }
+
+const _foldOpen = new Map();   // fold key -> open, kept across full repaints
+function foldOpen(key, dflt) { return (_foldOpen.has(key) ? _foldOpen.get(key) : dflt) ? ' open' : ''; }
 
 function readLog() { const v = readJson(LOG_KEY, []); return Array.isArray(v) ? v : []; }
 function pushLog(entry) {
@@ -718,7 +725,7 @@ function pauseReason(r) {
 }
 
 /** The live part of a dataset row: progress while it runs or waits, the job left otherwise. */
-function rowLive(ds) {
+function rowLive(ds, log) {
   const x = laneOf(ds.id);
   const r = x && _lanes[x];
   if (r) {
@@ -754,7 +761,7 @@ function rowLive(ds) {
   if (j.state === 'failed') {
     // The browser's own verdict (a crashed worker, a lost link) never reaches the server journal:
     // the history keeps it.
-    const last = readLog().find((l) => l.dataset === ds.id && l.error && l.code !== 'auto_retry');
+    const last = (log || readLog()).find((l) => l.dataset === ds.id && l.error && l.code !== 'auto_retry');
     const why = j.error ? errorText(j.error, j.detail) : (last ? logFailureText(last) : '');
     return `<div class="dupd-live-line"><span class="dupd-state is-bad">${escHtml(t('dupd.stFailed', 'Failed'))}</span><span>${escHtml(why)}</span></div>`;
   }
@@ -842,7 +849,7 @@ function previousCard() {
       <a class="adm-btn adm-btn-ghost adm-btn-sm" href="${escHtml(href)}" target="_blank" rel="noopener"><i data-lucide="external-link"></i> ${escHtml(t('dupd.prevOpen', 'Open the previous version'))}</a>
       <button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="drop-prev" data-id="${escHtml(ds.id)}"><i data-lucide="trash-2"></i> ${escHtml(t('dupd.prevDrop', 'Delete'))}</button></li>`;
   }).join('');
-  return `<details class="dupd-fold" open><summary>${escHtml(t('dupd.prevKept', 'Previous versions kept ({n})', { n: kept.length }))} <span class="adm-muted">· ${escHtml(fmtSize(total))}</span></summary>
+  return `<details class="dupd-fold" data-dupd-fold="prev"${foldOpen('prev', true)}><summary>${escHtml(t('dupd.prevKept', 'Previous versions kept ({n})', { n: kept.length }))} <span class="adm-muted">· ${escHtml(fmtSize(total))}</span></summary>
     <ul class="dupd-prev-list">${rows}</ul></details>`;
 }
 
@@ -865,7 +872,7 @@ function datasetsCard() {
     ? `<div class="dupd-ds-list">${todo.map(datasetRow).join('')}</div>`
     : `<div class="dupd-empty"><i data-lucide="check-circle-2"></i><p>${escHtml(datasets().length ? t('dupd.allUpToDate', 'Every dataset is in the latest format.') : t('dupd.noDatasets', 'No published volume dataset.'))}</p></div>`;
   const upToDate = done.length && todo.length
-    ? `<details class="dupd-fold"><summary>${escHtml(t('dupd.upToDateN', 'Up to date ({n})', { n: done.length }))}</summary>
+    ? `<details class="dupd-fold" data-dupd-fold="uptodate"${foldOpen('uptodate', false)}><summary>${escHtml(t('dupd.upToDateN', 'Up to date ({n})', { n: done.length }))}</summary>
         <ul class="dupd-done-list">${done.map((ds) => `<li><i data-lucide="check"></i>${escHtml(dsName(ds))}<span class="adm-muted dupd-small">${escHtml(typeLabel(ds.type))} · ${escHtml(t('dupd.formatN', 'format {v}', { v: ds.formatVersion || 1 }))}</span></li>`).join('')}</ul></details>`
     : '';
   return `<div class="adm-card dupd-card">
@@ -895,13 +902,13 @@ function infoCard() {
   }).join('');
   return `<div class="adm-card dupd-card">
     <div class="adm-card-body dupd-folds">
-      <details class="dupd-fold"><summary>${escHtml(t('dupd.available', 'Data formats'))} <span class="adm-muted">· ${escHtml(t('dupd.latest', 'latest format {v}', { v: (_status && _status.latest) || '?' }))}</span></summary>
+      <details class="dupd-fold" data-dupd-fold="formats"${foldOpen('formats', false)}><summary>${escHtml(t('dupd.available', 'Data formats'))} <span class="adm-muted">· ${escHtml(t('dupd.latest', 'latest format {v}', { v: (_status && _status.latest) || '?' }))}</span></summary>
         ${migs.length ? `<ul class="dupd-migs">${migs.map((m) => `
           <li><span class="dupd-chip">${escHtml(String(m.from))} → ${escHtml(String(m.to))}</span>
             <div><b>${escHtml(loc(m.title) || m.id)}</b><p class="adm-muted dupd-small">${escHtml(loc(m.description))}</p></div></li>`).join('')}</ul>`
           : `<p class="adm-muted">${escHtml(t('dupd.noMigrations', 'No data update is defined.'))}</p>`}
       </details>
-      <details class="dupd-fold"><summary>${escHtml(t('dupd.log', 'History'))} <span class="adm-muted">· ${log.length}</span></summary>
+      <details class="dupd-fold" data-dupd-fold="log"${foldOpen('log', false)}><summary>${escHtml(t('dupd.log', 'History'))} <span class="adm-muted">· ${log.length}</span></summary>
         ${log.length ? `<ul class="dupd-log">${logRows}</ul>
           <button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="clear-log"><i data-lucide="trash-2"></i> ${escHtml(t('dupd.clearLog', 'Clear'))}</button>`
           : `<p class="adm-muted dupd-small">${escHtml(t('dupd.logEmpty', 'Nothing yet.'))}</p>`}
@@ -914,16 +921,25 @@ function infoCard() {
 function paintLive() {
   const host = root();
   if (!host || !_status) return;
+  const byId = new Map(datasets().map((d) => [d.id, d]));
+  const log = readLog();
   host.querySelectorAll('[data-dupd-live]').forEach((node) => {
-    const ds = dsById(node.getAttribute('data-dupd-live'));
+    const ds = byId.get(node.getAttribute('data-dupd-live'));
     if (!ds) return;
-    node.innerHTML = rowLive(ds);
+    const html = rowLive(ds, log);
+    if (html === node._dupdHtml) return;
+    node._dupdHtml = html;
+    node.innerHTML = html;
     refreshIcons(node);
   });
   const strip = host.querySelector('[data-dupd-lanes]');
   if (strip) {
-    strip.innerHTML = laneStrip();
-    refreshIcons(strip);
+    const html = laneStrip();
+    if (html !== strip._dupdHtml) {
+      strip._dupdHtml = html;
+      strip.innerHTML = html;
+      refreshIcons(strip);
+    }
   }
 }
 
@@ -959,9 +975,31 @@ function paint() {
   refreshIcons(host);
 }
 
+let _reloadAgain = false;
+let _loadPromise = null;
+
+/** A read asked for while another runs is not dropped: one more pass follows it. */
 async function load() {
-  if (_loading) return;
+  if (_loading) {
+    _reloadAgain = true;
+    return _loadPromise;
+  }
   _loading = true;
+  _loadPromise = (async () => {
+    try {
+      do {
+        _reloadAgain = false;
+        await loadOnce();
+      } while (_reloadAgain);
+    } finally {
+      _loading = false;
+      _loadPromise = null;
+    }
+  })();
+  return _loadPromise;
+}
+
+async function loadOnce() {
   try {
     // A PHP host with a cold row cache answers `partial` (rows finished so far); asking again
     // continues from the cached rows, so the list fills in instead of timing out.
@@ -979,9 +1017,8 @@ async function load() {
       }
     }
   } finally {
-    _loading = false;
+    paint();
   }
-  paint();
 }
 
 function bindRoot() {
@@ -1016,6 +1053,11 @@ function bindRoot() {
       default: break;
     }
   });
+  // toggle does not bubble: capture it at the root.
+  host.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (d && d.dataset && d.dataset.dupdFold) _foldOpen.set(d.dataset.dupdFold, d.open);
+  }, true);
   host.addEventListener('change', (e) => {
     const box = e.target.closest('[data-dupd-keep]');
     if (box) storageSet(KEEP_PREV_KEY, box.checked ? '1' : '0');

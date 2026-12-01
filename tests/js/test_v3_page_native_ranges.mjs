@@ -221,6 +221,8 @@ async function makePage({ supportsApron = false } = {}) {
   const body = `
     let _nativeSliceAbort = null;
     let _nativePassSeq = 0;
+    let _nativePassHolds = 0;
+    let _gpuLossCount = 0;
     let _currentTimepoint = 0;
     let _brickManifest = null;
     let _planeWorker = null;

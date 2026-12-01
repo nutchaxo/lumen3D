@@ -77,6 +77,9 @@ function lumen_v5_ladder(int $X, int $Y, int $Z, $voxel): array {
 function lumen_v5_cut_depth($voxelSize): int {
     [$vx, $vy, $vz] = lumen_v3_usable_voxel($voxelSize);
     $r = 32.0 * max($vx, $vy) / $vz;
+    // Outside [√2, 32·√2) the answer is the clamp; this also keeps log() and the loops below finite.
+    if (!is_finite($r) || $r >= 32 * M_SQRT2) return 32;
+    if ($r < M_SQRT2) return 1;
     // The nearest power of two in log scale: n with 2^(n − ½) ≤ r < 2^(n + ½) (a tie is
     // irrational, so a double never sits on one); exact powers of two decide the floor.
     $n = (int)floor(log($r) / M_LN2);
@@ -375,13 +378,15 @@ function lumen_v5_build_trees(string $type, string $bricksRoot, array $man): arr
             $idx = lumen_v3_parse_index($blob);
             [$gx, $gy, $gz] = $idx['levels'][0];
             $n = $gx * $gy * $gz;
+            $paths = [];
             for ($c = 0; $c < $C; $c++) {
                 $at = $idx['entriesAt'][0] + $c * $n * 10;
                 for ($i2 = 0; $i2 < $n; $i2++) {
                     $e = unpack('vp/Vo/Vl', $blob, $at + 10 * $i2);
                     if (!$e['l']) continue;
                     $bx = $i2 % $gx; $r = intdiv($i2, $gx); $by = $r % $gy; $bz = intdiv($r, $gy);
-                    $tree['index']["$c:$bx:$by:$bz"] = ["$dir/" . lumen_v5_brick_pack_rel(0, 'll', $c, $e['p']), $e['o'], $e['l']];
+                    $pp = $paths["$c:{$e['p']}"] ??= "$dir/" . lumen_v5_brick_pack_rel(0, 'll', $c, $e['p']);
+                    $tree['index']["$c:$bx:$by:$bz"] = [$pp, $e['o'], $e['l']];
                 }
             }
         }
@@ -836,8 +841,8 @@ function lumen_m005_validate_put(array $us, array $unit, string $body) {
                         if (!$l2) continue;
                         $ty = intdiv($i2, $ttx); $tx = $i2 % $ttx;
                         $ih = lumen_mig_png_ihdr(substr($data, $off, min($l2, 64)));
-                        if ($ih === null || [$ih[0], $ih[1]] !== [min(512, $dk['x'] - $tx * 512), min(512, $dk['y'] - $ty * 512)]) {
-                            throw new InvalidArgumentException('tile size');
+                        if ($ih === null || $ih !== [min(512, $dk['x'] - $tx * 512), min(512, $dk['y'] - $ty * 512), 8, 0, 0, 0, 0]) {
+                            throw new InvalidArgumentException('tile format');
                         }
                     }
                 }
@@ -894,6 +899,100 @@ function lumen_m005_validate_put(array $us, array $unit, string $body) {
     }
 }
 
+/** $len bytes of an open file at $pos; InvalidArgumentException when it is shorter. */
+function lumen_m005_read_at($fh, int $pos, int $len): string {
+    if ($len === 0) return '';
+    if (fseek($fh, $pos) !== 0) throw new InvalidArgumentException('unreadable');
+    $b = fread($fh, $len);
+    if (!is_string($b) || strlen($b) !== $len) throw new InvalidArgumentException('unreadable');
+    return $b;
+}
+
+/** lumen_v5_webp_size of the $n bytes at $base of an open file, reading chunk headers only. */
+function lumen_v5_webp_size_at($fh, int $base, int $n): array {
+    if ($n < 20) throw new InvalidArgumentException('not a WebP');
+    $head = lumen_m005_read_at($fh, $base, 12);
+    if (substr($head, 0, 4) !== 'RIFF' || substr($head, 8, 4) !== 'WEBP' || unpack('V', $head, 4)[1] + 8 !== $n) throw new InvalidArgumentException('not a WebP');
+    for ($pos = 12; $pos < $n;) {
+        if ($pos + 8 > $n) throw new InvalidArgumentException('truncated chunk');
+        $ch = lumen_m005_read_at($fh, $base + $pos, 8);
+        $kind = substr($ch, 0, 4);
+        $size = unpack('V', $ch, 4)[1];
+        $at = $pos + 8;
+        if ($at + $size > $n) throw new InvalidArgumentException('chunk overruns the file');
+        if ($kind === 'VP8L') {
+            if ($size < 5) throw new InvalidArgumentException('bad VP8L signature');
+            $d = lumen_m005_read_at($fh, $base + $at, 5);
+            if (ord($d[0]) !== 0x2F) throw new InvalidArgumentException('bad VP8L signature');
+            $bits = unpack('V', $d, 1)[1];
+            return [($bits & 0x3FFF) + 1, (($bits >> 14) & 0x3FFF) + 1, true];
+        }
+        if ($kind === 'VP8 ') {
+            if ($size < 10) throw new InvalidArgumentException('bad VP8 frame');
+            $d = lumen_m005_read_at($fh, $base + $at, 10);
+            if (substr($d, 3, 3) !== "\x9d\x01\x2a") throw new InvalidArgumentException('bad VP8 frame');
+            $wh = unpack('vw/vh', $d, 6);
+            return [$wh['w'] & 0x3FFF, $wh['h'] & 0x3FFF, false];
+        }
+        if ($kind === 'ANIM' || $kind === 'ANMF') throw new InvalidArgumentException('animated WebP');
+        $pos = $at + $size + ($size & 1);
+    }
+    throw new InvalidArgumentException('no image chunk');
+}
+
+/**
+ * lumen_m005_validate_put of a stage-C / D unit (2, 3) that sits in a file: only the header, the
+ * index and the first bytes of each cut brick are read, so a unit larger than memory_limit passes.
+ * The store content is the file itself.
+ */
+function lumen_m005_validate_file(array $us, array $unit, string $file): void {
+    [$s, $t, $k, $c, $a, $b, $d] = $unit;
+    $L = $us['levels'][$k];
+    [$X, $Y, $Z] = [$L['dimensions']['x'], $L['dimensions']['y'], $L['dimensions']['z']];
+    clearstatcache(true, $file);
+    $size = (int)@filesize($file);
+    $fh = @fopen($file, 'rb');
+    if ($fh === false) throw new LumenMigError('store_write_failed', 500);
+    try {
+        if ($s === 2) {
+            $kind = LUMEN_M005_ORTH[$a];
+            $head = $size < LUMEN_V5_ORTH_HEADER ? '' : lumen_m005_read_at($fh, 0, LUMEN_V5_ORTH_HEADER);
+            if ($head === '' || substr($head, 0, 4) !== LUMEN_V5_ORTH_MAGIC[$kind]) throw new InvalidArgumentException("not an $kind pack");
+            $h = unpack('vver/vta/vtz/vres/Vfirst/Vcount', $head, 4);
+            if ($h['ver'] !== 1) throw new InvalidArgumentException("$kind pack version");
+            $n = $a === 0 ? $Y : $X; $width = $a === 0 ? $X : $Y;
+            $first = $b * LUMEN_V5_ORTH_ROWS;
+            if ([$h['first'], $h['count'], $h['ta'], $h['tz']] !== [$first, min($n, $first + LUMEN_V5_ORTH_ROWS) - $first, intdiv($width + 511, 512), intdiv($Z + 511, 512)]) {
+                throw new InvalidArgumentException("$kind pack header");
+            }
+            $ne = $h['count'] * $h['ta'] * $h['tz'];
+            $hb = LUMEN_V5_ORTH_HEADER + 12 * $ne;
+            if ($size < $hb) throw new InvalidArgumentException("truncated $kind pack");
+            $idx = lumen_m005_read_at($fh, LUMEN_V5_ORTH_HEADER, 12 * $ne);
+            for ($i = 0; $i < $ne; $i++) {
+                $e = unpack('Poff/Vlen', $idx, 12 * $i);
+                if ($e['len'] && ($e['off'] < $hb || $e['off'] + $e['len'] > $size)) throw new InvalidArgumentException("$kind tile outside the pack");
+            }
+            return;
+        }
+        $bzd = lumen_v5_cut_depth($L['voxelSize']);
+        if ($size < LUMEN_V5_CUT_RECORD_HEAD) throw new InvalidArgumentException('truncated cut record');
+        [$mh, $mw] = lumen_v5_cut_mosaic_shape($bzd);
+        $idx = lumen_m005_read_at($fh, 0, LUMEN_V5_CUT_RECORD_HEAD);
+        for ($i = 0; $i < 512; $i++) {
+            $e = unpack('Voff/Vlen', $idx, 8 * $i);
+            if (!$e['len']) continue;
+            if ($e['off'] < LUMEN_V5_CUT_RECORD_HEAD || $e['off'] + $e['len'] > $size) throw new InvalidArgumentException('cut brick outside its record');
+            [$ww, $hh, $lossless] = lumen_v5_webp_size_at($fh, $e['off'], $e['len']);
+            if ([$ww, $hh, $lossless] !== [$mw, $mh, true]) throw new InvalidArgumentException("cut brick {$ww}x{$hh}");
+        }
+    } catch (InvalidArgumentException | ValueError $e) {
+        throw new LumenMigError('bad_blob', 400, lumen_m005_key($unit) . ': ' . $e->getMessage());
+    } finally {
+        fclose($fh);
+    }
+}
+
 function lumen_m005_write(string $p, ?string $data): void {
     if ($data !== null && $data !== '') {
         if (!lumen_write_file_atomic($p, $data)) throw new LumenMigError('store_write_failed', 500);
@@ -924,10 +1023,47 @@ function lumen_m005_unit_put(array $plan, array $m, string $path, $key, string $
     lumen_mig_check_source($plan, $j, $path, false);
     if (($j['state'] ?? null) !== 'running') throw new LumenMigError('job_not_running', 409);
     if (!lumen_m005_stage_ready($us, array_flip($j['done'] ?? []), $unit)) throw new LumenMigError('unit_blocked', 409, 'stage A of this tree/channel is not complete');
+    $job = lumen_mig_job_identity($j);
     $result = lumen_m005_validate_put($us, $unit, $body);
     unset($body);
-    lumen_m005_store(lumen_mig_store_dir($plan['type'], $plan['folder'], LUMEN_M005), $unit, $result);
-    $j = lumen_mig_mark_done($plan, $m, $path, [$ukey], 'browser');
+    // The tiles are written inside the job lock, so a cancel cannot remove the store between the write and the journal.
+    [$j] = lumen_mig_journal_edit($plan, $m, $path, function (array &$j) use ($plan, $us, $unit, $result, $ukey) {
+        if (!lumen_m005_stage_ready($us, array_flip($j['done'] ?? []), $unit)) throw new LumenMigError('unit_blocked', 409, 'stage A of this tree/channel is not complete');
+        lumen_m005_store(lumen_mig_store_dir($plan['type'], $plan['folder'], LUMEN_M005), $unit, $result);
+        lumen_mig_apply_done($j, [$ukey], 'browser');
+    }, $job);
+    $sm = lumen_mig_summary($j);
+    return ['ok' => true, 'done' => $sm['done'], 'total' => $sm['total']];
+}
+
+/**
+ * unit_put of a stage-C / D unit already received in a file of the job's store (the pieces of a
+ * unit larger than a request): checked from its header and index, then moved into place.
+ */
+function lumen_m005_unit_put_file(array $plan, array $m, string $path, $key, string $file): array {
+    $us = lumen_mig_unitset($plan, LUMEN_M005);
+    $unit = lumen_m005_parse($key);
+    [$s, $t, $k, $c] = $unit;
+    $tree = $plan['trees'][$t] ?? null;
+    if ($tree === null || $c >= $tree['C'] || $k >= count($us['levels'])) throw new LumenMigError('bad_unit');
+    $ukey = lumen_m005_key($unit);
+    if (!isset($us['unitBytes'][$ukey])) throw new LumenMigError('empty_unit', 409);
+    $j = lumen_mig_load_journal($path);
+    if ($j === null) throw new LumenMigError('no_job', 404);
+    lumen_mig_check_source($plan, $j, $path, false);
+    if (($j['state'] ?? null) !== 'running') throw new LumenMigError('job_not_running', 409);
+    if (!lumen_m005_stage_ready($us, array_flip($j['done'] ?? []), $unit)) throw new LumenMigError('unit_blocked', 409, 'stage A of this tree/channel is not complete');
+    $job = lumen_mig_job_identity($j);
+    lumen_m005_validate_file($us, $unit, $file);
+    $dst = lumen_m005_store_path(lumen_mig_store_dir($plan['type'], $plan['folder'], LUMEN_M005), $unit);
+    [$j] = lumen_mig_journal_edit($plan, $m, $path, function (array &$j) use ($us, $unit, $file, $dst, $ukey) {
+        if (!lumen_m005_stage_ready($us, array_flip($j['done'] ?? []), $unit)) throw new LumenMigError('unit_blocked', 409, 'stage A of this tree/channel is not complete');
+        $dir = dirname($dst);
+        if (!is_dir($dir) && !admin_make_dir($dir)) throw new LumenMigError('store_write_failed', 500);
+        @chmod($file, admin_file_mode_for($dst));
+        if (!@rename($file, $dst)) throw new LumenMigError('store_write_failed', 500);
+        lumen_mig_apply_done($j, [$ukey], 'browser');
+    }, $job);
     $sm = lumen_mig_summary($j);
     return ['ok' => true, 'done' => $sm['done'], 'total' => $sm['total']];
 }
@@ -999,32 +1135,36 @@ function lumen_m005_unit_put_many(array $plan, array $m, string $path, string $b
     if ($j === null) throw new LumenMigError('no_job', 404);
     lumen_mig_check_source($plan, $j, $path, false);
     if (($j['state'] ?? null) !== 'running') throw new LumenMigError('job_not_running', 409);
-    $done = array_flip($j['done'] ?? []);
-    $aLeft = lumen_m005_a_left($us, $done);
     $store = lumen_mig_store_dir($plan['type'], $plan['folder'], LUMEN_M005);
-    $results = []; $accepted = [];
-    foreach ($entries as $i => [$key, $data]) {
-        $entries[$i] = null;
-        try {
-            $unit = lumen_m005_parse($key);
-            [$s, $t, $k, $c] = $unit;
-            $tree = $plan['trees'][$t] ?? null;
-            if ($tree === null || $c >= $tree['C'] || $k >= count($us['levels'])) throw new LumenMigError('bad_unit');
-            $ukey = lumen_m005_key($unit);
-            if (!isset($us['unitBytes'][$ukey])) throw new LumenMigError('empty_unit', 409);
-            if ($s && $k && !empty($aLeft["$t:$c"])) throw new LumenMigError('unit_blocked', 409, 'stage A of this tree/channel is not complete');
-            lumen_m005_store($store, $unit, lumen_m005_validate_put($us, $unit, $data));
-            $accepted[] = $ukey;
-            // A stage-A unit of this batch counts for the later units of the same batch.
-            if ($s === 0 && !isset($done[$ukey])) $aLeft["$t:$c"] = ($aLeft["$t:$c"] ?? 0) - 1;
-            $done[$ukey] = true;
-            $results[] = ['ok' => true, 'unit' => $key];
-        } catch (LumenMigError $e) {
-            $results[] = lumen_m005_unit_error($key, $e);
+    $results = [];
+    // Validation and the writes share one critical section with the journal edit, so a cancel cannot race the writes.
+    [$j] = lumen_mig_journal_edit($plan, $m, $path, function (array &$j) use ($plan, $us, $store, &$entries, &$results) {
+        $done = array_flip($j['done'] ?? []);
+        $aLeft = lumen_m005_a_left($us, $done);
+        $accepted = [];
+        foreach ($entries as $i => [$key, $data]) {
+            $entries[$i] = null;
+            try {
+                $unit = lumen_m005_parse($key);
+                [$s, $t, $k, $c] = $unit;
+                $tree = $plan['trees'][$t] ?? null;
+                if ($tree === null || $c >= $tree['C'] || $k >= count($us['levels'])) throw new LumenMigError('bad_unit');
+                $ukey = lumen_m005_key($unit);
+                if (!isset($us['unitBytes'][$ukey])) throw new LumenMigError('empty_unit', 409);
+                if ($s && $k && !empty($aLeft["$t:$c"])) throw new LumenMigError('unit_blocked', 409, 'stage A of this tree/channel is not complete');
+                lumen_m005_store($store, $unit, lumen_m005_validate_put($us, $unit, $data));
+                $accepted[] = $ukey;
+                // A stage-A unit of this batch counts for the later units of the same batch.
+                if ($s === 0 && !isset($done[$ukey])) $aLeft["$t:$c"] = ($aLeft["$t:$c"] ?? 0) - 1;
+                $done[$ukey] = true;
+                $results[] = ['ok' => true, 'unit' => $key];
+            } catch (LumenMigError $e) {
+                $results[] = lumen_m005_unit_error($key, $e);
+            }
+            unset($data);
         }
-        unset($data);
-    }
-    if ($accepted) $j = lumen_mig_mark_done($plan, $m, $path, $accepted, 'browser');
+        if ($accepted) lumen_mig_apply_done($j, $accepted, 'browser');
+    });
     $sm = lumen_mig_summary($j);
     return ['ok' => true, 'results' => $results, 'done' => $sm['done'], 'total' => $sm['total']];
 }
@@ -1039,7 +1179,16 @@ function lumen_m005_unit_put_part(array $plan, array $m, string $path, $key, $of
     if ($total < 1 || $total > LUMEN_MIG_MAX_UNIT_TOTAL || $offset < 0 || $offset + strlen($body) > $total || $body === '') throw new LumenMigError('bad_blob', 400, 'piece outside the unit');
     $mid = $m['id'];
     if ($mid !== LUMEN_M005 && $mid !== LUMEN_M006 && $total > LUMEN_MIG_MAX_BODY) throw new LumenMigError('body_too_large', 413);
-    $ukey = lumen_mig_unit_key_for($mid, lumen_mig_parse_key_for($mid, $key));
+    $parsed = lumen_mig_parse_key_for($mid, $key);
+    // A stage-C / D unit of m005 is validated from the file itself; any other unit is reloaded
+    // whole by its last piece, so refuse on the first piece what this host's memory_limit cannot
+    // hold, and the worker reports it instead of retrying a fatal.
+    $streamed = $mid === LUMEN_M005 && ($parsed[0] === 2 || $parsed[0] === 3) && $total > LUMEN_MIG_MAX_BODY;
+    $mem = function_exists('lumen_up_ini_bytes') ? lumen_up_ini_bytes((string)ini_get('memory_limit')) : 0;
+    if ($mem > 0 && !$streamed) {
+        if ($total > max(LUMEN_MIG_MAX_BODY, intdiv($mem - memory_get_usage(), 3))) throw new LumenMigError('unit_over_memory', 413);
+    }
+    $ukey = lumen_mig_unit_key_for($mid, $parsed);
     // Before anything is written: a piece in flight when the job was cancelled or paused must
     // not recreate the store the cancel removed.
     $j = lumen_mig_load_journal($path);
@@ -1068,9 +1217,13 @@ function lumen_m005_unit_put_part(array $plan, array $m, string $path, $key, $of
     if (!$ok) throw new LumenMigError('store_write_failed', 500);
     if ($offset + strlen($body) < $total) return ['ok' => true, 'complete' => false, 'received' => $offset + strlen($body)];
     unset($body);
-    $data = (string)file_get_contents($p);
     try {
-        $out = lumen_mig_unit_put_any($plan, $m, $path, $key, $data);
+        if ($streamed) {
+            $out = lumen_m005_unit_put_file($plan, $m, $path, $key, $p);
+        } else {
+            $data = (string)file_get_contents($p);
+            $out = lumen_mig_unit_put_any($plan, $m, $path, $key, $data);
+        }
     } finally {
         @unlink($p);
     }
@@ -1120,6 +1273,16 @@ function lumen_v5_zero_orth_pack(string $kind, int $first, int $count, int $ta, 
 
 function lumen_m005_write_public(string $path, string $data): void {
     if (!lumen_write_file_atomic($path, $data)) throw new LumenMigError('assembly_write_failed', 500, $path);
+}
+
+/** dst = a copy of src, written like lumen_m005_write_public without reading src into memory. */
+function lumen_m005_copy_public(string $src, string $dst): void {
+    $dir = dirname($dst);
+    if (!is_dir($dir) && !admin_make_dir($dir)) throw new LumenMigError('assembly_write_failed', 500, $dir);
+    $tmp = $dir . '/.tmp-' . bin2hex(random_bytes(6));
+    if (!@copy($src, $tmp)) { @unlink($tmp); throw new LumenMigError('bad_tile', 500, 'stage-C pack unreadable'); }
+    @chmod($tmp, admin_file_mode_for($dst));
+    if (!@rename($tmp, $dst)) { @unlink($tmp); throw new LumenMigError('assembly_write_failed', 500, $dst); }
 }
 
 /**
@@ -1242,9 +1405,7 @@ function lumen_m005_assemble(array $plan, array $us, string $store, string $inco
             [, , $k, $c, $kind, $b] = $step;
             $src = lumen_m005_store_path($store, [2, $t, $k, $c, $kind, $b, 0]);
             if (is_file($src)) {
-                $data = @file_get_contents($src);
-                if (!is_string($data)) throw new LumenMigError('bad_tile', 500, 'stage-C pack unreadable');
-                lumen_m005_write_public($marker, $data);
+                lumen_m005_copy_public($src, $marker);
             } else {
                 $n = $kind === 0 ? $dims['y'] : $dims['x'];
                 $first = $b * LUMEN_V5_ORTH_ROWS;
@@ -1414,6 +1575,14 @@ function lumen_v5_problem_of(string $bricksDir, ?int $fmt = 5): ?string {
     $doc = admin_read_json("$bricksDir/manifest.json");
     $have = is_array($doc) ? lumen_v5_schema_format($doc['schema'] ?? null) : null;
     if ($have === null || ($fmt !== null && $have !== $fmt)) return 'not a v' . ($fmt ?? '5/6') . ' manifest';
+    foreach (is_array($doc['levels'] ?? null) ? $doc['levels'] : [] as $i => $L) {
+        $vs = is_array($L) ? ($L['voxelSize'] ?? null) : null;
+        if ($vs === null) continue;
+        if (!is_array($vs)) return "manifest: level $i voxelSize must be positive numbers";
+        foreach (['x', 'y', 'z'] as $a) {
+            if (!(is_int($vs[$a] ?? null) || is_float($vs[$a] ?? null)) || !is_finite($vs[$a]) || $vs[$a] <= 0) return "manifest: level $i voxelSize must be positive numbers";
+        }
+    }
     foreach (lumen_v5_tree_rels($doc) as $rel) {
         $p = lumen_v5_tree_problem($bricksDir, $doc, is_string($rel) ? $rel : '');
         if ($p !== null) return $p;

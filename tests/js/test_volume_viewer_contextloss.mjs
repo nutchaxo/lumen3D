@@ -37,7 +37,7 @@ assert.ok(vv.includes('function onContextLost(callback)') && vv.includes('functi
 assert.ok(viewer.includes('VolumeViewer.onContextLost?.(') && viewer.includes('VolumeViewer.onContextRestored?.('),
   'viewer.js wires both context hooks');
 const wireIdx = viewer.indexOf('VolumeViewer.onContextLost?.(');
-assert.ok(viewer.slice(wireIdx, wireIdx + 200).includes('_setQualityStatus'),
+assert.ok(viewer.slice(wireIdx, viewer.indexOf('VolumeViewer.onContextRestored?.(', wireIdx)).includes('_setQualityStatus'),
   'context-lost hook surfaces a visible status via _setQualityStatus');
 
 console.log('ELE-18 WebGL context-loss handling: OK');

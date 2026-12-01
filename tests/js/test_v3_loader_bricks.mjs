@@ -8,7 +8,7 @@
 //   • regions in the 66³ frame, compose at 4 / 2 / 1 components, cropToVolume;
 //   • getFormat / getLevelInfo / getDimensions;
 //   • multi-range: one request per pack carrying every run, multipart parsed; a server
-//     answering one range, coalescing, sending a broken multipart or ignoring Range
+//     answering one range, coalescing, sending a broken multipart (its runs are retried as a merged single range) or ignoring Range
 //     still delivers every brick exactly; multipart parsing on hand-made bodies;
 //   • cancellation releases every source; v2 mounts still work after a v3 one.
 //
@@ -294,8 +294,11 @@ const outcomes = {
   },
   coalesce: (reqs) => assert.equal(reqs.length, 2, 'one part covering both runs serves both'),
   malformed: (reqs) => {
-    assert.equal(reqs.length, 4, 'probe, broken multipart, then each run alone');
-    assert.ok(!reqs[2].range.includes(',') && !reqs[3].range.includes(','));
+    assert.equal(reqs.length, 3, 'probe, broken multipart, then the two runs as one merged single range');
+    assert.ok(!reqs[2].range.includes(','), 'the retry is one range');
+    const [a, b] = reqs[2].range.replace('bytes=', '').split('-').map(Number);
+    const e2 = rtree.entries[0][1][2], e4 = rtree.entries[0][1][4];
+    assert.ok(a <= e2.offset && b + 1 >= e4.offset + e4.length, 'the merged span covers bricks #2 and #4');
   },
   ignore: (reqs) => assert.equal(reqs.length, 1, 'the 200 answer to the probe is the whole pack, every run read from it')
 };

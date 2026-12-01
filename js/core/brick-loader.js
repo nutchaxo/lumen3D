@@ -64,6 +64,12 @@ const BrickLoader = (() => {
   const RETRY_ATTEMPTS = 3;
   const RETRY_DELAY_MS = 500;
   const MAX_WORKER_RESPAWNS = 3;
+  const WORKER_DEATH_WINDOW_MS = 5 * 60 * 1000;
+  const POOL_RECOVERY_MIN_MS = 60 * 1000;
+  const POOL_RECOVERY_MAX_MS = 10 * 60 * 1000;
+  let _poolRecoveryTimer = null;
+  let _poolDeaths = [];
+  let _poolRecoveryDelay = POOL_RECOVERY_MIN_MS;
   // Byte-range fetching (loadBrickTasks `byteRanges`): a cut through the volume needs
   // a few bricks of many packs — on the reference dataset an XZ cut needs 21 MB of
   // tiles spread over 157 MB of packs, a YZ cut 24 MB over 572 MB — so the runs the
@@ -267,7 +273,19 @@ const BrickLoader = (() => {
     if (!s) return false;
     if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return false;   // scheme: (http:, file:, data:, …)
     if (s.startsWith('//')) return false;               // protocole-relative
+    // fetch() reads %2e%2e as a dot segment: an escaped dot or separator has no place in a pack url.
+    if (/%(?:2e|2f|5c)/i.test(s)) return false;
     return !s.replace(/^\/+/, '').split(/[\\/]/).includes('..');
+  }
+
+  // A consumer callback that throws must not take the loader's runner down with it.
+  function _safeCall(fn, arg, label) {
+    if (typeof fn !== 'function') return;
+    try {
+      fn(arg);
+    } catch (err) {
+      console.error(`[BrickLoader] ${label} callback threw`, err);
+    }
   }
 
   // The pack-URL scan of a 72 k-entry brickToPack is the costly part of validation:
@@ -382,6 +400,12 @@ const BrickLoader = (() => {
       for (const axis of ['x', 'y', 'z']) {
         if (!(Number.isInteger(d[axis]) && d[axis] > 0)) reject('level[' + i + '].dimensions.' + axis + ' must be a positive integer.');
         if (g[axis] !== _gridOf(d[axis])) reject('level[' + i + '].gridSize.' + axis + ' must be ' + _gridOf(d[axis]) + '.');
+      }
+      const vs = level.voxelSize;
+      if (vs !== undefined && vs !== null) {
+        for (const axis of ['x', 'y', 'z']) {
+          if (!(vs && Number.isFinite(vs[axis]) && vs[axis] > 0)) reject('level[' + i + '].voxelSize.' + axis + ' must be a positive number.');
+        }
       }
       if (i > 0 && d.z !== m.levels[0].dimensions.z) reject('level[' + i + '] must keep every plane (z = ' + m.levels[0].dimensions.z + ').');
       if (!(level.target === 'native' || (Number.isInteger(level.target) && level.target >= 256))) reject('level[' + i + '].target must be "native" or a power of two ≥ 256.');
@@ -992,6 +1016,8 @@ const BrickLoader = (() => {
     _bytes.pack = 0;
     _bytes.run = 0;
     _fetchedOnce.clear();
+    for (const p of [..._rangeProbes.values()]) p.done();
+    _rangeProbes.clear();
     _workers.forEach(rec => { if (rec.alive) rec.w.postMessage({ type: 'CANCEL' }); });
   }
 
@@ -1332,7 +1358,14 @@ const BrickLoader = (() => {
         if (!(options.signal && options.signal.aborted)) throw err;
         return _cancelledBeforeStart(list, options, 'signal');
       }
+      // The index fetch may have outlived the dataset these tasks were planned on.
+      if (options.mount) _checkHandle(options.mount);
+      else if ((options.manifest && _mount.manifest !== options.manifest) || mount.datasetEpoch !== _datasetEpoch) {
+        throw Object.assign(new Error('[BrickLoader] another tree is mounted than the one these tasks were planned on'), { code: 'BRICKS_MOUNT_CHANGED', stale: true });
+      }
     }
+    // Already cancelled: it must not supersede its group nor take over prefetched sources.
+    if (options.signal && options.signal.aborted) return _cancelledBeforeStart(list, options, 'signal');
     const explicitGroup = typeof options.group === 'string' && options.group ? options.group : null;
     const group = explicitGroup || (options.cancelPrevious === false ? null : 'stream');
     if (group && options.cancelPrevious !== false) {
@@ -1343,7 +1376,7 @@ const BrickLoader = (() => {
       id: ++_batchSeq,
       group,
       mount,
-      datasetEpoch: _datasetEpoch,
+      datasetEpoch: mount.datasetEpoch === undefined ? _datasetEpoch : mount.datasetEpoch,
       controller: new AbortController(),
       reason: null,
       order: [],
@@ -1376,7 +1409,7 @@ const BrickLoader = (() => {
     let settledTasks = 0;
     const progress = () => {
       settledTasks++;
-      options.onProgress?.(list.length ? settledTasks / list.length : 1);
+      _safeCall(options.onProgress, list.length ? settledTasks / list.length : 1, 'onProgress');
     };
 
     // PERF-022: yield on a ~8ms time budget instead of a hard per-brick setTimeout(1).
@@ -1426,9 +1459,9 @@ const BrickLoader = (() => {
     summary.delivered = deliveredTasks.size;
     summary.cancelled = Boolean(batch.reason);
     summary.reason = batch.reason;
-    if (!planned.length) options.onProgress?.(1);
+    if (!planned.length) _safeCall(options.onProgress, 1, 'onProgress');
     results.summary = summary;
-    options.onComplete?.(summary);
+    _safeCall(options.onComplete, summary, 'onComplete');
     return results;
   }
 
@@ -1447,7 +1480,7 @@ const BrickLoader = (() => {
     };
     const results = new Map();
     results.summary = summary;
-    options.onComplete?.(summary);
+    _safeCall(options.onComplete, summary, 'onComplete');
     return results;
   }
 
@@ -1625,17 +1658,17 @@ const BrickLoader = (() => {
           if (!batch.reason && batch.datasetEpoch === _datasetEpoch) {
             deliveredTasks.add(t);
             if (!options.streamOnly) results.set(`${t.lod}:c${t.channel}:${t.bx}_${t.by}_${t.bz}`, outcome.data);
-            options.onBrickLoaded?.({
+            _safeCall(options.onBrickLoaded, {
               bx: t.bx, by: t.by, bz: t.bz, channel: t.channel, lod: t.lod,
               data: outcome.data, region: t.region || null, batchId: batch.id
-            });
+            }, 'onBrickLoaded');
           }
         } else if (!batch.reason) {
           failedTasks.add(t);
           ctx.summary.failed.push({ bx: t.bx, by: t.by, bz: t.bz, channel: t.channel, lod: t.lod, error: outcome.error });
           console.warn(`[BrickLoader] Brick ${t.rel} failed:`, outcome.error);
           // ELE-20 (Rule 1.1): the brick is dropped (never uploaded) and reported.
-          options.onBrickError?.({ bx: t.bx, by: t.by, bz: t.bz, channel: t.channel, lod: t.lod, error: outcome.error });
+          _safeCall(options.onBrickError, { bx: t.bx, by: t.by, bz: t.bz, channel: t.channel, lod: t.lod, error: outcome.error }, 'onBrickError');
         }
         _unrefTask(batch, t);
         if (!batch.reason) progress();
@@ -1659,17 +1692,30 @@ const BrickLoader = (() => {
         // A lost worker took a composed brick's partial buffer with it: the whole brick
         // restarts (in _composeUnit), retrying this channel alone would be wrong.
         if (err && (err.fatal || (stopOnWorkerLost && err.workerLost))) break;
-        if (attempt < RETRY_ATTEMPTS) await new Promise(r => setTimeout(r, RETRY_DELAY_MS * attempt));
+        if (attempt < RETRY_ATTEMPTS) await _sleepUnlessAborted(RETRY_DELAY_MS * attempt, batch.signal);
       }
     }
     return { ok: false, error: lastError };
   }
 
+  /** A timer that a cancellation cuts short (listener removed whichever of the two fires first). */
+  function _sleepUnlessAborted(ms, signal) {
+    return new Promise(resolve => {
+      if (signal && signal.aborted) { resolve(); return; }
+      let timer = null;
+      const onAbort = () => { clearTimeout(timer); resolve(); };
+      timer = setTimeout(() => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
   const _fatal = (message) => Object.assign(new Error(message), { fatal: true });
 
   function _expectedLength(mount, t, comps) {
-    const region = mount.packing?.mode === 'grid' ? t.nregion : null;
-    return _regionVoxels(region, mount.bs) * comps;
+    return _regionVoxels(t.nregion, mount.bs) * comps;
   }
 
   /**
@@ -1695,7 +1741,7 @@ const BrickLoader = (() => {
       // v3 tree an absent brick is zeros border included (SPEC §13.2).
       if (assemble) return null;
       const comps = enc === 'raw-rgba-gzip' ? 4 : 1;
-      return new Uint8Array(_regionVoxels(mount.packing?.mode === 'grid' ? t.nregion : null, bs) * comps);
+      return new Uint8Array(_regionVoxels(t.nregion, bs) * comps);
     }
 
     let bytes;
@@ -1719,7 +1765,7 @@ const BrickLoader = (() => {
         throw _fatal(`brick ${t.rel} holds ${data.length} bytes, expected ${whole * comps}`);
       }
       if (lut && comps === 1) for (let i = 0; i < data.length; i++) data[i] = lut[data[i]];
-      return data;
+      return t.nregion ? _cropBox(data, bs, t.nregion, comps) : data;
     }
 
     // webp-lossless, or a legacy manifest without transport (one .webp per brick).
@@ -1737,7 +1783,9 @@ const BrickLoader = (() => {
     if (assemble) {
       return _decodeInto(batch, job, cut && cut.valueLut ? { ...assemble, lut: _chainLuts(cut.valueLut, assemble.lut) } : assemble);
     }
-    const data = await _decodeWebp(batch, job);
+    let data = await _decodeWebp(batch, job);
+    // A vertical mosaic is decoded whole: the box is cut here.
+    if (t.nregion && packing.mode === 'vertical' && !cut && data.length === whole) data = _cropBox(data, bs, t.nregion, 1);
     if (data.length !== expected) {
       throw _fatal(`brick ${t.rel} decoded to ${data.length} voxels, expected ${expected}`);
     }
@@ -1888,7 +1936,7 @@ const BrickLoader = (() => {
       if (_store.get(src.packAbs) || _rangeUnsupportedHosts.has(host)) { _endProbe(entry); _runViaWholePack(entry); return; }
       // The probe of a host goes alone: what it learns (Range honoured or not) decides
       // for the requests waiting behind it.
-      if (src.multi && !entry.probe && !_multiRangeBadHosts.has(host)) _enqueueRun(entry);
+      if (src.multi && !entry.probe) _enqueueRun(entry);
       else _fetchRuns(src.packAbs, host, [entry], null);
     })();
     return entry;
@@ -1961,6 +2009,13 @@ const BrickLoader = (() => {
     const ctrl = group ? group.ctrl : new AbortController();
     const holder = { controller: ctrl };
     let live = entries || [];
+    // Every run this request ever carried, dropped or not: the probe of the host is
+    // ended through them whatever became of the runs meanwhile.
+    const all = live.slice();
+    // One merged single range, on a host whose multi-range answers are unusable.
+    let single = false;
+    let spanStart = 0;
+    let spanEnd = 0;
     const watch = (list) => {
       for (const e of list) {
         e.controller.signal.addEventListener('abort', () => {
@@ -1970,13 +2025,44 @@ const BrickLoader = (() => {
     };
     if (!group) watch(live);
     _withFetchSlot(async () => {
-      if (group) { live = _takeRuns(group); watch(live); }
+      if (group) {
+        live = _takeRuns(group);
+        if (_multiRangeBadHosts.has(host) && live.length > 1) {
+          // Keep the runs grouped: the first stretch of close runs leaves as ONE range, the rest waits for its own request.
+          const pending = live.filter(e => e.state === 'pending');
+          const packSize = pending.length ? pending[0].src && pending[0].src.packSize : 0;
+          const stretches = [];
+          for (const e of pending) {
+            const last = stretches[stretches.length - 1];
+            if (last && e.start - last.end <= RANGE_GAP_BYTES) last.end = Math.max(last.end, e.end);
+            else stretches.push({ start: e.start, end: e.end });
+          }
+          // The gaps of a stretch are downloaded too: weigh what the requests carry, not what the runs sum to.
+          if (packSize > 0 && stretches.reduce((n, x) => n + (x.end - x.start), 0) >= RANGE_WHOLE_PACK_FRACTION * packSize) {
+            all.push(...live);
+            pending.forEach(_runViaWholePack);
+            return { done: true };
+          }
+          let n = 1;
+          let reach = live[0].end;
+          while (n < live.length && live[n].start - reach <= RANGE_GAP_BYTES) { reach = Math.max(reach, live[n].end); n++; }
+          for (const e of live.slice(n)) _enqueueRun(e);
+          live = live.slice(0, n);
+        }
+        all.push(...live);
+        watch(live);
+      }
       const whole = _store.get(url);
       if (whole) return { adopt: whole };
       live = live.filter(e => e.state === 'pending');
       if (!live.length) return { done: true };
+      if (group && live.length > 1 && _multiRangeBadHosts.has(host)) {
+        single = true;
+        spanStart = live[0].start;
+        spanEnd = Math.max(...live.map(e => e.end));
+      }
       _stats.runFetches++;
-      const range = 'bytes=' + live.map(e => `${e.start}-${e.end - 1}`).join(', ');
+      const range = single ? `bytes=${spanStart}-${spanEnd - 1}` : 'bytes=' + live.map(e => `${e.start}-${e.end - 1}`).join(', ');
       const resp = await _fetchHeaders(url, { signal: ctrl.signal, headers: { Range: range } }, () => ctrl.abort());
       if (resp.status === 206) {
         _rangeSupportedHosts.add(host);
@@ -1992,6 +2078,7 @@ const BrickLoader = (() => {
             if (live.length < 2) throw err;
             _multiRangeBadHosts.add(host);
             console.warn(`[BrickLoader] Multi-range answer of ${url} unusable (${err.message}); asking its runs one by one.`);
+            if (single) { live.forEach(_runViaWholePack); return { done: true }; }
             return { retry: live };
           }
         }
@@ -2002,6 +2089,7 @@ const BrickLoader = (() => {
           }
           return { parts: [{ start: cr.start, end: cr.end, bytes: body }] };
         }
+        if (single && body.length === spanEnd - spanStart) return { parts: [{ start: spanStart, end: spanEnd, bytes: body }] };
         if (live.length === 1) {
           const e = live[0];
           if (body.length !== e.end - e.start) {
@@ -2011,6 +2099,7 @@ const BrickLoader = (() => {
         }
         // Several ranges asked, one unlabelled body: nothing tells where it belongs.
         _multiRangeBadHosts.add(host);
+        if (single) { live.forEach(_runViaWholePack); return { done: true }; }
         return { retry: live };
       }
       if (resp.status === 200) {
@@ -2019,7 +2108,7 @@ const BrickLoader = (() => {
         // the host will not answer multi-range requests (a server's range-count cap):
         // single ranges stay planned (its probe was a single range). A 200 to one range
         // stops range planning on this host.
-        if (live.length > 1) _multiRangeBadHosts.add(host);
+        if (live.length > 1 && !single) _multiRangeBadHosts.add(host);
         else _rangeUnsupportedHosts.add(host);
         const buffer = await _readBody(resp, holder);
         const pack = _adoptWholePack(url, buffer);
@@ -2030,14 +2119,14 @@ const BrickLoader = (() => {
       throw Object.assign(new Error(`HTTP ${resp.status} for ${url} (${what})`), { code: 'BRICKS_HTTP', status: resp.status });
     }, ctrl.signal).then(
       (got) => {
-        live.forEach(_endProbe);
+        all.forEach(_endProbe);
         if (got.adopt) {
           if (got.adopt.state === 'ready') _migrateRunsToPack(url, got.adopt);
           else got.adopt.promise.then(() => _migrateRunsToPack(url, got.adopt), (err) => live.forEach(e => _settleFailed(e, err)));
           return;
         }
         if (got.retry) {
-          for (const e of got.retry) if (e.state === 'pending') _fetchRuns(url, host, [e], null);
+          for (const e of got.retry) if (e.state === 'pending') _enqueueRun(e);
           return;
         }
         if (!got.parts) return;
@@ -2054,11 +2143,16 @@ const BrickLoader = (() => {
           _settleFailed(e, Object.assign(new Error(`Range ${e.start}-${e.end - 1} of ${url} answered another range`), { code: 'BRICKS_RANGE_INVALID' }));
           return;
         }
-        if (missing.length === live.length) _multiRangeBadHosts.add(host);
-        for (const e of missing) _fetchRuns(url, host, [e], null);
+        // A multi-range answer that carried fewer runs than asked: this host cannot be trusted with them.
+        if (!single) _multiRangeBadHosts.add(host);
+        if (single && missing.length === live.length) {
+          for (const e of missing) _settleFailed(e, Object.assign(new Error(`Range ${spanStart}-${spanEnd - 1} of ${url} answered another range`), { code: 'BRICKS_RANGE_INVALID' }));
+          return;
+        }
+        for (const e of missing) _enqueueRun(e);
       },
       (err) => {
-        live.forEach(_endProbe);
+        all.forEach(_endProbe);
         // Abandoned while waiting for a slot (every run gone): settle what is queued.
         const settle = group && !group.taken ? group.queue : live;
         settle.forEach(e => _settleFailed(e, err));
@@ -2402,7 +2496,7 @@ const BrickLoader = (() => {
       _bytes[entry.kind] = Math.max(0, _bytes[entry.kind] - entry.bytes);
       entry.accounted = false;
     }
-    if (entry.kind === 'run') _runsByPack.get(entry.url)?.delete(entry);
+    if (entry.kind === 'run') { _runsByPack.get(entry.url)?.delete(entry); _endProbe(entry); }
     if (entry.state === 'pending') {
       entry.state = 'failed';
       if (abort) { try { entry.controller.abort(); } catch (e) { /* settled */ } }
@@ -2802,27 +2896,32 @@ const BrickLoader = (() => {
         // cancellation releases the sources of the units not started yet.
         batch.next = Math.max(batch.next, unit.tasks[unit.tasks.length - 1].orderIdx + 1);
         _pump(batch);
-        const out = await _composeUnit(batch, unit, compose);
+        let out;
+        try {
+          out = await _composeUnit(batch, unit, compose);
+        } catch (err) {
+          out = { failed: new Map(unit.tasks.map(t => [t, err])) };
+        }
         if (!batch.reason && batch.datasetEpoch === _datasetEpoch) {
           for (const t of unit.tasks) {
             if (out.failed.has(t)) {
               failedTasks.add(t);
               summary.failed.push({ bx: t.bx, by: t.by, bz: t.bz, channel: t.channel, lod: t.lod, error: out.failed.get(t) });
               console.warn(`[BrickLoader] Brick ${t.rel} failed:`, out.failed.get(t));
-              options.onBrickError?.({ bx: t.bx, by: t.by, bz: t.bz, channel: t.channel, lod: t.lod, error: out.failed.get(t) });
+              _safeCall(options.onBrickError, { bx: t.bx, by: t.by, bz: t.bz, channel: t.channel, lod: t.lod, error: out.failed.get(t) }, 'onBrickError');
             } else if (out.data || out.encoded || out.split) {
               deliveredTasks.add(t);
             }
           }
           if (out.data || out.encoded || out.split) {
-            options.onBrickLoaded?.({
+            _safeCall(options.onBrickLoaded, {
               bx: unit.bx, by: unit.by, bz: unit.bz, lod: unit.lod,
               channel: 'rgba', composed: true, components: compose.components,
               data: out.data || null, encoded: out.encoded || null, split: out.split || null, cellMax: out.cellMax || null, region: out.region,
               channels: unit.tasks.filter(t => !out.failed.has(t)).map(t => t.channel),
               failedChannels: unit.tasks.filter(t => out.failed.has(t)).map(t => t.channel),
               batchId: batch.id
-            });
+            }, 'onBrickLoaded');
           }
           for (let i = 0; i < unit.tasks.length; i++) progress();
         }
@@ -3117,6 +3216,12 @@ const BrickLoader = (() => {
     if (typeof Worker === 'undefined') return;
     const target = _workerTarget();
     _workers = _workers.filter(rec => rec.alive);
+    // Pool-wide loss count: a fresh slot starts with no history, so a worker script that
+    // never loads would otherwise cost target x (respawns + 1) requests per rebuild.
+    if (_poolWorkersSuspended()) {
+      _schedulePoolRecovery();
+      return;
+    }
     while (_workers.filter(r => r.alive).length > target) {
       const idle = _workers.find(r => r.alive && r.inflight === 0) || _workers.find(r => r.alive);
       _retireWorker(idle, new Error('Brick decode pool resized'));
@@ -3124,9 +3229,15 @@ const BrickLoader = (() => {
     }
     while (_workers.filter(r => r.alive).length < target) {
       const rec = { w: null, alive: false, inflight: 0, reserved: 0, respawns: 0, gen: 0 };
-      if (!_spawnWorker(rec)) break;
+      if (!_spawnWorker(rec)) { _schedulePoolRecovery(); break; }
       _workers.push(rec);
     }
+  }
+
+  function _poolWorkersSuspended() {
+    const now = _now();
+    _poolDeaths = _poolDeaths.filter(at => now - at < WORKER_DEATH_WINDOW_MS);
+    return _poolDeaths.length > MAX_WORKER_RESPAWNS;
   }
 
   function _spawnWorker(rec) {
@@ -3141,12 +3252,15 @@ const BrickLoader = (() => {
     rec.alive = true;
     rec.gen = (rec.gen || 0) + 1;
     rec.inflight = 0;
+    rec.answered = false;
     w.onmessage = (event) => {
+      rec.answered = true;
       const msg = event.data || {};
       if (msg.type !== 'DECODE_RESULT') return;
       const pending = _workerPending.get(msg.id);
       if (!pending) return;
       if (msg.ok) {
+        _poolRecoveryDelay = POOL_RECOVERY_MIN_MS;
         if (msg.perf && typeof window !== 'undefined' && window.VolumeViewerDebug?.logBrickDecode) {
           console.log(`[PERF-WORKER] decode: ${msg.perf.total.toFixed(2)}ms (bmp: ${msg.perf.bmp.toFixed(2)}, img: ${msg.perf.img.toFixed(2)}, loop: ${msg.perf.loop.toFixed(2)})`);
         }
@@ -3167,12 +3281,15 @@ const BrickLoader = (() => {
     };
     // A worker that fails to load (404, CSP) or dies (OOM) never answers again: its
     // jobs are rejected (retried elsewhere) and it is replaced a bounded number of times.
-    const onDead = (event) => {
+    const onDead = (event, isError) => {
       event?.preventDefault?.();
-      _onWorkerDead(rec, new Error('Brick decode worker failed' + (event?.message ? ': ' + event.message : '')));
+      // Only a script that never loaded (an error event before the first message) counts
+      // toward the pool-wide stop-respawning cap.
+      const scriptLoad = isError === true && !rec.answered;
+      _onWorkerDead(rec, new Error('Brick decode worker failed' + (event?.message ? ': ' + event.message : '')), scriptLoad);
     };
-    w.onerror = onDead;
-    w.onmessageerror = onDead;
+    w.onerror = (event) => onDead(event, true);
+    w.onmessageerror = (event) => onDead(event, false);
     return true;
   }
 
@@ -3185,14 +3302,33 @@ const BrickLoader = (() => {
     }
   }
 
-  function _onWorkerDead(rec, err) {
+  function _onWorkerDead(rec, err, scriptLoadFailure = false) {
     if (!rec.alive) return;
     console.error('[BrickLoader] Decode worker lost:', err.message);
     _retireWorker(rec, err);
-    if (rec.respawns < MAX_WORKER_RESPAWNS) {
-      rec.respawns++;
-      _spawnWorker(rec);
+    // Losses count over a sliding window: a slot that dies now and then keeps being
+    // replaced, one that dies in a loop is left to the delayed pool rebuild.
+    const now = _now();
+    rec.deaths = (rec.deaths || []).filter(at => now - at < WORKER_DEATH_WINDOW_MS);
+    rec.deaths.push(now);
+    if (scriptLoadFailure) _poolDeaths.push(now);
+    if (rec.deaths.length <= MAX_WORKER_RESPAWNS && !_poolWorkersSuspended()) {
+      rec.respawns = rec.deaths.length;
+      if (!_spawnWorker(rec)) _schedulePoolRecovery();
+    } else {
+      _schedulePoolRecovery();
     }
+  }
+
+  // One timer for the whole pool, with an exponential delay: a worker url that never
+  // loads must not turn into a request burst.
+  function _schedulePoolRecovery() {
+    if (_poolRecoveryTimer !== null || typeof setTimeout !== 'function') return;
+    _poolRecoveryTimer = setTimeout(() => {
+      _poolRecoveryTimer = null;
+      _poolRecoveryDelay = Math.min(POOL_RECOVERY_MAX_MS, _poolRecoveryDelay * 2);
+      _ensureWorkers();
+    }, _poolRecoveryDelay);
   }
 
   /** Jobs posted to the worker plus compose units bound to it that have not posted yet

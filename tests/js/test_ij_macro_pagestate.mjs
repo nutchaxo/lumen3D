@@ -58,7 +58,7 @@ const reset = async () => {
 // ---- selections and Roi.*
 {
   await reset();
-  let r = await t.run('newImage("s", "8-bit black", 20, 20, 1); makeRectangle(1, 2, 3, 4); makeOval(2, 2, 5, 5); makeLine(1, 1, 5, 5, 3); makeLine(0, 0, 3, 3, 6, 0); makePolygon(1, 1, 8, 1, 4, 6); makePoint(2.5, 3); makeSelection("angle", newArray(1, 5, 9), newArray(5, 1, 5)); makeSelection("traced", newArray(1, 5, 5), newArray(1, 1, 5)); print(selectionType());');
+  let r = await t.run('newImage("s", "8-bit black", 20, 20, 1); makeRectangle(1, 2, 3, 4); setForegroundColor(0, 0, 0); makeOval(2, 2, 5, 5); setForegroundColor(0, 0, 0); makeLine(1, 1, 5, 5, 3); setForegroundColor(0, 0, 0); makeLine(0, 0, 3, 3, 6, 0); setForegroundColor(0, 0, 0); makePolygon(1, 1, 8, 1, 4, 6); setForegroundColor(0, 0, 0); makePoint(2.5, 3); setForegroundColor(0, 0, 0); makeSelection("angle", newArray(1, 5, 9), newArray(5, 1, 5)); setForegroundColor(0, 0, 0); makeSelection("traced", newArray(1, 5, 5), newArray(1, 1, 5)); print(selectionType());');
   assert.deepEqual(okRun(r, 'shapes'), ['4']);
   const rois = r.writes.filter((w) => w[0] === 'roi.set').map((w) => w[1].roi);
   // makeRectangle / makeOval build Roi(double…) / OvalRoi(double…): sub-pixel bounds (RoiEncoder writes them)
@@ -67,15 +67,21 @@ const reset = async () => {
   assert.deepEqual(J(rois[2]), { type: 'line', x1: 1, y1: 1, x2: 5, y2: 5, width: 3 });
   assert.deepEqual(J(rois[3]), { type: 'polyline', points: [[0, 0], [3, 3], [6, 0]] });
   assert.deepEqual(J(rois[4]), { type: 'polygon', points: [[1, 1], [8, 1], [4, 6]] });
-  assert.deepEqual(J(rois[5]), { type: 'point', points: [[2.5, 3]] });
+  // makePoint(2.5, 3): the Studio keeps a point at the centre of its pixel (+0.5); getSelectionCoordinates reads 2.5, 3 back
+  assert.deepEqual(J(rois[5]), { type: 'point', points: [[3, 3.5]] });
   assert.deepEqual(J(rois[6]), { type: 'angle', points: [[1, 5], [5, 1], [9, 5]] });
   assert.equal(rois[7].type, 'polygon'); assert.equal(rois[7].ijType, 4);
   r = await t.run('makeRectangle(2, 3, 4, 5); Roi.getBounds(x, y, w, h); print(x+" "+y+" "+w+" "+h); Roi.setStrokeColor("red"); print(Roi.getStrokeColor); Roi.setName("n"); print(Roi.getName); print(Roi.getType); Roi.move(0, 0); Roi.getBounds(x, y, w, h); print(x+" "+y); print(Roi.size); Roi.remove; print(selectionType());');
   assert.deepEqual(okRun(r, 'Roi.*'), ['2 3 4 5', 'red', 'n', 'rectangle', '0 0', '4', '-1']);
-  r = await t.run('makeArrow(1, 1, 5, 5);');
-  assert.equal(r.result.error.message, 'Arrow selections are not available.');
-  r = await t.run('makeRectangle(0, 0, 4, 4, 2);');
-  assert.equal(r.result.error.message, 'makeRectangle(…, arcSize) is not available in the browser.');
+  // makeArrow: an Arrow (FINISH.md §5.3), selectionType 5 like a straight line; the rounded rectangle keeps its arc size
+  r = await t.run('newImage("a", "8-bit black", 20, 20, 1); makeArrow(1, 1, 5, 5); print(selectionType());');
+  assert.deepEqual(okRun(r, 'makeArrow'), ['5']);
+  const arrow = r.writes.filter((w) => w[0] === 'roi.set').map((w) => w[1].roi).pop();
+  assert.equal(arrow.type, 'line');
+  assert.deepEqual(J(arrow.arrow), { style: 'filled', headSize: 10, double: false, outline: false });
+  r = await t.run('makeRectangle(0, 0, 4, 4, 2); print(selectionType());');
+  assert.deepEqual(okRun(r, 'rounded'), ['0']);
+  assert.equal(r.writes.filter((w) => w[0] === 'roi.set').map((w) => w[1].roi).pop().cornerDiameter, 2);
 }
 
 // ---- ROI Manager
@@ -112,7 +118,8 @@ const reset = async () => {
 {
   t.page.tables.Results = { name: 'Results', size: 0, headings: [], columns: {}, labels: null, rev: 7 };
   let r = await t.run('setResult("A", 0, 1); setResult("B", 0, 2); setResult("A", 1, 3); print(String.getResultsHeadings); IJ.deleteRows(0, 0); print(nResults); print(getResult("A", 0)); IJ.renameResults("Old"); print(nResults); print(Table.size("Old"));');
-  assert.deepEqual(okRun(r, 'results'), ['A\tB', '1', '3', '0', '1']);
+  // ResultsTable.getColumnHeadings of the Results table starts with its row-number column (jar: " \tArea\tMean…")
+  assert.deepEqual(okRun(r, 'results'), [' \tA\tB', '1', '3', '0', '1']);
   assert.ok(t.page.tables.Old && t.page.tables.Old.size === 1);
   r = await t.run('Table.create("T"); Table.set("v", 0, 3); Table.set("v", 1, 1); Table.set("v", 2, 2); Table.set("s", 0, "x"); Table.sort("v"); c = Table.getColumn("v"); print(c[0]+" "+c[1]+" "+c[2]); print(Table.getString("s", 2)); print(Table.title); print(Table.headings); print(Table.columnExists("v")); Table.renameColumn("v", "w"); print(Table.headings); Table.deleteRows(0, 1); print(Table.size); Table.deleteColumn("s"); print(Table.headings);');
   assert.deepEqual(okRun(r, 'Table.*'), ['1 2 3', 'x', 'T', 'v\ts', '1', 'w\ts', '1', 'w']);

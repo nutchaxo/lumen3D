@@ -66,7 +66,11 @@
 const PageRenderer = (() => {
   'use strict';
 
+  // Set by the edit frame so the canvas renders (and inline edits start from) the edit locale.
+  let _locOverride = null;
+  function setLocale(loc) { _locOverride = (typeof loc === 'string' && loc) ? loc : null; }
   function _loc() {
+    if (typeof _locOverride === 'string' && _locOverride) return _locOverride;
     try { if (typeof I18n !== 'undefined' && I18n.getLanguage) return I18n.getLanguage(); } catch (_) {}
     return 'en';
   }
@@ -74,8 +78,11 @@ const PageRenderer = (() => {
   // mirroring I18n.t() so authored widget text and the built-in-page starter
   // templates read the operator's identity instead of a baked-in domain noun —
   // and so the editor iframe shows exactly what the live site renders.
-  function _interp(s) {
-    if (typeof s !== 'string' || s.indexOf('{') === -1) return s;
+  // One synchronous render pass shares one token map; it is dropped at the end of the
+  // task so a later render (language switch, catalog load, new {time}) sees fresh values.
+  let _tokCache = null;
+  function _tokens() {
+    if (_tokCache) return _tokCache;
     // Null-proto map: {constructor}, {toString}, {hasOwnProperty}… must NOT
     // resolve to inherited Object.prototype members (which would render
     // "function Object() { [native code] }" into public page text).
@@ -84,6 +91,14 @@ const PageRenderer = (() => {
     // Page variables (dynamic builtins like {year}/{time} + operator-defined
     // fixed variables) — resolved after the brand tokens so they can win.
     try { if (typeof PageVars !== 'undefined' && PageVars.tokens) Object.assign(tk, PageVars.tokens()); } catch (_) {}
+    _tokCache = tk;
+    const drop = () => { _tokCache = null; };
+    if (typeof queueMicrotask === 'function') queueMicrotask(drop); else Promise.resolve().then(drop);
+    return tk;
+  }
+  function _interp(s) {
+    if (typeof s !== 'string' || s.indexOf('{') === -1) return s;
+    const tk = _tokens();
     if (!Object.keys(tk).length) return s;
     return s.replace(/\{(\w+)\}/g, (m, k) => (tk[k] != null ? String(tk[k]) : m));
   }
@@ -124,8 +139,8 @@ const PageRenderer = (() => {
   }
   // Coalesce the per-widget Lucide passes into ONE document scan per frame: a
   // content-rich page used to queue ~1 setTimeout+DOM-scan per icon-bearing
-  // widget. createIcons() is idempotent (a replaced <i> loses its data-lucide),
-  // so a single global pass after the tree is built covers every widget.
+  // widget. createIcons() rebuilds every [data-lucide] in the document (it ignores
+  // `nodes`), so a single global pass after the tree is built covers every widget.
   let _iconTimer = null;
   function _scheduleIcons() {
     if (_iconTimer) return;
@@ -1696,6 +1711,7 @@ const PageRenderer = (() => {
 
   return {
     render, renderSource, renderWidget, renderSection,
+    setLocale,
     styleCss, sectionCss, columnCss, overlayNode, styleClasses, applyStyleExtras, fillsColumn, FILL_ITEM,
     galleryColumns,
     fetchSource, fetchBlocks, normalize: _normalize, lv: _lv,

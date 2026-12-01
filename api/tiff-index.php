@@ -279,6 +279,11 @@ function lumen_tiff_parse($path) {
             if (count($offsets) + $tags[$tagO][1] > LUMEN_TIFF_MAX_STRIPS) throw new LumenTiffError('too_many_pages');
             $po = $ints($tags, $tagO, LUMEN_TIFF_MAX_STRIPS);
             $pc = $ints($tags, $tagC, LUMEN_TIFF_MAX_STRIPS);
+            // The wire format carries each offset / count as an unsigned word: nothing negative, oversized or past the end of the file.
+            foreach ($po as $i => $o) {
+                $c = $pc[$i];
+                if ($o < 0 || $c < 0 || $c > 4294967295 || $o + $c > $size) throw new LumenTiffError('malformed');
+            }
             foreach ($po as $v) $offsets[] = $v;
             foreach ($pc as $v) $counts[] = $v;
             $pages[] = [
@@ -427,7 +432,10 @@ if ($real === false || dirname($real) !== $rootReal || !is_file($real)) lumen_ti
 $size  = filesize($real);
 $mtime = (int)filemtime($real);
 $etag  = '"' . $size . '-' . $mtime . '-v' . LUMEN_TIFF_VERSION . '"';
-if (isset($_SERVER['HTTP_IF_NONE_MATCH']) && $_SERVER['HTTP_IF_NONE_MATCH'] === $etag) {
+// mod_deflate suffixes the ETag with -gzip and a proxy may weaken it: compare the bare tag.
+$inm = (string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '');
+$seen = array_map(fn($t) => (string)preg_replace(['/^W\//', '/-gzip"$/'], ['', '"'], trim($t)), explode(',', $inm));
+if ($inm !== '' && in_array($etag, $seen, true)) {
     http_response_code(304);
     header('ETag: ' . $etag);
     header('Cache-Control: no-cache');

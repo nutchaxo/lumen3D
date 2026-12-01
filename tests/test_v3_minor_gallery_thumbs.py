@@ -103,8 +103,8 @@ class PythonThumbs(unittest.TestCase):
 
     def test_a_posted_thumb_is_never_trusted(self):
         dev_server._gallery_add("3d/demo", {"raw": png(50, 50), "filename": "x.png"})
-        self.assertTrue(dev_server._save_dataset("3d/demo", {"gallery": [
-            {"file": "x.png", "thumb": "../../../../api/admin_credential.json"}]}))
+        self.assertEqual(dev_server._save_dataset("3d/demo", {"gallery": [
+            {"file": "x.png", "thumb": "../../../../api/admin_credential.json"}]})[0], 200)
         self.assertEqual(self.meta()["gallery"], [{"file": "x.png", "thumb": "thumbs/x.png.webp"}])
 
     def test_a_decompression_bomb_gets_no_thumbnail(self):

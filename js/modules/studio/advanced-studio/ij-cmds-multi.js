@@ -182,7 +182,9 @@
           title: api.tr('dlg.multi.mergeTitle'), okLabel: api.tr('dlg.ok'), fields,
           validate(x) {
             const src = chosen(x);
-            if (src.length < 2) return { c1: 'dlg.multi.needTwo' };
+            // RGBStackMerge.mergeStacks: a macro may name one source ("Requires at least one source image or stack." for none, below); the operator's
+            // dialog asks for two (one source makes no composite)
+            if (src.length < (mac ? 1 : 2)) return mac ? null : { c1: 'dlg.multi.needTwo' };
             const first = byId.get(src[0].docId);
             for (const s of src) {
               const d = byId.get(s.docId);
@@ -195,6 +197,9 @@
         });
         if (!v) return;
         const sources = chosen(v);
+        if (!sources.length) throw Object.assign(new Error('merge'), { code: 'IJ_MACRO_OPTIONS', macroText: 'Requires at least one source image or stack.' });
+        // RGBStackMerge.mergeHyperstacks: "if (channels<2) return null;" then mergeStacks returns: one source with Create composite changes nothing
+        if (sources.length === 1 && v.createComposite !== false) return;
         const ids = [];
         for (const s of sources) if (ids.indexOf(s.docId) < 0) ids.push(s.docId);
         const res = await api.run('mergeChannels', { sources, ignoreLuts: !!v.ignoreLuts, rgb: v.createComposite === false }, { docId: sources[0].docId, docIds: ids, noRoi: true, labelKey: 'op.mergeChannels', placement: 'splitRight' });

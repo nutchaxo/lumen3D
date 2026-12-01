@@ -222,7 +222,16 @@ const DataAccess = (() => {
     };
     const w = b.x1 - b.x0, h = b.y1 - b.y0, dd = b.z1 - b.z0;
     if (w <= 0 || h <= 0 || dd <= 0) throw Object.assign(new Error('DataAccess.readRegion: empty box'), { code: 'EMPTY' });
-    const chans = (Array.isArray(channels) ? channels : [channels]).map(Number);
+    const requested = (Array.isArray(channels) ? channels : [channels]).map(Number);
+    if (requested.some(c => !Number.isInteger(c) || c < 0)) {
+      throw Object.assign(new Error('DataAccess.readRegion: bad channel'), { code: 'BAD_ARGS' });
+    }
+    const nCh = Number(onTree(() => BrickLoader.getFormat()).channels);
+    if (nCh > 0 && requested.some(c => c >= nCh)) {
+      throw Object.assign(new Error('DataAccess.readRegion: channel out of range'), { code: 'BAD_ARGS' });
+    }
+    // A channel asked twice is read once and its buffer shared by both slots of the result.
+    const chans = [...new Set(requested)];
     if (w * h * dd * chans.length > MAX_REGION_BYTES) {
       throw Object.assign(new Error('DataAccess.readRegion: the region exceeds 512 MiB'), { code: 'REGION_TOO_LARGE' });
     }
@@ -254,7 +263,9 @@ const DataAccess = (() => {
       if (typeof onProgress !== 'function') return;
       try { onProgress(Math.min(1, Math.max(0, Number(f) || 0))); } catch (err) { console.error('[DataAccess] onProgress failed:', err); }
     };
-    if (!tasks.length) { progress(1); return { dims: { x: w, y: h, z: dd }, data: out }; }
+    const shared = () => requested.map(c => out[chans.indexOf(c)]);
+    if (!tasks.length) { progress(1); return { dims: { x: w, y: h, z: dd }, data: shared() }; }
+    let misshaped = 0;
     const bySlot = new Map(tasks.map(t => [`${t.bx}_${t.by}_${t.bz}_${t.channel}`, t]));
     const result = await BrickLoader.loadBrickTasks(tasks.map(({ _slot, _r, ...t }) => t), {
       group: `data-access-${Math.random().toString(36).slice(2)}`,
@@ -269,13 +280,18 @@ const DataAccess = (() => {
         if (!t || !row.data) return;
         const r = t._r;
         const rw = r.x1 - r.x0, rh = r.y1 - r.y0, rd = r.z1 - r.z0;
-        if (row.data.length !== rw * rh * rd) return;
+        let src = row.data, sw = rw, sh = rh, sx = 0, sy = 0, sz = 0;
+        const edge = BS + 2 * apron;
+        if (src.length === edge * edge * edge && src.length !== rw * rh * rd) {
+          // A whole brick with its apron (a packing the loader does not crop): take the box here.
+          sw = edge; sh = edge; sx = r.x0 + apron; sy = r.y0 + apron; sz = r.z0 + apron;
+        } else if (src.length !== rw * rh * rd) { misshaped++; return; }
         const dst = out[t._slot];
         const ox = t.bx * BS + r.x0 - b.x0, oy = t.by * BS + r.y0 - b.y0, oz = t.bz * BS + r.z0 - b.z0;
         for (let z = 0; z < rd; z++) {
           for (let y = 0; y < rh; y++) {
-            const s = (z * rh + y) * rw;
-            dst.set(row.data.subarray(s, s + rw), ((oz + z) * h + (oy + y)) * w + ox);
+            const s = ((sz + z) * sh + (sy + y)) * sw + sx;
+            dst.set(src.subarray(s, s + rw), ((oz + z) * h + (oy + y)) * w + ox);
           }
         }
       }
@@ -283,7 +299,8 @@ const DataAccess = (() => {
     const failed = result?.summary?.failed || [];
     if (failed.length) throw Object.assign(new Error(`DataAccess.readRegion: ${failed.length} brick(s) could not be read`), { code: 'READ_FAILED', failed });
     if (result?.summary?.cancelled) throw Object.assign(new Error('DataAccess.readRegion: cancelled'), { name: 'AbortError' });
-    return { dims: { x: w, y: h, z: dd }, data: out };
+    if (misshaped) throw Object.assign(new Error(`DataAccess.readRegion: ${misshaped} brick(s) came back with another shape than the region`), { code: 'READ_FAILED', failed: [] });
+    return { dims: { x: w, y: h, z: dd }, data: shared() };
   }
 
   /** The lossless values of one native voxel: [value per channel]. */

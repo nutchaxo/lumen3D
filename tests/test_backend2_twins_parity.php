@@ -84,6 +84,9 @@ $ips = [
     ['10.0.0.1', 'garbage, 192.168.4.4', ''],                  // malformed hop ends the walk
     ['10.0.0.1', '', ''],                                      // nothing forwarded
     ['10.0.0.1', '2001:db8::1', 'not-an-ip'],
+    ['10.0.0.1', '10.0.0.1, 198.51.100.7:4431', ''],                 // v4:port hop
+    ['10.0.0.1', '10.0.0.1, [2001:db8::1]:443', ''],                // [v6]:port hop
+    ['10.0.0.1', '192.168.4.4:80', '198.51.100.9'],                 // trusted v4:port → X-Real-IP
 ];
 
 $entries = ['tools/x/index.js', 'tools/x/plugin.json', 'tools/x/LICENSE', 'tools/x/lang/en.json', 'x/icon.SVG',

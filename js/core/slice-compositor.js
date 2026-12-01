@@ -547,13 +547,20 @@ const SliceCompositor = (() => {
    * (_scheduleIdleShrink). false when the browser cannot give a buffer that large.
    */
   function _sizeGlCanvas(gl, w, h) {
-    if (_glCanvas.width < w) _glCanvas.width = w;
-    if (_glCanvas.height < h) _glCanvas.height = h;
+    const nw = Math.max(_glCanvas.width, w), nh = Math.max(_glCanvas.height, h);
+    // Growing each side on its own would let a wide then a tall picture leave a
+    // max(w) x max(h) buffer behind: past twice what is needed, take this picture's size.
+    // A same-value assignment clears (and may reallocate) the drawing buffer: assign on change only.
+    const setSize = (sw, sh) => {
+      if (_glCanvas.width !== sw) _glCanvas.width = sw;
+      if (_glCanvas.height !== sh) _glCanvas.height = sh;
+    };
+    if (nw * nh <= 2 * Math.max(w * h, _glCanvas.width * _glCanvas.height)) setSize(nw, nh);
+    else setSize(w, h);
     if (gl.drawingBufferWidth === _glCanvas.width && gl.drawingBufferHeight === _glCanvas.height) return true;
     // The browser gave a smaller drawing buffer than asked (memory, size cap): the
     // grown size may be what it refused, so ask for exactly this picture's.
-    _glCanvas.width = w;
-    _glCanvas.height = h;
+    setSize(w, h);
     return gl.drawingBufferWidth === w && gl.drawingBufferHeight === h;
   }
 
@@ -692,7 +699,7 @@ const SliceCompositor = (() => {
     // below; the mask makes that explicit for a raw whose outside is not zero.
     const mask = _alphaMode(raw, options) === ALPHA_MASK ? _coverageMask(raw, options) : null;
     const cached = _histograms.get(raw);
-    if (cached && cached.bins === nBins && cached.numChannels === numChannels && cached.mask === mask) {
+    if (cached && cached.bins === nBins && cached.numChannels === numChannels && cached.mask === mask && cached.version === raw.version) {
       return _copyHistograms(cached.result);
     }
 
@@ -719,7 +726,7 @@ const SliceCompositor = (() => {
       for (const v of list) { if (v > max) max = v; total += v; }
       return { bins: nBins, counts: list, max, total };
     });
-    _histograms.set(raw, { bins: nBins, numChannels, mask, result });
+    _histograms.set(raw, { bins: nBins, numChannels, mask, version: raw.version, result });
     return _copyHistograms(result);
   }
 
@@ -738,6 +745,7 @@ const SliceCompositor = (() => {
    */
   function release(raw = null) {
     if (raw) {
+      _histograms.delete(raw);
       if (raw.data) {
         // Its own entry, and a slot whose texture still holds its bytes.
         for (const [key, entry] of [..._textures]) {

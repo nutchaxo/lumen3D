@@ -782,8 +782,6 @@ const SWEEP_KNOWN = {
   'Make Band...': 'ImageJ\'s captured line has no options; the Studio writes band=15',
   'Appearance...': 'the Studio\'s Appearance dialog lacks ImageJ\'s menu / gui / 16-bit fields',
   'Misc...': 'the Studio\'s Misc dialog lacks ImageJ\'s "Run single instance listener" check',
-  'Input/Output...': 'the Studio\'s Input/Output dialog lacks jpeg / gif / use_file',
-  'Plots...': 'the Studio\'s Plots dialog lacks width / height / font / draw_ticks',
   'Size...': 'the Studio\'s Size dialog has no Depth field on a single image (ImageJ always shows it)',
   'Properties...': 'the Studio\'s Properties fields have no decimals 4 (pixel_width=1.0000) and add unit / frame interval, which ImageJ leaves out',
   'Concatenate...': 'ImageJ reads "open" first and has no "-- None --" image3: the Studio\'s field order / items differ',

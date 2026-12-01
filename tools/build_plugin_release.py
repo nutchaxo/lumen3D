@@ -8,7 +8,7 @@ into --out:
   version.json                {id, placement, version, files:{relpath:sha256}}
   SHA256SUMS                  coreutils-style line for the zip
   SHA256SUMS.sig             detached Ed25519 signature over SHA256SUMS (hex), when a
-                              signing seed is provided (--sign-seed-hex or LUMEN_SIGNING_KEY)
+                              signing seed is provided (--sign-seed-hex or LUMEN_MARKETPLACE_SIGNING_KEY)
   catalog-entry.json          a ready-to-paste marketplace catalog entry (fill in the URLs)
 
 The platform's marketplace verifies SHA256SUMS.sig against the PINNED marketplace key
@@ -17,7 +17,7 @@ then the zip's sha256 from those authenticated bytes — the SAME chain as the c
 
 Usage:
   python tools/build_plugin_release.py js/modules/tools/screenshot --out dist/plugins
-  LUMEN_SIGNING_KEY=<64-hex-seed> python tools/build_plugin_release.py <dir> --out <out>
+  LUMEN_MARKETPLACE_SIGNING_KEY=<64-hex-seed> python tools/build_plugin_release.py <dir> --out <out>
 """
 from __future__ import annotations
 
@@ -99,10 +99,52 @@ def _sha256_bytes(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+# What the host installer accepts in a package (twins: dev_server._PLUGIN_ENTRY_EXT /
+# _plugin_entry_allowed, api/_admin_lib.php mkt_plugin_entry_allowed) and its caps.
+_ENTRY_EXT = frozenset({"js", "mjs", "json", "css", "html", "md", "txt", "png", "jpg", "jpeg",
+                        "gif", "webp", "svg", "woff", "woff2", "ttf", "otf", "wasm", "glsl",
+                        "frag", "vert", "map"})
+_MAX_ENTRIES, _MAX_TOTAL = 500, 24 * 1024 * 1024
+
+
+def _entry_allowed(rel: str) -> bool:
+    base = rel.rsplit("/", 1)[-1]
+    if not base or base.startswith("."):
+        return False
+    if "." not in base:
+        return True
+    return base.rsplit(".", 1)[1].lower() in _ENTRY_EXT
+
+
+def seed_problem(seed_hex, pinned_hex: str = "") -> str | None:
+    """Why ``seed_hex`` cannot sign a marketplace package, or None when it can."""
+    try:
+        seed = bytes.fromhex((seed_hex or "").strip())
+    except ValueError:
+        return "the signing seed is not hexadecimal"
+    if len(seed) != 32:
+        return "the signing seed must be 32 bytes (64 hex characters)"
+    if pinned_hex and _ed25519 is not None:
+        if _ed25519.publickey(seed).hex() != pinned_hex.strip().lower():
+            return ("the signing seed does not match the pinned marketplace key "
+                    "(dev_server._MARKETPLACE_PUBKEY_HEX): hosts would reject the package")
+    return None
+
+
 def _iter_files(plugin_dir: Path):
     for p in sorted(plugin_dir.rglob("*")):
-        if p.is_file() and not p.name.startswith("."):
-            yield p
+        if not p.is_file():
+            continue
+        parts = p.relative_to(plugin_dir).parts
+        if any(part.startswith(".") or part == "__pycache__" for part in parts):
+            continue
+        yield p
+
+
+def _download_cap() -> int:
+    """The size hosts refuse to download for one package (dev_server._MARKETPLACE_MAX_ZIP)."""
+    import dev_server
+    return int(dev_server._MARKETPLACE_MAX_ZIP)
 
 
 def build(plugin_dir: Path, out_dir: Path, seed_hex: str | None) -> dict:
@@ -124,6 +166,21 @@ def build(plugin_dir: Path, out_dir: Path, seed_hex: str | None) -> dict:
     # a release that still carries it would ship translations the plugin never reads.
     if (plugin_dir / "lang-parts").exists():
         raise SystemExit(f"ERROR: {plugin_dir / 'lang-parts'} must be merged into lang/ and deleted before a release")
+    if seed_hex:
+        problem = seed_problem(seed_hex)
+        if problem:
+            raise SystemExit(f"ERROR: {problem}")
+    members = []
+    for p in _iter_files(plugin_dir):
+        members.append((p.relative_to(plugin_dir).as_posix(), p))
+    refused = [rel for rel, _ in members if not _entry_allowed(rel)]
+    if refused:
+        raise SystemExit("ERROR: the host installer refuses these files, remove them from "
+                         f"{plugin_dir}: {', '.join(refused)}")
+    if len(members) > _MAX_ENTRIES:
+        raise SystemExit(f"ERROR: {len(members)} files; the host installer accepts {_MAX_ENTRIES} at most")
+    if sum(p.stat().st_size for _, p in members) > _MAX_TOTAL:
+        raise SystemExit("ERROR: the package exceeds the 24 MiB the host installer accepts")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     zip_name = f"plugin-{pid}-{version}.zip"
@@ -146,7 +203,13 @@ def build(plugin_dir: Path, out_dir: Path, seed_hex: str | None) -> dict:
             zi.compress_type = zipfile.ZIP_DEFLATED
             zf.writestr(zi, data)
 
-    zip_digest = _sha256_bytes(zip_path.read_bytes())
+    zip_bytes = zip_path.read_bytes()
+    max_zip = _download_cap()
+    if len(zip_bytes) > max_zip:
+        zip_path.unlink(missing_ok=True)
+        raise SystemExit(f"ERROR: the package zip is {len(zip_bytes)} bytes; hosts download "
+                         f"{max_zip // (1024 * 1024)} MiB at most, so it could never be installed")
+    zip_digest = _sha256_bytes(zip_bytes)
 
     (out_dir / "version.json").write_text(
         json.dumps({"id": pid, "placement": placement, "version": version, "files": files},
@@ -179,21 +242,27 @@ def build(plugin_dir: Path, out_dir: Path, seed_hex: str | None) -> dict:
         "sha256": zip_digest,
     }, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    return {"id": pid, "version": version, "zip": zip_name, "sha256": zip_digest, "signed": signed}
+    return {"id": pid, "version": version, "placement": placement, "zip": zip_name, "sha256": zip_digest, "signed": signed}
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Build a signed marketplace plugin release.")
     ap.add_argument("plugin_dir", help="path to the plugin folder (contains plugin.json)")
     ap.add_argument("--out", default="dist/plugins", help="output directory")
-    ap.add_argument("--sign-seed-hex", default=os.environ.get("LUMEN_SIGNING_KEY", ""),
-                    help="Ed25519 private seed (64 hex chars); or set LUMEN_SIGNING_KEY")
+    ap.add_argument("--sign-seed-hex", default=os.environ.get("LUMEN_MARKETPLACE_SIGNING_KEY", ""),
+                    help="Ed25519 private seed (64 hex chars); or set LUMEN_MARKETPLACE_SIGNING_KEY")
     args = ap.parse_args()
+    if args.sign_seed_hex:
+        import dev_server
+        pinned = getattr(dev_server, "_MARKETPLACE_PUBKEY_HEX", "")
+        problem = seed_problem(args.sign_seed_hex, pinned)
+        if problem:
+            raise SystemExit(f"ERROR: {problem}")
     info = build(Path(args.plugin_dir), Path(args.out), args.sign_seed_hex or None)
     print(json.dumps(info, indent=2, ensure_ascii=False))
     if not info["signed"]:
         print("⚠  non signé (aucun seed) — intégrité sha256 seule. "
-              "Fournir --sign-seed-hex ou LUMEN_SIGNING_KEY pour signer.", file=sys.stderr)
+              "Fournir --sign-seed-hex ou LUMEN_MARKETPLACE_SIGNING_KEY pour signer.", file=sys.stderr)
 
 
 if __name__ == "__main__":

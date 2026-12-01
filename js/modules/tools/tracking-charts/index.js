@@ -116,20 +116,33 @@ PluginRegistry.implement('tracking-charts', {
     const n = Array.from({ length: R }, () => new Float64Array(F));
     const radius = Number.isFinite(options.neighborThresholdUm) ? options.neighborThresholdUm : this._T.getOptions().neighborThresholdUm;
     const um = [0, 0, 0], prev = [0, 0, 0];
+    const velOpts = {};
 
     if (metric === 'neighbors') {
       // Cells are bucketed in a grid of edge `radius`: every neighbour of a cell
       // lies in the 27 buckets around it, so a frame costs O(n) instead of O(n^2).
       const r2 = radius * radius;
       const cell = Math.max(radius, 1e-6);
-      const key = (ix, iy, iz) => `${ix},${iy},${iz}`;
+      // Integer bucket key (9-bit-safe offset of 4096 per axis, unique below 2^53);
+      // a bucket index beyond that range falls back to a string key.
+      const key = (ix, iy, iz) => (
+        ix >= -4096 && ix < 4096 && iy >= -4096 && iy < 4096 && iz >= -4096 && iz < 4096
+          ? ((ix + 4096) * 8192 + (iy + 4096)) * 8192 + (iz + 4096)
+          : `${ix},${iy},${iz}`);
+      const posOpts = {};
+      let xyz = new Float64Array(0);
+      let present = new Uint8Array(0);
       for (let f = 0; f < F; f++) {
         const cells = this._T.cellsAt(f);
-        const xyz = new Float64Array(cells.length * 3);
-        const present = new Uint8Array(cells.length);
+        if (present.length < cells.length) {
+          xyz = new Float64Array(cells.length * 3);
+          present = new Uint8Array(cells.length);
+        } else {
+          present.fill(0, 0, cells.length);
+        }
         const buckets = new Map();
         for (let i = 0; i < cells.length; i++) {
-          const p = this._T.positionUm(cells[i], f, {}, um);
+          const p = this._T.positionUm(cells[i], f, posOpts, um);
           if (!p) continue;
           xyz[i * 3] = p[0]; xyz[i * 3 + 1] = p[1]; xyz[i * 3 + 2] = p[2];
           present[i] = 1;
@@ -180,7 +193,7 @@ PluginRegistry.implement('tracking-charts', {
       const r = data.regionIdx[c];
       let havePrev = false;
       for (let f = data.firstFrame[c]; f <= data.lastFrame[c]; f++) {
-        if (!this._T.positionUm(c, f, {}, um)) { havePrev = false; continue; }
+        if (!this._T.positionUm(c, f, velOpts, um)) { havePrev = false; continue; }
         if (metric === 'velocity') {
           if (havePrev) {
             const dt = Math.max(1e-6, data.timepoints[f] - data.timepoints[f - 1]);

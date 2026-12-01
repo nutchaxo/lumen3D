@@ -1,0 +1,2 @@
+#@ Logger lg
+print(lg);

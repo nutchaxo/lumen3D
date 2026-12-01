@@ -21,8 +21,16 @@ async function failed(src, o) {
 // ---- the pure resolver: exact table, ImageJ's two passes, no property lookup
 assert.equal(RT.resolveCall('freeMemory', []).error, "'classname.methodname' expected");
 assert.equal(RT.resolveCall('java.lang.System.getProperty', ['user.home']).refused, true);
-for (const bad of ['__proto__.x', 'constructor.constructor', 'toString.call', 'hasOwnProperty.x', 'IJ.pad', ' ij.IJ.pad', 'ij.IJ.pad ', 'IJ.PAD'])
+for (const bad of ['__proto__.x', 'constructor.constructor', 'toString.call', 'hasOwnProperty.x', 'IJ.pad', ' ij.IJ.pad', 'IJ.PAD', 'ij.IJ.__proto__.x'])
   assert.equal(RT.resolveCall(bad, ['7', '3']).refused, true, bad + ' is refused');
+// a whitelisted class without that method is ImageJ's own reflection error (golden builtins call/*); a method of the class that is
+// not emulated stays refused
+assert.equal(RT.resolveCall('ij.IJ.pad ', ['7', '3']).error, 'Could not find the method pad  with 2 parameter(s) in class ij.IJ');
+assert.equal(RT.resolveCall('ij.IJ.constructor', []).error, 'Could not find the method constructor with 0 parameter(s) in class ij.IJ', 'no property lookup');
+assert.equal(RT.resolveCall('ij.IJ.nope', []).error, 'Could not find the method nope with 0 parameter(s) in class ij.IJ');
+assert.equal(RT.resolveCall('ij.IJ.log', ['x']).refused, true, 'IJ.log(String) exists: refused, not "could not find"');
+assert.equal(RT.resolveCall('ij.IJ.log', ['x', 'y']).error, 'Could not find the method log with 2 parameter(s) in class ij.IJ');
+assert.equal(RT.resolveCall('ij.IJ.wait', ['5']).refused, true, 'IJ.wait(int): pass 2 finds it');
 assert.deepEqual(J(RT.resolveCall('ij.IJ.pad', ['7', '3']).javaArgs), [7, 3], 'pass 2: numbers become ints');
 assert.deepEqual(J(RT.resolveCall('ij.IJ.pad', ['ab', '4']).javaArgs), ['ab', 4], 'pad(String,int)');
 assert.equal(RT.resolveCall('ij.IJ.pad', ['7']).error, 'Could not find the method pad with 1 parameter(s) in class ij.IJ');
@@ -107,12 +115,16 @@ assert.deepEqual(await printed('s = ""+call("ij.Prefs.set","macro.q","1"); print
 assert.deepEqual(await printed('r=call("ij.Prefs.set","macro.q","1"); print("A["+r+"]");'), ['A[0]'], '40');
 assert.equal(await failed('call("freeMemory");'), "'classname.methodname' expected", '41');
 assert.equal(await failed('call("java.lang.System.getProperty","user.home");'), CALL_REFUSED('java.lang.System.getProperty'), '42');
-for (const tgt of ['IJ.pad', ' ij.IJ.pad', 'ij.IJ.pad ', 'IJ.PAD'])
+for (const tgt of ['IJ.pad', ' ij.IJ.pad', 'IJ.PAD'])
   assert.equal(await failed('call("' + tgt + '","7","3");'), CALL_REFUSED(tgt), '43 ' + tgt);
+assert.equal(await failed('call("ij.IJ.pad ","7","3");'), 'Could not find the method pad  with 2 parameter(s) in class ij.IJ', '43 a method name the class does not have');
 for (const tgt of ['__proto__.x', 'constructor.constructor', 'toString.call', 'hasOwnProperty.x'])
   assert.equal(await failed('call("' + tgt + '","alert(1)");'), CALL_REFUSED(tgt), '44 ' + tgt);
-for (const tgt of ['ij.plugin.frame.Recorder.recordString', 'ij.plugin.MacroInstaller.installFromJar', 'ij.IJ.wait'])
+for (const tgt of ['ij.plugin.frame.Recorder.recordString', 'ij.plugin.MacroInstaller.installFromJar'])
   assert.equal(await failed('call("' + tgt + '","x");'), CALL_REFUSED(tgt), '45 ' + tgt);
+// IJ.wait(int) with a word: neither pass finds it, ImageJ's own text
+assert.equal(await failed('call("ij.IJ.wait","x");'), 'Could not find the method wait with 1 parameter(s) in class ij.IJ', '45 ij.IJ.wait');
+assert.equal(await failed('call("ij.IJ.wait","5");'), CALL_REFUSED('ij.IJ.wait'), '45 ij.IJ.wait(int) exists: refused');
 assert.deepEqual(await printed('x = eval("print(call(\'ij.IJ.pad\',\'7\',\'3\'));");'), ['007'], '46: the same table inside eval');
 // the refused target is truncated to 200 characters
 {

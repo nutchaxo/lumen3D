@@ -364,7 +364,7 @@ const PageEditFrame = (() => {
         const target = view.querySelector(inlineSel);
         if (!target) return;
         e.preventDefault(); e.stopPropagation();
-        _inlineEdit(target, view, { si, ci, wi });
+        _inlineEdit(target, view, { si, ci, wi }, w);
       });
     }
     return box;
@@ -380,8 +380,12 @@ const PageEditFrame = (() => {
     'cta-banner': 'h3,h2',
     'feature-card': 'h3',
   };
-  function _inlineEdit(elm, view, sel) {
-    const original = elm.textContent;
+  function _inlineEdit(elm, view, sel, w) {
+    // The canvas shows interpolated text in the page locale; edit the stored string of the edit locale.
+    const shown = elm.textContent;
+    const stored = w && w.text;
+    const original = typeof stored === 'string' ? stored : ((stored && typeof stored === 'object' && stored[_editLoc]) || '');
+    elm.textContent = original;
     const prevPE = view.style.pointerEvents;
     view.style.pointerEvents = 'auto';          // the view is normally inert (clicks select)
     elm.setAttribute('contenteditable', 'true');
@@ -398,8 +402,8 @@ const PageEditFrame = (() => {
       elm.style.outline = ''; elm.style.outlineOffset = '';
       view.style.pointerEvents = prevPE || 'none';
       const val = elm.textContent;
-      if (commit) { if (val !== original) _action('setText', sel, { value: val }); }
-      else elm.textContent = original;
+      if (commit && val !== original) _action('setText', sel, { value: val });
+      else elm.textContent = shown;
     };
     const onBlur = () => finish(true);
     const onKey = (ev) => {
@@ -504,6 +508,7 @@ const PageEditFrame = (() => {
         if (typeof m.hasTemplate === 'boolean') _hasTemplate = m.hasTemplate;
         // Live page-background preview (the doc carries { preset, params }).
         try { if (typeof PageBackground !== 'undefined') PageBackground.apply(m.background); } catch (_) {}
+        try { if (typeof PageRenderer !== 'undefined' && typeof PageRenderer.setLocale === 'function') PageRenderer.setLocale(_editLoc); } catch (_) {}
         render();
         break;
       case 'LUMEN_EDIT_DRAGMOVE':

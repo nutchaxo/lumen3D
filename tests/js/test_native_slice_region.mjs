@@ -151,7 +151,7 @@ function makeWorker(bmpWidth = 512, bmpHeight = 512) {
     { cacheResults: true, onBrickLoaded: (row) => rows.push(row) });
   assert.equal(rows.length, 1, 'one row delivered');
   assert.deepEqual(plain(rows[0].region), region, 'the task region rides on the row');
-  assert.equal(rows[0].data.length, BS * BS * BS, 'a raw transport still delivers the whole brick');
+  assert.equal(rows[0].data.length, BS * BS * 3, 'a raw transport delivers the asked box');
   assert.equal(BL.getCacheStats().entries, 0, 'nothing decoded is cached');
 
   rows.length = 0;

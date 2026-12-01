@@ -1,0 +1,3 @@
+## [FIXED]
+- **Compare predicts the frame a windowed panel lands on**: the host's echo guard (`CompareTimeSync.frameFor`) ignored the first visible frame of a panel's time window, so for a window that does not start at frame 0 it expected a frame the page would never show. A panel now reports where its window starts and whether it is narrower than the series with every `SYNC_TIME` (`start`, `active`), and the host applies the same rule as the viewer: by fraction of the window when the lengths differ or the window is narrowed, kept inside the window otherwise. Nothing changes for a series shown whole.
+- **Admin markup comment**: the *Visible time range* section of the dataset editor named the wrong function as the one that shows it.

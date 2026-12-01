@@ -453,7 +453,8 @@
     "tierQ30": "Q30",
     "bootSlowTitle": "Deze pagina laadt te langzaam",
     "bootSlow": "Een script of de gegevens van de dataset reageerden niet. De pagina opnieuw laden lost dit meestal op.",
-    "bootReload": "Opnieuw laden"
+    "bootReload": "Opnieuw laden",
+    "qSlicesUnavailable": "{quality}-plakken niet beschikbaar"
   },
   "compare": {
     "title": "Vergelijkingsmodus",
@@ -480,6 +481,7 @@
     "chooseBtn": "Dataset kiezen",
     "modalTitle": "Kies een dataset om toe te voegen",
     "studioTitle": "Slice Studio (vergelijkingsmodus)",
+    "studioFailed": "De figuur kon niet op dit apparaat worden samengesteld.",
     "studioSubtitle": "Bewerken en annoteren",
     "scaleVisual": "Visuele grootte",
     "scalePhysical": "Fysieke schaal",
@@ -784,7 +786,8 @@
     "cmdGuideX": "Verticale hulplijn tonen/verbergen",
     "cmdGuideY": "Horizontale hulplijn tonen/verbergen",
     "cmdExportJson": "Exporteren als JSON",
-    "cmdExportPng": "Exporteren als PNG"
+    "cmdExportPng": "Exporteren als PNG",
+    "openFailed": "De Studio kon dit snijvlak niet openen."
   },
   "admin": {
     "loginTitle": "{brand} Beheer",
@@ -797,7 +800,9 @@
     "unsavedChanges": "Niet-opgeslagen wijzigingen",
     "backToExplorer": "← Verkenner",
     "logout": "Uitloggen",
-    "datasets": "Datasets",
+    "datasets": {
+      "metadataUnreadable": "Metadata onleesbaar"
+    },
     "search": "Zoeken…",
     "filterAll": "Alle",
     "noDatasetSelected": "Geen dataset geselecteerd",
@@ -1359,7 +1364,29 @@
     "enablePlugin": "{name} inschakelen",
     "clearSearch": "Zoekopdracht wissen",
     "sitePreviewFrame": "Voorbeeld van de site",
-    "pageEditorFrame": "Pagina-editor"
+    "pageEditorFrame": "Pagina-editor",
+    "updateErr_version_mismatch": "De gedownloade release komt niet overeen met haar versienummer. Er is niets gewijzigd.",
+    "migrations": {
+      "err": {
+        "lock_unavailable": "De server kon deze update niet vergrendelen. Er wordt zo opnieuw geprobeerd; blijft dit mislukken, controleer dan de schrijfrechten van de map uploads/migrations."
+      }
+    },
+    "trashNoDisk": "onvoldoende schijfruimte",
+    "toastDatasetGone": "Deze dataset bestaat niet meer. De lijst is vernieuwd.",
+    "metadataUnreadable": "Het beschrijvingsbestand van de dataset is beschadigd of wordt nog geüpload. Er is niets gewijzigd; probeer het zo opnieuw.",
+    "updateErr_backups_cross_device": "De back-upmap moet op hetzelfde volume staan als het platform.",
+    "toastSaveStale": "De dataset wordt nog geladen, probeer het zo opnieuw op te slaan.",
+    "orientationNoReply": "De voorvertoning gaf de oriëntatie niet terug. Wacht tot het volume getoond wordt en sla daarna opnieuw op.",
+    "voxelInvalid": "De voxelgrootte moet een positief getal zijn.",
+    "appearance": {
+      "cssWriteFailed": "Het thema is opgeslagen, maar het stijlblad kon niet worden bijgewerkt. Openbare pagina's behouden de vorige weergave tot het opnieuw wordt opgeslagen."
+    },
+    "pluginBusy": "Er is al een pluginbewerking bezig.",
+    "updateStatusUnknown": "Status van de update onbekend: laad de pagina over enkele minuten opnieuw.",
+    "updateErr_preflight_blocked": "Update geweigerd: het platform zou geen bruikbare weergavemodus meer overhouden.",
+    "err": {
+      "trustWriteFailed": "De goedkeuring van de plugin kon niet worden opgeslagen. Controleer of de server naar zijn gegevensmap kan schrijven en probeer het opnieuw."
+    }
   },
   "upl": {
     "title": "Datasets importeren",
@@ -1461,7 +1488,8 @@
     "errNoType": "Datasettype niet gevonden voor ‘{folder}’: de metadata.json moet \"type\" declareren ({types}), of de map moet in de map van het type worden neergezet.",
     "rjUnknownType": "onbekend datasettype — metadata.json moet \"type\" declareren ({types})",
     "srProgress": "Import: {pct} % verzonden",
-    "srRowError": "{name}: {error}"
+    "srRowError": "{name}: {error}",
+    "rjWrite": "de server kon het importplan niet opslaan (schrijffout)"
   },
   "appearance": {
     "title": "Vormgeving",
@@ -2181,10 +2209,19 @@
         "size": "Te groot ({detail}).",
         "media": "Ongeldige of te grote afbeelding in het bestand: {detail}.",
         "variables": "Ongeldige variabele in het bestand: {detail}."
-      }
+      },
+      "varsUnread": "De paginavariabelen konden niet worden gelezen; er is er geen geïmporteerd."
     },
     "missing": "Deze pagina bestaat niet.",
-    "backHome": "Terug naar de startpagina"
+    "backHome": "Terug naar de startpagina",
+    "navSaveError": "Pagina opgeslagen, maar het menu kon niet worden bijgewerkt.",
+    "exitSaveFailed": "De wijzigingen konden niet worden opgeslagen. Toch afsluiten?",
+    "conflictRemote": "Elders gewijzigd - klik om te kiezen",
+    "conflictOverwriteConfirm": "Deze pagina is elders gewijzigd. Hier opslaan overschrijft die wijzigingen (een kopie blijft in de geschiedenis). Doorgaan?",
+    "conflictReloadConfirm": "De serverversie opnieuw laden? Wijzigingen in dit tabblad gaan verloren.",
+    "conflictSnapshotLabel": "Vóór overschrijven",
+    "navDeleteError": "Pagina verwijderd, maar het menu kon niet worden bijgewerkt.",
+    "publishOtherFailed": "De pagina die u zojuist hebt verlaten, is niet gepubliceerd."
   },
   "pagesIo": {
     "chip": {
@@ -2369,7 +2406,8 @@
       "replace": "Deze pagina’s worden vervangen: {list}. Wat ze nu tonen blijft in hun geschiedenis bewaard.",
       "existing": "Deze pagina’s bestaan al: {list}. Het bestand wordt aan hun geschiedenis toegevoegd; de live pagina’s blijven ongemoeid.",
       "noConflict": "Op deze site bestaat geen pagina met dezelfde naam.",
-      "replaceDraft": "Het concept van deze pagina's wordt vervangen: {list}. Wat bezoekers zien verandert niet en de huidige staat blijft in hun geschiedenis bewaard."
+      "replaceDraft": "Het concept van deze pagina's wordt vervangen: {list}. Wat bezoekers zien verandert niet en de huidige staat blijft in hun geschiedenis bewaard.",
+      "titleString": "Een paginatitel was gewone tekst: hij wordt alleen bewaard voor de taal van dit paneel."
     },
     "level": {
       "ok": "OK",
@@ -2496,7 +2534,13 @@
     "uninstalled": "Plug-in verwijderd.",
     "lastShader": "Niet mogelijk: laatste weergavemodus.",
     "uninstallFailed": "Verwijderen mislukt.",
-    "rollback": "Catalogus geweigerd: ouder (nr. {offered}) dan een catalogus die deze server al aanvaardde (nr. {seen}). Hij kan sindsdien gecorrigeerde pluginversies opnieuw installeren."
+    "rollback": "Catalogus geweigerd: ouder (nr. {offered}) dan een catalogus die deze server al aanvaardde (nr. {seen}). Hij kan sindsdien gecorrigeerde pluginversies opnieuw installeren.",
+    "uninstallFailedPerms": "Sommige bestanden konden niet worden verwijderd (bestandsrechten). Verwijder de map via SFTP.",
+    "err": {
+      "trust_write": "De pluginbestanden zijn geïnstalleerd, maar de goedkeuring kon niet worden opgeslagen. Keur de plugin goed via het tabblad Plugins."
+    },
+    "loading": "Catalogus laden…",
+    "loadFailed": "De catalogus kon niet worden geladen. Probeer het opnieuw."
   },
   "docs": {
     "title": "Documentatie",
@@ -2723,7 +2767,12 @@
     "toastElsewhere": "{name} wordt al bijgewerkt in een ander tabblad van deze browser.",
     "stElsewhere": "In een ander tabblad",
     "elsewhereHint": "Een ander tabblad van deze browser werkt deze dataset bij; volg het daar.",
-    "sharedTabs": "{n} tabbladen van deze browser werken datasets bij: ze delen één verzoekquotum."
+    "sharedTabs": "{n} tabbladen van deze browser werken datasets bij: ze delen één verzoekquotum.",
+    "err": {
+      "lock_unavailable": "De server kon deze update niet vergrendelen en heeft hem daarom niet gestart. Controleer of de map uploads beschrijfbaar is en probeer het opnieuw."
+    },
+    "errLockUnavailable": "De server kan het journaalbestand van deze update niet vergrendelen. Controleer de rechten van de map uploads/migrations.",
+    "errUnitOverMemory": "een geconverteerde eenheid is groter dan het geheugen van de server toelaat; verhoog memory_limit in de PHP-instellingen"
   },
   "exportQuality": {
     "title": "Exportkwaliteit",
@@ -2835,5 +2884,10 @@
     "errEmpty": "HTTP {status}: leeg antwoord van de server (time-out van een gateway of van PHP, of PHP had geen geheugen meer).",
     "errNetwork": "Netwerkfout: de server is niet bereikbaar.",
     "listFailed": "De lijst met datasets kon niet worden geladen. Bekijk het serverlogboek en start de controle daarna opnieuw."
+  },
+  "dataUpdates": {
+    "err": {
+      "lockUnavailable": "De updatevergrendeling kon niet worden genomen. Probeer het zo opnieuw."
+    }
   }
 }

@@ -188,6 +188,7 @@ class PublisherPathSafetyTests(unittest.TestCase):
         pp.MARKETPLACE, pp.CATALOG = self.market, self.catalog
         pp.CATALOG_SIG = self.market / "marketplace-catalog.json.sig"
         pp._seed, pp._push = fake_seed, no_push
+        pp.CATALOG_SIG.write_text(ed.sign(seed, self.catalog.read_bytes()).hex() + "\n", encoding="utf-8")
         try:
             before = self._snapshot()
             cases = [{"id": i, "version": "1.0.0"} for i in self.BAD_IDS if i]

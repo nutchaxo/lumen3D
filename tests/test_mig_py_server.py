@@ -428,7 +428,8 @@ class Engine(unittest.TestCase):
                 dm.finalize("3d/SYN", MID)
         finally:
             dm._replace_retry = real
-        self.assertFalse((ds / "planes").exists())
+        # the old tree went back: the dataset is never left without planes/
+        self.assertTrue((ds / "planes" / "stale.txt").is_file())
         self.assertEqual(dm.finalize("3d/SYN", MID)["formatVersion"], 2)
         assert_planes_equal(self, ds, truth)
         self.assertFalse((ds / ".planes-old").exists())
@@ -559,6 +560,12 @@ class Engine(unittest.TestCase):
         dm.finalize("3d/SYN", MID)
         for p in (ds / "metadata.json", ds / "planes" / "manifest.json", ds / "planes" / dm.pack_name(0)):
             self.assertEqual(p.stat().st_mode & 0o044, 0o044, p)
+
+    def test_bench_samples_every_runnable_unit_when_asked_for_more(self):
+        make_3d(self.data_web, X=600, Y=530, Z=70, C=1)
+        total = dm.plan_job("3d/SYN", MID)["total"] - dm.plan_job("3d/SYN", MID)["empty"]
+        out = dm.bench("3d/SYN", dm.MAX_BENCH_UNITS)
+        self.assertEqual(out["units"], min(dm.MAX_BENCH_UNITS, total))
 
     def test_bench_and_dry_run(self):
         make_3d(self.data_web, X=600, Y=530, Z=70, C=1)

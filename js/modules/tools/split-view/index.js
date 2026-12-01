@@ -13,6 +13,8 @@ PluginRegistry.implement('split-view', {
   _pane: null,
   _frame: null,
   _targetId: null,
+  _paneReady: false,
+  _paneShownId: null,
   _link: true,
   _suppress: false,
   _raf: 0,
@@ -83,10 +85,14 @@ PluginRegistry.implement('split-view', {
       this._pane.append(this._frame, tag);
       const stage = this._ctx.ui.getStage();
       stage.parentElement.insertBefore(this._pane, stage.nextSibling);
+      this._paneReady = false;
+      this._paneShownId = target.id;
       this._frame.src = `${Utils.datasetPage('2d')}?id=${encodeURIComponent(target.id)}&hideHeader=true&panelIndex=1`;
-    } else {
+    } else if (this._paneReady) {
       this._frame.contentWindow?.postMessage({ type: 'WM_OPEN_DATASET', id: target.id }, Utils.trustedTargetOrigin());
+      this._paneShownId = target.id;
     }
+    // A pane still booting drops the message; PANEL_READY brings it to this._targetId.
     this._pane.querySelector('.p2d-split-tag').textContent = target.name;
     this._ui.section.hidden = false;
     this._ctx.ui.scheduleResize();
@@ -97,6 +103,8 @@ PluginRegistry.implement('split-view', {
     this._pane?.remove();
     this._pane = null;
     this._frame = null;
+    this._paneReady = false;
+    this._paneShownId = null;
     this._ui.section.hidden = true;
     this._ctx.ui.scheduleResize();
   },
@@ -132,7 +140,21 @@ PluginRegistry.implement('split-view', {
     // The pane registers its listener only after its own boot, which is long after the
     // iframe's load event: the first push must wait for it to say it is mounted, and
     // so must the one after a different photograph is put in the pane.
-    if (type === 'PANEL_READY' || type === 'PANEL_DATASET') { this._pushView(true); return; }
+    if (type === 'PANEL_READY') {
+      // Re-sent on every language switch: only the first one may reconcile, or a photograph
+      // picked with the pane's own controls would snap back to the target.
+      const first = !this._paneReady;
+      this._paneReady = true;
+      const shown = e.data.id || this._paneShownId;
+      this._paneShownId = shown;
+      if (first && this._targetId && this._targetId !== shown) {
+        this._frame.contentWindow?.postMessage({ type: 'WM_OPEN_DATASET', id: this._targetId }, Utils.trustedTargetOrigin());
+        this._paneShownId = this._targetId;
+      }
+      this._pushView(true);
+      return;
+    }
+    if (type === 'PANEL_DATASET') { this._paneShownId = e.data.id || this._paneShownId; this._pushView(true); return; }
     if (type !== 'WM_PHYSICAL_VIEW' || !this._link || !e.data.view) return;
     this._suppress = true;
     try { this._ctx.viewer.setPhysicalView(e.data.view); }

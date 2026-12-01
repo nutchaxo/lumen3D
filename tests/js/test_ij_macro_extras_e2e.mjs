@@ -196,13 +196,17 @@ await test('#@: Integer / String choices / Boolean / File(directory) in one dial
   t.script.dialogs.push(null);
   await editorRun(t, PARAM_SRC.replace('print(', 'print("ran " + '));
   deq(t.macroLog(), [], 'nothing ran');
-  // a service: refused before the run, naming the parameter
+  // a known service is injected as Fiji's toString (params-golden.json svc-*); a service the Studio does not know is refused before the
+  // run, naming the parameter
+  page(t)._internals.reset();
+  await editorRun(t, '#@ UIService ui\nprint(ui);');
+  deq(t.macroLog(), ['org.scijava.ui.DefaultUIService [priority = 0.0]']);
   page(t)._internals.reset();
   const d0 = t.log.dialogSpecs.length;
-  await editorRun(t, '#@ UIService ui\nprint("ran");');
+  await editorRun(t, '#@ ObjectService os\nprint("ran");');
   deq(t.macroLog(), []);
   const box = t.log.dialogSpecs.slice(d0).find((s) => s.title === t.tr('dlg.mac.params.title'));
-  assert.ok(box && box.fields.some((x) => /\bui\b/.test(x.label) && /UIService/.test(x.label)), 'the refusal names ui: ' + JSON.stringify(box && box.fields));
+  assert.ok(box && box.fields.some((x) => /\bos\b/.test(x.label) && /ObjectService/.test(x.label)), 'the refusal names os: ' + JSON.stringify(box && box.fields));
   assert.equal(t.net.length, 0);
   t.close();
 });

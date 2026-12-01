@@ -42,7 +42,7 @@ if str(HERE) not in sys.path:
 # pipeline, so a re-import protects exactly what the admin panel lets the lab edit.
 from run_preprocess import CURATED_KEYS, merge_curated, atomic_write_text  # noqa: E402,F401
 
-__version__ = "0.18.0"
+__version__ = "0.18.1"
 
 # The directory a dataset sits in IS its type: DATA_WEB/2d/<folder> is dataset '2d/<folder>'.
 DATASET_TYPE = "2d"
@@ -103,7 +103,14 @@ def read_planes(im, description: str = "") -> list:
     planes = []
     for i in range(n_planes):
         im.seek(i)
-        planes.append(np.array(im))
+        if im.mode in ("P", "PA") and n_planes > 1:
+            # ImageJ saves a composite's channels as palette pages: the raw indexes
+            # are the intensities, coloured later by the file's own LUTs.
+            planes.append(np.array(im.getchannel(0)))
+        elif im.mode in ("LA", "RGBA", "CMYK", "P", "PA", "YCbCr", "LAB", "HSV"):
+            planes.append(np.array(im.convert("RGB")))
+        else:
+            planes.append(np.array(im))
     im.seek(0)
     return planes
 
@@ -113,6 +120,10 @@ def compose_rgb(planes: list, luts: list) -> np.ndarray:
     out = Σ lut_c[plane_c]. Plain RGB and greyscale files pass straight through."""
     first = planes[0]
     if first.ndim == 3:
+        if first.dtype != np.uint8:
+            first = _to_uint8(first)
+        if first.shape[2] < 3:
+            first = np.repeat(first[:, :, :1], 3, axis=2)
         return np.ascontiguousarray(first[:, :, :3])
     acc = np.zeros(first.shape + (3,), dtype=np.float32)
     for c, plane in enumerate(planes):
@@ -187,8 +198,9 @@ def leica_fields(info: str, series: str) -> dict:
         value = _pick_value(lines, suffix)
         if value is not None:
             out[name] = value if cast is str else _safe_float(value)
-    if "exposureS" in out:
-        out["exposureMs"] = round(out.pop("exposureS") * 1000.0, 3)
+    exposure = out.pop("exposureS", None)
+    if exposure is not None:
+        out["exposureMs"] = round(exposure * 1000.0, 3)
     if out.get("camera"):
         out["camera"] = out["camera"].split("-")[0]
     return {k: v for k, v in out.items() if v not in (None, "", 0.0)}
@@ -294,24 +306,30 @@ def slugify(text: str) -> str:
 
 
 # ── Outputs ────────────────────────────────────────────────────────────────────
-def write_images(rgb: np.ndarray, out_dir: Path, lossless: bool = False) -> dict:
+def _tmp_name(name: str, tag) -> str:
+    return name if tag is None else f".{name}.tmp-{tag}"
+
+
+def write_images(rgb: np.ndarray, out_dir: Path, lossless: bool = False, tmp_tag=None) -> dict:
+    """Writes image/preview/thumbnail. With `tmp_tag` the files get temporary names
+    in out_dir (same volume) for the caller to os.replace onto the final ones."""
     h, w = rgb.shape[:2]
     if max(w, h) > WEBP_MAX_SIDE:
         raise ValueError(f"{w}x{h} px: WebP is limited to {WEBP_MAX_SIDE} px per side — "
                          f"reduce the export before importing it")
-    native = Image.fromarray(rgb, mode="RGB")
+    native = Image.fromarray(rgb)
     # Lossy WebP always subsamples chroma 4:2:0, which perturbs the per-pixel B/R ratio
     # the stain isolation reads at sharp edges; --lossless keeps every pixel exact.
     if lossless:
-        native.save(out_dir / "image.webp", "WEBP", lossless=True, method=6)
+        native.save(out_dir / _tmp_name("image.webp", tmp_tag), "WEBP", lossless=True, method=6)
     else:
-        native.save(out_dir / "image.webp", "WEBP", quality=NATIVE_QUALITY, method=6)
+        native.save(out_dir / _tmp_name("image.webp", tmp_tag), "WEBP", quality=NATIVE_QUALITY, method=6)
 
     preview = native.copy()
     preview.thumbnail((PREVIEW_LONG_SIDE, PREVIEW_LONG_SIDE), Image.Resampling.LANCZOS)
-    preview.save(out_dir / "preview.webp", "WEBP", quality=PREVIEW_QUALITY, method=6)
+    preview.save(out_dir / _tmp_name("preview.webp", tmp_tag), "WEBP", quality=PREVIEW_QUALITY, method=6)
 
-    _write_square_thumbnail(native, out_dir / "thumbnail.webp")
+    _write_square_thumbnail(native, out_dir / _tmp_name("thumbnail.webp", tmp_tag))
     return {"native": "image.webp", "width": native.width, "height": native.height,
             "preview": "preview.webp", "previewWidth": preview.width,
             "previewHeight": preview.height}
@@ -373,12 +391,25 @@ def write_download(source: Path, out_dir: Path, meta: dict, lossless: bool = Fal
     dl = out_dir / "download"
     dl.mkdir(exist_ok=True)
     target = dl / source.name
-    if target.exists():
-        target.unlink()
+    already_there = False
     try:
-        os.link(source, target)
+        already_there = target.exists() and os.path.samefile(source, target)
     except OSError:
-        shutil.copy2(source, target)
+        pass
+    if not already_there:
+        # The previous copy is replaced atomically, never deleted before its successor exists.
+        temp = dl / f".{source.name}.tmp-{os.getpid()}"
+        try:
+            if temp.exists():
+                temp.unlink()
+            try:
+                os.link(source, temp)
+            except OSError:
+                shutil.copy2(source, temp)
+            os.replace(temp, target)
+        finally:
+            if temp.exists():
+                temp.unlink()
     (dl / "README.txt").write_text(_readme(source, meta, lossless), encoding="utf-8")
 
 
@@ -410,6 +441,48 @@ def _readme(source: Path, meta: dict, lossless: bool = False) -> str:
 
 
 # ── Orchestration ──────────────────────────────────────────────────────────────
+def _swap_images(out_dir: Path, names, tag, meta_path: Path, meta_text: str) -> None:
+    """All-or-nothing install of the staged pictures: the old ones go aside first and
+    come back on any failure; metadata.json, written last, is the commit point."""
+    aside = {}
+    try:
+        for name in names:
+            target = out_dir / name
+            if target.exists():
+                old = out_dir / _tmp_name(name, f"{tag}-old")
+                os.replace(target, old)
+                aside[name] = old
+        for name in names:
+            os.replace(out_dir / _tmp_name(name, tag), out_dir / name)
+        atomic_write_text(meta_path, meta_text)
+    except BaseException as exc:
+        stranded = []
+        for name in names:
+            old = aside.get(name)
+            try:
+                if old is not None:
+                    os.replace(old, out_dir / name)
+                elif (out_dir / name).exists() and name not in aside:
+                    # a new picture installed with no predecessor: remove it
+                    if not (out_dir / _tmp_name(name, tag)).exists():
+                        (out_dir / name).unlink()
+            except OSError:
+                stranded.append(str(old) if old is not None else str(out_dir / name))
+        if stranded:
+            note = ("could not restore the previous picture(s); the old copy is kept at: "
+                    + ", ".join(stranded))
+            if hasattr(exc, "add_note"):
+                exc.add_note(note)
+            else:
+                print(f"  [warn] {note}", file=sys.stderr)
+        raise
+    for old in aside.values():
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
 def import_tiff(source: Path, output_root: Path, args, claimed: dict = None) -> Path:
     with Image.open(source) as im:
         ij = read_ij_metadata(im)
@@ -442,14 +515,22 @@ def import_tiff(source: Path, output_root: Path, args, claimed: dict = None) -> 
     out_dir.mkdir(parents=True, exist_ok=True)
 
     lossless = bool(getattr(args, "lossless", False))
-    image = write_images(rgb, out_dir, lossless=lossless)
     info = (ij.get("info") or [""])[0]
     series = _series_name(ij, parsed)
     acquisition = leica_fields(info, series) if series else {}
-    fresh = build_metadata(folder, parsed, image, px_um, cal_status, acquisition, source, args.staining)
-    meta = merge_curated(existing, fresh)
-    # metadata.json is written last, atomically: a half import is never mounted.
-    atomic_write_text(meta_path, json.dumps(meta, indent=2, ensure_ascii=False))
+    tag = os.getpid()
+    names = ("image.webp", "preview.webp", "thumbnail.webp")
+    try:
+        image = write_images(rgb, out_dir, lossless=lossless, tmp_tag=tag)
+        fresh = build_metadata(folder, parsed, image, px_um, cal_status, acquisition, source, args.staining)
+        meta = merge_curated(existing, fresh)
+        _swap_images(out_dir, names, tag, meta_path,
+                     json.dumps(meta, indent=2, ensure_ascii=False))
+    finally:
+        for name in names:
+            leftover = out_dir / _tmp_name(name, tag)
+            if leftover.exists():
+                leftover.unlink()
     if args.with_downloads:
         write_download(source, out_dir, meta, lossless)
 

@@ -29,16 +29,29 @@ const PAGE_SYSTEM_SCRIPTS = [
   'js/core/page-templates.js',
 ];
 
+// One promise per script: concurrent callers share the load, a success is kept for good
+// (a script must never be injected twice: its top-level bindings would be redeclared)
+// and a failure is dropped so the next call fetches again.
+const _scriptLoads = new Map();
+
 function loadClassicScript(src) {
-  return new Promise((resolve, reject) => {
-    const bare = src.split('?')[0];
-    if ([...document.scripts].some((s) => (s.getAttribute('src') || '').split('?')[0] === bare)) { resolve(); return; }
+  const bare = src.split('?')[0];
+  if (_scriptLoads.has(bare)) return _scriptLoads.get(bare);
+  // A tag of the static page, not created by this loader.
+  if ([...document.scripts].some((s) => (s.getAttribute('src') || '').split('?')[0] === bare)) return Promise.resolve();
+  const p = new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = src + V;
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error(`script failed: ${src}`));
+    s.onerror = () => {
+      s.remove();
+      _scriptLoads.delete(bare);
+      reject(new Error(`script failed: ${src}`));
+    };
     document.head.appendChild(s);
   });
+  _scriptLoads.set(bare, p);
+  return p;
 }
 
 async function loadPageSystem() {

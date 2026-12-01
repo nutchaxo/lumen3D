@@ -1,0 +1,11 @@
+setBatchMode(true);
+newImage("a", "8-bit black", 100, 50, 1);
+print(getValue("font.size") + " " + getValue("font.height") + " " + getInfo("font.name") + " " + getStringWidth("abc") + " " + getStringWidth("Hello World"));
+setFont("Serif", 24, "bold");
+print(getValue("font.size") + " " + getValue("font.height") + " " + getInfo("font.name") + " " + getStringWidth("abc"));
+setFont("SansSerif", 14);
+print(getValue("font.size") + " " + getValue("font.height") + " " + getInfo("font.name") + " " + getStringWidth("abc"));
+setFont("Monospaced", 10, "italic");
+print(getValue("font.size") + " " + getValue("font.height") + " " + getInfo("font.name") + " " + getStringWidth("abcdef"));
+setFont("user");
+print(getValue("font.size") + " " + getInfo("font.name"));

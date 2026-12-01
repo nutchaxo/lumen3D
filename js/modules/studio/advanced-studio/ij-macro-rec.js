@@ -385,7 +385,29 @@
       const out = saveCommand(rec.name, options, rec.after || rec.before || null, rec);
       let cmd = out.line;
       if (cmd && unknownFolder) cmd = '//' + cmd.slice(0, -1) + FOLDER_UNKNOWN + '\n';
-      append(conversionLine(rec) + out.pre + studioOnly(cmd, rec) + out.post);
+      append(conversionLine(rec) + unitLines(rec, steps) + out.pre + studioOnly(cmd, rec) + out.post);
+    }
+    /** Coordinates.run :142-157: a changed unit is recorded with Recorder.record("Stack.setXUnit" | "Stack.setYUnit" | "Stack.setZUnit", unit)
+     *  while the command runs, so before Executer's saveCommand writes the command line. ImageJ compares the y / z text with the unit
+     *  itself ("<same as x unit>" stands for the x unit and is never a change). */
+    function unitLines(rec, steps) {
+      if (rec.name !== 'Coordinates...' || rec.status !== 'ok') return '';
+      const s = steps.find((x) => x.kind === 'dialog' && x.values);
+      if (!s) return '';
+      const SAME = '<same as x unit>';
+      const shown = {};
+      for (const f of (s.fields || []).filter(Boolean)) shown[f.id] = f.value === undefined || f.value === null ? '' : String(f.value);
+      const xOld = shown.xUnit !== undefined ? shown.xUnit : '';
+      let out = '';
+      const v = s.values;
+      if (v.xUnit !== undefined && String(v.xUnit) !== xOld) out += line.r1('Stack.setXUnit', String(v.xUnit));
+      for (const [id, fn] of [['yUnit', 'Stack.setYUnit'], ['zUnit', 'Stack.setZUnit']]) {
+        if (v[id] === undefined || shown[id] === undefined) continue;
+        const old = shown[id] === SAME ? xOld : shown[id];
+        const now = String(v[id]);
+        if (now !== old && now !== SAME) out += line.r1(fn, now);
+      }
+      return out;
     }
     /** ImageConverter.record (ij/process/ImageConverter.java:152-167), written while the conversion runs, so before the command's line:
      *  16 / 32-bit → 8-bit and 32-bit → 16-bit. The Studio has no "calibrate conversions" option, so always the ScaleConversions form. */

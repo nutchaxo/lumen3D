@@ -565,12 +565,12 @@
     let _tileCacheBytes = 0;
 
     /** The bytes of [{ rel, start, end }] through read_ranges; runs for which cacheable(i) are kept across units. */
-    async function readRuns(io, runs, cacheable) {
+    async function readRuns(io, runs, cacheable, scope) {
         if (typeof io.readRels !== 'function') throw fail('no_read_ranges', 'this worker cannot read by path');
         const out = new Array(runs.length);
         const missing = [];
         runs.forEach((r, i) => {
-            const key = `${r.rel}|${r.start}|${r.end}`;
+            const key = `${scope || ''}|${r.rel}|${r.start}|${r.end}`;
             const hit = cacheable(i) ? _tileCache.get(key) : undefined;
             if (hit) {
                 _tileCache.delete(key);
@@ -586,9 +586,10 @@
                 if (!b || b.length !== runs[i].end - runs[i].start) throw fail('short_read', 'read_ranges answered a short run', false);
                 out[i] = b;
                 bytesIn += b.length;
-                if (cacheable(i) && b.length <= TILE_CACHE_BYTES / 8) {
+                const key = `${scope || ''}|${runs[i].rel}|${runs[i].start}|${runs[i].end}`;
+                if (cacheable(i) && b.length <= TILE_CACHE_BYTES / 8 && !_tileCache.has(key)) {
                     // Own copy: the run is a view into the whole answer of its batch.
-                    _tileCache.set(`${runs[i].rel}|${runs[i].start}|${runs[i].end}`, b.slice());
+                    _tileCache.set(key, b.slice());
                     _tileCacheBytes += b.length;
                 }
             });
@@ -609,7 +610,12 @@
         for (let n = 0; n < tiles.length; n++) {
             aborted(io);
             const t = tiles[n];
-            const img = await PlaneCodec.decodePngGray(data[n]);
+            let img;
+            try {
+                img = await PlaneCodec.decodePngGray(data[n], { width: t.w, height: t.h });
+            } catch (err) {
+                throw fail('tile_undecodable', `tile of plane ${t.z}: ${err && err.message}`);
+            }
             if (img.width !== t.w || img.height !== t.h) throw fail('tile_undecodable', `tile of plane ${t.z} is ${img.width}×${img.height}`);
             const a0 = Math.max(y0, t.y0), a1 = Math.min(y1, t.y0 + t.h);
             const b0 = Math.max(x0, t.x0), b1 = Math.min(x1, t.x0 + t.w);
@@ -625,7 +631,12 @@
 
     // ── Handler ───────────────────────────────────────────────────────────────────
 
-    async function prepare() { return { id: ID }; }
+    // The cache key carries a per-job scope: a worker serves successive datasets and a
+    // dataset-relative path is the same string in each of them.
+    async function prepare() {
+        _tileCache.clear(); _tileCacheBytes = 0;
+        return { id: ID, scope: `${Date.now()}|${Math.random()}` };
+    }
 
     // The server lists the units and orders the waves (a later level waits for stage A).
     function listUnits() { return []; }
@@ -643,7 +654,7 @@
         const tiles = inp.tiles || [], bricks = inp.bricks || [];
         // Tiles of a later stage are cached (neighbouring units read the same ones); a native
         // plane of stage A and the format-4 bricks are read once.
-        const read = await readRuns(io, tiles.concat(bricks), (i) => inp.stage !== 'A' && i < tiles.length);
+        const read = await readRuns(io, tiles.concat(bricks), (i) => inp.stage !== 'A' && i < tiles.length, state && state.scope);
         const tdata = read.data.slice(0, tiles.length), bdata = read.data.slice(tiles.length);
         const done = (body, count) => ({ body, bytesIn: read.bytesIn, tiles: count });
 

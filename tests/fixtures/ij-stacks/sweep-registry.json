@@ -828,6 +828,30 @@
    "kind": "compute",
    "stack": "plane",
    "rgb": "gray"
+  },
+  "enhanceStackHistogram": {
+   "pkg": "bg",
+   "kind": "compute",
+   "stack": "whole",
+   "rgb": "gray"
+  },
+  "stkSwap": {
+   "pkg": "stk",
+   "kind": "size",
+   "stack": "whole",
+   "rgb": "whole"
+  },
+  "subtractBackgroundHsb": {
+   "pkg": "stk",
+   "kind": "size",
+   "stack": "whole",
+   "rgb": "whole"
+  },
+  "autoThresholdStackLevel": {
+   "pkg": "thr",
+   "kind": "compute",
+   "stack": "whole",
+   "rgb": "gray"
   }
  }
 }

@@ -14,7 +14,7 @@
  * (ij-cmds-seg.js `edmChoice`), so it stays a setting.
  *
  * API gaps and deviations (PLAN-wave3 rules 1 and 13), reported to the orchestrator:
- *  - "Show threshold values in log window": the Studio has no Log window (no `api.log`); the values go to the status bar.
+ *  - "Show threshold values in log window": the values go to the Log (api.log), the status bar when there is none.
  *  - Fiji's dialog of a multichannel image adds "Stack" and "Use stack histogram" (fiji-dialogs.json); §10.2 says nothing about
  *    them, so none is offered: the active channel is thresholded.
  *  - "SetThreshold instead of Threshold" on a 16-bit image sets the range on the 16-bit image (Fiji first turns the image into 8-bit
@@ -60,6 +60,8 @@
     const doc = st.doc;
     if (!doc) return;
     if (doc.bitDepth === 32) throw thrError('IJ_THR_32BIT');
+    const dims = typeof api.dims === 'function' ? api.dims(doc.docId) : { nZ: 1, nT: 1 };
+    const stackSize = (dims.nZ || 1) * (dims.nT || 1);
     const v = await api.dialog({
       titleKey: 'cmd.adjustAutoThreshold', okLabel: api.tr('dlg.ok'),
       fields: [
@@ -68,14 +70,18 @@
         { type: 'check', id: 'ignoreWhite', labelKey: 'dlg.thr.ignoreWhite', value: last.at.ignoreWhite },
         { type: 'check', id: 'white', labelKey: 'dlg.thr.white', value: last.at.white },
         { type: 'check', id: 'setThreshold', labelKey: 'dlg.thr.setThreshold', value: last.at.setThreshold, enabledIf: (x) => x.method !== TRY_ALL },
-        { type: 'check', id: 'showValues', labelKey: 'dlg.thr.showValues', value: last.at.showValues }
+        { type: 'check', id: 'showValues', labelKey: 'dlg.thr.showValues', value: last.at.showValues },
+        // Fiji's Auto Threshold on a stack: "Stack" (every slice, each with its own level) and "Use stack histogram" (one level for all)
+        ...(stackSize > 1 ? [{ type: 'check', id: 'stack', labelKey: 'dlg.thr.stack', value: !!last.at.stack, enabledIf: (x) => x.method !== TRY_ALL },
+          { type: 'check', id: 'useStack', labelKey: 'dlg.thr.useStackHistogram', value: !!last.at.useStack, enabledIf: (x) => x.method !== TRY_ALL }] : [])
       ]
     });
     if (!v) return;
     // the dialog is non-modal elsewhere (menus stay usable): the run belongs to the image it was opened on
     const now = api.state();
     if (!now.doc || now.doc.docId !== doc.docId) return;
-    last.at = { method: v.method, ignoreBlack: !!v.ignoreBlack, ignoreWhite: !!v.ignoreWhite, white: !!v.white, setThreshold: !!v.setThreshold, showValues: !!v.showValues };
+    last.at = { method: v.method, ignoreBlack: !!v.ignoreBlack, ignoreWhite: !!v.ignoreWhite, white: !!v.white, setThreshold: !!v.setThreshold, showValues: !!v.showValues,
+      stack: !!v.stack, useStack: !!v.useStack };
     const ch = st.activeChannel;
     const flags = { ignoreBlack: !!v.ignoreBlack, ignoreWhite: !!v.ignoreWhite, white: !!v.white };
     if (v.method === TRY_ALL) {
@@ -89,16 +95,45 @@
           if (!lv) return;
           levels.push(lv.level);
         }
-        api.toast('dlg.thr.levelsStatus', { list: FIJI_METHODS.map((m, i) => m + ': ' + levels[i]).join(', ') });
+        if (typeof api.log === 'function') api.log(FIJI_METHODS.map((m, i) => m + ': ' + levels[i]));
+        else api.toast('dlg.thr.levelsStatus', { list: FIJI_METHODS.map((m, i) => m + ': ' + levels[i]).join(', ') });
       }
       const res = await api.run('autoThresholdTryAll', levels ? Object.assign({ levels }, flags) : flags, { docId: doc.docId, channel: ch, labelKey: 'op.autoThreshold' });
       if (res && res.newDocIds && res.newDocIds.length) labelPanels(api, res.newDocIds[0], doc, FIJI_METHODS);
       return;
     }
+    // "Show threshold values in log window": the Log (api.log), else the status bar
+    const show = (method, level) => {
+      if (typeof api.log === 'function') api.log([method + ': ' + level]);
+      else api.toast('dlg.thr.levelStatus', { method, level });
+    };
+    if (stackSize > 1 && (v.stack || v.useStack)) {
+      if (doc.bitDepth !== 8 && !v.setThreshold) throw thrError('IJ_THR_STACK_16');
+      if (v.useStack) {
+        // one level from the stack histogram, applied to every slice
+        const sl = await api.compute('autoThresholdStackLevel', Object.assign({ method: v.method }, flags), { docId: doc.docId, channel: ch, labelKey: 'op.autoThreshold' });
+        if (!sl) return;
+        if (v.showValues) show(v.method, sl.level);
+        if (v.setThreshold) { await api.setThreshold(doc.docId, ch, { lower: sl.lower, upper: sl.upper, dark: !!v.white }); return; }
+        await api.run('autoThreshold', { method: v.method, level: sl.level, white: !!v.white }, { docId: doc.docId, channel: ch, planes: 'all', labelKey: 'op.autoThreshold' });
+        return;
+      }
+      // every slice with its own level
+      for (let t = 0; t < (dims.nT || 1); t++) {
+        for (let z = 0; z < (dims.nZ || 1); z++) {
+          const pl = await api.compute('autoThresholdLevel', Object.assign({ method: v.method }, flags), { docId: doc.docId, channel: ch, pos: { z, t }, labelKey: 'op.autoThreshold' });
+          if (!pl) return;
+          if (v.showValues) show(v.method, pl.level);
+          if (v.setThreshold) continue;
+          const r = await api.run('autoThreshold', { method: v.method, level: pl.level, white: !!v.white }, { docId: doc.docId, channel: ch, planes: { z: [z, z], t: [t, t] }, labelKey: 'op.autoThreshold' });
+          if (!r) return;
+        }
+      }
+      return;
+    }
     const lv = await api.compute('autoThresholdLevel', Object.assign({ method: v.method }, flags), { docId: doc.docId, channel: ch, labelKey: 'op.autoThreshold' });
     if (!lv) return;
-    // Show threshold values in log window: the Studio has no Log window (API gap, see the header); the status bar carries them
-    if (v.showValues) api.toast('dlg.thr.levelStatus', { method: v.method, level: lv.level });
+    if (v.showValues) show(v.method, lv.level);
     if (v.setThreshold) { await api.setThreshold(doc.docId, ch, { lower: lv.lower, upper: lv.upper, dark: !!v.white }); return; }
     if (doc.bitDepth === 8) await api.run('autoThreshold', { method: v.method, level: lv.level, white: !!v.white }, { docId: doc.docId, channel: ch, labelKey: 'op.autoThreshold' });
     else await api.run('autoThresholdMask', { method: v.method, level: lv.level, white: !!v.white }, { docId: doc.docId, channel: ch, labelKey: 'op.autoThreshold' });
@@ -214,7 +249,7 @@
 
   IJApp.extend({
     pkg: 'thr',
-    errors: { IJ_THR_32BIT: 'err.thr32bit', IJ_THR_8BIT: 'err.thr8bit', IJ_THR_NOT_BINARY: 'err.thrNotBinary' },
+    errors: { IJ_THR_32BIT: 'err.thr32bit', IJ_THR_8BIT: 'err.thr8bit', IJ_THR_NOT_BINARY: 'err.thrNotBinary', IJ_THR_STACK_16: 'err.thrStack16' },
     commands: [
       { id: 'adjustAutoLocalThreshold', menu: ['Image', 'Adjust'], order: 50, separatorBefore: true, run: autoLocalThreshold },
       { id: 'adjustAutoThreshold', menu: ['Image', 'Adjust'], order: 60, run: autoThreshold },

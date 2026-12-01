@@ -27,6 +27,7 @@
   function ijError(code, message) { const e = new Error(message || code); e.code = code; return e; }
   const bad = (msg) => ijError('IJ_BAD_ARGS', msg);
   const isInt = Number.isInteger;
+  const MAX_PLANES = 1048576, PLANE_OVERHEAD_BYTES = 256;
   function ctorOf(bd) { return bd === 8 ? Uint8Array : bd === 16 ? Uint16Array : Float32Array; }
   const bytesOf = (bd) => (bd === 8 ? 1 : bd === 16 ? 2 : 4);
   // Java (int) of a double: NaN -> 0, saturating, truncating toward zero.
@@ -130,9 +131,10 @@
     const nC = selC.length, nZ = selZ.length, nT = selT.length;
     const slices = [], labels = [];
     const srcLabels = m.view.labels;
+    let blank = null;
     for (let t = 0; t < nT; t++) for (let z = 0; z < nZ; z++) for (let c = 0; c < nC; c++) {
       const sc = selC[c], sz = selZ[z], st = selT[t];
-      if (sc === null || sz === null || st === null) { slices.push(blankSlice(m, blankFill)); labels.push(null); continue; }
+      if (sc === null || sz === null || st === null) { if (!blank) blank = blankSlice(m, blankFill); slices.push(blank.slice()); labels.push(null); continue; }
       const n = m.index(sc, sz, st);
       slices.push(m.arrays(n));
       labels.push(srcLabels ? (srcLabels[n] === undefined ? null : srcLabels[n]) : null);
@@ -595,9 +597,17 @@
       const slices = [], labels = [];
       const white = params.fill === 'white' ? WHITE(to, rgb) : 0;
       let k = 0;
-      let nOut = 0;
-      for (const v of vs) nOut += model(v).N;
-      io.reserve((nOut * (rgb ? 3 : 1) + (rgb ? 3 : 1)) * outW * outH * bytesOf(to));
+      const K = rgb ? 3 : 1;
+      let need = 0;
+      for (const v of vs) {
+        const mm = model(v);
+        const needWiden = v.bitDepth !== to;
+        const needPlace = different && (method === 'center' || method === 'topleft' || v.width !== outW || v.height !== outH);
+        const srcBytes = K * v.width * v.height * bytesOf(to);
+        if (needPlace) need += mm.N * K * outW * outH * bytesOf(to) + (needWiden ? srcBytes : 0);
+        else if (needWiden) need += mm.N * srcBytes;
+      }
+      if (need > 0) io.reserve(need);
       for (const v of vs) {
         const mm = model(v);
         for (let n = 0; n < mm.N; n++) {
@@ -757,7 +767,7 @@
   // Insert   ij.plugin.StackInserter: a worker command (the destination keeps its identity and gets ONE undo step through E.commitPlanes)
   //   args { dstId, srcId, x, y } — slice i of the source is pasted into slice i of the destination (the last source slice serves the rest)
   // ------------------------------------------------------------------------------------------------
-  function insertPlanes(dst, src, x, y, E) {
+  async function insertPlanes(dst, src, x, y, E) {
     const md = model(dst), ms = model(src);
     if (md.bd !== ms.bd || md.rgb !== ms.rgb) throw ijError('IJ_BAD_TYPE', 'the source and destination must be the same type');
     const out = [];
@@ -766,14 +776,14 @@
     if (E) E.reserve(md.N * (md.rgb ? 3 : 1) * md.W * md.H * bytesOf(md.bd));
     // StackInserter: every slice of the destination gets slice i of the source, the last one beyond the end of a shorter source
     for (let i = 0; i < md.N; i++) {
-      if (E && (i & 7) === 7) E.check();
+      if (E && (i & 7) === 7) { E.check(); await E.tick(i / md.N, 'cmd.stackInsert'); }
       const da = md.arrays(i), sa = ms.arrays(Math.min(i, ms.N - 1)), p = md.pos(i);
       for (let k = 0; k < da.length; k++) {
         const o = da[k].slice();
+        const x0 = Math.max(0, -x), x1 = Math.min(ms.W, md.W - x);
         for (let yy = 0; yy < ms.H; yy++) {
           const dy = yy + y;
           if (dy < 0 || dy >= md.H) continue;
-          const x0 = Math.max(0, -x), x1 = Math.min(ms.W, md.W - x);
           if (x1 > x0) o.set(sa[k].subarray(yy * ms.W + x0, yy * ms.W + x1), dy * md.W + x + x0);
         }
         out.push({ c: md.rgb ? k : p.c, z: p.z, t: p.t, data: o });
@@ -787,7 +797,7 @@
       async handler(args, E) {
         if (!args || !isInt(args.x) || !isInt(args.y)) throw bad('position');
         const dst = E.readDoc(args.dstId), src = E.readDoc(args.srcId);
-        const list = insertPlanes(dst, src, args.x, args.y, E);
+        const list = await insertPlanes(dst, src, args.x, args.y, E);
         if (!list.length) throw bad('nothing to insert');
         return Object.assign({ docId: args.dstId }, await E.commitPlanes(args.dstId, list, { labelKey: 'cmd.stackInsert' }));
       }
@@ -1505,7 +1515,7 @@
     const ts = params.frames !== false && m.nT > 1 ? range0(m.nT) : [m.cur.t];
     const mode = typeof params.mode === 'string' ? params.mode : m.view.mode;
     const active = Array.isArray(params.visible) ? params.visible : (Array.isArray(m.view.visible) ? m.view.visible : m.view.channels.map(() => true));
-    if (io) io.reserve((zs.length * ts.length * 3 + m.nC) * m.W * m.H);
+    if (io) io.reserve((zs.length * ts.length * 3 + m.nC * 3 + (m.bd !== 8 ? m.nC : 0)) * m.W * m.H);
     let first = true;
     for (const t of ts) for (const z of zs) {
       const list = [];
@@ -1719,12 +1729,13 @@
 
   // Stack to RGB (Image > Color > Stack to RGB, ij.plugin.RGBStackConverter): a composite converts as RGB Color does; a 3-slice 8-bit stack
   // labelled Red / Green / Blue, Hue / Saturation / Brightness (or a 32-bit HSB (32-bit) one) becomes an RGB image.
-  function stackToRgbImage(m, params, inPlace) {
-    if (m.nC > 1 && !m.rgb) return rgbColorImage(m, params, inPlace);
+  function stackToRgbImage(m, params, inPlace, io) {
+    if (m.nC > 1 && !m.rgb) return rgbColorImage(m, params, inPlace, io);
     const labels = labelList(m) || [];
     const N = m.N;
     if (N !== 3 || m.rgb) throw ijError('IJ_BAD_TYPE', '2 or 3 slice stack, or composite, required');
     const n = m.W * m.H;
+    if (io) io.reserve(3 * n);
     const [a, b, c] = [0, 1, 2].map((i) => m.arrays(i)[0]);
     const hsb = labels[0] === 'Hue' && (m.bd === 8 || m.bd === 32);
     const R8 = new Uint8Array(n), G8 = new Uint8Array(n), B8 = new Uint8Array(n);
@@ -1741,12 +1752,12 @@
   R.define('stkStackToRgb', {
     kind: 'newdoc', version: 1, stack: 'whole', rgb: false, roi: 'ignore', scratchBytes: (info) => info.width * info.height * 3 * Math.max(1, info.channels),
     resolve: displaySnapshot,
-    async run(view, params) { return [stackToRgbImage(model(view), params || {}, false)]; }
+    async run(view, params, roi, io) { return [stackToRgbImage(model(view), params || {}, false, io)]; }
   });
   R.define('stkStackToRgbInPlace', {
     kind: 'size', version: 1, stack: 'whole', rgb: false, roi: 'ignore', scratchBytes: (info) => info.width * info.height * 3 * Math.max(1, info.channels),
     resolve: displaySnapshot,
-    async run(view, params) { return stackToRgbImage(model(view), params || {}, true); }
+    async run(view, params, roi, io) { return stackToRgbImage(model(view), params || {}, true, io); }
   });
 
   // Make Composite (Image > Color > Make Composite, ij.plugin.CompositeConverter): an RGB image becomes a 3-channel composite (labels
@@ -1785,34 +1796,45 @@
     const m = Roi.mask(roi, W, H);
     return { x: m.x, y: m.y, w: m.w, h: m.h, data: m.data };
   }
-  /** The planes a statistics / profile op reads: the luminance (rgbWeighted) of an RGB image, else the planes of the channel. */
-  function statPlanes(m, params, c) {
-    const out = [];
-    for (let n = 0; n < m.N; n++) {
-      if (!m.rgb) { if (n % m.nC === c || m.N === m.nZ * m.nT) out.push(m.arrays(n)[0]); continue; }
-      const a = m.arrays(n);
-      out.push(S.grayPlane(a[0], a[1], a[2], !!params.rgbWeighted));
-    }
-    return out;
-  }
-
   /** StackStatistics of the voxels of the planes inside the region: { voxels, mean, stdDev, min, max, mode, median, total }. NaN are skipped. */
   function stackStats(planes, bd, W, H, reg, thr) {
+    const g = stackStatsGen((k) => planes[k], planes.length, bd, W, H, reg, thr);
+    for (;;) { const r = g.next(); if (r.done) return r.value; }
+  }
+  /** The same statistics one plane at a time (a plane is produced on demand and dropped), yielding the fraction done after each plane of
+   *  each pass so a driver can check for cancellation and report progress; the order of summation is that of stackStats. */
+  async function stackStatsAsync(getPlane, count, bd, W, H, reg, thr, io, step) {
+    const g = stackStatsGen(getPlane, count, bd, W, H, reg, thr);
+    let i = 0;
+    for (;;) {
+      const r = g.next();
+      if (r.done) return r.value;
+      if ((++i & 7) === 0) { io.check(); await io.tick(r.value, step); }
+    }
+  }
+  function* stackStatsGen(getPlane, count, bd, W, H, reg, thr) {
     let n = 0, sum = 0, sum2 = 0, min = Infinity, max = -Infinity;
-    const values = (cb) => {
-      for (const p of planes) for (let y = 0; y < reg.h; y++) {
-        const row = (reg.y + y) * W + reg.x;
-        for (let x = 0; x < reg.w; x++) {
-          if (reg.data && !reg.data[y * reg.w + x]) continue;
-          const v = p[row + x];
-          if (v !== v) continue;
-          if (thr && (v < thr.lower || v > thr.upper)) continue;
-          cb(v);
+    const passes = bd === 16 ? 3 : 2;
+    let pass = 0;
+    function* values(cb) {
+      for (let k = 0; k < count; k++) {
+        const p = getPlane(k);
+        for (let y = 0; y < reg.h; y++) {
+          const row = (reg.y + y) * W + reg.x;
+          for (let x = 0; x < reg.w; x++) {
+            if (reg.data && !reg.data[y * reg.w + x]) continue;
+            const v = p[row + x];
+            if (v !== v) continue;
+            if (thr && (v < thr.lower || v > thr.upper)) continue;
+            cb(v);
+          }
         }
+        yield (pass * count + k + 1) / (passes * count);
       }
-    };
-    values((v) => { n++; sum += v; sum2 += v * v; if (v < min) min = v; if (v > max) max = v; });
-    const total = planes.length * (reg.data ? reg.data.reduce((s, v) => s + v, 0) : reg.w * reg.h);
+      pass++;
+    }
+    yield* values((v) => { n++; sum += v; sum2 += v * v; if (v < min) min = v; if (v > max) max = v; });
+    const total = count * (reg.data ? reg.data.reduce((s, v) => s + v, 0) : reg.w * reg.h);
     if (n === 0) return { voxels: 0, mean: NaN, stdDev: 0, min: 0, max: 0, mode: 0, median: null, total };
     const mean = sum / n;
     // ImageStatistics.calculateStdDev: stdDev = sqrt((n*sum2 - sum*sum)/n/(n-1))
@@ -1821,7 +1843,7 @@
     let mode, median = null;
     if (bd === 8 || bd === 16) {
       const hist = new Float64Array(bd === 8 ? 256 : 65536);
-      values((v) => { hist[v]++; });
+      yield* values((v) => { hist[v]++; });
       let cum = 0, i = -1;
       const half = n / 2.0;
       do { cum += hist[++i]; } while (cum <= half && i < hist.length - 1);
@@ -1832,7 +1854,7 @@
       // 256 bins over [min, max] (16-bit: the upper edge is max + 1); the mode is the lower edge of the fullest bin
       const histMax = bd === 16 ? max + 1 : max;
       const bins = new Float64Array(256), scale = histMax > min ? 256 / (histMax - min) : 0;
-      values((v) => { let k = d2i(scale * (v - min)); if (k > 255) k = 255; bins[k]++; });
+      yield* values((v) => { let k = d2i(scale * (v - min)); if (k > 255) k = 255; bins[k]++; });
       let mc = 0, mk = 0; for (let k = 0; k < 256; k++) if (bins[k] > mc) { mc = bins[k]; mk = k; }
       mode = min + mk * ((histMax - min) / 256);
     }
@@ -1845,8 +1867,10 @@
     async run(view, params, roi, io) {
       const m = model(view);
       const reg = regionOf(roi, m.W, m.H);
-      const planes = m.rgb ? statPlanes(m, params, 0) : sliceList(m).map((s) => s[0]);
-      const st = stackStats(planes, m.rgb ? 8 : m.bd, m.W, m.H, reg, params.limit ? params.threshold : null);
+      const getPlane = m.rgb
+        ? (k) => { const a = m.arrays(k); return S.grayPlane(a[0], a[1], a[2], !!params.rgbWeighted); }
+        : (k) => m.arrays(k)[0];
+      const st = await stackStatsAsync(getPlane, m.N, m.rgb ? 8 : m.bd, m.W, m.H, reg, params.limit ? params.threshold : null, io, 'op.stkStats');
       const cal = m.calibration || {};
       const vox = (cal.pixelWidth || 1) * (cal.pixelHeight || 1) * (cal.pixelDepth || 1);
       return { voxels: st.voxels, volume: st.voxels * vox, percentVolume: st.total ? st.voxels * 100.0 / st.total : 0, mean: st.mean, stdDev: st.stdDev, min: st.min, max: st.max, mode: st.mode, median: st.median,
@@ -2041,16 +2065,18 @@
   // cube. ImageJ 1.54p then refines the map (MedianCut.improveInverseMap); that refinement is NOT reproduced, so for an image of more colours than
   // the palette the indices may differ from ImageJ's by a neighbouring entry (an image of at most `colors` distinct 15-bit colours converts losslessly).
   // ------------------------------------------------------------------------------------------------
-  function medianCut(slices, nColors) {
+  async function medianCut(m, nColors, io, step, share) {
     const HSIZE = 32768;
     const count = new Float64Array(HSIZE), rs = new Float64Array(HSIZE), gs = new Float64Array(HSIZE), bs = new Float64Array(HSIZE);
-    for (const s of slices) {
+    for (let q = 0; q < m.N; q++) {
+      const s = m.arrays(q);
       const n = s[0].length;
       for (let i = 0; i < n; i++) {
         const r = s[0][i], g = s[1][i], b = s[2][i];
         const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
         count[key]++; rs[key] += r; gs[key] += g; bs[key] += b;
       }
+      if (io && (q & 7) === 7) { io.check(); await io.tick((q + 1) / m.N * share, step); }
     }
     const keys = [];
     for (let k = 0; k < HSIZE; k++) if (count[k] > 0) keys.push(k);
@@ -2095,28 +2121,28 @@
     });
     return { table, index, colors: cubes.length };
   }
-  function medianCutOf(m, params) {
+  async function medianCutOf(m, params, io, step, share) {
     if (!m.rgb) throw ijError('IJ_BAD_TYPE', 'RGB Color required');
     const n = params.colors;
     if (!isInt(n) || n < 2 || n > 256) throw bad('colors');
-    return medianCut(sliceList(m), n);
+    return medianCut(m, n, io, step, share);
   }
   R.define('stk8BitPalette', {
     kind: 'compute', version: 1, stack: 'whole', rgb: 'whole', roi: 'ignore', scratchBytes: (info) => info.width * info.height * 3 * 2,
-    async run(view, params) { const r = medianCutOf(model(view), params); return { table: r.table, colors: r.colors }; }
+    async run(view, params, roi, io) { const r = await medianCutOf(model(view), params, io, 'op.stk8BitColor', 1); return { table: r.table, colors: r.colors }; }
   });
   R.define('stk8BitColor', {
     kind: 'size', version: 1, stack: 'whole', rgb: 'whole', roi: 'ignore', scratchBytes: (info) => info.width * info.height * 3 * 2,
     async run(view, params, roi, io) {
       const m = model(view);
-      const r = medianCutOf(m, params);
+      const r = await medianCutOf(m, params, io, 'op.stk8BitColor', 0.5);
       io.reserve(m.N * m.W * m.H);
       const slices = [];
       for (let k = 0; k < m.N; k++) {
         const a = m.arrays(k), out = new Uint8Array(m.W * m.H);
         for (let i = 0; i < out.length; i++) out[i] = r.index[((a[0][i] >> 3) << 10) | ((a[1][i] >> 3) << 5) | (a[2][i] >> 3)];
         slices.push([out]);
-        if ((k & 7) === 7) { io.check(); await io.tick((k + 1) / m.N, 'op.stk8BitColor'); }
+        if ((k & 7) === 7) { io.check(); await io.tick(0.5 + (k + 1) / m.N * 0.5, 'op.stk8BitColor'); }
       }
       const lut = params.lutName || null;
       return resultOf(m, { slices, labels: labelList(m), nC: 1, nZ: m.nZ, nT: m.nT, hyper: m.flag, rgb: false, bd: 8, active: 0,
@@ -2143,8 +2169,10 @@
         const C = ctorOf(bd), COLORS = ['#ff0000', '#00ff00', '#0000ff', '#ffffff', '#00ffff', '#ff00ff', '#ffff00'];
         const k = rgb ? 3 : nC;
         if (!rgb && nC > 64) throw bad('dimensions');
-        if (k * NP > 10000000) throw ijError('IJ_OVER_BUDGET', 'hyperstack');
-        E.reserve(k * NP * a.width * a.height * bytesOf(bd));
+        // every plane costs a record, a baseline entry, a label and a stored Blob whatever its pixel count
+        const maxPlanes = Number.isSafeInteger(E.MAX_PLANES) ? E.MAX_PLANES : MAX_PLANES;
+        if (k * NP > maxPlanes) throw ijError('IJ_TOO_LARGE', 'too many planes');
+        E.reserve(k * NP * (a.width * a.height * bytesOf(bd) + PLANE_OVERHEAD_BYTES));
         const channels = [];
         for (let c = 0; c < k; c++) {
           const blank = new C(a.width * a.height);

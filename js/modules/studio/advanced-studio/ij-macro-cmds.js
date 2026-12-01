@@ -225,7 +225,10 @@
   }
   function numberText(v, f) {
     if (!Number.isFinite(v)) return javaToString(v);
-    if (f && Number.isInteger(f.decimals)) return v.toFixed(f.decimals);
+    if (f && Number.isInteger(f.decimals)) {
+      if (f.decimals >= 0) return v.toFixed(Math.min(100, f.decimals));
+      if (root.IJShared && typeof root.IJShared.d2s === 'function') return root.IJShared.d2s(v, f.decimals);
+    }
     if (Number.isInteger(v)) return String(v);
     return String(Number(v.toPrecision(10)));
   }

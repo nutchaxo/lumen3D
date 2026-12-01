@@ -59,7 +59,8 @@ await test('an oblique plane built brick by brick equals the direct evaluation, 
       assert.deepEqual([doc.image.width, doc.image.height, doc.image.bitDepth, doc.image.name], [30, 20, 8, 'obl']);
       assert.deepEqual(doc.image.channels.map((c) => [c.name, c.color]), [['A', '#ff0000'], ['B', '#00ff00']]);
       CH.forEach((ch, k) => sameArray(doc.image.channels[k].data, ctx.IJOblique.reference(g, (x, y, z) => value(ch.index, x, y, z)), `${mode} brick ${brick} channel ${ch.index}`));
-      assert.deepEqual(JSON.parse(JSON.stringify(doc.opts)), { provenance: { mode: 'oblique' }, sessionKey: 'lib|k' });
+      assert.deepEqual(JSON.parse(JSON.stringify(Object.assign({}, doc.opts, { held: undefined }))), { provenance: { mode: 'oblique' }, sessionKey: 'lib|k' });
+      assert.ok(doc.opts.held && doc.opts.held.done, 'the stream hold is given back once the document exists');
       assert.equal(fin.info.docId, 'doc1');
     }
   }

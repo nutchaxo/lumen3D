@@ -429,8 +429,9 @@
    * eliminated maximum leads to a marked maximum). Then set all the points above this value to this value". */
   async function cleanupMaxima(pixels, types, maxOffs, pList, width, height, dirOffset, isWithin, ctl) {
     const nMax = maxOffs.length;
+    let work = 0;
     for (let iMax = nMax - 1; iMax >= 0; iMax--) {
-      if ((iMax & 1023) === 0) await tick(ctl, 1 - iMax / nMax);
+      if ((++work & YIELD_MASK) === 0) await tick(ctl, 1 - iMax / nMax);
       const offset0 = maxOffs[iMax];
       if ((types[offset0] & (MAX_AREA | ELIMINATED)) !== 0) continue;
       const level = pixels[offset0] & 255;
@@ -465,6 +466,7 @@
           }
           if (saddleFound) break; // "no reason to search any further"
           listI++;
+          if ((++work & YIELD_MASK) === 0) await tick(ctl, 1 - iMax / nMax);
         } while (listI < listLen);
       }
       for (listI = 0; listI < listLen; listI++) types[pList[listI]] &= ~LISTED; // "reset attribute since we may come to this place again"

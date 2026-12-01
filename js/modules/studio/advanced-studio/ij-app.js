@@ -88,7 +88,7 @@
  *   preview(op, params, { docId, channel, roi }) → Promise<{ ok, tooLarge? }>   cancelPreview()
  *   overlay(items) / clearOverlay()                  items: IJDisplay.setOverlay (points, polyline, grid, rect)
  *   setRoi(roi, { docId })                           set (null clears) the selection of an image
- *   addResults(rows, { show, replace })              rows = [{ key: value }] appended to Results (shown unless show:false);
+ *   addResults(rows, { show, replace, owned })       rows = [{ key: value }] appended to Results (shown unless show:false); owned:true = the rows are fresh plain objects the table keeps as they are;
  *                                                    replace:true empties the table first (a plugin's `new ResultsTable().show("Results")`)
  *   openTable(name, columns, rows)                   a table window; columns = [header], rows = [[value]] | [{ header: value }]
  *                                                    NOT kept across a reload (the About box says so); Results are
@@ -161,7 +161,7 @@
  *   colorValue(docId, channel, 'foreground' | 'background') → number   ImageJ's setColor on a grey image (see colorValueOf)
  *   registerLut(name, Uint8Array(768)) → Promise   page + worker registry, kept in the session meta
  *   pickFile({ accept, multiple }) → Promise<File[] | null>    saveFile(suggestedName, mime, ext, descKey, produce) → Promise<boolean>
- *   copyText(text) → Promise (rejects with the browser's error)   renderPng(docId, { rect }) → Promise<Blob> (as displayed)
+ *   copyText(text) → Promise (rejects with the browser's error)   renderPng(docId, { rect }) → Promise<Blob> (as displayed; the rect is clipped to the image, outside it rejects)
  *   profile(docId, roi, channel) → Promise<{ values, step }>   (worker doc.profile)
  *   roiManager { list() → [{ name, docId, roi, stroke?, width?, fill? }], add(entries), set(list), select(indices), selected() → [i] }
  *   run(op, params, { …, placement })  placement 'tab' | 'splitRight' | 'gridWithSource' | 'float' for the images the step creates
@@ -1189,8 +1189,10 @@ const IJApp = (() => {
       case 'invalidate': {
         const iv = viewOf(m.docId);
         if (!iv) break;
-        if (m.sizeChanged) refreshInfo(m.docId).then((info) => { S.labels.delete(m.docId); afterLayoutChange(m.docId, info); refreshView(m.docId); emit('doc', { docId: m.docId, kind: 'size' }); }).catch(reportError);
-        else if (m.calibration) refreshInfo(m.docId).then(() => { S.labels.delete(m.docId); loadLabels(m.docId); if (S.shell) S.shell.updateInfo(viewInfo(m.docId)); refreshUi(); emit('doc', { docId: m.docId, kind: 'size' }); }).catch(reportError);
+        // an image closed behind the run that invalidated it is gone: nothing to refresh, nothing to report
+        const dropGone = (err) => { if (!err || err.code !== 'IJ_NO_DOC') reportError(err); };
+        if (m.sizeChanged) refreshInfo(m.docId).then((info) => { if (!info) return; S.labels.delete(m.docId); afterLayoutChange(m.docId, info); refreshView(m.docId); emit('doc', { docId: m.docId, kind: 'size' }); }).catch(dropGone);
+        else if (m.calibration) refreshInfo(m.docId).then((info) => { if (!info) return; S.labels.delete(m.docId); loadLabels(m.docId); if (S.shell) S.shell.updateInfo(viewInfo(m.docId)); refreshUi(); emit('doc', { docId: m.docId, kind: 'size' }); }).catch(dropGone);
         else { iv.invalidate(m.channels, Array.isArray(m.planes) ? m.planes : undefined); emit('doc', { docId: m.docId, kind: 'pixels' }); }
         if (m.docId === S.activeId) scheduleToolRefresh('pixels');
         break;
@@ -1211,13 +1213,16 @@ const IJApp = (() => {
       case 'saved':
         S.savedAt = m.at || Date.now();
         // One document's snapshot never clears another's failure.
-        if (m.docId !== undefined && m.docId !== null) S.unprotected.delete(m.docId); else S.unprotected.clear();
+        // A meta write that was retried clears only its own marker; an engine that does not tag it clears everything, as before.
+        if (m.docId !== undefined && m.docId !== null) S.unprotected.delete(m.docId);
+        else if (m.scope === 'meta') S.unprotected.delete('*meta');
+        else S.unprotected.clear();
         showWarning();
         break;
       case 'storageError':
         // A restored image held back (its stored session could not be replayed): its own sentence, not "the browser refused".
         if (m.code === 'IJ_REPLAY_HELD' && m.docId) { S.held.add(m.docId); showWarning(); break; }
-        S.unprotected.add(m.docId !== undefined && m.docId !== null ? m.docId : '*');
+        S.unprotected.add(m.docId !== undefined && m.docId !== null ? m.docId : (m.scope === 'meta' ? '*meta' : '*'));
         showWarning();
         break;
       case 'budget':
@@ -1475,6 +1480,7 @@ const IJApp = (() => {
 
   async function refreshInfo(docId) {
     const info = await call('doc.info', { docId });
+    if (!S.docs.has(docId)) return null;
     S.docs.set(docId, info);
     if (info.rev !== undefined) S.revs.set(docId, info.rev);
     return info;
@@ -1932,7 +1938,11 @@ const IJApp = (() => {
       }
       msg.props = props; msg.valueCal = valueCal;
       if (key === primary) {
-        msg.results = S.results;
+        // a table that cannot fit the engine's meta budget is not cloned to be dropped there; an empty list replaces any older stored table
+        if (S.results.length > META_RESULTS_ROWS_MAX) {
+          msg.results = [];
+          if (!S.metaWarned) { S.metaWarned = true; setStatus(tr('warn.metaTooLarge')); }
+        } else msg.results = S.results;
         msg.resultsCols = { dec: S.resultsDec, order: S.resultsOrder };
         msg.rois = S.roiList.map((r) => { const o = { name: r.name, docId: r.docId, roi: r.roi }; for (const k of RM_ENTRY_FIELDS) if (r[k] !== undefined) o[k] = r[k]; return o; });
         msg.measurements = S.measurements;
@@ -2190,7 +2200,11 @@ const IJApp = (() => {
           const level = (viewOf(info.docId) ? viewOf(info.docId).getView().level : 0) || 0;
           call('doc.preview', { docId: info.docId, seq, op: pv.op, params, roi, channel, level, x0: region.x0, y0: region.y0, x1: region.x1, y1: region.y1 })
             .then(() => note(null))
-            .catch((err) => { if (err && err.code === 'IJ_PREVIEW_TOO_LARGE') { clearPreviews(); note(tr('dlg.previewZoomIn')); } else console.error('[advanced-studio] preview', err); });
+            .catch((err) => {
+              if (err && err.code === 'IJ_PREVIEW_TOO_LARGE') { clearPreviews(); note(tr('dlg.previewZoomIn')); }
+              else if (err && err.code === 'IJ_OVER_BUDGET') { clearPreviews(); note(tr('dlg.previewNoMemory')); }
+              else console.error('[advanced-studio] preview', err);
+            });
         }, 90);
       }
     };
@@ -2296,6 +2310,7 @@ const IJApp = (() => {
             .then(() => { if (ctl && seq === S.previewSeq) ctl.note(null); })
             .catch((err) => {
               if (err && err.code === 'IJ_PREVIEW_TOO_LARGE' && ctl) { clearPreviews(); if (seq === S.previewSeq) ctl.note(tr('dlg.previewZoomIn')); }
+              else if (err && err.code === 'IJ_OVER_BUDGET' && ctl) { clearPreviews(); if (seq === S.previewSeq) ctl.note(tr('dlg.previewNoMemory')); }
               else console.error('[advanced-studio] preview', err);
             });
         }, 90);
@@ -2380,9 +2395,18 @@ const IJApp = (() => {
       return res.bytes;
     });
     if (ok) {
-      await call('doc.markSaved', savedRev === undefined ? { docId } : { docId, rev: savedRev });
+      if (!S.docs.has(docId)) return true;
+      try {
+        await call('doc.markSaved', savedRev === undefined ? { docId } : { docId, rev: savedRev });
+      } catch (err) {
+        if (err && err.code === 'IJ_NO_DOC') return true;
+        throw err;
+      }
+      if (!S.docs.has(docId)) return true;
       S.cleanRev.set(docId, savedRev === undefined ? S.revs.get(docId) : savedRev);
-      await refreshInfo(docId);
+      let refreshed;
+      try { refreshed = await refreshInfo(docId); } catch (err) { if (err && err.code === 'IJ_NO_DOC') return true; throw err; }
+      if (!refreshed) return true;
       refreshUi();
       setStatus(tr('status.saved', { name: info.name }));
     }
@@ -2574,6 +2598,8 @@ const IJApp = (() => {
       const w = bmp.width, h = bmp.height;
       if (!(w > 0 && h > 0) || w * h > PICTURE_MAX_PIXELS) throw pictureTooLarge();
       const n = w * h;
+      const budget = S.engineBudget || S.budgetBytes;
+      if (budget > 0 && n > budget) throw pictureTooLarge();
       const bandH = Math.max(1, Math.min(h, Math.floor(1048576 / w)));
       let canvas;
       try {
@@ -2582,7 +2608,8 @@ const IJApp = (() => {
       } catch (_) { throw pictureTooLarge(); }
       const g = canvas.getContext('2d', { willReadFrequently: true });
       if (!g) throw IJFileKinds.error('IJ_IO_DECODE');
-      const R = new Uint8Array(n), G = new Uint8Array(n), B = new Uint8Array(n);
+      let R, G, B;
+      try { R = new Uint8Array(n); G = new Uint8Array(n); B = new Uint8Array(n); } catch (_) { throw pictureTooLarge(); }
       let gray = true;
       try {
         for (let y0 = 0; y0 < h; y0 += bandH) {
@@ -2599,6 +2626,7 @@ const IJApp = (() => {
           await new Promise((res) => setTimeout(res, 0));
         }
       } catch (err) { if (err && err.code) throw err; throw IJFileKinds.error('IJ_IO_DECODE'); }
+      if (!gray && budget > 0 && 3 * n > budget) throw pictureTooLarge();
       const calibration = { pixelWidth: 1, pixelHeight: 1, unit: 'px' };
       const colors = gray ? ['#ffffff'] : ['#ff0000', '#00ff00', '#0000ff'];
       const names = gray ? ['C1'] : ['Red', 'Green', 'Blue'];
@@ -2841,7 +2869,7 @@ const IJApp = (() => {
    * restorable, the caller falls back to the fresh load); a replay that stopped early or a
    * document without a stored baseline is said, never silently dropped.
    */
-  async function restoreSession(key) {
+  async function restoreSession(key, out) {
     let count = 0;
     let warned = [];
     await busy(tr('op.restore'), async () => {
@@ -2903,10 +2931,13 @@ const IJApp = (() => {
       const stopped = warned.filter((w) => w.code === 'IJ_REPLAY_STOPPED' && !w.held).length;
       const held = warned.filter((w) => w.code === 'IJ_REPLAY_STOPPED' && w.held).length;
       const lost = warned.filter((w) => w.code === 'IJ_NO_BASELINE').length;
+      const failed = warned.filter((w) => w.code === 'IJ_RESTORE_FAILED').length;
+      if (out) out.failed = failed;
       const lines = [];
       if (stopped) lines.push(tr('recover.partial', { n: stopped }));
       if (held) lines.push(tr('recover.held', { n: held }));
       if (lost) lines.push(tr('recover.noBaseline', { n: lost }));
+      if (failed) lines.push(tr('recover.failed', { n: failed }));
       if (lines.length) {
         setStatus(lines.join(' '));
         await ask({ title: tr('cmd.fileRecover'), message: lines.join('\n'), options: [{ id: 'ok', label: tr('dlg.ok'), primary: true }], dismissId: 'ok' });
@@ -3095,9 +3126,11 @@ const IJApp = (() => {
         options: [...resumeOptions, { id: 'fresh', label: tr('resume.fresh') }, { id: 'cancel', label: tr('dlg.cancel') }], dismissId: 'cancel' });
       const at = resumeOptions.findIndex((o) => o.id === a);
       if (at >= 0) {
-        // A stored session that yields no document is dropped and the fresh load follows.
-        if ((await restoreSession(cands[at].session.key)) > 0) return;
-        await call('session.discard', { key: cands[at].session.key }).catch(() => {});
+        // A stored session that yields no document is dropped and the fresh load follows, unless some of its images could
+        // not be restored (damaged, or too big for this budget): its stored copy stays for a later start.
+        const outcome = { failed: 0 };
+        if ((await restoreSession(cands[at].session.key, outcome)) > 0) return;
+        if (!outcome.failed) await call('session.discard', { key: cands[at].session.key }).catch(() => {});
       } else
       if (a !== 'fresh') { if (!S.docs.size) { S.leaving = 'simple'; await S.api.exit(); } return; }
     }
@@ -3482,6 +3515,7 @@ const IJApp = (() => {
             adds.push(call('doc.project.add', { docId, channel: ci, y0, rows: blk.rows, z0: z0 - lo, depth: z1 - z0, data }, [data.buffer]));
           }
           inflight = Promise.all(adds);
+          inflight.catch(() => {});
           donePlanes += z1 - z0;
           const pg = projectionProgress({ width: session.width, height: session.height, depth, channels: channels.length, loaded: loadedBytes, donePlanes, totalPlanes, lang });
           if (S.shell) {
@@ -3926,9 +3960,15 @@ const IJApp = (() => {
       { type: 'check', id: 'scaled', label: tr('dlg.scaled', { unit: cal.unit || 'µm' }), value: false }],
     'gaussian', (v) => ({ sigma: Math.max(0.01, Number(v.sigma)), scaled: !!v.scaled }));
   }
+  // a spread of a long vertex list overflows the call stack
+  const minOf = (a) => { let m = Infinity; for (let i = 0; i < a.length; i++) m = Math.min(m, a[i]); return m; };
+  const maxOf = (a) => { let m = -Infinity; for (let i = 0; i < a.length; i++) m = Math.max(m, a[i]); return m; };
   async function rank(type) {
     const names = { median: 'filterMedian', mean: 'filterMean', min: 'filterMinimum', max: 'filterMaximum' };
-    await filterDialog('cmd.' + names[type], [{ type: 'number', id: 'radius', label: tr('dlg.radius'), value: 2, min: 0, step: 0.5, units: tr('dlg.pixels') }],
+    // the dialog limit guards the operator only: a macro runs whatever radius it names (the engine keeps its own cap)
+    const lc = S.lane && S.lane.cmd ? S.lane.cmd : null;
+    const shown = !(lc && !lc.interactive);
+    await filterDialog('cmd.' + names[type], [{ type: 'number', id: 'radius', label: tr('dlg.radius'), value: 2, min: 0, max: shown ? (type === 'median' ? 100 : 1000) : undefined, step: 0.5, units: tr('dlg.pixels') }],
       'rank', (v) => ({ type, radius: Math.max(0, Number(v.radius)) }));
   }
 
@@ -4089,6 +4129,12 @@ const IJApp = (() => {
   }
   function clearResults() { S.results = []; forgetResultColumns(); scheduleToolRefresh('results'); scheduleMetaPersist(); refreshUi(); }
 
+  /** Sample SD from running sums; rounding can leave a constant column's variance a hair below zero, which is a zero deviation. */
+  function sdOf(sum, sum2, n) {
+    const vr = (sum2 - sum * sum / n) / (n - 1);
+    return vr <= 0 ? 0 : Math.sqrt(vr);
+  }
+
   /** Analyzer.summarize: Mean, SD ("(sum2-sum*sum/n)/(n-1)"), Min, Max of every column; a missing cell counts as 0 (ImageJ's table). */
   function summarize() {
     const rows = S.results, n = rows.length;
@@ -4103,7 +4149,7 @@ const IJApp = (() => {
         if (v > max) max = v;
         sum += v; sum2 += v * v;
       }
-      out[0][c] = sum / n; out[1][c] = Math.sqrt((sum2 - sum * sum / n) / (n - 1)); out[2][c] = min; out[3][c] = max;
+      out[0][c] = sum / n; out[1][c] = sdOf(sum, sum2, n); out[2][c] = min; out[3][c] = max;
     }
     S.results = rows.concat(out);
     scheduleToolRefresh('results'); scheduleMetaPersist(); refreshUi();
@@ -4549,7 +4595,9 @@ const IJApp = (() => {
               const b = outlineBounds(pts);
               return { kind: 'text', x: b.x + b.w / 2, y: b.y + b.h / 2 - 4, text: String(rowBase + i + 1), size: 9, color: '#ff0000', align: 'center', tag: 'ana.particles' };
             });
-            annotationsApi.set(run.newDocIds[0], labels, { tag: 'ana.particles' });
+            const fit = labels.length > ANNOTATIONS_MAX ? labels.slice(0, ANNOTATIONS_MAX) : labels;
+            if (fit.length < labels.length) setStatus(tr('warn.particleOverlayCapped', { shown: fit.length, total: labels.length }));
+            annotationsApi.set(run.newDocIds[0], fit, { tag: 'ana.particles' });
           }
         }
       }
@@ -4971,11 +5019,15 @@ const IJApp = (() => {
       // What api.state().threshold reads: the window's current range, on the image and channel it was made for; the image keeps it
       // (ImageProcessor.setThreshold), so the window comes back to it, and a macro reads it
       S.threshold = info ? { docId: info.docId, channel: activeChannel(info), lower: T.lower, upper: T.upper, dark: T.dark } : null;
-      if (info) setThrEntry(info.docId, activeChannel(info), T, 'window');
+      if (info) { lastDoc = info.docId; lastCh = activeChannel(info); setThrEntry(info.docId, lastCh, T, 'window'); }
     }
+    // the image and channel the window's range was last written for: another one has no range of its own yet
+    let lastDoc = null, lastCh = null;
+    const onOtherImage = (info) => info.docId !== lastDoc || activeChannel(info) !== lastCh;
     async function auto(op) {
       const info = activeInfo();
       if (!info) return;
+      const docId = info.docId, ch = activeChannel(info);
       const quiet = macroActing();
       try {
         const roi = isAreaRoi(selOf(info.docId)) ? selOf(info.docId) : null;
@@ -4983,6 +5035,8 @@ const IJApp = (() => {
         const lutC = lutOf(info, activeChannel(info));
         const r = await call('doc.threshold', { docId: info.docId, channel: activeChannel(info), method: T.method, dark: T.dark, roi,
           histogram16: T.hist16 && info.bitDepth === 16, invertedLut: !!(lutC && lutC.invert) });
+        const now = activeInfo();
+        if (!now || now.docId !== docId || activeChannel(now) !== ch) return;
         T.lower = r.lower; T.upper = r.upper; commit();
         if (op) thrRecord(op, quiet);
       } catch (err) { reportError(err); }
@@ -4997,10 +5051,12 @@ const IJApp = (() => {
         hist = hh;
         hist16Row.style.display = info.bitDepth === 16 ? '' : 'none'; // only a 16-bit image has a 16-bit histogram
       } catch (err) { console.error('[advanced-studio] histogram', err); }
+      if (my !== token) return;
       // an image that keeps a threshold (set here before, or by a macro) shows it instead of a new automatic one (ThresholdAdjuster.setup)
       const kept = thrEntry(info.docId, activeChannel(info));
       if (kept) { T.lower = kept.lower; T.upper = kept.upper; T.dark = kept.dark; commit(); return; }
-      if (autoToo) await auto('auto'); else commit();
+      // an image the window has not worked on gets its own automatic range (ThresholdAdjuster.setup), never the previous image's
+      if (autoToo) await auto('auto'); else if (onOtherImage(info)) await auto(null); else commit();
     }
     async function apply() {
       const info = activeInfo();
@@ -5060,7 +5116,8 @@ const IJApp = (() => {
           commit();
           return undefined;
         }
-        if (kind === 'doc' || kind === 'pixels') { const p = refresh(first); first = false; return p; } else if (kind === 'display') commit();
+        if (kind === 'doc' || kind === 'pixels') { const p = refresh(first); first = false; return p; }
+        if (kind === 'display') { const di = activeInfo(); if (di && onOtherImage(di)) return refresh(false); commit(); }
         return undefined;
       },
       dispose() {
@@ -5111,6 +5168,8 @@ const IJApp = (() => {
   // ── Results ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
   const RESULTS_CAP = 20000;
+  // about 40 bytes a row once serialized: beyond this the table cannot fit the engine's 4 MiB meta record
+  const META_RESULTS_ROWS_MAX = 100000;
   const SELECTED_ROW_BG = 'var(--color-accent-subtle, var(--bg-active))';
   /** The row (tr) a click landed on, through the cells' parents. */
   function rowElOf(target) {
@@ -5201,7 +5260,7 @@ const IJApp = (() => {
     const selectAll = () => { for (const r of S.results) ANA.sel.add(r); ANA.origin = 0; applySelection(); };
     const copy = async () => {
       const sel = selectedIndices();
-      await copyText(resultsText('\t', 'copy', sel.length ? sel : null));
+      return copyText(resultsText('\t', 'copy', sel.length ? sel : null));
     };
     const deleteRows = (indices) => {
       const drop = new Set(indices.map((i) => S.results[i]));
@@ -5210,7 +5269,7 @@ const IJApp = (() => {
       ANA.origin = -1;
       tableChanged();
     };
-    const cut = async () => { await copy(); const sel = selectedIndices(); deleteRows(sel.length ? sel : S.results.map((r, i) => i)); };
+    const cut = async () => { if (!(await copy())) return; const sel = selectedIndices(); deleteRows(sel.length ? sel : S.results.map((r, i) => i)); };
     const clear = () => { const sel = selectedIndices(); if (sel.length) deleteRows(sel); else clearResults(); };
 
     // TextPanel.find: "for (int i=first; i<iRowCount; i++) if (line.contains(s)) { setSelection(i, i); … }"; Find Next starts after the selection
@@ -5695,15 +5754,19 @@ const IJApp = (() => {
       const info = await needImage();
       if (!info) return;
       await busy(tr('op.open'), async () => {
-        for (const f of files) {
-          const bytes = new Uint8Array(await f.arrayBuffer());
-          const name = String(f.name || '');
-          const kind = IJFileKinds.kindOf(name, bytes);
-          if (kind === 'zip') { for (const d of await IJRoiCodec.decodeSet(bytes)) S.roiList.push(roiEntryFromFile(info.docId, d)); }
-          else if (kind === 'roi') S.roiList.push(roiEntryFromFile(info.docId, IJRoiCodec.decodeEntry(bytes, { fileName: name })));
-          else throw IJFileKinds.error('IJ_IO_UNKNOWN_FORMAT');
+        const before = S.roiList.length;
+        try {
+          for (const f of files) {
+            const bytes = new Uint8Array(await f.arrayBuffer());
+            const name = String(f.name || '');
+            const kind = IJFileKinds.kindOf(name, bytes);
+            if (kind === 'zip') { for (const d of await IJRoiCodec.decodeSet(bytes)) S.roiList.push(roiEntryFromFile(info.docId, d)); }
+            else if (kind === 'roi') S.roiList.push(roiEntryFromFile(info.docId, IJRoiCodec.decodeEntry(bytes, { fileName: name })));
+            else throw IJFileKinds.error('IJ_IO_UNKNOWN_FORMAT');
+          }
+        } finally {
+          if (S.roiList.length > before) { roiListChanged(); render(); }
         }
-        roiListChanged(); render();
       });
     }
     async function doSave() {                          // RoiManager.save: one entry → .roi, several (or none selected) → a RoiSet .zip
@@ -5744,7 +5807,7 @@ const IJApp = (() => {
   function openStaticWindow(idPrefix, title, content) {
     if (!S.shell) return;
     const id = idPrefix + '-' + (++S.openCounter);
-    S.shell.windows.floating({ id, title, content, onClose: () => syncWindowMenu() });
+    S.shell.windows.floating({ id, title, content, persist: false, onClose: () => syncWindowMenu() });
     syncWindowMenu();
   }
 
@@ -5807,7 +5870,7 @@ const IJApp = (() => {
         } catch (err) { await reportError(err); }
       }));
     const content = h('div', { class: 'ij-panel ij-plotwin' }, wrap, spec.text ? h('pre', { class: 'ij-info-pre', text: String(spec.text) }) : null, buttons);
-    const win = S.shell.windows.floating({ id, title, content, onClose: () => {
+    const win = S.shell.windows.floating({ id, title, content, persist: false, onClose: () => {
       if (observer) { try { observer.disconnect(); } catch (_) { /* gone */ } }
       S.plots.delete(id);
       if (S.front && S.front.win === win) S.front = null;
@@ -5862,7 +5925,7 @@ const IJApp = (() => {
       data.length > cap ? h('p', { class: 'ij-banner', text: tr('res.capped', { shown: cap, total: data.length }) }) : null,
       row(btn(tr('res.copy'), () => copyText(tableText(cols, data, '\t'))),
         btn(tr('res.save'), async () => { try { await saveFile(safeName(title, '.csv'), 'text/csv', '.csv', 'CSV', async () => new Blob([tableText(cols, data, ',')], { type: 'text/csv' })); } catch (err) { await reportError(err); } })));
-    const tableWin = S.shell.windows.floating({ id: 'table-' + (++S.openCounter), title, content,
+    const tableWin = S.shell.windows.floating({ id: 'table-' + (++S.openCounter), title, content, persist: false,
       onClose: () => { if (S.front && S.front.win === tableWin) S.front = null; syncWindowMenu(); } });
     noteFront('table', title, tableWin);
     syncWindowMenu();
@@ -5942,7 +6005,7 @@ const IJApp = (() => {
         } catch (err) { await reportError(err); }
       }));
     const content = h('div', { class: 'ij-panel ij-plotwin' }, wrap, h('pre', { class: 'ij-info-pre', text: text.join('\n') }), buttons);
-    const win = S.shell.windows.floating({ id: 'plot-' + (++S.openCounter), title, content, onClose: () => { if (observer) { try { observer.disconnect(); } catch (_) { /* gone */ } } syncWindowMenu(); } });
+    const win = S.shell.windows.floating({ id: 'plot-' + (++S.openCounter), title, content, persist: false, onClose: () => { if (observer) { try { observer.disconnect(); } catch (_) { /* gone */ } } syncWindowMenu(); } });
     syncWindowMenu();
     if (typeof ResizeObserver !== 'undefined') { observer = new ResizeObserver(() => { if (drawn) redraw(); }); observer.observe(wrap); }
     requestAnimationFrame(redraw);
@@ -5975,8 +6038,8 @@ const IJApp = (() => {
   }
 
   async function copyText(text) {
-    try { await navigator.clipboard.writeText(text); setStatus(tr('status.copied')); }
-    catch (err) { console.error('[advanced-studio] clipboard', err); setStatus(tr('err.clipboard'), 'error'); }
+    try { await navigator.clipboard.writeText(text); setStatus(tr('status.copied')); return true; }
+    catch (err) { console.error('[advanced-studio] clipboard', err); setStatus(tr('err.clipboard'), 'error'); return false; }
   }
   function openListWindow(title, text) {
     openStaticWindow('list', title, h('div', { class: 'ij-panel' }, h('pre', { class: 'ij-info-pre', text })));
@@ -6275,10 +6338,17 @@ const IJApp = (() => {
       .then((v) => { if (v) { S.lineWidth = Math.max(1, Math.round(Number(v.w))); S.shell.setLineWidth(S.lineWidth); emitAction('lineWidth', { width: S.lineWidth }); } });
   }
 
+  /** A flush that stored nothing for some documents: those ones are unprotected; '*' only when the engine names none (no storage at all). */
+  function markFlushUnsafe(res) {
+    const ids = res && Array.isArray(res.unsafe) ? res.unsafe.filter((id) => typeof id === 'string' || typeof id === 'number') : [];
+    if (ids.length) for (const id of ids) S.unprotected.add(id); else S.unprotected.add('*');
+    showWarning();
+  }
+
   function onVisibility() {
     if (document.visibilityState !== 'hidden' || !S.worker || S.worker.dead || !S.docs.size) return;
     call('flush', {}).then((res) => {
-      if (res && res.ok === false) { S.unprotected.add('*'); showWarning(); }
+      if (res && res.ok === false) markFlushUnsafe(res);
     }).catch(() => {});
   }
 
@@ -6415,7 +6485,7 @@ const IJApp = (() => {
     return call('doc.estimate', args);
   }
 
-  /** The pixel preview of an operation over what is on screen: { ok:true } | { ok:false, tooLarge:true }. */
+  /** The pixel preview of an operation over what is on screen: { ok:true } | { ok:false, tooLarge?:true, noMemory?:true }. */
   async function previewOp(op, params, o) {
     const opt = o || {};
     const info = docOf(opt);
@@ -6428,6 +6498,7 @@ const IJApp = (() => {
         x0: Math.max(0, Math.floor(r.x0)), y0: Math.max(0, Math.floor(r.y0)), x1: Math.min(info.width, Math.ceil(r.x1)), y1: Math.min(info.height, Math.ceil(r.y1)) });
     } catch (err) {
       if (err && err.code === 'IJ_PREVIEW_TOO_LARGE') { clearPreviews(); return { ok: false, tooLarge: true }; }
+      if (err && err.code === 'IJ_OVER_BUDGET') { clearPreviews(); return { ok: false, noMemory: true }; }
       throw err;
     }
     return { ok: true };
@@ -6457,7 +6528,9 @@ const IJApp = (() => {
       S.resultsOrder = { order: opt.columnOrder.slice(), headings };
     }
     const from = opt.replace ? 0 : S.results.length;
-    S.results = (opt.replace ? [] : S.results).concat(rows.map((r) => Object.assign({}, r)));
+    // owned: the caller hands over fresh plain row objects, no second copy is made
+    const mine = opt.owned === true ? rows : rows.map((r) => Object.assign({}, r));
+    S.results = opt.replace ? mine : S.results.concat(mine);
     noteResultDecimals(from);
     scheduleToolRefresh('results');
     scheduleMetaPersist();
@@ -6626,8 +6699,12 @@ const IJApp = (() => {
     let text;
     try { text = JSON.stringify(value); } catch (_) { text = undefined; }
     if (text === undefined || text.length > 65536) throw extError('settings.set: value');
-    const p = readPrefs();
+    // storage is read again: another tab may have changed a different key since this mount cached the object
+    let p = null;
+    try { p = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null'); } catch (_) { p = null; }
+    if (!p || typeof p !== 'object' || Array.isArray(p)) p = readPrefs();
     p[key] = JSON.parse(text);
+    prefsCache = p;
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch (_) { /* a per-viewer convenience only */ }
     if (key === 'appearance.useNames') refreshRois();
     if (key === 'appearance.interpolate') for (const v of allViews()) if (typeof v.setInterpolate === 'function') v.setInterpolate(!!p[key]);
@@ -6810,6 +6887,21 @@ const IJApp = (() => {
       needDoc(docId);
       const r = S.annot.get(docId) || { visible: true, items: [] };
       return { visible: r.visible, items: JSON.parse(JSON.stringify(r.items)) };
+    },
+    /** Read-only tally without copying the items: { total, count, byType } (count / byType over the items matching sel.tag / sel.kind). */
+    count(docId, sel) {
+      needDoc(docId);
+      const items = (S.annot.get(docId) || { items: [] }).items;
+      const tag = sel && sel.tag !== undefined ? annotationTag(sel.tag) : undefined;
+      const kind = sel && typeof sel.kind === 'string' ? sel.kind : undefined;
+      const byType = {};
+      let count = 0;
+      for (const it of items) {
+        if ((tag !== undefined && it.tag !== tag) || (kind !== undefined && it.kind !== kind)) continue;
+        count++;
+        if (Number.isInteger(it.type)) byType[it.type] = (byType[it.type] || 0) + 1;
+      }
+      return { total: items.length, count, byType };
     },
     set(docId, items, o) {
       needDoc(docId);
@@ -7269,10 +7361,16 @@ const IJApp = (() => {
     const full = await v.renderToCanvas({ scale: 1 });
     let canvas = full;
     const r = o && o.rect;
-    if (r && finiteNumber(r.x) && finiteNumber(r.y) && r.w > 0 && r.h > 0 && typeof document !== 'undefined') {
+    if (r !== undefined && r !== null && typeof document !== 'undefined') {
+      if (typeof r !== 'object' || !finiteNumber(r.x) || !finiteNumber(r.y) || !finiteNumber(r.w) || !finiteNumber(r.h) || !(r.w > 0) || !(r.h > 0)) throw extError('renderPng: rect');
+      const x0 = Math.max(0, Math.round(r.x)), y0 = Math.max(0, Math.round(r.y));
+      const x1 = Math.min(full.width, Math.round(r.x + r.w)), y1 = Math.min(full.height, Math.round(r.y + r.h));
+      if (x1 <= x0 || y1 <= y0) throw extError('renderPng: rect');
       canvas = document.createElement('canvas');
-      canvas.width = Math.round(r.w); canvas.height = Math.round(r.h);
-      canvas.getContext('2d').drawImage(full, Math.round(r.x), Math.round(r.y), canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+      canvas.width = x1 - x0; canvas.height = y1 - y0;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw Object.assign(new Error('png'), { code: 'IJ_PNG_FAILED' });
+      ctx.drawImage(full, x0, y0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
     }
     return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(Object.assign(new Error('png'), { code: 'IJ_PNG_FAILED' }))), 'image/png'));
   }
@@ -7637,7 +7735,8 @@ const IJApp = (() => {
       if (!info) continue;
       images.push(mirrorImage(id, info));
       const roi = selOf(id);
-      selections[id] = roi ? cloneRoiPlain(roi) : null;
+      if (lane && lane.sentSel.has(id) && lane.sentSel.get(id) === roi) selections[id] = { same: true };
+      else { selections[id] = roi ? cloneRoiPlain(roi) : null; if (lane) lane.sentSel.set(id, roi); }
     }
     for (const [id, m] of S.thresholds) {
       if (!S.docs.has(id)) continue;
@@ -7754,7 +7853,7 @@ const IJApp = (() => {
     await flushPending();
     if (S.lane) throw Object.assign(new Error('a macro is running'), { code: 'IJ_MACRO_BUSY' });
     if (S.busy) throw stepBusy();
-    const lane = { runId: opt.runId, reqId: 0, ctrl: new AbortController(), paused: 0, cmd: null, cmdDone: null, sentTables: new Map(), startedAt: Date.now(),
+    const lane = { runId: opt.runId, reqId: 0, ctrl: new AbortController(), paused: 0, cmd: null, cmdDone: null, sentTables: new Map(), sentSel: new Map(), startedAt: Date.now(),
       born: new Set(), label: '', fraction: null, ended: false };
     S.lane = lane;
     laneProgress(null);
@@ -8058,7 +8157,7 @@ const IJApp = (() => {
       const sw = Number(e.width) || 0;
       const p = e.position || null;
       let x = b.x, y = b.y;
-      if (roi.type === 'point' && Array.isArray(roi.points) && roi.points.length) { x = Math.round(Math.min(...roi.points.map((q) => q[0]))); y = Math.round(Math.min(...roi.points.map((q) => q[1]))); }
+      if (roi.type === 'point' && Array.isArray(roi.points) && roi.points.length) { x = Math.round(minOf(roi.points.map((q) => q[0]))); y = Math.round(minOf(roi.points.map((q) => q[1]))); }
       const pts = roi.type === 'rect' ? 4 : roi.type === 'line' ? 2 : Array.isArray(roi.points) ? roi.points.length : 0;
       const vals = [i, e.name, roiTypeString(roi), e.group > 0 ? String(e.group) : 'none', x, y, b.w, b.h, pts, colorToStringIJ(e.stroke), colorToStringIJ(e.fill),
         typeof IJAna !== 'undefined' && IJAna && typeof IJAna.d2s === 'function' ? IJAna.d2s(sw, sw === Math.trunc(sw) ? 0 : 1) : String(sw),
@@ -8448,8 +8547,8 @@ const IJApp = (() => {
         if (roi.type === 'point' && Array.isArray(roi.points) && roi.points.length) {
           // a Studio point sits at the centre of its pixel: ImageJ's PointRoi coordinate is 0.5 less
           const xs = roi.points.map((q) => q[0] - 0.5), ys = roi.points.map((q) => q[1] - 0.5);
-          const x0 = Math.min(...xs), y0 = Math.min(...ys);
-          r = { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+          const x0 = minOf(xs), y0 = minOf(ys);
+          r = { x: x0, y: y0, w: maxOf(xs) - x0, h: maxOf(ys) - y0 };
         }
         const dec = Number.isInteger(r.x) && Number.isInteger(r.y) && Number.isInteger(r.w) && Number.isInteger(r.h) ? 0 : 2;
         if (scaled) {
@@ -8921,7 +9020,7 @@ const IJApp = (() => {
         let res = null;
         try { res = await call('flush', {}); } catch (err) { console.error('[advanced-studio] flush', err); await reportError(err); return false; }
         if (res && res.ok === false) {
-          S.unprotected.add('*'); showWarning();
+          markFlushUnsafe(res);
           await ask({ title: tr('leave.keepFailedTitle'), message: tr('leave.keepFailed'), options: [{ id: 'ok', label: tr('dlg.ok'), primary: true }], dismissId: 'ok' });
           return false;
         }
@@ -8981,11 +9080,15 @@ const IJApp = (() => {
     watchStop();
     if (S.loadAbort) S.loadAbort.abort();
     const w = S.worker;
+    // the session locks stay held until the last snapshot has landed, so no other tab resumes a session the old worker still writes
+    const releases = Array.from(S.locks.values());
+    S.locks.clear();
+    const releaseAll = () => { for (const r of releases) { try { r(); } catch (_) { /* already released */ } } };
     if (w && !w.dead) {
       // Snapshot what is unsaved, then stop the worker.
       clearTimeout(w.readyTimer);
-      Promise.race([call('flush', {}).catch(() => {}), new Promise((r) => setTimeout(r, 2000))]).then(() => { w.dead = true; try { w.w.terminate(); } catch (_) { /* gone */ } });
-    }
+      Promise.race([call('flush', {}).catch(() => {}), new Promise((r) => setTimeout(r, 2000))]).then(() => { w.dead = true; try { w.w.terminate(); } catch (_) { /* gone */ } releaseAll(); });
+    } else releaseAll();
     S.worker = null;
     for (const [, win] of S.wins) { try { if (win && win.close) win.close(); } catch (_) { /* already closed */ } }
     S.wins.clear(); S.winUpdaters.clear();
@@ -8998,7 +9101,6 @@ const IJApp = (() => {
     try { if (S.shell) S.shell.destroy(); } catch (err) { console.error('[advanced-studio] shell destroy', err); }
     if (S.appEl) S.appEl.remove();
     if (S.root) S.root.classList.remove('ij-root');
-    for (const key of Array.from(S.locks.keys())) releaseSessionLock(key);
     S.shell = null; S.windows = null; S.appEl = null; S.emptyEl = null; S.menuList = [];
     S.previewDocs.clear(); S.overlayDocs.clear(); S.previewRedo = null; S.placing = false;
     for (const id of Array.from(S.anim.keys())) stopAnimation(id);

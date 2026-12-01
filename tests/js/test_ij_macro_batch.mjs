@@ -40,7 +40,8 @@ await test('engine: batch images are hidden + ephemeral and never stored; doc.pe
   const c = (await engineStep(t, w, 'b1', 6, { op: 'create', w: 8, h: 8, fill: 3, name: 'plain' })).out;
   assert.deepEqual([c.ephemeral, c.hidden], [false, false], 'batch off: an ordinary image');
   const fl = await t.engine('flush', {}, w);
-  assert.equal(fl.ok, true, 'an ephemeral image is never "unsafe"');
+  assert.ok(!Array.from(fl.unsafe).includes(a.docId), 'an ephemeral image is never "unsafe"');
+  assert.deepEqual(Array.from(fl.unsafe).sort(), [b.docId, c.docId].sort(), 'the images the run created and keeps have nothing stored until it ends');
   await w.engine.whenIdle();
   for (const d of [a, b, c]) assert.equal((await storedOf(t, d.docId)).length, 0, d.name + ': nothing stored during the run');
   await engineStep(t, w, 'b1', 7, { op: 'end' });

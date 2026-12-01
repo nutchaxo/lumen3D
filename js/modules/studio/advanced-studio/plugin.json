@@ -1,7 +1,7 @@
 {
   "id": "advanced-studio",
   "name": "Advanced Studio",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "platformCompat": ">=1.88.0",
   "dataTypes": [
     "3d",

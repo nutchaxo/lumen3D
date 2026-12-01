@@ -220,6 +220,7 @@
   function lineNearest(img, x1, y1, x2, y2) {
     const dx = x2 - x1, dy = y2 - y1;
     const n = jround(Math.sqrt(dx * dx + dy * dy));
+    if (!(n <= 67108864)) throw fail('IJ_ROI_TOO_COMPLEX', 'profile too long');
     const xinc = n > 0 ? dx / n : 0, yinc = n > 0 ? dy / n : 0;
     const out = new Float64Array(n + 1);
     let rx = x1, ry = y1;
@@ -268,8 +269,7 @@
     const d = img.data;
     const len = vertical ? rect.h : rect.w;
     const sum = new Float64Array(len), cnt = new Int32Array(len);
-    for (let y = rect.y; y < rect.y + rect.h; y++) {
-      if (y < 0 || y >= H) continue;
+    for (let y = Math.max(0, rect.y); y < Math.min(H, rect.y + rect.h); y++) {
       const o = y * W;
       for (let x = Math.max(0, rect.x); x < Math.min(W, rect.x + rect.w); x++) {
         const v = d[o + x];
@@ -295,6 +295,7 @@
     const cal = opt.calibration || {};
     const pw = cal.pixelWidth > 0 ? cal.pixelWidth : 1, ph = cal.pixelHeight > 0 ? cal.pixelHeight : 1;
     if (!roi) throw fail('IJ_BAD_ROI', 'a selection is needed');
+    if (T && T.profileBudget) T.profileBudget(roi);
     if (roi.type === 'line') {
       let values;
       if ((roi.width || 0) <= 1) {
@@ -315,8 +316,10 @@
     if (roi.type === 'polyline') {
       const lw = jround(roi.width || 0);
       let values;
-      if (lw <= 1) values = irregularProfile(img, roi.points, interpolate, T ? T.interpolatedValue : null);
-      else {
+      if (lw <= 1) {
+        if (interpolate && !T) throw fail('IJ_MODULE_MISSING', 'module IJRoiTools is not loaded');
+        values = irregularProfile(img, roi.points, interpolate, T ? T.interpolatedValue : null);
+      } else {
         if (!T) throw fail('IJ_MODULE_MISSING', 'module IJRoiTools is not loaded');
         values = T.wideProfile(img, roi.points, lw);
       }
@@ -369,6 +372,7 @@
         if (v === v && v >= histMin && v <= histMax) {
           n++; sum += v; sum2 += v * v;
           let i = jint(scale * (v - histMin));
+          if (i !== i) i = 0;
           if (i >= nBins) i = nBins - 1;
           hist[i]++;
         }
@@ -523,7 +527,9 @@
       scratchBytes: (info, params) => {
         const P = root.IJParticles, show = params && params.show;
         const base = P && P.scratchBytes ? P.scratchBytes(info.width, info.height, { counts: show === 'countMasks', ellipses: show === 'ellipses', roi: true }) : info.width * info.height * 12;
-        return base + (params && params.threshold ? info.width * info.height : 0);
+        const nOut = Array.isArray(params && params.planes) ? params.planes.length : 1;
+        const outPlane = info.width * info.height * (show === 'countMasks' ? 2 : 1);
+        return base + (params && params.threshold ? info.width * info.height : 0) + (nOut - 1) * outPlane;
       },
       async run(view, params, roi, io) {
         const IJParticles = root.IJParticles;
@@ -542,6 +548,7 @@
         for (const pi of (planeList || [null])) {
         const src = pi === null || pi === undefined ? ch.data : ch.planes[pi];
         if (!src) throw fail('IJ_BAD_ARGS', 'planes');
+        if (io.reserve) io.reserve(W * H * (counts ? 2 : 1));
         const out = counts ? new Uint16Array(W * H) : new Uint8Array(W * H);
         // ParticleAnalyzer.analyze: "drawIP.setColor(Color.white); drawIP.fill(); drawIP.setColor(Color.black);" for the drawings (a white page, black marks);
         // the Masks and Count Masks images start at 0 ("if (showChoice==ROI_MASKS || blackBackground) { drawIP.setColor(Color.black); drawIP.fill(); … }"
@@ -574,12 +581,13 @@
         };
         const o = analysisOptions(params.opts, view.calibration, box);
         o.sink = sink;
+        o.keepParticles = false;
         // Composite ROIs: the circularity filter reads the length of the particle's selection (ParticleAnalyzer.java:915-927), as doc.particles does
         if (params.composite === true && !o.includeHoles && root.IJRoiTools && root.IJRoiTools.maskPerimeter && root.IJRoi) {
           o.perimeterOf = (outline, pix, np, rect, pw, ph) => {
             const sub = new Uint8Array(rect.w * rect.h);
             for (let k = 0; k < np; k++) { const px = pix[k], x = px % W, y = (px - x) / W; sub[(y - rect.y) * rect.w + (x - rect.x)] = 1; }
-            return root.IJRoiTools.maskPerimeter({ type: 'mask', x: rect.x, y: rect.y, w: rect.w, h: rect.h, rle: Uint32Array.from(root.IJRoi.rleEncode(sub)) }, pw, ph);
+            return root.IJRoiTools.maskPerimeter({ type: 'mask', x: rect.x, y: rect.y, w: rect.w, h: rect.h, rle: root.IJRoi.rleEncode(sub) }, pw, ph);
           };
         }
         // ParticleAnalyzer.setThresholdLevels: the analysed pixels are the threshold range when the image has one
@@ -649,6 +657,7 @@
           if (v === v && v >= histMin && v <= histMax) {
             n++; sum += v; sum2 += v * v;
             let i = jint(scale * (v - histMin));
+            if (i !== i) i = 0;
             if (i >= nBins) i = nBins - 1;
             counts[i]++;
           }

@@ -1059,7 +1059,7 @@ await test('review: an op that writes into an array it was given fails (the engi
 });
 
 await test('review: undo steps that share arrays with the live document are not counted as memory a run could free', async () => {
-  const t = await boot({ workerSources: W2(), budgetBytes: 2000 });
+  const t = await boot({ workerSources: W2(), budgetBytes: 2300 });
   const w = await t.spawn();
   const { docId } = await create(t, w);
   await run(t, w, docId, 'reorderNoDisplay', { order: [2, 1, 0] });

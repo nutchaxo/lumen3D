@@ -835,7 +835,10 @@ void main() {
     }
 
     // ---- budget / tiles ------------------------------------------------------------------------------------
+    // the platform budget costs a GPU query and a storage parse: asked at most once a second
+    let budgetMemo = null;
     function budgetBytes() {
+      if (budgetMemo && budgetMemo.cap === budgetCap && nowMs() - budgetMemo.at < 1000) return budgetMemo.value;
       let platformBudget = null, live = 0;
       const SV = opts.SVRManager || (typeof SVRManager !== 'undefined' ? SVRManager : null);
       if (SV && gl) {
@@ -845,7 +848,9 @@ void main() {
           live = SV.liveAtlasBytes();
         } catch (e) { platformBudget = null; }
       }
-      return P.tileBudgetBytes({ cap: budgetCap, platformBudget, liveBytes: live });
+      const value = P.tileBudgetBytes({ cap: budgetCap, platformBudget, liveBytes: live });
+      budgetMemo = { value, at: nowMs(), cap: budgetCap };
+      return value;
     }
     function deleteTile(key) {
       const t = tiles.get(key);
@@ -857,8 +862,10 @@ void main() {
     }
     function evictToBudget() {
       if (lru.total <= 32 * MiB) return;
+      const budget = budgetBytes();
+      if (lru.total <= budget) return;
       const entries = lru.keys().map((k) => ({ key: k, bytes: tiles.get(k) ? tiles.get(k).bytes : 0, pinned: pinned.has(k) }));
-      for (const key of S.planEviction(entries, lru.total, budgetBytes(), frameUsed)) deleteTile(key);
+      for (const key of S.planEviction(entries, lru.total, budget, frameUsed)) deleteTile(key);
     }
     const docState = (docId) => docsState.get(docId) || null;
 
@@ -1332,6 +1339,7 @@ void main() {
 
     // ---- lifecycle ------------------------------------------------------------------------------------------------------
     function destroyGL() {
+      budgetMemo = null;
       if (!gl) return;
       if (!lost) {
         for (const t of tiles.values()) if (t.tex) gl.deleteTexture(t.tex);
@@ -1359,6 +1367,7 @@ void main() {
     listen(glCanvas, 'webglcontextlost', (e) => {
       e.preventDefault();
       lost = true;
+      budgetMemo = null;
       tiles.clear(); lru.clear(); luts.clear(); pinned.clear(); pinnedBytes = 0; inflight.clear();
       for (const st of docsState.values()) st.chGen = st.chGen.map(() => ++lutCounter);
       for (const v of views) v._contextLost();
@@ -1367,6 +1376,7 @@ void main() {
     listen(glCanvas, 'webglcontextrestored', () => {
       try {
         lost = false;
+        budgetMemo = null;
         initGL();
         for (const v of views) v._contextRestored();
         if (opts.onContextRestored) opts.onContextRestored();
@@ -2320,7 +2330,7 @@ const IJLayout = (() => {
     function moveDrag(ev) {
       if (!drag) return;
       // the button was released outside the window: no pointerup reached us
-      if (drag.started && ev.buttons === 0) { finish(null, true); return; }
+      if (drag.started && ev.buttons === 0) { finish(null, true, true); return; }
       if (!drag.started) {
         if (Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) < DRAG_THRESHOLD) return;
         drag.started = true;
@@ -2349,16 +2359,31 @@ const IJLayout = (() => {
       dropEl.className = 'ij-dropzone is-' + z;
       dropEl.style.left = r.left + 'px'; dropEl.style.top = r.top + 'px'; dropEl.style.width = r.width + 'px'; dropEl.style.height = r.height + 'px';
     }
-    function finish(ev, cancelled) {
+    function finish(ev, cancelled, buttonUp) {
       const d = drag;
       if (!d) return;
       drag = null;
       d.cleanup();
       d.srcEl.classList.remove('is-dragging');
-      if (d.started && d.srcEl.dataset) {
+      // a button already released outside the window leaves no click to swallow
+      if (d.started && d.srcEl.dataset && !buttonUp) {
         // the click that follows the release of a real drag must not restore the chip
-        d.srcEl.dataset.dragged = '1';
-        setTimeout(() => { if (d.srcEl.dataset) delete d.srcEl.dataset.dragged; }, 400);
+        const src = d.srcEl;
+        src.dataset.dragged = '1';
+        const clearLater = () => setTimeout(() => { if (src.dataset) delete src.dataset.dragged; }, 400);
+        if (ev) clearLater();
+        else {
+          // cancelled while the button may still be down: the click comes on the release, however late
+          let safety = null;
+          const stop = () => {
+            doc.removeEventListener('pointerup', onRel, true); doc.removeEventListener('pointercancel', onRel, true); if (safety) clearTimeout(safety);
+            const i = cleanups.indexOf(stop); if (i >= 0) cleanups.splice(i, 1);
+          };
+          const onRel = () => { stop(); clearLater(); };
+          doc.addEventListener('pointerup', onRel, true); doc.addEventListener('pointercancel', onRel, true);
+          safety = setTimeout(() => { stop(); if (src.dataset) delete src.dataset.dragged; }, 10000);
+          cleanups.push(stop);
+        }
       }
       if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
       if (dropEl) { if (dropEl.parentNode) dropEl.parentNode.removeChild(dropEl); dropEl = null; }

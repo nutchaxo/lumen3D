@@ -579,9 +579,9 @@
       }
     }
 
-    function clipBox(b, w, h) {
+    function clipBox(b, w, h, ox, oy) {
       if (!(finite(w) && finite(h))) return b;
-      const x0 = Math.max(0, b.x), y0 = Math.max(0, b.y);
+      const x0 = Math.max(0, b.x, ox || 0), y0 = Math.max(0, b.y, oy || 0);
       const x1 = Math.min(w, b.x + b.w), y1 = Math.min(h, b.y + b.h);
       if (x1 <= x0 || y1 <= y0) return { x: x0, y: y0, w: 0, h: 0 };
       return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -592,10 +592,12 @@
      * ((x+½−cx)/rx)² + ((y+½−cy)/ry)² ≤ 1 — ImageJ fills pixels whose centre
      * is inside; its integer outline can differ on the edge pixel of very
      * small ovals. Line: the pixels whose centre lies in the rectangle of the
-     * line's width (≥ 1). Point: the pixel containing each point. */
-    function mask(roi, w, h) {
+     * line's width (≥ 1). Point: the pixel containing each point.
+     * (ox, oy) optionally moves the window's top-left corner, so a caller that needs one pixel pays for that pixel
+     * only; every pixel is decided from absolute coordinates, so a window bit equals the full mask's bit. */
+    function mask(roi, w, h, ox, oy) {
       validate(roi);
-      const b = clipBox(bounds(roi), w, h);
+      const b = clipBox(bounds(roi), w, h, ox, oy);
       const data = new Uint8Array(b.w * b.h);
       if (b.w === 0 || b.h === 0) return { x: b.x, y: b.y, w: b.w, h: b.h, data };
       switch (roi.type) {

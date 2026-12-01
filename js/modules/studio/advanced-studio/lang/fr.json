@@ -448,6 +448,7 @@
     "pixels": "pixels",
     "scaled": "Unités calibrées ({unit})",
     "previewZoomIn": "Zoomez pour prévisualiser (la région affichée est trop grande).",
+    "previewNoMemory": "Pas assez de mémoire pour un aperçu en direct",
     "noDocuments": "Aucune image n'est ouverte",
     "bg": {
       "radius": "Rayon de la bille :",
@@ -2140,6 +2141,7 @@
     "item": "{time} — {n} image(s)",
     "partial": "{n} image(s) n’ont pu être restaurées que jusqu’à la dernière étape rejouable.",
     "noBaseline": "{n} image(s) n’ont pas pu être restaurées : leur copie enregistrée est absente.",
+    "failed": "{n} image(s) n'ont pas pu être restaurées : leur copie enregistrée est endommagée ou ne tient pas en mémoire. La copie enregistrée est conservée.",
     "discardAll": "Supprimer tout le travail enregistré",
     "nothing": "Rien n’a pu être restauré depuis ce travail enregistré.",
     "held": "{n} image(s) sont conservées en l’état : un outil ou de la mémoire dont elles ont besoin n’était pas disponible, le travail enregistré n’a donc pas été rejoué en entier. La copie stockée reste intacte et les nouvelles modifications de ces images ne sont PAS enregistrées ; rechargez quand l’outil est disponible, ou enregistrez-les en TIFF."

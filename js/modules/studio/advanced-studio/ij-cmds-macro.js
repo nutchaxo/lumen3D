@@ -271,18 +271,36 @@
   /** The Log magic of ImageJ through the shared pure implementation (ij-proc-macro.js), so the page and the worker agree. */
   function applyLogLines(lines, raw) {
     const P = typeof IJMacroProto !== 'undefined' && IJMacroProto && IJMacroProto.log && typeof IJMacroProto.log.apply === 'function' ? IJMacroProto.log : null;
+    if (P && typeof P.applyInPlace === 'function') return P.applyInPlace(lines, raw, P.SLACK);
     if (P) return P.apply(lines, raw);
     // the package's page copy is absent: plain lines (the macro commands are disabled in that case, this only keeps a stray event harmless)
     return lines.concat(raw.filter((r) => typeof r === 'string' && opensLog(r)));
   }
   const isDropMarker = (l) => !!l && typeof l === 'object' && Number.isFinite(l.dropped);
+  /** The lines a list shows: a list kept in place holds up to SLACK text lines past the cap, whose oldest are folded into the drop marker. */
+  function shownLines(list, tr) {
+    const P = typeof IJMacroProto !== 'undefined' && IJMacroProto && IJMacroProto.log ? IJMacroProto.log : null;
+    const max = P && P.MAX_LINES > 0 ? P.MAX_LINES : 100000;
+    let dropped = 0, n = 0;
+    for (const l of list) { if (isDropMarker(l)) dropped += l.dropped; else n++; }
+    let skip = n > max ? n - max : 0;
+    const out = [];
+    if (dropped + skip > 0) out.push(tr('dlg.mac.linesDropped', { n: dropped + skip }));
+    for (const l of list) {
+      if (isDropMarker(l)) continue;
+      if (skip > 0) { skip--; continue; }
+      out.push(String(l));
+    }
+    return out;
+  }
 
   // ───────────────────────────── state ─────────────────────────────
 
   const M = {
     seq: 0,
     log: [],                       // the Log, raw lines as IJMacroProto.log.apply keeps them (a { dropped } marker first when capped)
-    texts: new Map(),              // [Title] text windows: title → lines
+    texts: new Map(),              // [Title] text windows: title → lines (every write must bump textRev: the panel repaints on it)
+    textRev: new Map(),            // [Title] → count of changes to its lines
     activeText: null,
     editorText: null,              // loaded from the setting on first use
     editorFile: null,              // name of the .ijm / .txt file last opened in the editor (Save suggests it)
@@ -314,8 +332,9 @@
   // ── Log ──
   function logLines() {
     const a = apiOf();
-    return M.log.map((l) => (isDropMarker(l) ? a.tr('dlg.mac.linesDropped', { n: l.dropped }) : String(l)));
+    return shownLines(M.log, (k, p) => a.tr(k, p));
   }
+  function bumpText(t) { M.textRev.set(t, (M.textRev.get(t) || 0) + 1); }
   function receiveLog(a, raw) {
     if (!Array.isArray(raw) || !raw.length) return;
     let show = null;
@@ -330,6 +349,7 @@
   function openTextWindow(a, title) {
     const t = strOf(title);
     M.texts.set(t, []);
+    bumpText(t);
     M.activeText = t;
     openQuiet(a, 'macroText', true);
     noteFront(a, 'text', t);
@@ -337,11 +357,13 @@
   }
   function printToWindow(a, title, text) {
     const t = String(title);
-    if (text === '\\Close') { M.texts.delete(t); if (M.activeText === t) M.activeText = M.texts.size ? Array.from(M.texts.keys())[0] : null; if (!M.texts.size) closeQuiet(a, 'macroText'); scheduleRender(); return; }
+    if (text === '\\Close') { M.texts.delete(t); M.textRev.delete(t); if (M.activeText === t) M.activeText = M.texts.size ? Array.from(M.texts.keys())[0] : null; if (!M.texts.size) closeQuiet(a, 'macroText'); scheduleRender(); return; }
     M.texts.set(t, applyLogLines(M.texts.get(t) || [], [String(text)]));
+    bumpText(t);
+    // a window already in front and open needs neither another open nor another front note per print
+    const inFront = M.activeText === t && M.panels.text.size > 0;
     M.activeText = t;
-    openQuiet(a, 'macroText');
-    noteFront(a, 'text', t);
+    if (!inFront) { openQuiet(a, 'macroText'); noteFront(a, 'text', t); }
     scheduleRender();
   }
 
@@ -635,6 +657,7 @@
     'text.open': (a, x) => {
       const t = strOf(x.title);
       M.texts.set(t, strOf(x.text).split('\n'));
+      bumpText(t);
       M.activeText = t;
       openQuiet(a, 'macroText');
       noteFront(a, 'text', t);
@@ -656,14 +679,14 @@
 
   /** Lines as TextPanel.save writes them: each line followed by the (POSIX) line separator. */
   function linesText(lines, a) {
-    return lines.map((l) => (isDropMarker(l) ? a.tr('dlg.mac.linesDropped', { n: l.dropped }) : String(l)) + '\n').join('');
+    return shownLines(lines, (k, p) => a.tr(k, p)).map((l) => l + '\n').join('');
   }
   /** window.text: a text window, the Log, or a table as TextPanel.saveAs writes it (ResultsTable.saveAs: tab-delimited here, the
    *  headings and row numbers as the I/O options say). */
   function windowText(a, x) {
     const t = strOf(x.title);
     if (M.texts.has(t)) return { found: true, text: linesText(M.texts.get(t), a) };
-    if (t === 'Log') return { found: true, text: linesText(logLines(), a) };
+    if (t === 'Log') return { found: true, text: linesText(M.log, a) };
     const table = t === 'Results' ? a.macro.results.get() : (a.macro.tables.list().indexOf(t) >= 0 ? a.macro.tables.get(t) : null);
     if (!table || (t === 'Results' && !table.size)) return { found: false, text: '' };
     if (typeof IJTextIo === 'undefined' || !IJTextIo || typeof IJTextIo.tableText !== 'function') throw macroError('window.text: no table writer');
@@ -1081,24 +1104,52 @@
       r = newRoot('files', 'Files', item.handle ? { entries: [] } : { snapshot: { rels: [], files: [], dirs: [] } });
       V.roots.push(r);
     }
+    let name;
     if (item.handle) {
-      const name = String(item.handle.name);
+      const base = String(item.handle.name);
       if (!Array.isArray(r.entries)) { r.entries = []; r.snapshot = null; }
-      r.entries = r.entries.filter((e) => e.name !== name).concat([{ name, handle: item.handle, writable: !!item.writable }]);
+      let same = null;
+      for (const e of r.entries) {
+        if (e.name !== base && !sameStem(e.name, base)) continue;
+        let isSame = false;
+        try { isSame = e.handle === item.handle || (typeof e.handle.isSameEntry === 'function' && await e.handle.isSameEntry(item.handle)); } catch (_) { isSame = false; }
+        if (isSame) { same = e; break; }
+      }
+      if (same) {
+        name = same.name;
+        same.handle = item.handle;
+        same.writable = !!item.writable;
+      } else {
+        name = uniqueName(base, r.entries.map((e) => e.name));
+        r.entries.push({ name, handle: item.handle, writable: !!item.writable });
+      }
     } else {
       if (Array.isArray(r.entries)) throw macroError('a file without a handle in a root of handles');
-      const name = String(item.file.name);
+      const base = String(item.file.name);
       const s = r.snapshot || { rels: [], files: [], dirs: [] };
-      const i = s.rels.indexOf(name);
-      if (i >= 0) s.files[i] = item.file; else { s.rels.push(name); s.files.push(item.file); }
+      const i = s.rels.findIndex((rel, k) => (rel === base || sameStem(rel, base)) && sameFile(s.files[k], item.file));
+      if (i >= 0) { s.files[i] = item.file; name = s.rels[i]; }
+      else { name = uniqueName(base, s.rels); s.rels.push(name); s.files.push(item.file); }
       r.snapshot = s;
     }
     r.lastUsedAt = Date.now();
     await saveRoot(r);
     await refreshPermission(r);
     filesChanged();
-    return r;
+    return { root: r, name };
   }
+  const splitExt = (n) => { const d = n.lastIndexOf('.'); return d > 0 ? [n.slice(0, d), n.slice(d)] : [n, '']; };
+  /** `name-2.ext` of a pick whose bare name another pick of the same root already holds. */
+  function sameStem(have, base) {
+    const [hs, he] = splitExt(have), [bs, be] = splitExt(base);
+    return he === be && new RegExp('^' + bs.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '-\\d+$').test(hs);
+  }
+  function uniqueName(base, taken) {
+    if (taken.indexOf(base) < 0) return base;
+    const [stem, ext] = splitExt(base);
+    for (let k = 2; ; k++) { const n = stem + '-' + k + ext; if (taken.indexOf(n) < 0) return n; }
+  }
+  const sameFile = (a, b) => !!a && !!b && a === b || (!!a && !!b && a.size === b.size && a.lastModified === b.lastModified);
   async function removeRoot(papi, r) {
     if (running()) return;
     if (isOverlay(r)) {
@@ -1251,8 +1302,8 @@
     if (res.fsa) { const r = await addFsaRoot(res.fsa, res.readOnly); return { vpath: '/' + r.name + '/', grant: grantOf(r) }; }
     if (res.writeRefused) return { writeRefused: true };
     if (res.snap) { const r = await addSnapshotRoot(res.snap); return { vpath: '/' + r.name + '/', grant: grantOf(r) }; }
-    if (res.fileHandle) { const r = await addLooseFile({ handle: res.fileHandle, writable: res.writable }); return { vpath: '/' + r.name + '/' + String(res.fileHandle.name), grant: grantOf(r) }; }
-    if (res.file) { const r = await addLooseFile({ file: res.file }); return { vpath: '/' + r.name + '/' + String(res.file.name), grant: grantOf(r) }; }
+    if (res.fileHandle) { const l = await addLooseFile({ handle: res.fileHandle, writable: res.writable }); return { vpath: '/' + l.root.name + '/' + l.name, grant: grantOf(l.root) }; }
+    if (res.file) { const l = await addLooseFile({ file: res.file }); return { vpath: '/' + l.root.name + '/' + l.name, grant: grantOf(l.root) }; }
     return { cancelled: true };
   }
   const choose = (kind, o) => startPicker(kind, o).then(adoptPick);
@@ -1896,9 +1947,9 @@
       const key = n + ':' + M.errorLine;
       if (key === gutterKey) return;
       gutterKey = key;
-      const rows = [];
-      for (let i = 1; i <= n; i++) rows.push(el('div', { class: 'ij-mac-gutter-line' + (i === M.errorLine ? ' ij-mac-err' : ''), text: String(i) }));
-      gutter.replaceChildren(...rows);
+      const frag = document.createDocumentFragment();
+      for (let i = 1; i <= n; i++) frag.appendChild(el('div', { class: 'ij-mac-gutter-line' + (i === M.errorLine ? ' ij-mac-err' : ''), text: String(i) }));
+      gutter.replaceChildren(frag);
       gutter.scrollTop = ta.scrollTop;
     }
     function render() {
@@ -1917,6 +1968,7 @@
       Promise.resolve(pr).then(async (list) => {
         const f = list && list[0];
         if (!f) return;
+        if (Number(f.size) > STORE_MAX) { await infoBox(papi, papi.tr('dlg.mac.open'), papi.tr('err.macFileTooLarge', { path: String(f.name || '') })); return; }
         const t = await f.text();
         ta.value = t;
         M.editorText = ta.value;
@@ -2054,13 +2106,13 @@
     const tabs = el('div', { class: 'ij-mac-tabs', attrs: { role: 'tablist' } });
     const pane = textPane();
     pane.pre.setAttribute('role', 'tabpanel');
-    const lines = () => (M.activeText !== null && M.texts.has(M.activeText) ? M.texts.get(M.activeText) : [])
-      .map((l) => (isDropMarker(l) ? papi.tr('dlg.mac.linesDropped', { n: l.dropped }) : String(l))).join('\n');
+    const lines = () => shownLines(M.activeText !== null && M.texts.has(M.activeText) ? M.texts.get(M.activeText) : [], (k, p) => papi.tr(k, p)).join('\n');
     rootEl.appendChild(el('div', { class: 'ij-mac-textwin' }, tabs, pane.pre,
       el('div', { class: 'ij-mac-toolbar' },
-        button(papi.tr('dlg.mac.clear'), () => { if (M.activeText !== null && M.texts.has(M.activeText)) { M.texts.set(M.activeText, []); notify('text'); } }),
+        button(papi.tr('dlg.mac.clear'), () => { if (M.activeText !== null && M.texts.has(M.activeText)) { M.texts.set(M.activeText, []); bumpText(M.activeText); notify('text'); } }),
         button(papi.tr('dlg.mac.copy'), () => { copyFromClick(papi, lines()); }))));
     let tabKey = null;
+    let paneKey = null;
     const inst = {
       render() {
         if (M.activeText === null || !M.texts.has(M.activeText)) M.activeText = M.texts.size ? Array.from(M.texts.keys())[0] : null;
@@ -2073,7 +2125,9 @@
               attrs: { role: 'tab', 'aria-selected': on ? 'true' : 'false' }, on: { click: () => { M.activeText = t; notify('text'); } } });
           }));
         }
-        pane.set(lines());
+        // the text is rebuilt only when the shown window, its content or the language of the drop marker changed
+        const pk = M.activeText === null ? '' : M.activeText + '\u0002' + (M.textRev.get(M.activeText) || 0) + '\u0002' + papi.tr('dlg.mac.linesDropped', { n: 0 });
+        if (pk !== paneKey) { paneKey = pk; pane.set(lines()); }
       },
       _state: () => ({ tabs, pre: pane.pre })
     };
@@ -2081,7 +2135,7 @@
     inst.render();
     if (!M.texts.size) setTimeout(() => { if (!M.texts.size) closeQuiet(papi, 'macroText'); }, 0);
     // the text of a [Title] window goes with its window, as the Log's
-    return { refresh() {}, dispose() { M.panels.text.delete(inst); M.texts.clear(); M.activeText = null; }, _state: inst._state };
+    return { refresh() {}, dispose() { M.panels.text.delete(inst); M.texts.clear(); M.textRev.clear(); M.activeText = null; }, _state: inst._state };
   }
 
   // ───────────────────────────── extras: Recorder, #@ parameters, Install / Startup, Batch, Math (EXTRAS.md) ─────────────────────────────
@@ -2374,6 +2428,7 @@
     const name = strOf(f && f.name);
     // MacroInstaller.showDialog: only .txt and .ijm files
     if (!(name.endsWith('.txt') || name.endsWith('.ijm'))) { await infoBox(a, a.tr('dlg.mac.install.title'), a.tr('err.macInstallExt')); return null; }
+    if (Number(f.size) > STORE_MAX) { await infoBox(a, a.tr('dlg.mac.install.title'), a.tr('err.macFileTooLarge', { path: name })); return null; }
     const text = decodeMacroBytes(new Uint8Array(await f.arrayBuffer()));
     return installSet(a, text, { fileName: name, set: 'installed', origin: 'file', autoRun: true, persist: true, boxes: true });
   }
@@ -3062,7 +3117,7 @@
       state: () => M,
       reset() {
         clearTimeout(M.persistTimer); clearTimeout(M.renderTimer);
-        Object.assign(M, { log: [], texts: new Map(), activeText: null, editorText: null, editorFile: null, persisted: null, notPersisted: false, persistTimer: 0, lastError: null, errorLine: 0,
+        Object.assign(M, { log: [], texts: new Map(), textRev: new Map(), activeText: null, editorText: null, editorFile: null, persisted: null, notPersisted: false, persistTimer: 0, lastError: null, errorLine: 0,
           run: null, status: { kind: 'idle', text: '' }, memPrefs: null, renderTimer: 0 });
       },
       startRun,

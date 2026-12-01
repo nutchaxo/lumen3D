@@ -448,6 +448,7 @@
     "pixels": "píxeles",
     "scaled": "Unidades calibradas ({unit})",
     "previewZoomIn": "Acerque para previsualizar (la región en pantalla es demasiado grande).",
+    "previewNoMemory": "No hay memoria suficiente para una vista previa en vivo",
     "noDocuments": "No hay ninguna imagen abierta",
     "bg": {
       "radius": "Radio de la bola:",
@@ -2140,6 +2141,7 @@
     "item": "{time} — {n} imagen(es)",
     "partial": "{n} imagen(es) solo se pudieron restaurar hasta el último paso reproducible.",
     "noBaseline": "{n} imagen(es) no se pudieron restaurar: falta su copia guardada.",
+    "failed": "No se pudieron restaurar {n} imagen(es): su copia guardada está dañada o no cabe en la memoria. La copia guardada se conserva.",
     "discardAll": "Eliminar todo el trabajo guardado",
     "nothing": "No se pudo restaurar nada de este trabajo guardado.",
     "held": "{n} imagen(es) se conservan tal como estaban: una herramienta o memoria que necesitan no estaba disponible, así que el trabajo guardado no se reprodujo por completo. La copia almacenada queda intacta y los cambios nuevos en estas imágenes NO se guardan; recargue cuando la herramienta esté disponible, o guárdelas como TIFF."

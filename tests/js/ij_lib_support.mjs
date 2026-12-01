@@ -118,6 +118,11 @@ export function makeE(o = {}) {
       rec.reserved += n; rec.reservations.push(n);
     },
     release(n) { rec.reserved -= n; rec.released += n; },
+    hold(n) {
+      E.reserve(n);
+      const h = { bytes: n, done: false, release() { if (!h.done) { h.done = true; rec.reserved -= n; rec.holdReleased = (rec.holdReleased || 0) + n; } } };
+      return h;
+    },
     createDoc(image, opts) { const info = { docId: 'doc' + (rec.docs.length + 1), name: image.name, width: image.width, height: image.height, bitDepth: image.bitDepth }; rec.docs.push({ image, opts, info }); return info; },
     fetch: (...a) => (o.fetchImpl || fetch)(...a),
     postEvent(ev) { rec.events.push(ev); }

@@ -114,6 +114,7 @@ export async function rt(opts = {}) {
     answers: {},                // method → (args) => result | Promise  (a test's own answers)
     noReply: new Set(),         // methods the page never answers (timeouts, aborts)
     sentTables: new Map(),
+    compactSelections: false, sentSelections: new Map(),
     props: {}, pasteMode: 'Copy', roiDefaults: {}
   };
   async function infoOf(docId) { return (await ok('doc.info', { docId })).info || (await ok('doc.info', { docId })); }
@@ -141,8 +142,19 @@ export async function rt(opts = {}) {
       if (page.sentTables.get(name) === t.rev) tables[name] = { same: true };
       else { tables[name] = JSON.parse(JSON.stringify(t)); page.sentTables.set(name, t.rev); }
     }
+    // page.compactSelections: a selection unchanged since the last mirror goes as { same: true }, like the real page
+    const selections = JSON.parse(JSON.stringify(page.selections));
+    if (page.compactSelections) {
+      const seen = new Map();
+      for (const id of Object.keys(selections)) {
+        const str = JSON.stringify(selections[id]);
+        if (page.sentSelections.get(id) === str) selections[id] = { same: true };
+        seen.set(id, str);
+      }
+      page.sentSelections = seen;
+    }
     return {
-      images, current: page.current, selections: JSON.parse(JSON.stringify(page.selections)), roiManager: JSON.parse(JSON.stringify(page.roiManager)),
+      images, current: page.current, selections, roiManager: JSON.parse(JSON.stringify(page.roiManager)),
       tables, thresholds: JSON.parse(JSON.stringify(page.thresholds)), thresholdWindow: page.thresholdWindow, settings: Object.assign({}, page.settings),
       measurements: JSON.parse(JSON.stringify(page.measurements)), colors: JSON.parse(JSON.stringify(page.colors)), lineWidth: page.lineWidth,
       tool: page.tool, workspace: page.workspace
@@ -258,6 +270,7 @@ export async function rt(opts = {}) {
     if (o.vfs !== undefined) args.vfs = o.vfs;
     // a complete first mirror: forget what earlier runs were sent
     page.sentTables = new Map();
+    page.sentSelections = new Map();
     args.mirror = await mirror();
     let reqId = null;
     const p = call('macro.run', args, (id) => { reqId = id; });

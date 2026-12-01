@@ -147,13 +147,17 @@
   }
 
   // ═════════════════════════ Curve Fitting (panel) ═════════════════════════
+  const FIT_OPEN_MAX_BYTES = 16 * 1048576;
   const FIT_DATA = '0.00  0.00\n1.00  0.90\n2.00  4.50\n3.00  8.00\n4.00  18.00\n5.00  24.00\n';   // Fitter: dx = {0,1,2,3,4,5}, dy = {0,.9,4.5,8,18,24}
   // Fitter.getData: tokens " \t\n\r,", at least two pairs, an even count; a token that is not a number is an error
+  // Double.parseDouble's decimal forms (an optional f / d suffix); hex, binary, octal and a bare suffix are errors
+  const FIT_NUM = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[fFdD]?$/;
   function parseFitData(text) {
     const toks = String(text).replace(/[^\n\t\x20-\x7e]/g, ' ').split(/[ \t\n\r,]+/).filter((t) => t.length > 0);
     if (toks.length < 4 || toks.length % 2 !== 0) return { error: 'dlg.fiji.fitDataCount' };
     const x = [], y = [];
     for (let i = 0; i < toks.length; i += 2) {
+      if (!FIT_NUM.test(toks[i]) || !FIT_NUM.test(toks[i + 1])) return { error: 'dlg.fiji.fitDataBad', at: i / 2 };
       const a = Number(toks[i].replace(/[fFdD]$/, '')), b = Number(toks[i + 1].replace(/[fFdD]$/, ''));
       if (!isFinite(a) || !isFinite(b) || /^0x/i.test(toks[i]) || /^0x/i.test(toks[i + 1])) return { error: 'dlg.fiji.fitDataBad', at: i / 2 };
       x.push(a); y.push(b);
@@ -235,10 +239,14 @@
       try {
         const files = await papi.pickFile({ accept: '.txt,.csv,.tsv,text/plain', multiple: false });
         if (!files || !files[0]) return;
-        const text = await files[0].text();
-        // Fitter.open: reads lines until one is longer than 100 characters
+        // Fitter.open stops at the first line longer than 100 characters: only a bounded prefix is ever read
+        const file = files[0], cap = FIT_OPEN_MAX_BYTES;
+        const cut = typeof file.size === 'number' && file.size > cap;
+        const text = await (typeof file.slice === 'function' ? file.slice(0, cap) : file).text();
+        const lines = text.split(/\r?\n/);
+        if (cut) lines.pop();   // the last line of a cut prefix is incomplete
         const kept = [];
-        for (const line of text.split(/\r?\n/)) { if (line.length > 100) break; kept.push(line); }
+        for (const line of lines) { if (line.length > 100) break; kept.push(line); }
         area.value = kept.join('\n') + '\n';
       } catch (err) { papi.error(err); }
     } } });
@@ -396,9 +404,27 @@
     if (Number.isInteger(c.current) && c.current >= 1 && c.current <= CC.types.length) CC.current = c.current;
     if (typeof c.showNumbers === 'boolean') CC.showNumbers = c.showNumbers;
     if (typeof c.docId === 'string' || Number.isInteger(c.docId)) CC.docId = c.docId;
+    if (CC.docId !== null && !docInfoOf(api.state(), CC.docId)) { CC.docId = null; ccSave(api); }
   }
-  const ccMarkers = (api) => (CC.docId === null ? [] : api.annotations.get(CC.docId).items.filter((i) => i.tag === CC_TAG && i.kind === 'marker'));
-  const ccCounts = (api) => { const c = CC.types.map(() => 0); for (const m of ccMarkers(api)) if (m.type >= 1 && m.type <= c.length) c[m.type - 1]++; return c; };
+  function ccMarkers(api) {
+    if (CC.docId === null) return [];
+    // the bound image was closed while the panel was not there to hear it
+    if (!docInfoOf(api.state(), CC.docId)) { CC.docId = null; ccSave(api); return []; }
+    return api.annotations.get(CC.docId).items.filter((i) => i.tag === CC_TAG && i.kind === 'marker');
+  }
+  const CC_ANNOT_MAX = 100000; // the per-image cap of the annotation store
+  const ccTally = (api) => {
+    if (CC.docId === null || typeof api.annotations.count !== 'function') return null;
+    if (!docInfoOf(api.state(), CC.docId)) { CC.docId = null; ccSave(api); return null; }
+    return api.annotations.count(CC.docId, { tag: CC_TAG, kind: 'marker' });
+  };
+  const ccCounts = (api) => {
+    const c = CC.types.map(() => 0);
+    const tally = ccTally(api);
+    if (tally) { for (let i = 0; i < c.length; i++) c[i] = tally.byType[i + 1] || 0; return c; }
+    for (const m of ccMarkers(api)) if (m.type >= 1 && m.type <= c.length) c[m.type - 1]++;
+    return c;
+  };
   const ccItem = (x, y, type) => ({ kind: 'marker', x, y, type, color: CC.types[type - 1].color, label: CC.showNumbers, tag: CC_TAG });
   const ccRefreshUi = () => { if (CC.ui) CC.ui(); };
 
@@ -572,6 +598,8 @@
       if (!need()) return;
       const files = await papi.pickFile({ accept: '.xml,text/xml,application/xml', multiple: false });
       if (!files || !files[0]) return;
+      // ccReadXml's limit counts UTF-16 units: an accepted file is at most 3 bytes per unit
+      if (typeof files[0].size === 'number' && files[0].size > 3 * 64 * 1048576) throw Object.assign(new Error('xml'), { code: 'IJ_FIJI_BAD_XML' });
       const data = ccReadXml(await files[0].text());
       CC.types = data.types.map((t, i) => ({ name: t.name, color: (CC.types[i] && CC.types[i].color) || CC_COLORS[i % 8] }));
       CC.current = data.current;
@@ -630,6 +658,15 @@
     if (ev.type !== 'down' || (ev.button !== undefined && ev.button !== 0)) return;
     if (CC.docId === null || ev.docId !== CC.docId) return;
     const x = Math.floor(ev.x), y = Math.floor(ev.y);
+    if (!CC.deleteMode) {
+      const tally = ccTally(api);
+      if (tally) {
+        if (tally.count >= CC_MAX_MARKERS || tally.total >= CC_ANNOT_MAX) return;
+        api.annotations.add(CC.docId, [ccItem(x, y, CC.current)]);
+        ccRefreshUi();
+        return;
+      }
+    }
     const items = ccMarkers(api);
     if (CC.deleteMode) {
       let zoom = 1;

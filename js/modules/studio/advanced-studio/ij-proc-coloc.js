@@ -94,8 +94,9 @@
   const bad = (m) => fail('IJ_BAD_ARGS', m);
   const noop = () => {};
   const fin = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
-  // A progress function for the slice [from, to] of the run's 0..1 bar.
-  const slice = (hooks, from, to) => (f) => hooks.tick(from + (to - from) * (f > 1 ? 1 : f));
+  // Maps the progress of a pass onto the slice [from, to] of the run's 0..1 bar. The passes are generators: each `yield`
+  // is a cancellation point and carries the bar position (undefined = no progress to report); a driver decides what a yield means.
+  const slice = (hooks, from, to) => (f) => from + (to - from) * (f > 1 ? 1 : f);
 
   // ───────────────────────────── the table of measured pixels ─────────────────────────────
 
@@ -108,7 +109,7 @@
   }
 
   // visit(va, vb) for every pixel of the selection, row after row; check() and progress every few rows.
-  function scan(a, b, width, box, hooks, ph, visit) {
+  function* scan(a, b, width, box, hooks, ph, visit) {
     const data = box.data, rows = Math.max(1, box.y1 - box.y0);
     for (let y = box.y0; y < box.y1; y++) {
       const row = y * width;
@@ -118,16 +119,16 @@
       } else {
         for (let x = box.x0; x < box.x1; x++) visit(a[row + x], b[row + x]);
       }
-      if (((y - box.y0) & 31) === 31) { hooks.check(); ph((y - box.y0 + 1) / rows); }
+      if (((y - box.y0) & 31) === 31) yield ph((y - box.y0 + 1) / rows);
     }
-    ph(1);
+    yield ph(1);
   }
 
-  function collect(a, b, width, height, bitDepth, mask, excludeZero, hooks, prog) {
+  function* collect(a, b, width, height, bitDepth, mask, excludeZero, hooks, prog) {
     const box = scanBox(mask, width, height);
     if (bitDepth === 8) {
       const hist = new Uint32Array(65536);
-      scan(a, b, width, box, hooks, prog(0, 0.16), (va, vb) => { if (excludeZero && va === 0 && vb === 0) return; hist[(va << 8) | vb]++; });
+      yield* scan(a, b, width, box, hooks, prog(0, 0.16), (va, vb) => { if (excludeZero && va === 0 && vb === 0) return; hist[(va << 8) | vb]++; });
       let len = 0, total = 0;
       for (let i = 0; i < 65536; i++) if (hist[i] !== 0) { len++; total += hist[i]; }
       const ta = new Uint16Array(len), tb = new Uint16Array(len), tw = new Uint32Array(len);
@@ -143,7 +144,7 @@
     // 32-bit: finite pairs only (FloatStatistics: NaN and ±Infinity are not measured).
     const finiteOnly = bitDepth === 32;
     let n = 0;
-    scan(a, b, width, box, hooks, prog(0, 0.08), (va, vb) => {
+    yield* scan(a, b, width, box, hooks, prog(0, 0.08), (va, vb) => {
       if (finiteOnly && !(isFinite(va) && isFinite(vb))) return;
       if (excludeZero && va === 0 && vb === 0) return;
       n++;
@@ -153,7 +154,7 @@
     const Ta = bitDepth === 16 ? Uint16Array : Float32Array;
     const ga = new Ta(n), gb = new Ta(n);
     let k = 0;
-    scan(a, b, width, box, hooks, prog(0.08, 0.16), (va, vb) => {
+    yield* scan(a, b, width, box, hooks, prog(0.08, 0.16), (va, vb) => {
       if (finiteOnly && !(isFinite(va) && isFinite(vb))) return;
       if (excludeZero && va === 0 && vb === 0) return;
       ga[k] = va; gb[k++] = vb;
@@ -191,14 +192,14 @@
     m.amin = amin; m.amax = amax; m.bmin = bmin; m.bmax = bmax;
   }
 
-  function moments(T, hooks, ph) {
+  function* moments(T, hooks, ph) {
     const a = T.a, b = T.b, w = T.w, hw = w !== null, len = T.len;
     if (!hw) {
       const m = { sa: 0, sb: 0, saa: 0, sbb: 0, sab: 0, num1: 0, num2: 0, amin: Infinity, amax: -Infinity, bmin: Infinity, bmax: -Infinity };
       for (let s = 0; s < len; s += CHUNK) {
         const e = Math.min(len, s + CHUNK);
         momentsChunk1(a, b, s, e, m);
-        hooks.check(); ph(e / len);
+        yield ph(e / len);
       }
       return m;
     }
@@ -216,7 +217,7 @@
         if (vb < bmin) bmin = vb;
         if (vb > bmax) bmax = vb;
       }
-      hooks.check(); ph(e / len);
+      yield ph(e / len);
     }
     return { sa, sb, saa, sbb, sab, num1, num2, amin, amax, bmin, bmax };
   }
@@ -239,17 +240,17 @@
     c.Saa = Saa; c.Sbb = Sbb; c.Sab = Sab; c.pos = pos;
   }
 
-  function centredFused(T, ma, mb, hs, hooks, ph) {
+  function* centredFused(T, ma, mb, hs, hooks, ph) {
     const c = { Saa: 0, Sbb: 0, Sab: 0, pos: 0, ma, mb }, len = T.len;
     for (let s = 0; s < len; s += CHUNK) {
       const e = Math.min(len, s + CHUNK);
       centredChunk1(T.a, T.b, s, e, c, hs);
-      hooks.check(); ph(e / len);
+      yield ph(e / len);
     }
     return c;
   }
 
-  function centred(T, ma, mb, hooks, ph) {
+  function* centred(T, ma, mb, hooks, ph) {
     const a = T.a, b = T.b, w = T.w, hw = w !== null, len = T.len;
     let Saa = 0, Sbb = 0, Sab = 0, pos = 0;
     for (let s = 0; s < len; s += CHUNK) {
@@ -259,7 +260,7 @@
         Saa += wi * dx * dx; Sbb += wi * dy * dy; Sab += wi * p;
         if (p > 0) pos += wi;
       }
-      hooks.check(); ph(e / len);
+      yield ph(e / len);
     }
     return { Saa, Sbb, Sab, pos };
   }
@@ -296,14 +297,14 @@
     r.nS = nS; r.sxS = sxS; r.syS = syS; r.sxxS = sxxS; r.syyS = syyS; r.sxyS = sxyS;
   }
 
-  function region(T, T1, T2, incl, ma, mb, hooks, ph) {
+  function* region(T, T1, T2, incl, ma, mb, hooks, ph) {
     const a = T.a, b = T.b, w = T.w, hw = w !== null, len = T.len;
     if (!hw) {
       const r = { nA: 0, sxA: 0, syA: 0, sxxA: 0, syyA: 0, sxyA: 0, nB: 0, sxB: 0, syB: 0, sxxB: 0, syyB: 0, sxyB: 0, aboveA: 0, aboveB: 0, gtA: 0, gtB: 0, mA: 0, mB: 0, nO: 0, sxO: 0, syO: 0, sxxO: 0, syyO: 0, sxyO: 0, nS: 0, sxS: 0, syS: 0, sxxS: 0, syyS: 0, sxyS: 0 };
       for (let s = 0; s < len; s += CHUNK) {
         const e = Math.min(len, s + CHUNK);
         regionChunk1(a, b, s, e, T1, T2, incl, ma, mb, r);
-        hooks.check(); ph(e / len);
+        yield ph(e / len);
       }
       return {
         nA: r.nA, nB: r.nB, aboveA: r.aboveA, aboveB: r.aboveB, gtA: r.gtA, gtB: r.gtB, mA: r.mA, mB: r.mB,
@@ -331,7 +332,7 @@
           nB += wi; sxB += wi * dx; syB += wi * dy; sxxB += wi * dx * dx; syyB += wi * dy * dy; sxyB += wi * dx * dy;
         }
       }
-      hooks.check(); ph(e / len);
+      yield ph(e / len);
     }
     return {
       nA, nB, aboveA, aboveB, gtA, gtB, mA, mB,
@@ -425,7 +426,7 @@
    * the levels: B(k) = the pixels whose entry < k, i.e. bins 0..k (bin = entry + 1) on top of `base`.
    * Returns { best, snap }: best = the largest level whose B has no positive correlation (-1 if none),
    * snap = the sums of that B (the next refinement's base). */
-  function ladderSweep(T, lad, ma, mb, base, only, hooks, ph) {
+  function* ladderSweep(T, lad, ma, mb, base, only, hooks, ph) {
     const NB = lad.NB, a = T.a, b = T.b, w = T.w, len = T.len, entry = lad.entry;
     const acc = new Float64Array(6 * (NB + 2));
     const oEntry = only ? only.lad.entry : null, oK = only ? only.k : 0;
@@ -433,7 +434,7 @@
       const e = Math.min(len, s + CHUNK);
       if (lad.kbTable !== null && only === null) ladderChunkInt(a, b, w, s, e, acc, lad.kbTable, ma, mb);
       else ladderChunk(a, b, w, s, e, acc, entry, oEntry, oK, ma, mb);
-      hooks.check(); ph(0.9 * e / len);
+      yield ph(0.9 * e / len);
     }
     let n = base[0], sx = base[1], sy = base[2], sxx = base[3], syy = base[4], sxy = base[5];
     let best = -1, snap = null;
@@ -441,14 +442,14 @@
       const j = 6 * k;
       n += acc[j]; sx += acc[j + 1]; sy += acc[j + 2]; sxx += acc[j + 3]; syy += acc[j + 4]; sxy += acc[j + 5];
       if (!(pearson(n, sx, sy, sxx, syy, sxy) > 0)) { best = k; snap = [n, sx, sy, sxx, syy, sxy]; }
-      if ((k & 0x3FFF) === 0x3FFF) { hooks.check(); ph(0.9 + 0.1 * k / NB); }
+      if ((k & 0x3FFF) === 0x3FFF) yield ph(0.9 + 0.1 * k / NB);
     }
-    ph(1);
+    yield ph(1);
     return { best, snap };
   }
 
   // Returns { status:'ok'|'failed', t1, t2, slope, intercept }.
-  function costesSearch(T, mo, ma, mb, Sab, Saa, Sbb, isInt, hooks, ph) {
+  function* costesSearch(T, mo, ma, mb, Sab, Saa, Sbb, isInt, hooks, ph) {
     const failed = { status: 'failed', t1: 0, t2: 0, slope: null, intercept: null };
     if (!(Sab > 0) || !(Saa > 0) || !(Sbb > 0)) return failed;
     const slope = (Sbb - Saa + Math.sqrt((Sbb - Saa) * (Sbb - Saa) + 4 * Sab * Sab)) / (2 * Sab);
@@ -460,12 +461,12 @@
     const zero = [0, 0, 0, 0, 0, 0];
     const NB = isInt ? hi : LADDER_32;
     const lad = makeLadder(lo, hi, NB, slope, intercept, isInt);
-    const first = ladderSweep(T, lad, ma, mb, zero, null, hooks, isInt ? ph : (f) => ph(0.5 * f));
+    const first = yield* ladderSweep(T, lad, ma, mb, zero, null, hooks, isInt ? ph : (f) => ph(0.5 * f));
     if (first.best < 0) return unfound;
     let t1 = lad.edge(first.best);
     if (!isInt && first.best < NB) {
       const lad2 = makeLadder(lad.edge(first.best), lad.edge(first.best + 1), LADDER_32, slope, intercept, false);
-      const second = ladderSweep(T, lad2, ma, mb, first.snap, { lad, k: first.best }, hooks, (f) => ph(0.5 + 0.5 * f));
+      const second = yield* ladderSweep(T, lad2, ma, mb, first.snap, { lad, k: first.best }, hooks, (f) => ph(0.5 + 0.5 * f));
       if (second.best >= 0) t1 = lad2.edge(second.best);
     }
     return { status: 'ok', t1, t2: slope * t1 + intercept, slope, intercept };
@@ -496,13 +497,13 @@
     return { hist: new Uint32Array(BINS * BINS), ax, bx, wa, wb };
   }
 
-  function histogram2d(T, hs, hooks, ph) {
+  function* histogram2d(T, hs, hooks, ph) {
     const hist = hs.hist, ax = hs.ax, bx = hs.bx, wa = hs.wa, wb = hs.wb;
     const A = T.a, B = T.b, w = T.w, len = T.len;
     for (let s = 0; s < len; s += CHUNK) {
       const e = Math.min(len, s + CHUNK);
       histChunk(A, B, w, s, e, hist, ax[0], bx[0], wa, wb);
-      hooks.check(); ph(e / len);
+      yield ph(e / len);
     }
     return hs;
   }
@@ -536,7 +537,7 @@
   function lowerBound(arr, x) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >>> 1; if (arr[m] < x) lo = m + 1; else hi = m; } return lo; }
   function upperBound(arr, x) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >>> 1; if (arr[m] <= x) lo = m + 1; else hi = m; } return lo; }
 
-  function spearmanOf(T, bitDepth, hooks, reserve) {
+  function* spearmanOf(T, bitDepth, hooks, reserve) {
     const len = T.len, a = T.a, b = T.b, w = T.w, n = T.total;
     let rankA, rankB;
     if (bitDepth === 32) {
@@ -547,7 +548,7 @@
     } else {
       const size = bitDepth === 8 ? 256 : 65536;
       const ca = new Float64Array(size), cb = new Float64Array(size);
-      for (let i = 0; i < len; i++) { const wi = w === null ? 1 : w[i]; ca[a[i]] += wi; cb[b[i]] += wi; }
+      for (let i = 0; i < len; i++) { const wi = w === null ? 1 : w[i]; ca[a[i]] += wi; cb[b[i]] += wi; if ((i & 0xFFFF) === 0xFFFF) yield; }
       const ta = averageRankTable(ca), tb = averageRankTable(cb);
       rankA = (v) => ta[v]; rankB = (v) => tb[v];
     }
@@ -556,14 +557,14 @@
     for (let i = 0; i < len; i++) {
       const wi = w === null ? 1 : w[i], x = rankA(a[i]) - mean, y = rankB(b[i]) - mean;
       sx += wi * x; sy += wi * y; sxx += wi * x * x; syy += wi * y * y; sxy += wi * x * y;
-      if ((i & 0xFFFF) === 0xFFFF) hooks.check();
+      if ((i & 0xFFFF) === 0xFFFF) yield;
     }
     const vx = sxx - sx * sx / n, vy = syy - sy * sy / n, c = sxy - sx * sy / n;
     if (!(vx > 0 && vy > 0)) return NaN;
     return Math.max(-1, Math.min(1, c / Math.sqrt(vx * vy)));
   }
 
-  function kendallOf(T, bitDepth, hooks, reserve) {
+  function* kendallOf(T, bitDepth, hooks, reserve) {
     const len = T.len, n = T.total, a = T.a, b = T.b, w = T.w;
     const n0 = n * (n - 1) / 2;
     if (bitDepth === 8) {
@@ -587,15 +588,15 @@
     if (n > KENDALL_MAX) throw fail('IJ_FIJI_KENDALL_TOO_LARGE', 'too many pixels for the exact Kendall computation');
     reserve(n * 36);
     // dense ranks of both channels (sorted unique values, binary search), no Float64 array of image size anywhere
-    const dense = (v) => {
+    const dense = function* (v) {
       const sorted = Float32Array.from(v.subarray ? v.subarray(0, len) : v).sort();
       let k = 0;
       for (let i = 0; i < sorted.length; i++) if (i === 0 || sorted[i] !== sorted[i - 1]) sorted[k++] = sorted[i];
       const u = sorted.subarray(0, k), r = new Uint32Array(len);
-      for (let i = 0; i < len; i++) { r[i] = lowerBound(u, v[i]); if ((i & 0xFFFF) === 0xFFFF) hooks.check(); }
+      for (let i = 0; i < len; i++) { r[i] = lowerBound(u, v[i]); if ((i & 0xFFFF) === 0xFFFF) yield; }
       return { r, k };
     };
-    const A = dense(a), B = dense(b), ra = A.r, rb = B.r, na = A.k, nb = B.k;
+    const A = yield* dense(a), B = yield* dense(b), ra = A.r, rb = B.r, na = A.k, nb = B.k;
     const tiesA = new Float64Array(na), tiesB = new Float64Array(nb);
     for (let i = 0; i < len; i++) { tiesA[ra[i]]++; tiesB[rb[i]]++; }
     // the order sorted by (channel 1, channel 2): a stable counting sort by channel 2, then by channel 1
@@ -623,14 +624,14 @@
     for (let width = 1; width < len; width *= 2) {
       for (let lo = 0; lo < len; lo += 2 * width) {
         const mid = Math.min(lo + width, len), hi = Math.min(lo + 2 * width, len);
-        if ((work += hi - lo) >= CHUNK) { work = 0; hooks.check(); }   // a pass over 16 M pixels is far longer than the cancellation budget
+        if ((work += hi - lo) >= CHUNK) { work = 0; yield; }   // a pass over 16 M pixels is far longer than the cancellation budget
         let i = lo, j = mid, k = lo;
         while (i < mid && j < hi) { if (src[j] < src[i]) { inv += mid - i; dst[k++] = src[j++]; } else dst[k++] = src[i++]; }
         while (i < mid) dst[k++] = src[i++];
         while (j < hi) dst[k++] = src[j++];
       }
       const t = src; src = dst; dst = t;
-      hooks.check();
+      yield;
     }
     let n1 = 0, n2 = 0;
     for (let i = 0; i < na; i++) n1 += tiesA[i] * (tiesA[i] - 1) / 2;
@@ -648,7 +649,7 @@
   }
 
   /* Costes' block randomisation: returns { p, mean, sd, ratioGE, n }. o = { a, b, width, height, bitDepth, mask }, observed = Pearson r of the measured pixels. */
-  function costesRandomisation(o, observed, ma, mb, excludeZero, ct, hooks, reserve) {
+  function* costesRandomisation(o, observed, ma, mb, excludeZero, ct, hooks, reserve) {
     const { a, b, width, height, bitDepth } = o;
     const block = Math.max(1, Math.round(ct.psf));
     const bx = Math.floor(width / block), by = Math.floor(height / block), nBlocks = bx * by;
@@ -669,25 +670,26 @@
           const d = (dy + y) * width + dx, s = (sy + y) * width + sx;
           for (let x = 0; x < block; x++) shuffled[d + x] = b[s + x];
         }
-        if ((k & 255) === 255) hooks.check();
+        if ((k & 255) === 255) yield;
       }
-      // Pearson r of the measured pixels (same positions as the observed value; the zero-zero test uses the original pair)
+      // Pearson r of the measured pixels (same positions as the observed value; the zero-zero test uses the original pair,
+      // and a non-finite value the shuffle moved onto a measured position is not measured, as in the observed statistic)
       let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
       for (let y = box.y0; y < box.y1; y++) {
         const row = y * width, mrow = box.data ? (y - box.my) * box.mw - box.mx : 0;
-        if (((y - box.y0) & 31) === 31) hooks.check();
+        if (((y - box.y0) & 31) === 31) yield;
         for (let x = box.x0; x < box.x1; x++) {
           if (box.data && box.data[mrow + x] === 0) continue;
-          const va = a[row + x], vo = b[row + x];
-          if (bitDepth === 32 && !(isFinite(va) && isFinite(vo))) continue;
+          const va = a[row + x], vo = b[row + x], vs = shuffled[row + x];
+          if (bitDepth === 32 && !(isFinite(va) && isFinite(vo) && isFinite(vs))) continue;
           if (excludeZero && va === 0 && vo === 0) continue;
-          const dx = va - ma, dy = shuffled[row + x] - mb;
+          const dx = va - ma, dy = vs - mb;
           n++; sa += dx; sb += dy; saa += dx * dx; sbb += dy * dy; sab += dx * dy;
         }
       }
       const vx = saa - sa * sa / n, vy = sbb - sb * sb / n;
       rs.push(vx > 0 && vy > 0 ? Math.max(-1, Math.min(1, (sab - sa * sb / n) / Math.sqrt(vx * vy))) : NaN);
-      hooks.check();
+      yield;
     }
     let less = 0, ge = 0, sum = 0, cnt = 0;
     for (const r of rs) { if (!(r === r)) continue; cnt++; sum += r; if (r < observed) less++; else ge++; }
@@ -698,7 +700,7 @@
   }
 
   // Bisection search of the thresholds (see the note above); same return shape as costesSearch.
-  function bisectionSearch(T, mo, ma, mb, Sab, Saa, Sbb, isInt, hooks, ph) {
+  function* bisectionSearch(T, mo, ma, mb, Sab, Saa, Sbb, isInt, hooks, ph) {
     const failed = { status: 'failed', t1: 0, t2: 0, slope: null, intercept: null };
     if (!(Sab > 0) || !(Saa > 0) || !(Sbb > 0)) return failed;
     const slope = (Sbb - Saa + Math.sqrt((Sbb - Saa) * (Sbb - Saa) + 4 * Sab * Sab)) / (2 * Sab);
@@ -707,26 +709,26 @@
     const lo0 = isInt ? 0 : mo.amin, hi0 = mo.amax;
     const unfound = Object.assign({}, failed, { slope, intercept });
     if (!(hi0 > lo0)) return unfound;
-    const rBelow = (t1) => region(T, t1, slope * t1 + intercept, true, ma, mb, hooks, () => {}).rBelow;
-    const bisect = (from, to, steps, edge) => {
+    const rBelow = function* (t1) { return (yield* region(T, t1, slope * t1 + intercept, true, ma, mb, hooks, () => undefined)).rBelow; };
+    const bisect = function* (from, to, steps, edge) {
       let lo = 0, hi = steps;
       while (hi - lo > 1) {
-        const mid = Math.floor((lo + hi) / 2), r = rBelow(edge(mid));
+        const mid = Math.floor((lo + hi) / 2), r = yield* rBelow(edge(mid));
         if (r > 0) hi = mid; else lo = mid;
-        hooks.check();
+        yield;
       }
       return hi;
     };
     let t1;
-    if (isInt) t1 = bisect(0, hi0, hi0, (k) => k);
+    if (isInt) t1 = yield* bisect(0, hi0, hi0, (k) => k);
     else {
       const step = (hi0 - lo0) / LADDER_32, edge1 = (k) => (k >= LADDER_32 ? hi0 : lo0 + k * step);
-      const k1 = bisect(lo0, hi0, LADDER_32, edge1);
+      const k1 = yield* bisect(lo0, hi0, LADDER_32, edge1);
       const a2 = edge1(Math.max(0, k1 - 1)), b2 = edge1(k1), step2 = (b2 - a2) / LADDER_32;
-      const k2 = bisect(a2, b2, LADDER_32, (k) => (k >= LADDER_32 ? b2 : a2 + k * step2));
+      const k2 = yield* bisect(a2, b2, LADDER_32, (k) => (k >= LADDER_32 ? b2 : a2 + k * step2));
       t1 = k2 >= LADDER_32 ? b2 : a2 + k2 * step2;
     }
-    ph(1);
+    yield ph(1);
     return { status: 'ok', t1, t2: slope * t1 + intercept, slope, intercept };
   }
 
@@ -753,23 +755,22 @@
 
   /* a, b: the two channels (same type, width·height values). mask: { x, y, w, h, data } | null.
    * params: see checkParams. hooks: { check(), tick(f), reserve(bytes) }. Returns a plain object (numbers or null, plus hist). */
-  function analyze(o) {
-    const hooks = Object.assign({ check: noop, tick: noop, reserve: noop }, o.hooks || {});
+  function* analyzeSteps(o, hooks) {
     const p = o.params;
     checkParams(p);
     const bd = o.bitDepth;
     if (bd !== 8 && bd !== 16 && bd !== 32) throw fail('IJ_BAD_TYPE', 'bit depth');
     const prog = (from, to) => slice(hooks, from, to);
-    const T = collect(o.a, o.b, o.width, o.height, bd, o.mask || null, !!p.excludeZero, hooks, prog);
+    const T = yield* collect(o.a, o.b, o.width, o.height, bd, o.mask || null, !!p.excludeZero, hooks, prog);
     const n = T.total;
     if (n < 2) throw fail('IJ_COLOC_NO_PIXELS', 'fewer than two pixels to measure');
     const isInt = bd !== 32;
-    const mo = moments(T, hooks, prog(0.16, 0.22));
+    const mo = yield* moments(T, hooks, prog(0.16, 0.22));
     const ma = mo.sa / n, mb = mo.sb / n;
     const hs = histSetup(bd, mo);
     // A zero bin width (a 32-bit channel constant at |v| >= 2^53) makes every q NaN: the plot is then left empty, as the separate pass did.
     const fused = T.w === null && hs.wa > 0 && hs.wb > 0;
-    const ce = fused ? centredFused(T, ma, mb, hs, hooks, prog(0.22, 0.28)) : centred(T, ma, mb, hooks, prog(0.22, 0.28));
+    const ce = fused ? yield* centredFused(T, ma, mb, hs, hooks, prog(0.22, 0.28)) : yield* centred(T, ma, mb, hooks, prog(0.22, 0.28));
     const negative = mo.amin < 0 || mo.bmin < 0;
     const pearsonAll = ce.Saa > 0 && ce.Sbb > 0 ? Math.max(-1, Math.min(1, ce.Sab / Math.sqrt(ce.Saa * ce.Sbb))) : NaN;
     const overlap = !negative && mo.saa > 0 && mo.sbb > 0 ? mo.sab / Math.sqrt(mo.saa * mo.sbb) : NaN;
@@ -786,7 +787,7 @@
         // Without `search` (the wave-2 call) such a pair keeps its documented `failed` status.
         const sl = (ce.Sbb - ce.Saa + Math.sqrt((ce.Sbb - ce.Saa) * (ce.Sbb - ce.Saa) + 4 * ce.Sab * ce.Sab)) / (2 * ce.Sab), ic = mb - sl * ma;
         c = isFinite(sl) && isFinite(ic) ? { status: 'ok', t1: mo.amax, t2: sl * mo.amax + ic, slope: sl, intercept: ic } : { status: 'failed', t1: 0, t2: 0, slope: null, intercept: null };
-      } else c = (p.search === 'bisection' ? bisectionSearch : costesSearch)(T, mo, ma, mb, ce.Sab, ce.Saa, ce.Sbb, isInt, hooks, prog(0.28, 0.8));
+      } else c = yield* (p.search === 'bisection' ? bisectionSearch : costesSearch)(T, mo, ma, mb, ce.Sab, ce.Saa, ce.Sbb, isInt, hooks, prog(0.28, 0.8));
       status = c.status; t1 = c.t1; t2 = c.t2; slope = c.slope; intercept = c.intercept;
       // Coloc 2 reports the channel 2 threshold of an integer image as a whole number: m·T1 + c rounded to the nearest level
       if (p.roundT2 && isInt && status === 'ok') t2 = Math.round(t2);
@@ -796,10 +797,10 @@
       intercept = mb - slope * ma;
     }
     const failedSearch = status === 'failed';
-    const rg = failedSearch ? null : region(T, t1, t2, p.mode !== 'none', ma, mb, hooks, prog(0.8, 0.9));
+    const rg = failedSearch ? null : yield* region(T, t1, t2, p.mode !== 'none', ma, mb, hooks, prog(0.8, 0.9));
     const d1 = rg ? (p.denominator === 'above' ? rg.gtA : mo.sa) : 0;
     const d2 = rg ? (p.denominator === 'above' ? rg.gtB : mo.sb) : 0;
-    const h = fused || !(hs.wa > 0 && hs.wb > 0) ? hs : histogram2d(T, hs, hooks, prog(0.9, 1));
+    const h = fused || !(hs.wa > 0 && hs.wb > 0) ? hs : yield* histogram2d(T, hs, hooks, prog(0.9, 1));
     const result = {
       version: 1, bitDepth: bd, n, nAbove: rg ? rg.nA : null, nBelow: rg ? rg.nB : null, mode: p.mode, costes: status, denominator: p.denominator, excludeZero: !!p.excludeZero,
       negative,
@@ -815,20 +816,50 @@
       hist: h.hist, histBins: BINS, xRange: h.ax, yRange: h.bx
     };
     if (p.spearman) {
-      const r = spearmanOf(T, bd, hooks, hooks.reserve);
+      const r = yield* spearmanOf(T, bd, hooks, hooks.reserve);
       result.spearman = fin(r);
       result.spearmanDf = n - 2;
       result.spearmanT = fin(n > 2 && Math.abs(r) < 1 ? r * Math.sqrt((n - 2) / (1 - r * r)) : NaN);
     }
-    if (p.kendall) result.kendall = fin(kendallOf(T, bd, hooks, hooks.reserve));
+    if (p.kendall) result.kendall = fin(yield* kendallOf(T, bd, hooks, hooks.reserve));
     if (p.costes) {
-      const ct = costesRandomisation(o, pearsonAll, ma, mb, !!p.excludeZero, p.costes, hooks, hooks.reserve);
+      const ct = yield* costesRandomisation(o, pearsonAll, ma, mb, !!p.excludeZero, p.costes, hooks, hooks.reserve);
       result.costesP = fin(ct.p); result.costesMean = fin(ct.mean); result.costesSd = fin(ct.sd); result.costesRatioGE = fin(ct.ratioGE); result.costesN = ct.n;
     }
     return result;
   }
 
-  const IJColoc = { analyze, BINS, MODES, DENOMINATORS, LADDER_32 };
+  const withHooks = (o) => Object.assign({ check: noop, tick: noop, reserve: noop }, o.hooks || {});
+
+  // Runs the analysis to its end on the calling stack: hooks.check() at every yield (a cancellation point), then hooks.tick(f).
+  function analyze(o) {
+    const hooks = withHooks(o), g = analyzeSteps(o, hooks);
+    let s = g.next();
+    while (!s.done) {
+      hooks.check();
+      if (s.value !== undefined) hooks.tick(s.value);
+      s = g.next();
+    }
+    return s.value;
+  }
+
+  // Same numbers as analyze, but every yield awaits hooks.tick, which is where the worker lets a cancel message in.
+  async function analyzeAsync(o) {
+    const hooks = withHooks(o), g = analyzeSteps(o, hooks);
+    let last = 0;
+    try {
+      let s = g.next();
+      while (!s.done) {
+        hooks.check();
+        if (s.value !== undefined) last = s.value;
+        await hooks.tick(last);
+        s = g.next();
+      }
+      return s.value;
+    } finally { g.return(); }
+  }
+
+  const IJColoc = { analyze, analyzeAsync, BINS, MODES, DENOMINATORS, LADDER_32 };
   root.IJColoc = IJColoc;
 
   // ───────────────────────────── the operation ─────────────────────────────
@@ -863,7 +894,7 @@
         return fixed + mask;
       },
 
-      run(view, p, roi, io) {
+      async run(view, p, roi, io) {
         checkParams(p);
         const v1 = view;
         const same = p.doc2 === undefined || p.doc2 === null || p.doc2 === v1.id;
@@ -883,6 +914,7 @@
           if (io.reserve) io.reserve(W * H);
           const full = new Uint8Array(W * H);
           for (let y = 0; y < H; y++) {
+            if ((y & 255) === 255) await io.tick(0, 'op.coloc');
             for (let x = 0; x < W; x++) {
               let inside = md[y * W + x] !== 0;
               if (inside && mask) inside = x >= mask.x && y >= mask.y && x < mask.x + mask.w && y < mask.y + mask.h && (!mask.data || mask.data[(y - mask.y) * mask.w + (x - mask.x)] !== 0);
@@ -891,8 +923,8 @@
           }
           mask = { x: 0, y: 0, w: W, h: H, data: full };
         }
-        io.tick(0, 'op.coloc');
-        const res = analyze({
+        await io.tick(0, 'op.coloc');
+        const res = await analyzeAsync({
           a, b, width: v1.width, height: v1.height, bitDepth: v1.bitDepth, mask, params: p,
           hooks: { check: () => io.check(), tick: (f) => io.tick(f, 'op.coloc'), reserve: (bytes) => { if (io.reserve) io.reserve(bytes); } }
         });

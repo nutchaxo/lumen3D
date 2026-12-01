@@ -24,6 +24,7 @@
   const MAX_READ = 2147483647;
   const CHUNK = 4 * 1024 * 1024;
   const POOL_MAX = 64;
+  const MANIFEST_MIN_MS = 2000;
   const STORE_DIR = 'lumen3d-ij-macro';
   const ERRORS = Object.freeze(['VFS_BAD_PATH', 'VFS_NOT_GRANTED', 'VFS_NOT_FOUND', 'VFS_NOT_A_DIR', 'VFS_IS_A_DIR',
     'VFS_EXISTS', 'VFS_READ_ONLY', 'VFS_ASK', 'VFS_PERMISSION', 'VFS_QUOTA', 'VFS_ROOT_DELETE', 'VFS_NOT_EMPTY',
@@ -1141,20 +1142,22 @@
   }
   function TmpDriver() {
     this.id = 'tmp'; this.name = 'tmp'; this.mode = 'allow'; this.virtual = false; this.needsStorage = true;
-    this.tree = null; this.mtimes = {};
+    this.tree = null; this.mtimes = {}; this.loadFault = null;
   }
   TmpDriver.prototype.load = function* (store, mountId, locks) {
     const mid = mountDirName(mountId);
     enterTmpMount(locks, mid);
     const top = yield store.dir.getDirectoryHandle('tmp', { create: true });
     yield* collectTmp(store, top, mid, locks);
-    this.tree = new OpfsTree(store, ['tmp', mid]);
+    const tree = new OpfsTree(store, ['tmp', mid]);
     this.mountId = mid;
     const mark = yield* readJson(store, ['tmpmeta'], mid + '.json');
-    this.mtimes = mark && mark.mtimes && typeof mark.mtimes === 'object' ? mark.mtimes : {};
+    const mtimes = mark && mark.mtimes && typeof mark.mtimes === 'object' ? mark.mtimes : {};
     if (!mark) yield* writeJson(store, ['tmpmeta'], mid + '.json', { v: 2, mountId: mid, mtimes: {}, at: store.now() });
-    yield* this.tree.load();
-    for (const [rel, ms] of Object.entries(this.mtimes)) this.tree.setMtime(rel, ms);
+    yield* tree.load();
+    for (const [rel, ms] of Object.entries(mtimes)) tree.setMtime(rel, ms);
+    this.mtimes = mtimes;
+    this.tree = tree;
     this.dirty = false;
   };
   TmpDriver.prototype.ready = function () { return !!this.tree; };
@@ -1219,19 +1222,30 @@
     this.permHandle = g.kind === 'fsa' ? g.handle : null;
     this.inplaceEntries = new Map();
     if (g.kind === 'files') for (const e of g.entries || []) if (e && e.writable && e.handle) this.inplaceEntries.set(e.name, e);
-    this.data = null; this.dirs = new Set(); this.recs = []; this.dirty = false; this.busy = false;
+    this.data = null; this.dirs = new Set(); this.recs = []; this.structDirty = false; this.dataDirty = false; this.lastManifestAt = 0; this.busy = false; this.loadFault = null;
+    this.toIdx = new Map(); this.fromIdx = new Map();
   }
+  // Records indexed by `to` and by `from`, each bucket in recs order, so a path resolves by walking its ancestors.
+  OverlayDriver.prototype.reindex = function () {
+    this.toIdx = new Map(); this.fromIdx = new Map();
+    for (const r of this.recs) {
+      if (r.to !== null) { const l = this.toIdx.get(r.to); if (l) l.push(r); else this.toIdx.set(r.to, [r]); }
+      const f = this.fromIdx.get(r.from);
+      if (f) f.push(r); else this.fromIdx.set(r.from, [r]);
+    }
+  };
   OverlayDriver.prototype.wsSegs = function () { return ['ws', this.id]; };
   OverlayDriver.prototype.load = function* (store) {
-    this.data = new OpfsTree(store, ['ws', this.id, 'data']);
+    const data = new OpfsTree(store, ['ws', this.id, 'data']);
     let man;
     try {
       man = yield* readJson(store, this.wsSegs(), 'manifest.json');
-      yield* this.data.load();
+      yield* data.load();
     } catch (e) {
-      if (isName(e, 'NoModificationAllowedError')) { this.busy = true; return; }
+      if (isName(e, 'NoModificationAllowedError')) { this.data = data; this.busy = true; return; }
       throw e;
     }
+    this.data = data;
     this.dirs = new Set(); this.recs = [];
     if (man && man.v === 1) {
       const files = man.files && typeof man.files === 'object' ? man.files : {};
@@ -1246,6 +1260,7 @@
         if (f && t) this.recs.push({ from: f, to: t, dir: !!x.dir });
       }
     } else if (man) console.error('[IJMacroVFS] ignored a workspace manifest of an unknown version', this.id);
+    this.reindex();
   };
   OverlayDriver.prototype.manifest = function (now) {
     const files = {};
@@ -1258,19 +1273,34 @@
       updatedAt: now
     };
   };
-  OverlayDriver.prototype.flush = function* (store) {
-    if (!this.data || !this.dirty) return;
-    yield* writeJson(store, this.wsSegs(), 'manifest.json', this.manifest(store.now()));
-    this.dirty = false;
+  // The manifest's file table only restores mtimes at load, so a burst of file writes rewrites it at most every MANIFEST_MIN_MS;
+  // dirs, whiteouts and renames are written at the next flush.
+  OverlayDriver.prototype.flush = function* (store, opts) {
+    if (!this.data) return;
+    const now = store.now();
+    const due = this.structDirty || (this.dataDirty && ((opts && opts.force) || now - this.lastManifestAt >= MANIFEST_MIN_MS));
+    if (!due) return;
+    yield* writeJson(store, this.wsSegs(), 'manifest.json', this.manifest(now));
+    this.structDirty = false; this.dataDirty = false; this.lastManifestAt = now;
   };
   OverlayDriver.prototype.ready = function () { return !!this.data; };
   OverlayDriver.prototype.check = function (path) { if (this.busy) fail('VFS_BUSY', path); };
   OverlayDriver.prototype.baseOf = function (p) {
     let best = null;
-    for (const r of this.recs) if (r.to !== null && under(p, r.to) && (!best || r.to.length > best.to.length)) best = r;
+    for (let a = p; best === null; a = parentRel(a)) {
+      const l = this.toIdx.get(a);
+      if (l && l.length && (a !== '' || p === '')) best = l[0];
+      if (a === '') break;
+    }
     const q = best ? best.from + p.slice(best.to.length) : p;
     const floor = best ? best.from.length : -1;
-    for (const r of this.recs) if (r !== best && under(q, r.from) && r.from.length > floor) return null;
+    for (let b = q; ; b = parentRel(b)) {
+      if (b.length > floor && (b !== '' || q === '')) {
+        const l = this.fromIdx.get(b);
+        if (l) for (const r of l) if (r !== best) return null;
+      }
+      if (b === '') break;
+    }
     return q;
   };
   OverlayDriver.prototype.baseStat = function* (p) {
@@ -1341,7 +1371,7 @@
     }
     let own = !!(this.data.stat(rel) && this.data.stat(rel).kind === 'file');
     const hadOwn = own;
-    this.dirty = true;
+    this.dataDirty = true;
     try {
       if (append && !own) {
         const b = yield* this.baseStat(rel);
@@ -1371,7 +1401,7 @@
   };
   OverlayDriver.prototype.mkdir = function* (rel) {
     this.check(rel);
-    this.dirty = true;
+    this.structDirty = true;
     yield* this.data.mkdirs(rel);
     this.dirs.add(rel);
     return true;
@@ -1380,13 +1410,18 @@
     this.check(rel);
     const d = this.data.stat(rel);
     const b = yield* this.baseStat(rel);
-    this.dirty = true;
+    this.structDirty = true;
     if (d) yield* this.data.remove(rel);
     this.dirs.delete(rel);
     if (b) {
-      const exact = this.recs.find((r) => r.to === rel);
-      if (exact) exact.to = null;
-      else this.recs.push({ from: b.q, to: null, dir: b.kind === 'dir' });
+      const exact = (this.toIdx.get(rel) || [])[0];
+      if (exact) { exact.to = null; this.reindex(); }
+      else {
+        const w = { from: b.q, to: null, dir: b.kind === 'dir' };
+        this.recs.push(w);
+        const f = this.fromIdx.get(w.from);
+        if (f) f.push(w); else this.fromIdx.set(w.from, [w]);
+      }
     }
     return true;
   };
@@ -1394,7 +1429,7 @@
     this.check(a);
     const d = this.data.stat(a);
     const bs = yield* this.baseStat(a);
-    this.dirty = true;
+    this.structDirty = true;
     if (d) yield* this.data.move(a, b2);
     for (const dd of Array.from(this.dirs)) if (under(dd, a)) { this.dirs.delete(dd); this.dirs.add(b2 + dd.slice(a.length)); }
     let exact = false;
@@ -1404,9 +1439,10 @@
       r.to = b2 + r.to.slice(a.length);
     }
     if (bs && !exact) this.recs.push({ from: bs.q, to: b2, dir: bs.kind === 'dir' });
+    this.reindex();
     return true;
   };
-  OverlayDriver.prototype.setMtime = function* (rel, ms) { if (this.data) { this.data.setMtime(rel, ms); this.dirty = true; } };
+  OverlayDriver.prototype.setMtime = function* (rel, ms) { if (this.data) { this.data.setMtime(rel, ms); this.structDirty = true; } };
   OverlayDriver.prototype.changes = function* () {
     const files = [];
     let bytes = 0;
@@ -1579,10 +1615,14 @@
           catch (e) { console.error('[IJMacroVFS] no private storage', e); store.dir = null; }
         }
         if (store.dir) {
-          await drive(drivers.get('tmp').load(store, String(c.mountId || ''), locksApi(c)));
+          const tmp = drivers.get('tmp');
+          try { await drive(tmp.load(store, String(c.mountId || ''), locksApi(c))); }
+          catch (e) { console.error('[IJMacroVFS] tmp storage', e); tmp.tree = null; tmp.loadFault = e; }
           for (const id of order) {
             const d = drivers.get(id);
-            if (d instanceof OverlayDriver && !d.stale) await drive(d.load(store));
+            if (!(d instanceof OverlayDriver) || d.stale) continue;
+            try { await drive(d.load(store)); }
+            catch (e) { console.error('[IJMacroVFS] workspace of ' + d.id, e); d.data = null; d.loadFault = e; }
           }
         }
         isPrepared = true;
@@ -1681,7 +1721,10 @@
       if (d.virtual || d.mode === 'readonly') fail('VFS_READ_ONLY', path, { root: d.name, rootId: d.id });
     }
     function* storageFor(d, path) {
-      if (d.needsStorage && !d.ready()) fail('VFS_NO_STORAGE', path);
+      if (d.needsStorage && !d.ready()) {
+        if (d.loadFault) throw d.loadFault;
+        fail('VFS_NO_STORAGE', path);
+      }
       if (d.inplace) yield* perm(d, 'readwrite', path);
     }
     function policy(d, action, path, to) {
@@ -1891,7 +1934,7 @@
       register(drv, true);
       if (drv instanceof OverlayDriver && !drv.stale) {
         if (old instanceof OverlayDriver && old.data) {
-          drv.data = old.data; drv.dirs = old.dirs; drv.recs = old.recs; drv.dirty = old.dirty; drv.busy = old.busy;
+          drv.data = old.data; drv.dirs = old.dirs; drv.recs = old.recs; drv.toIdx = old.toIdx; drv.fromIdx = old.fromIdx; drv.loadFault = old.loadFault; drv.structDirty = old.structDirty; drv.dataDirty = old.dataDirty; drv.lastManifestAt = old.lastManifestAt; drv.busy = old.busy;
           return undefined;
         }
         if (store.dir) {
@@ -1904,17 +1947,17 @@
     };
     api.setAliases = (list) => { setAliases(list); };
     api.changedRoots = () => Array.from(changed);
-    api.flush = () => exec(function* () {
+    api.flush = (opts) => exec(function* () {
       if (!store.dir) return;
       yield* drivers.get('tmp').flush(store);
-      for (const id of order) { const d = drivers.get(id); if (d instanceof OverlayDriver) yield* d.flush(store); }
+      for (const id of order) { const d = drivers.get(id); if (d instanceof OverlayDriver) yield* d.flush(store, opts); }
     });
     api.close = () => {
       if (closed) return Promise.resolve();
       const finish = () => { closed = true; store.pool.closeAll(); };
       if (!prepared) { finish(); return Promise.resolve(); }
       // api.flush runs through exec: the appends waiting in memory are written first
-      const p = Promise.resolve(api.flush()).then(finish, (e) => { finish(); throw e; });
+      const p = Promise.resolve(api.flush({ force: true })).then(finish, (e) => { finish(); throw e; });
       return p;
     };
     api.clearTmp = () => exec(function* () { if (store.dir) { yield* drivers.get('tmp').clear(); yield* drivers.get('tmp').flush(store); } });
@@ -2038,7 +2081,7 @@
       if (d) {
         d.data = new OpfsTree(store, ['ws', id, 'data']);
         yield* d.data.dir('', true);
-        d.dirs = new Set(); d.recs = []; d.dirty = false;
+        d.dirs = new Set(); d.recs = []; d.reindex(); d.loadFault = null; d.structDirty = false; d.dataDirty = false;
         changed.delete(id);
       }
     }));

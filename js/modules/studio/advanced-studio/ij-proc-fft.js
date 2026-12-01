@@ -1684,12 +1684,10 @@
       const side = bandpassSide(rect.w, rect.h);
       if (side > MAX_PADDED) throw ijError('IJ_FFT_TOO_LARGE', 'padded side ' + side + ' exceeds ' + MAX_PADDED);
       const hk = hooksOf(io, 'op.bandpassFilter');
-      const filter = new Float32Array(side * side).fill(1);
       const sink = new Float32Array(side * side).fill(1);
       // the multiplier = filterLargeSmall applied to an array of ones (exactly what Java accumulates in `filter[]`)
       await filterLargeSmall(sink, side, 2.0 * params.large / side, 2.0 * params.small / side, params.stripes, (100.0 - params.tolerance) / 100.0, null, hk);
-      filter.set(sink);
-      const swapped = swapQuadrants(filter, side, side, false);
+      const swapped = swapQuadrants(sink, side, side, true);
       const r = floatMinMax(swapped);
       const ch = view.channels[channelOfView(view, io)];
       return [{

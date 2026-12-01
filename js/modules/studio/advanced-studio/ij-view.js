@@ -515,7 +515,11 @@ const IJViewPure = (() => {
 
   function formatNumber(v, decimals) {
     if (!Number.isFinite(v)) return String(v);
-    if (Number.isInteger(decimals)) return v.toFixed(decimals);
+    if (Number.isInteger(decimals)) {
+      if (decimals >= 0) return v.toFixed(Math.min(100, decimals));
+      // a negative count is GenericDialog's scientific form
+      if (typeof IJShared !== 'undefined' && typeof IJShared.d2s === 'function') return IJShared.d2s(v, decimals);
+    }
     return String(Number(v.toPrecision(10)));
   }
 
@@ -1359,6 +1363,15 @@ const IJWindows = (() => {
     let cascade = 0;
     let destroyed = false;
 
+    // a box stored under a counter id (plot-N, table-N…) belongs to no window: the counter restarts with every session
+    try {
+      const ls = window.localStorage;
+      for (let i = ls.length - 1; i >= 0; i--) {
+        const k = ls.key(i);
+        if (k && /^lumen3d\.ij\.win\.(plot|table|list|info|about|shortcuts)-\d+$/.test(k)) ls.removeItem(k);
+      }
+    } catch (e) { /* storage unavailable */ }
+
     function rootBox() {
       const r = root || doc().body;
       const view = doc().defaultView || {};
@@ -2121,10 +2134,10 @@ const IJWindows = (() => {
 
     // ---- Floating windows -------------------------------------------------------------------------
     /**
-     * floating({ id, title | titleKey, content: HTMLElement, onClose, x?, y?, width? })
+     * floating({ id, title | titleKey, content: HTMLElement, onClose, x?, y?, width?, persist? })
      * -> { id, el, setTitle(s), focus(), close(), move(x, y), isOpen() }.
      * Opening an id that is already open raises it. Its position is remembered in
-     * localStorage 'lumen3d.ij.win.<id>'.
+     * localStorage 'lumen3d.ij.win.<id>' unless persist is false (ids built from a per-session counter).
      */
     function floating(spec = {}) {
       const existing = floatingMap.get(spec.id);

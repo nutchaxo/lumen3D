@@ -339,7 +339,32 @@
    * point in PIXEL coordinates ("a[3] = xf1; a[4] = yf1;" — not scaled), the diameter and MinFeret calibrated.
    * OvalRoi overrides it: the axes of the bounding box ("a[0] = highAspect ? height*ph : width*pw") and a
    * scaled start point. */
-  function feretValues(roi, pw, ph, W, H) {
+  const FERET_EXHAUSTIVE = 4096;
+
+  /* The farthest pair of a convex hull by rotating calipers: the same pair the exhaustive loop picks (the largest squared distance, the
+   * lexicographically smallest (i, j) among equals). A window around each antipodal vertex absorbs float near-ties. */
+  function feretDiameterCalipers(xp, yp, n, pw, ph) {
+    let bi = 0, bj = 0, best = 0.0;
+    const consider = (a, b) => {
+      let i = a, j = b;
+      if (i === j) return;
+      if (i > j) { const t = i; i = j; j = t; }
+      const dx = (xp[i] - xp[j]) * pw, dy = (yp[i] - yp[j]) * ph;
+      const dsqr = dx * dx + dy * dy;
+      if (dsqr > best || (dsqr === best && best > 0 && (i < bi || (i === bi && j < bj)))) { best = dsqr; bi = i; bj = j; }
+    };
+    let j = 1 % n;
+    for (let i = 0; i < n; i++) {
+      const i1 = (i + 1) % n;
+      const ex = xp[i1] - xp[i], ey = yp[i1] - yp[i];
+      const area = (k) => Math.abs(ex * (yp[k] - yp[i]) - ey * (xp[k] - xp[i]));
+      for (let s = 0; s < n && area((j + 1) % n) > area(j); s++) j = (j + 1) % n;
+      for (let w = -2; w <= 2; w++) { const k = (j + w + 2 * n) % n; consider(i, k); consider(i1, k); }
+    }
+    return { p1: bi, p2: bj, diameterSqr: best };
+  }
+
+  function feretValues(roi, pw, ph, W, H, hullIn, exhaustiveMax) {
     if (roi && roi.type === 'oval') {
       const highAspect = ph * roi.h > pw * roi.w;
       return {
@@ -347,16 +372,25 @@
         x: (roi.x + (highAspect ? 0.5 * roi.w : 0)) * pw, y: (roi.y + (highAspect ? roi.h : 0.5 * roi.h)) * ph
       };
     }
-    const poly = roiVertices(roi || { type: 'rect', x: 0, y: 0, w: W, h: H });
-    const hull = convexHull(poly.xs, poly.ys);
+    let hull = hullIn;
+    if (!hull) {
+      const poly = roiVertices(roi || { type: 'rect', x: 0, y: 0, w: W, h: H });
+      hull = convexHull(poly.xs, poly.ys);
+    }
     const xp = hull.xs, yp = hull.ys, n = xp.length;
     if (!n) return null;
+    const calipers = n > (exhaustiveMax === undefined ? FERET_EXHAUSTIVE : exhaustiveMax);
     const ell = roi && roi.ellipse && pw === ph ? roi.ellipse : null;
     let p1 = 0, p2 = 0, diameterSqr = 0.0;
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-      const dx = (xp[i] - xp[j]) * pw, dy = (yp[i] - yp[j]) * ph;
-      const dsqr = dx * dx + dy * dy;
-      if (dsqr > diameterSqr) { diameterSqr = dsqr; p1 = i; p2 = j; }
+    if (calipers) {
+      const dm = feretDiameterCalipers(xp, yp, n, pw, ph);
+      p1 = dm.p1; p2 = dm.p2; diameterSqr = dm.diameterSqr;
+    } else {
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const dx = (xp[i] - xp[j]) * pw, dy = (yp[i] - yp[j]) * ph;
+        const dsqr = dx * dx + dy * dy;
+        if (dsqr > diameterSqr) { diameterSqr = dsqr; p1 = i; p2 = j; }
+      }
     }
     if (xp[p1] > xp[p2]) { const t = p1; p1 = p2; p2 = t; }
     const xf1 = xp[p1], yf1 = yp[p1], xf2 = xp[p2], yf2 = yp[p2];
@@ -365,6 +399,7 @@
     // minimum caliper width: "The following code requires a counterclockwise convex hull with no duplicate points"
     let x0 = xp[n - 1], y0 = yp[n - 1];
     let minFeret = Number.MAX_VALUE, minPts = [0, 0, 0, 0];
+    let ptr = 0;
     for (let i = 0; i < n; i++) {
       const xprev = x0, yprev = y0;
       x0 = xp[i]; y0 = yp[i];
@@ -373,9 +408,20 @@
       xnorm *= normalizationFactor * pw;
       ynorm *= normalizationFactor * ph;
       let maxDist = 0, jmax = 0;
-      for (let j = 0; j < n; j++) {
-        const dist = (xp[j] - x0) * xnorm + (yp[j] - y0) * ynorm;
-        if (dist > maxDist) { maxDist = dist; jmax = j; }
+      if (calipers) {
+        // the farthest vertex moves forward with the edge: start from the first edge's, then advance while the distance grows
+        const distOf = (j) => (xp[j] - x0) * xnorm + (yp[j] - y0) * ynorm;
+        if (i === 0) { let b = -Infinity; for (let j = 0; j < n; j++) { const d = distOf(j); if (d > b) { b = d; ptr = j; } } }
+        else for (let s = 0; s < n && distOf((ptr + 1) % n) > distOf(ptr); s++) ptr = (ptr + 1) % n;
+        for (let w = -2; w <= 2; w++) {
+          const j = (ptr + w + 2 * n) % n, dist = distOf(j);
+          if (dist > maxDist || (dist === maxDist && dist > 0 && j < jmax)) { maxDist = dist; jmax = j; }
+        }
+      } else {
+        for (let j = 0; j < n; j++) {
+          const dist = (xp[j] - x0) * xnorm + (yp[j] - y0) * ynorm;
+          if (dist > maxDist) { maxDist = dist; jmax = j; }
+        }
       }
       // the two points of the minimum width (Roi.FERET_ARRAY_POINTOFFSET + 4…7): the farthest vertex and its foot on the edge's line
       if (maxDist < minFeret) { minFeret = maxDist; const k = maxDist * normalizationFactor; minPts = [xp[jmax], yp[jmax], xp[jmax] - k * (y0 - yprev), yp[jmax] - k * (xprev - x0)]; }
@@ -946,8 +992,31 @@
     return out;
   }
 
+  /* Refuses a line or segmented line whose profile would need an unreasonable number of samples (the work is sized by the selection's
+   * length, which is only required to be finite). A NaN size is refused too. */
+  const PROFILE_MAX_STEPS = 268435456, PROFILE_MAX_SAMPLES = 67108864;
+  function profileBudget(roi) {
+    if (!roi || (roi.type !== 'line' && roi.type !== 'polyline')) return;
+    let L = 0, stepping, width, wideLine = false;
+    if (roi.type === 'line') {
+      L = Math.hypot(roi.x2 - roi.x1, roi.y2 - roi.y1);
+      wideLine = (roi.width || 0) > 1;
+      width = wideLine ? Math.max(1, jint(roi.width)) : 1;
+      stepping = false;
+    } else {
+      const p = roi.points;
+      for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+      width = jround(roi.width || 0);
+      stepping = width <= 1;
+    }
+    const narrow = roi.type === 'line' ? !wideLine : width <= 1;
+    const samples = stepping ? L * 100 : narrow ? L + 1 :2 * L + 1 + (L + 1) * width;
+    if (!(samples <= (stepping ? PROFILE_MAX_STEPS : PROFILE_MAX_SAMPLES))) throw fail('IJ_ROI_TOO_COMPLEX', 'profile too long');
+  }
+
   /** The profile of a straight line or of a segmented line of width 1 (null for another selection). */
   function profile(img, roi) {
+    profileBudget(roi);
     if (roi.type === 'line') {
       // Line.getPixels: "if (getStrokeWidth()<=1) ip.getLine(...) else straightenLine(imp, this, 0)" with width (int)strokeWidth
       if ((roi.width || 0) <= 1) return lineSamples(img, roi.x1, roi.y1, roi.x2, roi.y2);
@@ -1085,7 +1154,8 @@
     let st = IJOps.statistics(img, box, { calibration });
     // An RGB image (img.lum = the unrounded luminance of ColorProcessor.getPixelValue): ColorStatistics.calculateMoments takes Skewness and
     // Kurtosis from those floats around the histogram mean, and never calculates %Area (it stays 0).
-    if (img.lum) st = Object.assign({}, st, colorMoments(img.lum, W, rect, eff, st.mean, st.n));
+    // The luminance of an RGB image is built on first read: only the two moments need it.
+    if (img.rgbLum ? (want.has('skewness') || want.has('kurtosis')) : img.lum) st = Object.assign({}, st, colorMoments(img.lum, W, rect, eff, st.mean, st.n));
     const row = {};
     const n = st.n;
     const fitNeeded = want.has('major') || want.has('minor') || want.has('angle') || want.has('aspectRatio') || want.has('roundness') || want.has('circularity') || want.has('solidity');
@@ -1097,6 +1167,8 @@
       ef.majorCal = ef.major * psize; ef.minorCal = ef.minor * psize;
     }
     const set = (k, v) => { if (want.has(k)) row[k] = v; };
+    let hullMemo = null;
+    const roiHull = () => hullMemo || (hullMemo = (() => { const v = roiVertices(roi); return convexHull(v.xs, v.ys); })());
     set('area', st.area); set('mean', st.mean); set('stdDev', st.stdDev); set('mode', st.mode);
     set('min', st.min); set('max', st.max);
     // "xCentroid = ef.xCenter" when ELLIPSE or SHAPE_DESCRIPTORS were asked for, else the centroid of the counted pixels
@@ -1122,7 +1194,7 @@
       if (want.has('solidity')) {
         // "double convexArea = roi!=null?getArea(roi.getConvexHull()):stats.pixelCount;  SOLIDITY: stats.pixelCount/convexArea"
         let convexArea = n;
-        if (roi) { const v = roiVertices(roi); convexArea = hullAreaRounded(convexHull(v.xs, v.ys)); }
+        if (roi) convexArea = hullAreaRounded(roiHull());
         row.solidity = n / convexArea;
       }
     }
@@ -1130,11 +1202,11 @@
       set('bx', rect.x * pw); set('by', rect.y * ph); set('bw', rect.w * pw); set('bh', rect.h * ph);
     }
     if (want.has('feret') || want.has('feretX') || want.has('feretY') || want.has('feretAngle') || want.has('minFeret')) {
-      const f = feretValues(roi, pw, ph, W, H);
+      const f = feretValues(roi, pw, ph, W, H, roi && roi.type !== 'oval' ? roiHull() : undefined);
       set('feret', f ? f.feret : NaN); set('feretX', f ? f.x : NaN); set('feretY', f ? f.y : NaN);
       set('feretAngle', f ? f.angle : NaN); set('minFeret', f ? f.min : NaN);
     }
-    if (want.has('areaFraction')) row.areaFraction = img.lum ? 0 : areaFraction(img, rect, mask, a.thr);
+    if (want.has('areaFraction')) row.areaFraction = (img.rgbLum || img.lum) ? 0 : areaFraction(img, rect, mask, a.thr);
     // Analyzer.saveResults: "rt.addValue(MIN_THRESHOLD, stats.lowerThreshold)" and ImageStatistics: "public double
     // lowerThreshold = Double.NaN;" — only saveThreshold (limited AND thresholded) sets it.
     if (a.limit) { set('minThreshold', a.thr ? a.thr.lower : NaN); set('maxThreshold', a.thr ? a.thr.upper : NaN); }
@@ -1267,7 +1339,14 @@
     for (const p of a.roi.points) {
       const ix = ps ? Math.floor(p[0] - 0.5) : Math.floor(p[0]), iy = ps ? Math.floor(p[1] - 0.5) : Math.floor(p[1]);
       if (ix < 0 || iy < 0 || ix >= W || iy >= H) throw fail('IJ_EMPTY_ROI', 'a point is outside the image');
-      const st = IJOps.statistics(img, { x: ix, y: iy, w: 1, h: 1, data: Uint8Array.of(1) }, { calibration });
+      let st;
+      if (img.bitDepth === 8 || img.bitDepth === 16 || img.bitDepth === 32) {
+        // the statistics of a single pixel, without the 65536-bin histogram pass a full IJOps.statistics makes per point
+        const v = img.data[iy * W + ix];
+        st = img.bitDepth === 32 && v - v !== 0
+          ? { area: 0, mean: NaN, stdDev: NaN, min: NaN, max: NaN, median: NaN, mode: NaN }
+          : { area: pw * ph, mean: v, stdDev: 0, min: v, max: v, median: v, mode: v };
+      } else st = IJOps.statistics(img, { x: ix, y: iy, w: 1, h: 1, data: Uint8Array.of(1) }, { calibration });
       const row = {};
       const set = (k, v) => { if (want.has(k)) row[k] = v; };
       const x = ps ? Math.fround(p[0] - 0.5) : p[0] - 0.5, y = ps ? Math.fround(p[1] - 0.5) : p[1] - 0.5;
@@ -1493,6 +1572,6 @@
   root.IJRoiTools = {
     wandOutline, ovalPolygon, roiVertices, convexHull, hullAreaRounded, feretValues, fitEllipse, ellipsePolygon,
     perimeter, polyLength, lineAngleCal, angleOf, interpolatedValue, lineSamples, irregularProfile, profile, polylineAreaMask, wideProfile,
-    roiMaskBox, roiBounds, maskOutlines, maskPerimeter, measureArea, measureLine, measurePoints, measureAngle, areaFraction, enlarge, roiMask255, polygonContains, defaultThreshold
+    roiMaskBox, roiBounds, maskOutlines, maskPerimeter, measureArea, measureLine, measurePoints, measureAngle, profileBudget, areaFraction, enlarge, roiMask255, polygonContains, defaultThreshold
   };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -448,6 +448,7 @@
     "pixels": "pixels",
     "scaled": "Scaled units ({unit})",
     "previewZoomIn": "Zoom in to preview (the region on screen is too large).",
+    "previewNoMemory": "Not enough memory for a live preview",
     "noDocuments": "No image is open",
     "bg": {
       "radius": "Rolling ball radius:",
@@ -2140,6 +2141,7 @@
     "item": "{time} — {n} image(s)",
     "partial": "{n} image(s) could only be restored up to the last step that could be replayed.",
     "noBaseline": "{n} image(s) could not be restored: their stored copy is missing.",
+    "failed": "{n} image(s) could not be restored: their stored copy is damaged or does not fit in memory. The stored copy is kept.",
     "discardAll": "Delete all saved work",
     "nothing": "Nothing could be restored from this saved work.",
     "held": "{n} image(s) are held as they were: a tool or memory they need was not available, so the saved work was not replayed in full. The stored copy is kept untouched and new changes to these images are NOT saved; reload when the tool is available, or save them as TIFF."

@@ -238,6 +238,28 @@
     const refusedMulti = new Set();
     const hostOf = (url) => { try { return new URL(url).host; } catch (e) { return String(url); } };
 
+    /* One token bucket per host, shared by every lane: a host that refuses several ranges is asked one page per request, and
+     * two lanes on a fast link would otherwise send tens of requests a second (a firewall that bans on bursts takes that for an attack). */
+    const DEFAULT_RATE = 6;
+    const paceOf = new Map();
+    async function acquire(host, signal, rate) {
+      const perSecond = rate > 0 ? rate : DEFAULT_RATE, burst = Math.max(DEFAULT_RATE, Math.ceil(perSecond));
+      let b = paceOf.get(host);
+      if (!b) paceOf.set(host, b = { tokens: burst, last: Date.now() });
+      for (;;) {
+        throwIfAborted(signal);
+        const t = Date.now();
+        b.tokens = Math.min(burst, b.tokens + (t - b.last) * perSecond / 1000);
+        b.last = t;
+        if (b.tokens >= 1) { b.tokens -= 1; return; }
+        await new Promise((resolve, reject) => {
+          const onAbort = () => { clearTimeout(timer); reject(abortError()); };
+          const timer = setTimeout(() => { if (signal) signal.removeEventListener('abort', onAbort); resolve(); }, Math.ceil((1 - b.tokens) / perSecond * 1000));
+          if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        });
+      }
+    }
+
     async function cancelBody(resp) {
       try { if (resp.body && resp.body.cancel) await resp.body.cancel(); } catch (e) { /* closing */ }
     }
@@ -246,7 +268,8 @@
      * for SEVERAL ranges the host did not answer as ranges (a 200 with the whole file — never read — or
      * one 206 body without a usable Content-Range). A SINGLE range answered with a 200 is a host that
      * ignores Range altogether: IJ_LIB_TIFF_NO_RANGE. */
-    async function requestRanges(url, ranges, signal, fetchImpl) {
+    async function requestRanges(url, ranges, signal, fetchImpl, rate) {
+      await acquire(hostOf(url), signal, rate);
       const spec = ranges.map((r) => r.start + '-' + (r.end - 1)).join(',');
       // a dropped connection is the host's fault, said as such; only an abort keeps its own name
       const netFail = (e) => { if (e && e.name === 'AbortError') return e; return fail('IJ_LIB_TIFF_HTTP', 'network', { cause: e }); };
@@ -282,20 +305,20 @@
      * range that does not cover them is also asked one at a time. A 200 to ONE range aborts the body at
      * once: IJ_LIB_TIFF_NO_RANGE. → Map(key → the page's (band's) strips back to back). */
     async function fetchRun(url, run, o) {
-      const signal = o && o.signal, fetchImpl = (o && o.fetchImpl) || ((...a) => root.fetch(...a));
+      const signal = o && o.signal, fetchImpl = (o && o.fetchImpl) || ((...a) => root.fetch(...a)), rate = o && o.maxRequestsPerSecond;
       throwIfAborted(signal);
       const host = hostOf(url);
       const skipMulti = run.ranges.length > 1 && refusedMulti.has(host);
       let got = !run.ranges.length ? { status: 206, pieces: [] }
         : skipMulti ? { status: 'multi-refused', pieces: [] }
-          : await requestRanges(url, run.ranges, signal, fetchImpl);
+          : await requestRanges(url, run.ranges, signal, fetchImpl, rate);
       let pieces = got.pieces;
       const covered = () => run.parts.every((q) => q.len === 0 || pieceFor(pieces, q.at, q.len));
       if (run.ranges.length > 1 && (got.status !== 206 || !covered())) {
         if (got.status === 'multi-refused' || got.status === 416) refusedMulti.add(host);
         pieces = [];
         for (const r of run.ranges) {
-          const one = await requestRanges(url, [r], signal, fetchImpl);
+          const one = await requestRanges(url, [r], signal, fetchImpl, rate);
           for (const q of one.pieces) pieces.push(q);
         }
       }
@@ -898,8 +921,13 @@
     const hexColor = (c) => (typeof c === 'string' && /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.test(c) ? c : undefined);
     const cleanName = (s, fallback) => (typeof s === 'string' && s.length && s.length <= 255 ? s : fallback);
 
+    function dropToken(token) {
+      const rec = live.get(token);
+      if (rec && rec.hold) rec.hold.release();
+      return live.delete(token);
+    }
     function newToken(kind, rec) {
-      while (live.size >= MAX_LIVE) live.delete(live.keys().next().value);
+      while (live.size >= MAX_LIVE) dropToken(live.keys().next().value);
       const token = 'lib' + kind + (++tokenSeq);
       live.set(token, Object.assign({ kind }, rec));
       return token;
@@ -1051,16 +1079,18 @@
       if (!Array.isArray(a.channels) || !a.channels.length || a.channels.length > 64) throw bad(E, 'channels');
       const calibration = calibrationOf(E, a.calibration);
       let rows = isInt(a.bandRows) && a.bandRows > 0 ? Math.min(a.bandRows, a.height) : Math.min(64, a.height);
+      let hold = null;
       for (;;) {
         const need = IJProject.estimateBytes({ method, width: a.width, height: a.height, depth: a.depth, channels: a.channels.length, bandRows: rows, inputBitDepth: 8 });
-        try { E.reserve(need); break; } catch (err) {
+        try { hold = E.hold(need); break; } catch (err) {
           if (err && err.code === 'IJ_OVER_BUDGET' && rows > 8) { rows = Math.max(8, rows >> 1); continue; }
           throw err;
         }
       }
       // ZProjector's own output depth for an 8-bit stack (Average 8, Sum 32, Median 8): the same image as the TIFF route gives for an 8-bit TIFF
-      const projector = IJProject.create({ method, width: a.width, height: a.height, depth: a.depth, channels: a.channels.length, inputBitDepth: 8 });
-      const token = newToken('z', { projector, a: { name: cleanName(a.name, 'projection'), width: a.width, height: a.height, calibration,
+      let projector;
+      try { projector = IJProject.create({ method, width: a.width, height: a.height, depth: a.depth, channels: a.channels.length, inputBitDepth: 8 }); } catch (err) { hold.release(); throw err; }
+      const token = newToken('z', { hold, projector, a: { name: cleanName(a.name, 'projection'), width: a.width, height: a.height, calibration,
         channels: a.channels.map((c, i) => ({ name: cleanName(c && c.name, 'C' + (i + 1)), color: hexColor(c && c.color) })),
         provenance: plain(a.provenance), sessionKey: keyOfArgs(a) } });
       return { token, outputBitDepth: projector.outputBitDepth, bandRows: rows };
@@ -1074,14 +1104,16 @@
     } });
     define('doc.zproj.finish', { async handler(a, E) {
       const rec = tokenOf(E, a && a.token, 'z');
-      const outs = rec.projector.finish();
-      live.delete(a.token);
-      const m = rec.a;
-      const info = E.createDoc({ name: m.name, width: m.width, height: m.height, bitDepth: outs[0].bitDepth, calibration: m.calibration,
-        channels: outs.map((o, k) => ({ data: o.data, name: m.channels[k].name, color: m.channels[k].color })) }, { provenance: m.provenance, sessionKey: m.sessionKey });
-      return { info };
+      try {
+        const outs = rec.projector.finish();
+        live.delete(a.token);
+        const m = rec.a;
+        const info = E.createDoc({ name: m.name, width: m.width, height: m.height, bitDepth: outs[0].bitDepth, calibration: m.calibration,
+          channels: outs.map((o, k) => ({ data: o.data, name: m.channels[k].name, color: m.channels[k].color })) }, { provenance: m.provenance, sessionKey: m.sessionKey, held: rec.hold });
+        return { info };
+      } finally { rec.hold.release(); }
     } });
-    define('doc.zproj.abort', { async handler(a) { return { dropped: live.delete(a && a.token) }; } });
+    define('doc.zproj.abort', { async handler(a) { return { dropped: dropToken(a && a.token) }; } });
 
     // ---------------------------------------------------------------------------------------- doc.stack.*  /  doc.tiff.stack
     /* The slices of a processed volume as a real z-stack (File › Open from Library, "Stack"): no projection, every plane kept.
@@ -1096,9 +1128,10 @@
       const calibration = calibrationOf(E, a.calibration);
       const C = a.channels.length, plane = a.width * a.height;
       const bytes = C * a.depth * plane;
-      E.reserve(bytes);
-      const planes = a.channels.map(() => Array.from({ length: a.depth }, () => new Uint8Array(plane)));
-      const token = newToken('s', { planes, filled: 0, total: a.height * a.depth,
+      const hold = E.hold(bytes);
+      let planes;
+      try { planes = a.channels.map(() => Array.from({ length: a.depth }, () => new Uint8Array(plane))); } catch (err) { hold.release(); throw err; }
+      const token = newToken('s', { hold, planes, filled: 0, total: a.height * a.depth,
         a: { name: cleanName(a.name, 'stack'), width: a.width, height: a.height, depth: a.depth, calibration,
           channels: a.channels.map((c, i) => ({ name: cleanName(c && c.name, 'C' + (i + 1)), color: hexColor(c && c.color) })),
           provenance: plain(a.provenance), sessionKey: keyOfArgs(a) } });
@@ -1121,13 +1154,15 @@
     define('doc.stack.finish', { async handler(a, E) {
       const rec = tokenOf(E, a && a.token, 's');
       live.delete(a.token);
-      const m = rec.a;
-      const C = m.channels.length;
-      const info = E.createDoc({ name: m.name, width: m.width, height: m.height, bitDepth: 8, nZ: m.depth, nT: 1, hyperstack: C > 1 && m.depth > 1, calibration: m.calibration,
-        channels: m.channels.map((c, k) => ({ planes: rec.planes[k], name: c.name, color: c.color })) }, { provenance: m.provenance, sessionKey: m.sessionKey });
-      return { info };
+      try {
+        const m = rec.a;
+        const C = m.channels.length;
+        const info = E.createDoc({ name: m.name, width: m.width, height: m.height, bitDepth: 8, nZ: m.depth, nT: 1, hyperstack: C > 1 && m.depth > 1, calibration: m.calibration,
+          channels: m.channels.map((c, k) => ({ planes: rec.planes[k], name: c.name, color: c.color })) }, { provenance: m.provenance, sessionKey: m.sessionKey, held: rec.hold });
+        return { info };
+      } finally { rec.hold.release(); }
     } });
-    define('doc.stack.abort', { async handler(a) { return { dropped: live.delete(a && a.token) }; } });
+    define('doc.stack.abort', { async handler(a) { return { dropped: dropToken(a && a.token) }; } });
 
     /* The same, from an original TIFF: pages z0..z1 of the chosen channels read whole (several pages per Range request, IJTiffStream), every
      * plane kept at the TIFF's bit depth. The stack is reserved before the first request. Progress: the event `libTiffProgress { fraction }`.
@@ -1209,12 +1244,15 @@
       const calibration = calibrationOf(E, a.calibration);
       let need;
       try { need = IJOblique.estimateBytes(a.G, { channels: a.channels.length }); } catch (err) { throw bad(E, 'geometry'); }
-      E.reserve(need);
-      const channels = a.channels.map((c, i) => {
-        if (!c || !isInt(c.index) || c.index < 0) throw bad(E, 'channel');
-        return { index: c.index, name: cleanName(c.name, 'C' + (i + 1)), color: hexColor(c.color), acc: null, out: null };
-      });
-      const token = newToken('o', { G: a.G, N: a.G.width * a.G.height, channels, mask: null,
+      const hold = E.hold(need);
+      let channels;
+      try {
+        channels = a.channels.map((c, i) => {
+          if (!c || !isInt(c.index) || c.index < 0) throw bad(E, 'channel');
+          return { index: c.index, name: cleanName(c.name, 'C' + (i + 1)), color: hexColor(c.color), acc: null, out: null };
+        });
+      } catch (err) { hold.release(); throw err; }
+      const token = newToken('o', { hold, G: a.G, N: a.G.width * a.G.height, channels, mask: null,
         a: { name: cleanName(a.name, 'oblique'), calibration, provenance: plain(a.provenance), sessionKey: keyOfArgs(a) } });
       return { token };
     } });
@@ -1242,16 +1280,18 @@
     } });
     define('doc.oblique.finish', { async handler(a, E) {
       const rec = tokenOf(E, a && a.token, 'o');
-      for (const ch of rec.channels) finishChannel(rec, ch, []);
-      live.delete(a.token);
-      let missing = 0;
-      if (rec.mask) for (let i = 0; i < rec.N; i++) missing += rec.mask[i];
-      const m = rec.a;
-      const info = E.createDoc({ name: m.name, width: rec.G.width, height: rec.G.height, bitDepth: 8, calibration: m.calibration,
-        channels: rec.channels.map((c) => ({ data: c.out, name: c.name, color: c.color })) }, { provenance: m.provenance, sessionKey: m.sessionKey });
-      return { info, missing };
+      try {
+        for (const ch of rec.channels) finishChannel(rec, ch, []);
+        live.delete(a.token);
+        let missing = 0;
+        if (rec.mask) for (let i = 0; i < rec.N; i++) missing += rec.mask[i];
+        const m = rec.a;
+        const info = E.createDoc({ name: m.name, width: rec.G.width, height: rec.G.height, bitDepth: 8, calibration: m.calibration,
+          channels: rec.channels.map((c) => ({ data: c.out, name: c.name, color: c.color })) }, { provenance: m.provenance, sessionKey: m.sessionKey, held: rec.hold });
+        return { info, missing };
+      } finally { rec.hold.release(); }
     } });
-    define('doc.oblique.abort', { async handler(a) { return { dropped: live.delete(a && a.token) }; } });
+    define('doc.oblique.abort', { async handler(a) { return { dropped: dropToken(a && a.token) }; } });
   })();
 
   root.IJTiffStream = IJTiffStream;

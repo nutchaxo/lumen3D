@@ -448,6 +448,7 @@
     "pixels": "pixels",
     "scaled": "Geschaalde eenheden ({unit})",
     "previewZoomIn": "Zoom in om een voorbeeld te zien (het zichtbare gebied is te groot).",
+    "previewNoMemory": "Niet genoeg geheugen voor een live voorbeeld",
     "noDocuments": "Er is geen afbeelding geopend",
     "bg": {
       "radius": "Straal van de bal:",
@@ -2140,6 +2141,7 @@
     "item": "{time} — {n} afbeelding(en)",
     "partial": "{n} afbeelding(en) konden alleen worden hersteld tot de laatste afspeelbare stap.",
     "noBaseline": "{n} afbeelding(en) konden niet worden hersteld: hun opgeslagen kopie ontbreekt.",
+    "failed": "{n} afbeelding(en) konden niet worden hersteld: de opgeslagen kopie is beschadigd of past niet in het geheugen. De opgeslagen kopie blijft bewaard.",
     "discardAll": "Al het opgeslagen werk verwijderen",
     "nothing": "Uit dit opgeslagen werk kon niets worden hersteld.",
     "held": "{n} afbeelding(en) blijven zoals ze waren: een benodigd hulpmiddel of geheugen was niet beschikbaar, dus het opgeslagen werk is niet volledig afgespeeld. De opgeslagen kopie blijft ongemoeid en nieuwe wijzigingen aan deze afbeeldingen worden NIET opgeslagen; laad opnieuw wanneer het hulpmiddel beschikbaar is, of sla ze op als TIFF."

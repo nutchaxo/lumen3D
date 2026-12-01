@@ -578,6 +578,8 @@
     let hbuf = null, clo = 0, chi = -1;   // hbuf holds the horizontal pass of the rows clo..chi (chi < clo: nothing)
     const pad = new Float64Array(W + 2 * Rx);
     const padIdx = new Int32Array(W + 2 * Rx);
+    // a cancel is looked for every 8 rows, and after every row when one row alone costs millions of operations
+    const hEvery = (2 * Rx + 1) * W > (1 << 22) ? 0 : 7, vEvery = (2 * Ry + 1) * W > (1 << 22) ? 0 : 7;
     for (let i = 0; i < padIdx.length; i++) padIdx[i] = mirror(i - Rx, W);
     function hrow(y, out, off) {
       const base = y * W;
@@ -630,7 +632,7 @@
           if (keep && y >= klo && y <= khi) continue;
           hrow(y, hbuf, (y - lo) * W);
           done++; stats.hrows++;
-          if (tk && (done & 7) === 7) await tk(0.5 * done / todo);
+          if (tk && (done & hEvery) === hEvery) await tk(0.5 * done / todo);
         }
         clo = lo; chi = hi;
         for (let t = first; t <= last; t++) {
@@ -648,7 +650,7 @@
             }
             if (store) for (let x = 0; x < W; x++) dst[o + x] = store(dst[o + x]);
           }
-          if (tk && ((t - first) & 7) === 7) await tk(0.5 + 0.5 * (t - first + 1) / (last - first + 1));
+          if (tk && ((t - first) & vEvery) === vEvery) await tk(0.5 + 0.5 * (t - first + 1) / (last - first + 1));
         }
       }
     };
@@ -700,10 +702,11 @@
     scratchBytes(info, p) {
       const W = info.width, H = info.height;
       const pw = p.useCalibration ? p.pixelWidth || 1 : 1, ph = p.useCalibration ? p.pixelHeight || 1 : 1;
-      const Ry = Math.ceil(3 * p.sigma / ph);
+      const Rx = Math.ceil(3 * p.sigma / pw), Ry = Math.ceil(3 * p.sigma / ph);
       const rows = Math.min(H, bandRowsFor(W, Ry));
-      void pw;
-      return W * H * 4 + ((rows + 2 + 2 * Ry) * W + (rows + 2) * W) * 8 + 4 * W * 8;
+      // the smoother's fixed arrays: both kernels, the padded row (Float64) and its index (Int32)
+      const kernels = (2 * Rx + 1) * 8 + (2 * Ry + 1) * 8 + (W + 2 * Rx) * 12;
+      return W * H * 4 + ((rows + 2 + 2 * Ry) * W + (rows + 2) * W) * 8 + 4 * W * 8 + kernels;
     },
     async run(view, p, roi, io) {
       const W = view.width, H = view.height;
@@ -713,6 +716,8 @@
       const pw = p.useCalibration ? p.pixelWidth : 1, ph = p.useCalibration ? p.pixelHeight : 1;
       const sx = p.sigma / pw, sy = p.sigma / ph;               // pixel sigmas
       const Rx = Math.ceil(3 * sx), Ry = Math.ceil(3 * sy);
+      const reach = 64 * Math.max(W, H);
+      if (!(2 * Rx + 1 <= reach && 2 * Ry + 1 <= reach && W * H * ((2 * Rx + 1) + (2 * Ry + 1)) <= 2 ** 40)) throw bad('sigma');
       const sm = makeSmoother(src, W, H, { k: gaussKernel(sx, Rx), R: Rx }, { k: gaussKernel(sy, Ry), R: Ry }, false);
       const out = new Float32Array(W * H);
       const tk = ioTicker(io, 'op.tubeness');

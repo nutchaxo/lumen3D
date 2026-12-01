@@ -51,8 +51,9 @@ const reset = (t) => { for (const k of Object.keys(t.events)) t.events[k].length
 const appSrc = fs.readFileSync(path.join(DIR, 'ij-app.js'), 'utf8');
 const plugin = JSON.parse(fs.readFileSync(path.join(DIR, 'plugin.json'), 'utf8'));
 
-await test('plugin.json 1.7.0: ij-macro-params.js and ij-macro-rec.js right after ij-macro-cmds.js; ij-macro-math.js is worker only', () => {
-  assert.equal(plugin.version, '1.7.0');
+await test('plugin.json (1.7.0 and later): ij-macro-params.js and ij-macro-rec.js right after ij-macro-cmds.js; ij-macro-math.js is worker only', () => {
+  const [vMajor, vMinor] = plugin.version.split('.').map(Number);
+  assert.ok(vMajor > 1 || (vMajor === 1 && vMinor >= 7), 'the script order below holds from 1.7.0 on: ' + plugin.version);
   const s = plugin.scripts;
   const i = s.indexOf('ij-macro-cmds.js');
   deq(s.slice(i, i + 4), ['ij-macro-cmds.js', 'ij-macro-params.js', 'ij-macro-rec.js', 'ij-view.js']);

@@ -2080,6 +2080,8 @@
     "stack": "Pile (sans projection)",
     "start": "Première coupe",
     "stop": "Dernière coupe",
+    "separate": "Traiter les canaux séparément",
+    "separateNote": "Ouvre une image par canal (Image › Couleur › Séparer les canaux) à côté du composite. Le choix est mémorisé.",
     "single": "La figure est un plan unique : elle s’ouvre telle qu’elle est stockée.",
     "level": "Résolution",
     "levelItem": "{w} × {h} px, {c} c — {mb8} Mo (8 bits) / {mb32} Mo (32 bits)",

@@ -3181,6 +3181,11 @@ const IJApp = (() => {
     } else {
       fields.push({ type: 'message', id: 'single', label: tr('proj.single') });
     }
+    // One composite of every channel, or one image per channel: asked at every entry, the last answer is the default
+    if (nCh > 1) {
+      fields.push({ type: 'check', id: 'separate', label: tr('proj.separate'), value: settingGet('lib.separate') === true });
+      fields.push({ type: 'message', id: 'separateNote', label: tr('proj.separateNote') });
+    }
     let validate = null;
     if (tiff) {
       const f = tiff.facts;
@@ -3225,9 +3230,17 @@ const IJApp = (() => {
     const b = multi ? clamp(Math.round(Number(v.stop)), a, n0) : 1;
     if (multi && method !== 'stack') settingSet('lib', 'lib.method', method);
     if (tiff) settingSet('lib', 'lib.source', v.source === 'processed' ? 'processed' : 'tiff');
-    if (method === 'stack') return loadStack(desc, tiff && v.source !== 'processed' ? tiff : null, { level: Number(v.level), a, b, n0 });
-    if (tiff && v.source !== 'processed') return loadTiffProjection(desc, tiff, { method: multi ? method : 'avg', a, b, n0 });
-    return loadProjection(desc, { method, level: Number(v.level), a, b, n0 });
+    const separate = nCh > 1 && v.separate === true;
+    if (nCh > 1) settingSet('lib', 'lib.separate', separate);
+    let loaded;
+    if (method === 'stack') loaded = await loadStack(desc, tiff && v.source !== 'processed' ? tiff : null, { level: Number(v.level), a, b, n0 });
+    else if (tiff && v.source !== 'processed') loaded = await loadTiffProjection(desc, tiff, { method: multi ? method : 'avg', a, b, n0 });
+    else loaded = await loadProjection(desc, { method, level: Number(v.level), a, b, n0 });
+    // the composite stays open, as Image › Color › Split Channels leaves it: its channels join it in one grid
+    if (loaded && separate) {
+      try { await runCommandExt('colorSplitChannels'); } catch (err) { await reportError(err); }
+    }
+    return loaded;
   }
 
   /** The original TIFF of the figure's dataset, indexed and judged (IJLibSource.tiffFacts), or null: no library, a figure that is not an

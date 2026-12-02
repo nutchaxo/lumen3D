@@ -1,0 +1,2 @@
+## [ADDED]
+- **Process channels separately when flattening a stack**: the Z Project dialog that opens the Advanced Studio has a new *Process channels separately* option (shown when the figure has several channels). Ticked, the flattened image opens as one image per channel (Image › Color › Split Channels) in one grid next to the composite, whatever the projection type (Max Intensity, Average, Stack…) and the source (TIFF or processed volume). The answer is remembered and is the default of the next Z Project, so the choice no longer has to be repeated.

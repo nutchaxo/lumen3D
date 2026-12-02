@@ -652,7 +652,7 @@
   add('colorMakeComposite', 'Make Composite', 'A', [dlg('Make Composite#0', 'Make Composite', { display: 'display' }, { items: { display: DISPLAY } })]);
   add('stackProject', 'Z Project...', 'A', [
     dlg('Z Project...#0', 'ZProjection', { start: 'start', stop: 'stop', projection: 'projection', all: 'all' }, { items: { projection: PROJ } }),
-    dlg(null, 'ZProjection', { start: 'start', stop: 'stop', method: 'projection', level: null }, { refuse: 'err.macReasonLibrary' })
+    dlg(null, 'ZProjection', { start: 'start', stop: 'stop', method: 'projection', separate: null, level: null }, { refuse: 'err.macReasonLibrary' })
   ], { notes: 'On a single image the Studio command projects the figure\'s slab from the site\'s dataset: refused to macros (second dialog).' });
   add('transformFlipH', 'Flip Horizontally', 'A');
   add('transformFlipV', 'Flip Vertically', 'A');

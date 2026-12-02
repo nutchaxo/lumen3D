@@ -349,6 +349,7 @@ function classicalScan(a, b, slope, intercept) {
   assert.equal(spec.kind, 'compute'); assert.equal(spec.version, 1); assert.equal(spec.preview, false); assert.deepEqual(Array.from(spec.bitDepths), [8, 16, 32]);
   const info = (o) => Object.assign({ width: 8, height: 8, bitDepth: 8, channels: 1, region: null, roi: null, docs: [] }, o);
   const code = (fn) => { try { fn(); } catch (e) { return e.code; } return null; };
+  const codeA = async (fn) => { try { await fn(); } catch (e) { return e.code; } return null; };
   spec.validate(P({}), info());
   assert.equal(code(() => spec.validate(P({ mode: 'bogus' }), info())), 'IJ_BAD_ARGS');
   assert.equal(code(() => spec.validate(P({ mode: 'manual', t1: NaN }), info())), 'IJ_BAD_ARGS');
@@ -381,22 +382,22 @@ function classicalScan(a, b, slope, intercept) {
   const io = { readDoc: (id) => { if (!docs[id]) { const e = new Error('x'); e.code = 'IJ_BAD_ARGS'; throw e; } return docs[id]; },
     roiMask: (roi) => (roi && roi.type === 'rect' ? { x: roi.x, y: roi.y, w: roi.w, h: roi.h, data: new Uint8Array(roi.w * roi.h).fill(1) } : null),
     check() {}, tick: (f, k) => ticks.push([f, k]), transfer: (b) => transferred.push(b) };
-  const same = spec.run(v1, P({ ch1: 0, ch2: 1 }), null, io);
+  const same = await spec.run(v1, P({ ch1: 0, ch2: 1 }), null, io);
   assert.equal(same.n, W * H);
   assert.equal(transferred.length, 1); assert.equal(transferred[0], same.hist.buffer);
   assert.ok(ticks.every(([, k]) => k === 'op.coloc'));
-  const two = spec.run(v1, P({ ch1: 1, ch2: 0, doc2: 2 }), null, io);
+  const two = await spec.run(v1, P({ ch1: 1, ch2: 0, doc2: 2 }), null, io);
   assert.equal(two.n, W * H);
-  const sel = spec.run(v1, P({ ch1: 0, ch2: 0, doc2: 2 }), { type: 'rect', x: 2, y: 1, w: 4, h: 3 }, io);
+  const sel = await spec.run(v1, P({ ch1: 0, ch2: 0, doc2: 2 }), { type: 'rect', x: 2, y: 1, w: 4, h: 3 }, io);
   assert.equal(sel.n, 12, 'the area selection limits the measured pixels');
-  const line = spec.run(v1, P({}), { type: 'line', x1: 0, y1: 0, x2: 3, y2: 3, width: 1 }, io);
+  const line = await spec.run(v1, P({}), { type: 'line', x1: 0, y1: 0, x2: 3, y2: 3, width: 1 }, io);
   assert.equal(line.n, W * H, 'a line selection means the whole image');
-  assert.equal(code(() => spec.run(v1, P({ ch1: 0, ch2: 0 }), null, io)), 'IJ_BAD_ARGS', 'the same channel twice');
-  assert.equal(code(() => spec.run(v1, P({ ch1: 0, ch2: 5 }), null, io)), 'IJ_BAD_ARGS', 'a channel the image does not have');
-  assert.equal(code(() => spec.run(v1, P({ doc2: 3, ch2: 0 }), null, io)), 'IJ_COLOC_MIXED_DEPTH');
-  assert.equal(code(() => spec.run(v1, P({ doc2: 4, ch2: 0 }), null, io)), 'IJ_SIZE_MISMATCH');
-  assert.equal(code(() => spec.run(v1, P({ doc2: 9, ch2: 0 }), null, io)), 'IJ_BAD_ARGS', 'an image docIds does not name');
-  assert.equal(code(() => spec.run(v1, P({ mode: 'costes', excludeZero: true }), { type: 'rect', x: 0, y: 0, w: 1, h: 1 }, io)), 'IJ_COLOC_NO_PIXELS', 'one pixel');
+  assert.equal(await codeA(() => spec.run(v1, P({ ch1: 0, ch2: 0 }), null, io)), 'IJ_BAD_ARGS', 'the same channel twice');
+  assert.equal(await codeA(() => spec.run(v1, P({ ch1: 0, ch2: 5 }), null, io)), 'IJ_BAD_ARGS', 'a channel the image does not have');
+  assert.equal(await codeA(() => spec.run(v1, P({ doc2: 3, ch2: 0 }), null, io)), 'IJ_COLOC_MIXED_DEPTH');
+  assert.equal(await codeA(() => spec.run(v1, P({ doc2: 4, ch2: 0 }), null, io)), 'IJ_SIZE_MISMATCH');
+  assert.equal(await codeA(() => spec.run(v1, P({ doc2: 9, ch2: 0 }), null, io)), 'IJ_BAD_ARGS', 'an image docIds does not name');
+  assert.equal(await codeA(() => spec.run(v1, P({ mode: 'costes', excludeZero: true }), { type: 'rect', x: 0, y: 0, w: 1, h: 1 }, io)), 'IJ_COLOC_NO_PIXELS', 'one pixel');
 }
 
 // ── 10. regressions of the review round ──
@@ -443,23 +444,23 @@ function classicalScan(a, b, slope, intercept) {
   const mk = (bd, vals) => ({ id: 1, name: 'd', width: W, height: H, bitDepth: bd, channels: [{ data: TYPES[bd].from(vals(0)) }, { data: TYPES[bd].from(vals(1)) }] });
   const rnd = lcg(8);
   const vals16 = (c) => Array.from({ length: W * H }, (_, i) => 1 + Math.floor(rnd() * 3000) + c);
-  const run = (view, roi, over) => {
+  const run = async (view, roi, over) => {
     const reserved = [];
     const io = { readDoc: () => view, roiMask: (r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, data: new Uint8Array(r.w * r.h).fill(1) }), check() {}, tick() {}, transfer() {}, reserve: (n) => reserved.push(n) };
-    spec.run(view, P(over || {}), roi, io);
+    await spec.run(view, P(over || {}), roi, io);
     return reserved;
   };
   const v16 = mk(16, vals16);
-  assert.deepEqual(run(v16, null), [], 'every pixel measured: the channels are read in place, nothing reserved');
-  assert.deepEqual(run(v16, { type: 'rect', x: 2, y: 2, w: 5, h: 4 }), [5 * 4 * 4], '16-bit selection: 4 bytes per measured pixel');
+  assert.deepEqual(await run(v16, null), [], 'every pixel measured: the channels are read in place, nothing reserved');
+  assert.deepEqual(await run(v16, { type: 'rect', x: 2, y: 2, w: 5, h: 4 }), [5 * 4 * 4], '16-bit selection: 4 bytes per measured pixel');
   const v32 = mk(32, (c) => vals16(c).map((v) => v / 10));
-  assert.deepEqual(run(v32, { type: 'rect', x: 2, y: 2, w: 5, h: 4 }), [5 * 4 * 8], '32-bit selection: 8 bytes per measured pixel');
+  assert.deepEqual(await run(v32, { type: 'rect', x: 2, y: 2, w: 5, h: 4 }), [5 * 4 * 8], '32-bit selection: 8 bytes per measured pixel');
   const z = mk(16, (c) => vals16(c).map((v, i) => (i < 7 ? 0 : v)));
-  assert.deepEqual(run(z, null, { excludeZero: true }), [(W * H - 7) * 4], 'excluded zero-zero pixels: the gathered list');
-  assert.deepEqual(run(mk(8, (c) => vals16(c).map((v) => v % 200)), { type: 'rect', x: 0, y: 0, w: 5, h: 5 }), [], '8-bit uses the joint histogram: nothing to reserve');
+  assert.deepEqual(await run(z, null, { excludeZero: true }), [(W * H - 7) * 4], 'excluded zero-zero pixels: the gathered list');
+  assert.deepEqual(await run(mk(8, (c) => vals16(c).map((v) => v % 200)), { type: 'rect', x: 0, y: 0, w: 5, h: 5 }), [], '8-bit uses the joint histogram: nothing to reserve');
   // a refusal of the reserve is the engine's (IJ_OVER_BUDGET): it propagates
   const refusing = { readDoc: () => v16, roiMask: (r) => ({ x: r.x, y: r.y, w: r.w, h: r.h, data: new Uint8Array(r.w * r.h).fill(1) }), check() {}, tick() {}, transfer() {}, reserve() { const e = new Error('x'); e.code = 'IJ_OVER_BUDGET'; throw e; } };
-  assert.throws(() => spec.run(v16, P({}), { type: 'rect', x: 2, y: 2, w: 5, h: 4 }, refusing), (e) => e.code === 'IJ_OVER_BUDGET');
+  await assert.rejects(() => spec.run(v16, P({}), { type: 'rect', x: 2, y: 2, w: 5, h: 4 }, refusing), (e) => e.code === 'IJ_OVER_BUDGET');
 }
 {
   // the same-channel refusal is about (image, channel), not about the arrays: two images may hand back the same array
@@ -469,10 +470,10 @@ function classicalScan(a, b, slope, intercept) {
   const d1 = { id: 1, name: 'a', width: W, height: H, bitDepth: 8, channels: [{ data: shared }, { data: other }] };
   const d2 = { id: 2, name: 'b', width: W, height: H, bitDepth: 8, channels: [{ data: shared }] };
   const io = { readDoc: () => d2, roiMask: () => null, check() {}, tick() {}, transfer() {} };
-  const r = spec.run(d1, P({ ch1: 0, ch2: 0, doc2: 2 }), null, io);
+  const r = await spec.run(d1, P({ ch1: 0, ch2: 0, doc2: 2 }), null, io);
   assert.equal(r.n, W * H, 'two images sharing an array are still two images');
   assert.equal(r.pearsonAll, 1);
-  assert.throws(() => spec.run(d1, P({ ch1: 1, ch2: 1 }), null, io), (e) => e.code === 'IJ_BAD_ARGS', 'the same channel of the same image');
+  await assert.rejects(() => spec.run(d1, P({ ch1: 1, ch2: 1 }), null, io), (e) => e.code === 'IJ_BAD_ARGS', 'the same channel of the same image');
   assert.throws(() => spec.validate(P({ ch1: 1, ch2: 1 }), { width: W, height: H, bitDepth: 8, channels: 2, docs: [] }), (e) => e.code === 'IJ_BAD_ARGS');
 }
 

@@ -490,6 +490,8 @@
           return minAndMaxLine(min, max);
         }
         case 'apply':
+          // ContrastAdjuster.applyRGB :735: an RGB image records setMinAndMax(min, max) of its processor, not Apply LUT
+          if (rec.rgb) return minAndMaxLine(Number(rec.min), Number(rec.max));
           return rec.scope === 'slice' || rec.scope === 'stack' ? line.r2('run', 'Apply LUT', rec.scope) : line.r1('run', 'Apply LUT');   // :700-733
         default: return '';
       }
@@ -566,6 +568,8 @@
         case 'bc': append(bcLine(rec)); break;
         case 'rm': append(rmLines(rec)); break;
         case 'channels': append(channelsLines(rec)); break;
+        // Recorder.recordString(text): the Color Thresholder's Macro button writes its generated code as it is
+        case 'recordText': append(String(rec.text)); break;
         default: break;
       }
     }

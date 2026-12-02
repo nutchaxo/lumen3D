@@ -225,8 +225,11 @@
     try { api.cancelPreview(); } catch (_) { /* gone */ }
     // a cancelled (or orphaned) paste gives its blobs up; a committed one keeps them, its step still uses them
     if (why !== 'commit') {
-      for (const ref of [f.blob, f.maskBlob]) if (ref && typeof ref === 'object' && ref.blobRef) Promise.resolve(api.dropBlob(ref)).catch(() => {});
+      dropRefs(api, [f.blob, f.maskBlob]);
     }
+  }
+  function dropRefs(api, refs) {
+    for (const ref of refs) if (ref && typeof ref === 'object' && ref.blobRef) Promise.resolve(api.dropBlob(ref)).catch(() => {});
   }
 
   function schedulePreview(api, f) {
@@ -257,10 +260,13 @@
     if (!f || f.done) return;
     stopFloat(api, f, 'commit');
     // Roi.endPaste: ip.copyBits(clipboard, x, y, pasteMode) at the selection's place, then reset(mask)
-    try { await api.run('paste', pasteParams(api, f), { docId: f.docId, channel: f.channel, roi: f.roi, labelKey: 'op.paste' }); }
-    catch (err) {
+    try {
+      const res = await api.run('paste', pasteParams(api, f), { docId: f.docId, channel: f.channel, roi: f.roi, labelKey: 'op.paste' });
+      // no step was made (the image is gone, or the run was refused): nothing holds the blobs
+      if (res === null || res === undefined) dropRefs(api, [f.blob, f.maskBlob]);
+    } catch (err) {
       // the step never took the blobs: they go back to the worker
-      for (const ref of [f.blob, f.maskBlob]) if (ref && typeof ref === 'object' && ref.blobRef) Promise.resolve(api.dropBlob(ref)).catch(() => {});
+      dropRefs(api, [f.blob, f.maskBlob]);
       throw err;
     }
   }
@@ -293,9 +299,11 @@
       const yc = h >= doc.height ? Math.trunc(doc.height / 2) : sy + Math.trunc(sh / 2);
       x = xc - Math.trunc(w / 2); y = yc - Math.trunc(h / 2);
     }
+    const blob = await api.putBlob(c.data);
+    let maskBlob = null;
+    try { maskBlob = mask ? (mask.length >= 4096 ? await api.putBlob(mask) : mask) : null; } catch (err) { dropRefs(api, [blob]); throw err; }
     const f = {
-      docId: doc.docId, channel: st.activeChannel, bitDepth: doc.bitDepth, w, h, x, y, shape, box, roi: null,
-      blob: await api.putBlob(c.data), maskBlob: mask ? (mask.length >= 4096 ? await api.putBlob(mask) : mask) : null,
+      docId: doc.docId, channel: st.activeChannel, bitDepth: doc.bitDepth, w, h, x, y, shape, box, roi: null, blob, maskBlob,
       timer: 0, watch: 0, done: false, starting: true, off: () => {}, lastView: '', api
     };
     f.roi = pasteRoi(f);
@@ -304,7 +312,10 @@
       const old = FLOAT;
       if (st.docs.some((d) => d.docId === old.docId)) await commitFloat(api, old).catch((err) => api.error(err)); else stopFloat(api, old, 'gone');
     }
+    // the image may have been closed while the blobs were on their way
+    if (!api.state().docs.some((d) => d.docId === f.docId)) { dropRefs(api, [f.blob, f.maskBlob]); return; }
     FLOAT = f;
+    try {
     api.setRoi(f.roi, { docId: f.docId });
     f.starting = false;
     const offRoi = api.on('roi', (ev) => {
@@ -324,6 +335,7 @@
     });
     schedulePreview(api, f);
     watchView(api, f);
+    } catch (err) { stopFloat(api, f, 'cancel'); throw err; }
   }
 
   // ═══════════════════════════════════════ Paste Control ═══════════════════════════════════════
@@ -404,7 +416,7 @@
   }
 
   // ═══════════════════════════════════════ look-up tables ═══════════════════════════════════════
-  const RESERVED_LUTS = () => IJLuts.names().concat([E().LUT_RGB332, E().LUT_REDGREEN]);
+  const RESERVED_LUTS = () => IJLuts.names().concat(IJLuts.fijiNames(), [E().LUT_RGB332, E().LUT_REDGREEN]);
   async function displayOf(api, docId) { const r = await api.call('edit.display', { docId }, { labelKey: 'op.lut' }); if (!r) throw ijError('IJ_EDIT_NO_DISPLAY'); return r; }
 
   /** LutLoader.createImage(cm): with no image open a LUT command makes a 256 x 32 ramp image whose colour model is the table. */
@@ -443,6 +455,8 @@
     const files = await api.pickFile({ accept: '.lut,.txt,.csv', multiple: false });
     if (!files || !files.length) return;
     const f = files[0];
+    // LutLoader reads at most 10000 bytes: a larger file is no LUT, whatever its extension says
+    if (typeof f.size === 'number' && f.size > 10000) throw ijError('IJ_EDIT_LUT_UNKNOWN', 'not a LUT');
     const parsed = IJLutFile.parse(new Uint8Array(await f.arrayBuffer()));
     let name = String(f.name || 'LUT').replace(/\.[^.]*$/, '').trim().slice(0, 56) || 'LUT';
     if (name.charAt(0) === '#' || RESERVED_LUTS().indexOf(name) >= 0) name += ' (LUT)';

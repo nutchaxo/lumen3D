@@ -130,9 +130,9 @@
     if (values.output === 'count') { // `rt.addValue("Count", npoints)` — a row of the Results table
       api.addResults([{ Count: res.count }]);
     } else if (values.output === 'list') { // "Analyzer.resetCounter(); … rt.addValue("X", …); rt.show("Results")": the X, Y of every maximum
-      const rows = [];
-      for (let i = 0; i < res.points.length; i += 2) rows.push({ X: res.points[i], Y: res.points[i + 1] });
-      api.addResults(rows, { replace: true });
+      const rows = new Array(res.points.length >> 1);
+      for (let i = 0; i < rows.length; i++) rows[i] = { X: res.points[2 * i], Y: res.points[2 * i + 1] };
+      api.addResults(rows, { replace: true, owned: true });
     } else { // Point Selection: "if (imp!=null && npoints>0) imp.setRoi(new PointRoi(xyCoordinates))"
       if (res.count > IJRoiLimit) { // a selection keeps at most this many points (IJRoi.MAX_VERTS)
         api.toast('err.roiTooComplex');

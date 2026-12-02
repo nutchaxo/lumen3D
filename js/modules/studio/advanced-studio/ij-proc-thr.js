@@ -723,5 +723,204 @@
     }
   });
 
+  // ── Image › Adjust › Color Threshold (PF-adjust): ij.plugin.frame.ColorThresholder ─────────────────────────────────────────────────────
+  // Spaces 0 HSB, 1 RGB, 2 Lab, 3 YUV; every band is a byte plane (ColorProcessor.getHSB / getRGB, ColorThresholder.getLab / getYUV).
+  const CT_SPACES = ['HSB', 'RGB', 'Lab', 'YUV'];
+  const f32 = Math.fround;
+  const trunc = (d) => (d !== d ? 0 : d < 0 ? Math.ceil(d) : Math.floor(d));
+  const clamp255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+  /** java.awt.Color.RGBtoHSB, every step a float. */
+  function ctHsb(r, g, b, out) {
+    let cmax = r > g ? r : g; if (b > cmax) cmax = b;
+    let cmin = r < g ? r : g; if (b < cmin) cmin = b;
+    const brightness = f32(cmax / 255.0);
+    const saturation = cmax !== 0 ? f32(f32(cmax - cmin) / f32(cmax)) : 0;
+    let hue = 0;
+    if (saturation !== 0) {
+      const rc = f32(f32(cmax - r) / f32(cmax - cmin)), gc = f32(f32(cmax - g) / f32(cmax - cmin)), bc = f32(f32(cmax - b) / f32(cmax - cmin));
+      if (r === cmax) hue = f32(bc - gc);
+      else if (g === cmax) hue = f32(f32(2.0 + rc) - bc);
+      else hue = f32(f32(4.0 + gc) - rc);
+      hue = f32(hue / 6.0);
+      if (hue < 0) hue = f32(hue + 1.0);
+    }
+    out[0] = hue; out[1] = saturation; out[2] = brightness;
+  }
+  /** ColorSpaceConverter.RGBtoLAB (D65, sRGB) in doubles, then ColorThresholder.getLab's byte coding. */
+  function ctLab(r8, g8, b8, out) {
+    const lin = (v) => { const x = v / 255.0; return (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)) * 100.0; };
+    const r = lin(r8), g = lin(g8), b = lin(b8);
+    const X = r * 0.4124 + g * 0.3576 + b * 0.1805, Y = r * 0.2126 + g * 0.7152 + b * 0.0722, Z = r * 0.0193 + g * 0.1192 + b * 0.9505;
+    const fx = (t) => (t > 0.008856 ? Math.pow(t, 1.0 / 3.0) : 7.787 * t + 16.0 / 116.0);
+    const x = fx(X / 95.0429), y = fx(Y / 100.0), z = fx(Z / 108.8900);
+    const L = 116.0 * y - 16.0, a = 500.0 * (x - y), bb = 200.0 * (y - z);
+    out[0] = clamp255(trunc(L * 2.55));
+    out[1] = clamp255(trunc(Math.floor((1.0625 * a + 128) + 0.5)));
+    out[2] = clamp255(trunc(Math.floor((1.0625 * bb + 128) + 0.5)));
+  }
+  function ctYuv(r, g, b, out) {
+    const yf = 0.299 * r + 0.587 * g + 0.114 * b;
+    out[0] = trunc(Math.floor(yf + 0.5)) & 255;
+    out[1] = (128 + trunc(Math.floor((0.493 * (b - yf)) + 0.5))) & 255;
+    out[2] = (128 + trunc(Math.floor((0.877 * (r - yf)) + 0.5))) & 255;
+  }
+  /** The three byte bands of a colour space for pixels [i0, i1) given by index list `idx` (or all). */
+  function ctBandsAt(space, R8, G8, B8, i, o3, hsb) {
+    if (space === 1) { o3[0] = R8[i]; o3[1] = G8[i]; o3[2] = B8[i]; return; }
+    if (space === 0) { ctHsb(R8[i], G8[i], B8[i], hsb); o3[0] = trunc(hsb[0] * 255.0) & 255; o3[1] = trunc(hsb[1] * 255.0) & 255; o3[2] = trunc(hsb[2] * 255.0) & 255; return; }
+    if (space === 2) { ctLab(R8[i], G8[i], B8[i], o3); return; }
+    ctYuv(R8[i], G8[i], B8[i], o3);
+  }
+  function ctBands(space, R8, G8, B8, n) {
+    const h = new Uint8Array(n), s = new Uint8Array(n), b = new Uint8Array(n), o3 = [0, 0, 0], hsb = [0, 0, 0];
+    for (let i = 0; i < n; i++) { ctBandsAt(space, R8, G8, B8, i, o3, hsb); h[i] = o3[0]; s[i] = o3[1]; b[i] = o3[2]; }
+    return [h, s, b];
+  }
+  function ctHistograms(bands) {
+    return bands.map((a) => { const c = new Array(256).fill(0); for (let i = 0; i < a.length; i++) c[a[i]]++; return c; });
+  }
+  /** autoSetThreshold(): HSB sets the brightness band, RGB all three, Lab and YUV the first. `ranges` = [minH,maxH,minS,maxS,minB,maxB] (the others are kept). */
+  function ctAutoRanges(space, method, dark, hists, ranges) {
+    const out = ranges.slice();
+    const T = dep('IJThreshold');
+    const set = (band, counts) => {
+      const t = T.level(counts, method);
+      out[band * 2] = dark ? t + 1 : 0;
+      out[band * 2 + 1] = dark ? 255 : t;
+    };
+    if (space === 0) set(2, hists[2]);
+    else if (space === 1) { set(0, hists[0]); set(1, hists[1]); set(2, hists[2]); }
+    else set(0, hists[0]);
+    return out;
+  }
+  /** ColorThresholder.apply: the mask (255 = filtered) of the band ranges. A band that passes rejects what is outside it, one that stops what is inside. */
+  function ctKeep(v, min, max, pass) { return pass ? v < min || v > max : v >= min && v <= max; }
+  function ctMaskAt(bands, i, ranges, pass) {
+    const h = bands[0][i], s = bands[1][i], b = bands[2][i];
+    return (ctKeep(h, ranges[0], ranges[1], pass[0]) || ctKeep(s, ranges[2], ranges[3], pass[1]) || ctKeep(b, ranges[4], ranges[5], pass[2])) ? 0 : 255;
+  }
+  /** ColorThresholder.sample(): the ranges of the pixels of a selection (pixel index list). Returns the new ranges and the Hue pass state. */
+  function ctSample(space, R8, G8, B8, idx, ranges, pass) {
+    const n = idx.length, o3 = [0, 0, 0], hsb = [0, 0, 0], bin = new Int32Array(256);
+    let imin = [256, 256, 256], imax = [-1, -1, -1];
+    for (let k = 0; k < n; k++) {
+      ctBandsAt(space, R8, G8, B8, idx[k], o3, hsb);
+      bin[o3[0]] = 1;
+      for (let j = 0; j < 3; j++) { if (o3[j] > imax[j]) imax[j] = o3[j]; if (o3[j] < imin[j]) imin[j] = o3[j]; }
+    }
+    const outPass = pass.slice();
+    if (space === 0) {
+      let gap = 0, maxgap = 0, maxgapst = -1, maxgapen = -1, gapst = 0, low = 0, high = 0;
+      if (bin[0] === 0) { gapst = 0; gap = 1; }
+      for (let i = 1; i < 256; i++) {
+        if (bin[i] === 0) {
+          if (bin[i - 1] > 0) { gap = 1; gapst = i; } else gap++;
+          if (gap > maxgap) { maxgap = gap; maxgapst = gapst; maxgapen = i; }
+        }
+      }
+      for (let i = 0; i < 256; i++) if (bin[i] > 0) { low = i; break; }
+      for (let i = 255; i >= 0; i--) if (bin[i] > 0) { high = i; break; }
+      if (high - low < maxgap) { outPass[0] = true; imin[0] = low; imax[0] = high; } else { outPass[0] = false; imin[0] = maxgapst; imax[0] = maxgapen; }
+    } else outPass[0] = true;
+    // adjustMinX / adjustMaxX one after the other, each pushing the other end along
+    const r = ranges.slice();
+    for (let band = 0; band < 3; band++) {
+      r[band * 2] = imin[band]; if (r[band * 2 + 1] < r[band * 2]) r[band * 2 + 1] = r[band * 2];
+      r[band * 2 + 1] = imax[band]; if (r[band * 2] > r[band * 2 + 1]) r[band * 2] = r[band * 2 + 1];
+    }
+    return { ranges: r, pass: outPass };
+  }
+  /** The text of the Macro button (ColorThresholder.generateMacro), one string per Recorder.recordString. */
+  function ctMacro(space, ranges, pass, version) {
+    const L = [];
+    L.push('// Color Thresholder ' + version + '\n', '// Autogenerated macro, single images only!\n', 'min=newArray(3);\n', 'max=newArray(3);\n', 'filter=newArray(3);\n', 'a=getTitle();\n');
+    if (space === 0) {
+      L.push('run("HSB Stack");\n', 'run("Convert Stack to Images");\n', 'selectWindow("Hue");\n', 'rename("0");\n', 'selectWindow("Saturation");\n', 'rename("1");\n', 'selectWindow("Brightness");\n', 'rename("2");\n');
+    } else {
+      if (space === 2) L.push('call("ij.plugin.frame.ColorThresholder.RGBtoLab");\n');
+      if (space === 3) L.push('call("ij.plugin.frame.ColorThresholder.RGBtoYUV");\n');
+      L.push('run("RGB Stack");\n', 'run("Convert Stack to Images");\n', 'selectWindow("Red");\n', 'rename("0");\n', 'selectWindow("Green");\n', 'rename("1");\n', 'selectWindow("Blue");\n', 'rename("2");\n');
+    }
+    for (let k = 0; k < 3; k++) L.push('min[' + k + ']=' + ranges[k * 2] + ';\n', 'max[' + k + ']=' + ranges[k * 2 + 1] + ';\n', 'filter[' + k + ']="' + (pass[k] ? 'pass' : 'stop') + '";\n');
+    L.push('for (i=0;i<3;i++){\n', '  selectWindow(""+i);\n', '  setThreshold(min[i], max[i]);\n', '  run("Convert to Mask");\n', '  if (filter[i]=="stop")  run("Invert");\n', '}\n',
+      'imageCalculator("AND create", "0","1");\n', 'imageCalculator("AND create", "Result of 0","2");\n', 'for (i=0;i<3;i++){\n', '  selectWindow(""+i);\n', '  close();\n', '}\n',
+      'selectWindow("Result of 0");\n', 'close();\n', 'selectWindow("Result of Result of 0");\n', 'rename(a);\n', '// Colour Thresholding-------------\n');
+    return L.join('');
+  }
+  const CT_COLORS = [[255, 0, 0], [255, 255, 255], [0, 0, 0], [0, 0, 0]];   // Red, White, Black, B&W
+  function ctValidate(p) {
+    if (!p || !Number.isInteger(p.space) || p.space < 0 || p.space > 3) throw ijError('IJ_BAD_ARGS', 'space');
+    if (!Array.isArray(p.ranges) || p.ranges.length !== 6 || p.ranges.some((v) => !Number.isInteger(v) || v < 0 || v > 255)) throw ijError('IJ_BAD_ARGS', 'ranges');
+    if (!Array.isArray(p.pass) || p.pass.length !== 3) throw ijError('IJ_BAD_ARGS', 'pass');
+  }
+  function ctRgbView(view) {
+    if (!view.rgb || !view.channels || view.channels.length < 3) throw ijError('IJ_BAD_TYPE', 'RGB image expected');
+    return [view.channels[0].data, view.channels[1].data, view.channels[2].data];
+  }
+  // The filtered picture: ColorThresholder.apply on one colour plane (Red, White, Black fill the mask with the colour; B&W paints both sides).
+  R.define('colorThreshold', {
+    kind: 'pixel', version: 1, stack: 'ask', rgb: 'each', bitDepths: [8], roi: 'ignore', preview: 'region',
+    validate(p) { ctValidate(p); if (!Number.isInteger(p.mode) || p.mode < 0 || p.mode > 3) throw ijError('IJ_BAD_ARGS', 'mode'); },
+    prepare(view, c, p) {
+      const [R8, G8, B8] = ctRgbView(view);
+      const W = view.width, H = view.height;
+      const color = CT_COLORS[p.mode][c], bw = p.mode === 3;
+      // Prefs.blackBackground: the filtered pixels are white on black, else black on white
+      const fg = p.blackBackground ? 255 : 0, bg = p.blackBackground ? 0 : 255;
+      const src = [R8, G8, B8][c];
+      return {
+        apron: { x: W, y: H },
+        region(full, rect) {
+          const o = new Uint8Array(rect.w * rect.h), o3 = [0, 0, 0], hsb = [0, 0, 0], one = [[0], [0], [0]];
+          for (let y = 0; y < rect.h; y++) for (let x = 0; x < rect.w; x++) {
+            const i = (rect.y + y) * W + rect.x + x;
+            ctBandsAt(p.space, R8, G8, B8, i, o3, hsb);
+            one[0][0] = o3[0]; one[1][0] = o3[1]; one[2][0] = o3[2];
+            const hit = ctMaskAt(one, 0, p.ranges, p.pass) !== 0;
+            o[y * rect.w + x] = bw ? (hit ? fg : bg) : (hit ? color : src[i]);
+          }
+          return o;
+        }
+      };
+    }
+  });
+  // The window's numbers: the histograms of the bands, the automatic ranges of a method, the ranges of a selection (Sample), the mask (Select).
+  R.define('colorThresholdAnalyze', {
+    kind: 'compute', version: 1, stack: 'plane', rgb: 'whole', bitDepths: [8], channels: 'one',
+    validate(p) {
+      if (!p || !Number.isInteger(p.space) || p.space < 0 || p.space > 3) throw ijError('IJ_BAD_ARGS', 'space');
+      if (p.method !== undefined && dep('IJThreshold').methods().indexOf(p.method) < 0) throw ijError('IJ_BAD_ARGS', 'method');
+    },
+    scratchBytes: (info) => info.width * info.height * 4,
+    async run(view, p, roi, io) {
+      const [R8, G8, B8] = ctRgbView(view);
+      const n = view.width * view.height;
+      const bands = ctBands(p.space, R8, G8, B8, n);
+      const hists = ctHistograms(bands);
+      const out = { hists };
+      let ranges = Array.isArray(p.ranges) && p.ranges.length === 6 ? p.ranges.slice() : [0, 255, 0, 255, 0, 255];
+      const pass = Array.isArray(p.pass) && p.pass.length === 3 ? p.pass.slice() : [true, true, true];
+      if (p.method) { ranges = ctAutoRanges(p.space, p.method, p.dark !== false, hists, ranges); out.ranges = ranges; }
+      if (p.sample) {
+        const m = roi ? io.roiMask(roi) : null;
+        if (!roi) throw ijError('IJ_NEEDS_ROI', 'selection required');
+        const idx = [];
+        const W = view.width;
+        if (!m || !m.data) { for (let y = roi.y; y < roi.y + roi.h; y++) for (let x = roi.x; x < roi.x + roi.w; x++) idx.push(y * W + x); }
+        else for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) if (m.data[y * m.w + x]) idx.push((m.y + y) * W + m.x + x);
+        const s = ctSample(p.space, R8, G8, B8, idx, ranges, pass);
+        out.ranges = s.ranges; out.pass = s.pass;
+      }
+      if (p.mask) {
+        const rr = out.ranges || ranges;
+        const mask = new Uint8Array(n);
+        for (let i = 0; i < n; i++) mask[i] = ctMaskAt(bands, i, rr, pass);
+        out.mask = mask;
+      }
+      return out;
+    }
+  });
+  root.IJColorThr = { CT_SPACES, ctHsb, ctLab, ctYuv, ctBands, ctHistograms, ctAutoRanges, ctMaskAt, ctSample, ctMacro };
+
   root.IJThr = { isBinaryData, FIJI_METHODS, LOCAL_METHODS, fijiLevel, tryAllLayout, localThreshold, objectRange, legacyAutoThreshold };
 })(typeof self !== 'undefined' ? self : globalThis);

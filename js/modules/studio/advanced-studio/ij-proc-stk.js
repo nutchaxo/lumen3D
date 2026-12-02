@@ -27,6 +27,7 @@
   function ijError(code, message) { const e = new Error(message || code); e.code = code; return e; }
   const bad = (msg) => ijError('IJ_BAD_ARGS', msg);
   const isInt = Number.isInteger;
+  const MAX_PLANES = 1048576, PLANE_OVERHEAD_BYTES = 256;
   function ctorOf(bd) { return bd === 8 ? Uint8Array : bd === 16 ? Uint16Array : Float32Array; }
   const bytesOf = (bd) => (bd === 8 ? 1 : bd === 16 ? 2 : 4);
   // Java (int) of a double: NaN -> 0, saturating, truncating toward zero.
@@ -130,9 +131,10 @@
     const nC = selC.length, nZ = selZ.length, nT = selT.length;
     const slices = [], labels = [];
     const srcLabels = m.view.labels;
+    let blank = null;
     for (let t = 0; t < nT; t++) for (let z = 0; z < nZ; z++) for (let c = 0; c < nC; c++) {
       const sc = selC[c], sz = selZ[z], st = selT[t];
-      if (sc === null || sz === null || st === null) { slices.push(blankSlice(m, blankFill)); labels.push(null); continue; }
+      if (sc === null || sz === null || st === null) { if (!blank) blank = blankSlice(m, blankFill); slices.push(blank.slice()); labels.push(null); continue; }
       const n = m.index(sc, sz, st);
       slices.push(m.arrays(n));
       labels.push(srcLabels ? (srcLabels[n] === undefined ? null : srcLabels[n]) : null);
@@ -595,9 +597,17 @@
       const slices = [], labels = [];
       const white = params.fill === 'white' ? WHITE(to, rgb) : 0;
       let k = 0;
-      let nOut = 0;
-      for (const v of vs) nOut += model(v).N;
-      io.reserve((nOut * (rgb ? 3 : 1) + (rgb ? 3 : 1)) * outW * outH * bytesOf(to));
+      const K = rgb ? 3 : 1;
+      let need = 0;
+      for (const v of vs) {
+        const mm = model(v);
+        const needWiden = v.bitDepth !== to;
+        const needPlace = different && (method === 'center' || method === 'topleft' || v.width !== outW || v.height !== outH);
+        const srcBytes = K * v.width * v.height * bytesOf(to);
+        if (needPlace) need += mm.N * K * outW * outH * bytesOf(to) + (needWiden ? srcBytes : 0);
+        else if (needWiden) need += mm.N * srcBytes;
+      }
+      if (need > 0) io.reserve(need);
       for (const v of vs) {
         const mm = model(v);
         for (let n = 0; n < mm.N; n++) {
@@ -757,7 +767,7 @@
   // Insert   ij.plugin.StackInserter: a worker command (the destination keeps its identity and gets ONE undo step through E.commitPlanes)
   //   args { dstId, srcId, x, y } — slice i of the source is pasted into slice i of the destination (the last source slice serves the rest)
   // ------------------------------------------------------------------------------------------------
-  function insertPlanes(dst, src, x, y, E) {
+  async function insertPlanes(dst, src, x, y, E) {
     const md = model(dst), ms = model(src);
     if (md.bd !== ms.bd || md.rgb !== ms.rgb) throw ijError('IJ_BAD_TYPE', 'the source and destination must be the same type');
     const out = [];
@@ -766,14 +776,14 @@
     if (E) E.reserve(md.N * (md.rgb ? 3 : 1) * md.W * md.H * bytesOf(md.bd));
     // StackInserter: every slice of the destination gets slice i of the source, the last one beyond the end of a shorter source
     for (let i = 0; i < md.N; i++) {
-      if (E && (i & 7) === 7) E.check();
+      if (E && (i & 7) === 7) { E.check(); await E.tick(i / md.N, 'cmd.stackInsert'); }
       const da = md.arrays(i), sa = ms.arrays(Math.min(i, ms.N - 1)), p = md.pos(i);
       for (let k = 0; k < da.length; k++) {
         const o = da[k].slice();
+        const x0 = Math.max(0, -x), x1 = Math.min(ms.W, md.W - x);
         for (let yy = 0; yy < ms.H; yy++) {
           const dy = yy + y;
           if (dy < 0 || dy >= md.H) continue;
-          const x0 = Math.max(0, -x), x1 = Math.min(ms.W, md.W - x);
           if (x1 > x0) o.set(sa[k].subarray(yy * ms.W + x0, yy * ms.W + x1), dy * md.W + x + x0);
         }
         out.push({ c: md.rgb ? k : p.c, z: p.z, t: p.t, data: o });
@@ -787,7 +797,7 @@
       async handler(args, E) {
         if (!args || !isInt(args.x) || !isInt(args.y)) throw bad('position');
         const dst = E.readDoc(args.dstId), src = E.readDoc(args.srcId);
-        const list = insertPlanes(dst, src, args.x, args.y, E);
+        const list = await insertPlanes(dst, src, args.x, args.y, E);
         if (!list.length) throw bad('nothing to insert');
         return Object.assign({ docId: args.dstId }, await E.commitPlanes(args.dstId, list, { labelKey: 'cmd.stackInsert' }));
       }
@@ -933,6 +943,371 @@
       if (m.rgb && obd === 32) obd = 8;
       return [assemble({ name: PROJ_PREFIX[method] + m.view.name, W: m.W, H: m.H, bd: obd, rgb: m.rgb, nC, nZ: groups, nT, slices, calibration: cal, hyper: m.hyper && m.flag,
         chans: m.chans().slice(0, nC).map((d) => ({ name: d.name, color: d.color })), mode: nC > 1 ? m.view.mode : undefined })];
+    }
+  });
+
+  // ------------------------------------------------------------------------------------------------
+  // 3D Project   ij.plugin.Projector (ImageJ 1.54p, public domain: Pascal code of Michael Castle, University of Michigan)
+  // params { method nearest|brightest|mean, axis x|y|z, interval (slice spacing / pixel width), initial, total, rotation, lower, upper,
+  //          opacity, surface (depthCueSurf = 100 - the dialog's value), interior (depthCueInt), interpolate, allFrames, ranges[c] {min,max} }
+  // Integer arithmetic of the Java code is kept: cos / sin scaled by 8192, int division truncating, `(byte)` / `(short)` stores through
+  // typed arrays, the zero-offset clamp of a pixel that falls outside the projection.
+  // ------------------------------------------------------------------------------------------------
+  const BIG2 = 8192;
+  const PRJ_METHODS = ['nearest', 'brightest', 'mean'], PRJ_AXES = ['x', 'y', 'z'];
+  const tr0 = (x) => Math.trunc(x);
+
+  /* ImagePlus.getShortTitle */
+  function shortTitle(t) {
+    let title = String(t).trim();
+    let i = title.lastIndexOf('.');
+    if (i > 0) return title.slice(0, i).split(' ').join('');
+    i = title.indexOf(' ');
+    return i > -1 ? title.slice(0, i) : title;
+  }
+
+  /* Projector.zScale: every row y of the (cropped) volume is an x-z plane resized to depth2 = (int)(depth1 * interval + 0.5) planes with
+   * ImageProcessor.resize(width2, depth2) with bilinear interpolation (the x scale is 1, so only the y of the generic resize moves). */
+  async function prjZScale(vol, W, rect, interval, io, tk) {
+    const depth1 = vol.length, depth2 = tr0(depth1 * interval + 0.5);
+    const w2 = rect.w, h2 = rect.h;
+    const out = [];
+    for (let z = 0; z < depth2; z++) out.push(vol[0].map(() => new Uint8Array(w2 * h2)));
+    const K = vol[0].length;
+    const ylimit = depth1 - 1.0, ylimit2 = depth1 - 1.001, xlimit = w2 - 1.0, xlimit2 = w2 - 1.001;
+    const yScale = depth2 / depth1;
+    const srcCY = depth1 / 2.0;
+    const dstCY = depth2 / 2.0 + (depth2 !== depth1 ? yScale / 4.0 : 0);
+    for (let k = 0; k < K; k++) {
+      const plane = new Uint8Array(w2 * depth1);
+      for (let y = 0; y < h2; y++) {
+        for (let z = 0; z < depth1; z++) { const s = vol[z][k], o = (rect.y + y) * W + rect.x; plane.set(s.subarray(o, o + w2), z * w2); }
+        for (let z2 = 0; z2 < depth2; z2++) {
+          if (depth2 === depth1 || depth1 === 1 || w2 === 1) {
+            const zi = depth2 === depth1 ? z2 : Math.min(depth1 - 1, tr0(z2 / yScale));
+            for (let x = 0; x < w2; x++) out[z2][k][y * w2 + x] = plane[zi * w2 + x];
+            continue;
+          }
+          let ys = (z2 - dstCY) / yScale + srcCY;
+          if (ys < 0.0) ys = 0.0;
+          if (ys >= ylimit) ys = ylimit2;
+          const yb = tr0(ys), yf = ys - yb;
+          for (let x = 0; x < w2; x++) {
+            let xs = x;
+            if (xs >= xlimit) xs = xlimit2;
+            const xb = tr0(xs), xf = xs - xb, o = yb * w2 + xb;
+            const ll = plane[o], lr = plane[o + 1], ur = plane[o + w2 + 1], ul = plane[o + w2];
+            const ua = ul + xf * (ur - ul), la = ll + xf * (lr - ll);
+            out[z2][k][y * w2 + x] = la + yf * (ua - la) + 0.5;
+          }
+        }
+        if (tk && (y & 15) === 15) await tk((y + 1) / h2);
+      }
+    }
+    return out;
+  }
+
+  /* Projector.doProjections for one 8-bit volume (`vol[n]` = Uint8Array of slice n, row stride W) → { slices: Uint8Array[], pw, ph } */
+  async function prjProject(vol, W, rect, p, st, io, tk) {
+    const nSlices = vol.length, interval = st.interval;
+    const method = p.method === 'nearest' ? 0 : p.method === 'brightest' ? 1 : 2;
+    const axis = p.axis === 'x' ? 0 : p.axis === 'y' ? 1 : 2;
+    let angleInc = st.angleInc;
+    if (angleInc === 0 && p.total !== 0) angleInc = 5;
+    const negInc = angleInc < 0;
+    if (negInc) angleInc = -angleInc;
+    let angle = 0, nProj = 0;
+    if (angleInc === 0) nProj = 1;
+    else while (angle <= p.total) { nProj++; angle += angleInc; }
+    if (angle > 360) nProj--;
+    if (nProj <= 0) nProj = 1;
+    if (negInc) angleInc = -angleInc;
+    st.angleInc = angleInc;
+    const left = rect.x, top = rect.y, right = rect.x + rect.w, bottom = rect.y + rect.h;
+    const width = right - left, height = bottom - top;
+    const xcenter = tr0((left + right) / 2), ycenter = tr0((top + bottom) / 2);
+    const zcenter = tr0(nSlices * interval / 2.0 + 0.5);
+    let pw, ph;
+    const dz = nSlices * interval * nSlices * interval;
+    if (axis !== 2) {
+      if (axis === 0) { ph = tr0(Math.sqrt(dz + height * height) + 0.5); pw = width; } else { pw = tr0(Math.sqrt(dz + width * width) + 0.5); ph = height; }
+    } else { pw = tr0(Math.sqrt(dz + width * width) + 0.5); ph = tr0(Math.sqrt(dz + height * height) + 0.5); }
+    if (pw % 2 === 1) pw++;
+    const psize = pw * ph;
+    if (pw <= 0 || ph <= 0) throw ijError('IJ_BAD_ARGS', "'projwidth' or 'projheight' <= 0");
+    const opacity = p.opacity, dcs = p.surface, dci = p.interior, lower = p.lower, upper = p.upper;
+    const opaNearest = method === 0 || opacity > 0, opaNotNearest = opacity > 0 && method !== 0, mean = method === 2, bright = method === 1;
+    const dsLess = dcs < 100, diLess = dci < 100;
+    const zBuf = opaNearest ? new Int16Array(psize) : null;
+    const opa = opaNotNearest ? new Uint8Array(psize) : null;
+    const bcue = bright && diLess ? new Uint8Array(psize) : null, cueZ = bright && diLess ? new Int16Array(psize) : null;
+    const sum = mean ? new Int32Array(psize) : null, cnt = mean ? new Int16Array(psize) : null;
+    const slices = [];
+    let theta = p.initial;
+    const imageWidth = W;
+    for (let n = 0; n < nProj; n++) {
+      const thetarad = theta * Math.PI / 180.0;
+      const cost = tr0(BIG2 * Math.cos(thetarad) + 0.5), sint = tr0(BIG2 * Math.sin(thetarad) + 0.5);
+      const proj = new Uint8Array(psize);
+      if (zBuf) zBuf.fill(32767);
+      if (opa) opa.fill(0);
+      if (bcue) { bcue.fill(0); cueZ.fill(0); }
+      if (sum) { sum.fill(0); cnt.fill(0); }
+      let zmax, zmin;
+      if (axis === 0) { zmax = zcenter + tr0(ph / 2); zmin = zcenter - tr0(ph / 2); }
+      else if (axis === 1) { zmax = zcenter + tr0(pw / 2); zmin = zcenter - tr0(pw / 2); }
+      else { zmax = tr0((nSlices - 1) * interval + 0.5) - zcenter; zmin = -zcenter; }
+      const zm = 100 * (zmax - zmin);
+      // (byte)(depthCue*v/100 + (100-depthCue)*v*(zmax-z)/zm): int arithmetic, the division by zero of Java throws
+      const cue = (dc, v, zv) => {
+        if (zm === 0) throw ijError('IJ_PRJ_DIV0', 'ArithmeticException: / by zero');
+        return ((dc * v / 100) | 0) + ((Math.imul(Math.imul(100 - dc, v), zmax - zv) / zm) | 0);
+      };
+      // One small closure per configuration (the general one below is the Java body); the common ones keep the inner loop monomorphic
+      const c100i = 100 - dci;
+      let plot;
+      if (!opaNearest && bright && !diLess) plot = (o, v) => { if (v > proj[o]) proj[o] = v; };
+      else if (!opaNearest && mean) plot = (o, v) => { sum[o] += v; cnt[o]++; };
+      else if (!opaNearest && bright) {
+        plot = (o, v, zv) => {
+          const b = bcue[o];
+          if (v > b || (v === b && zv > cueZ[o])) {
+            if (zm === 0) throw ijError('IJ_PRJ_DIV0', 'ArithmeticException: / by zero');
+            bcue[o] = v; cueZ[o] = zv;
+            proj[o] = ((dci * v / 100) | 0) + ((Math.imul(c100i * v, zmax - zv) / zm) | 0);
+          }
+        };
+      } else if (method === 0 && !opaNotNearest) {
+        plot = (o, v, zv) => { if (zv < zBuf[o]) { zBuf[o] = zv; proj[o] = dsLess ? cue(dcs, v, zv) : v; } };
+      } else {
+        plot = (o, v, zv) => {
+          if (opaNearest) {
+            if (zv < zBuf[o]) {
+              zBuf[o] = zv;
+              if (opaNotNearest) opa[o] = dsLess ? cue(dcs, v, zv) : v;
+              else proj[o] = dsLess ? cue(dcs, v, zv) : v;
+            }
+          }
+          if (mean) { sum[o] += v; cnt[o]++; }
+          else if (bright) {
+            if (diLess) {
+              if (v > bcue[o] || (v === bcue[o] && zv > cueZ[o])) { bcue[o] = v; cueZ[o] = zv; proj[o] = cue(dci, v, zv); }
+            } else if (v > proj[o]) proj[o] = v;
+          }
+        };
+      }
+      if (axis === 0) {
+        const ycosinit = (top - ycenter - 1) * cost, ysininit = (top - ycenter - 1) * sint;
+        const offsetinit = tr0((ph - bottom + top) / 2) * pw + tr0((pw - right + left) / 2) - 1;
+        for (let k = 0; k < nSlices; k++) {
+          const px = vol[k];
+          const z = tr0(k * interval + 0.5) - zcenter;
+          const zcos = z * cost, zsin = z * sint;
+          let ycos = ycosinit, ysin = ysininit;
+          for (let j = top; j < bottom; j++) {
+            ycos += cost; ysin += sint;
+            const ynew = (((ycos - zsin) / BIG2) | 0) + ycenter - top;
+            const znew = (((ysin + zcos) / BIG2) | 0) + zcenter;
+            let offset = offsetinit + ynew * pw;
+            const li = j * imageWidth;
+            for (let i = left; i < right; i++) {
+              const v = px[li + i];
+              offset++;
+              if (offset >= psize || offset < 0) offset = 0;
+              if (v <= upper && v >= lower) plot(offset, v, znew);
+            }
+          }
+          if ((k & 1) === 1) { io.check(); await tk((n + k / nSlices) / nProj); }
+        }
+      } else if (axis === 1) {
+        const xcosinit = (left - xcenter - 1) * cost, xsininit = (left - xcenter - 1) * sint;
+        for (let k = 0; k < nSlices; k++) {
+          const px = vol[k];
+          const z = tr0(k * interval + 0.5) - zcenter;
+          const zcos = z * cost, zsin = z * sint;
+          let offsetinit = tr0((ph - bottom + top) / 2) * pw + tr0((pw - right + left) / 2) - pw;
+          for (let j = top; j < bottom; j++) {
+            let xcos = xcosinit, xsin = xsininit;
+            offsetinit += pw;
+            const lo = j * imageWidth;
+            for (let i = left; i < right; i++) {
+              const v = px[lo + i];
+              xcos += cost; xsin += sint;
+              if (v <= upper && v >= lower) {
+                const xnew = (((xcos + zsin) / BIG2) | 0) + xcenter - left;
+                const znew = (((zcos - xsin) / BIG2) | 0) + zcenter;
+                let offset = offsetinit + xnew;
+                if (offset >= psize || offset < 0) offset = 0;
+                plot(offset, v, znew);
+              }
+            }
+          }
+          if ((k & 1) === 1) { io.check(); await tk((n + k / nSlices) / nProj); }
+        }
+      } else {
+        const xcosinit = (left - xcenter - 1) * cost, xsininit = (left - xcenter - 1) * sint;
+        const ycosinit = (top - ycenter - 1) * cost, ysininit = (top - ycenter - 1) * sint;
+        const offsetinit = tr0((ph - bottom + top) / 2) * pw + tr0((pw - right + left) / 2) - 1;
+        for (let k = 0; k < nSlices; k++) {
+          const px = vol[k];
+          const z = tr0(k * interval + 0.5) - zcenter;
+          let ycos = ycosinit, ysin = ysininit;
+          for (let j = top; j < bottom; j++) {
+            ycos += cost; ysin += sint;
+            let xcos = xcosinit, xsin = xsininit;
+            const li = j * imageWidth;
+            for (let i = left; i < right; i++) {
+              const v = px[li + i];
+              xcos += cost; xsin += sint;
+              if (v <= upper && v >= lower) {
+                const xnew = (((xcos - ysin) / BIG2) | 0) + xcenter - left;
+                const ynew = (((xsin + ycos) / BIG2) | 0) + ycenter - top;
+                let offset = offsetinit + ynew * pw + xnew;
+                if (offset >= psize || offset < 0) offset = 0;
+                plot(offset, v, z);
+              }
+            }
+          }
+          if ((k & 1) === 1) { io.check(); await tk((n + k / nSlices) / nProj); }
+        }
+      }
+      if (mean) for (let i = 0; i < psize; i++) { const c = cnt[i]; if (c !== 0) proj[i] = tr0(sum[i] / c); }
+      if (opaNotNearest) for (let i = 0; i < psize; i++) proj[i] = tr0((opacity * opa[i] + (100 - opacity) * proj[i]) / 100);
+      if (axis === 2) {
+        for (let i = pw; i < psize - pw; i++) {
+          const cur = proj[i], prev = proj[i - 1], next = proj[i + 1], above = proj[i - pw], below = proj[i + pw];
+          if (cur === 0 && prev !== 0 && next !== 0 && above !== 0 && below !== 0) proj[i] = tr0((prev + next + above + below) / 4);
+        }
+      }
+      theta = (theta + angleInc) % 360;
+      slices.push(proj);
+      await tk((n + 1) / nProj);
+    }
+    return { slices, pw, ph };
+  }
+
+  R.define('stkProject3d', {
+    kind: 'newdoc', version: 1, stack: 'whole', rgb: 'whole', roi: 'bounds',
+    validate(p) {
+      if (!p || PRJ_METHODS.indexOf(p.method) < 0) throw bad('method');
+      if (PRJ_AXES.indexOf(p.axis) < 0) throw bad('axis');
+      if (typeof p.interval !== 'number' || !isFinite(p.interval) || p.interval <= 0) throw bad('interval');
+      for (const k of ['initial', 'total', 'rotation', 'lower', 'upper', 'opacity', 'surface', 'interior']) if (!isInt(p[k])) throw bad(k);
+      if (p.interval > 100) throw ijError('IJ_PRJ_SPACING', 'Z spacing (' + tr0(p.interval) + ') is too large.');
+    },
+    resolve(view, params) {
+      const p = Object.assign({}, params);
+      if (!p.ranges) p.ranges = view.channels.map((ch) => ({ min: ch.display.min, max: ch.display.max }));
+      return p;
+    },
+    scratchBytes(info, p) {
+      const n = Math.max(1, (info.nZ || 1) * (info.nT || 1)) * info.channels;
+      const side = Math.ceil(Math.sqrt(n * n * (p && p.interval > 1 ? p.interval * p.interval : 1) + info.width * info.width + info.height * info.height)) + 2;
+      const projs = Math.max(1, Math.min(361, Math.ceil(((p && p.total) || 0) / Math.max(1, Math.abs((p && p.rotation) || 5))) + 1));
+      return (side * side * projs + n * info.width * info.height * (p && p.interpolate && p.interval > 1 ? p.interval : 1)) * 2;
+    },
+    async run(view, p, roi, io) {
+      const W = view.width, H = view.height, rgb = !!view.rgb, nZ = view.nZ || 1, nT = view.nT || 1, nC = rgb ? 1 : view.channels.length;
+      const dims = (nC > 1 ? 1 : 0) + (nZ > 1 ? 1 : 0) + (nT > 1 ? 1 : 0);
+      const hyper = dims >= 2 && (!!view.hyperstack || nC > 1);
+      if (hyper && nZ < 2) throw ijError('IJ_PRJ_HYPER_Z', 'Hyperstack Z dimension must be greater than 1');
+      const rect = roi && root.IJRoi && root.IJRoi.isArea(roi) ? (() => {
+        const box = io.roiMask(roi);
+        if (box) return { x: box.x, y: box.y, w: box.w, h: box.h };
+        const b = root.IJRoi.bounds(roi);
+        const x0 = Math.max(0, Math.floor(b.x)), y0 = Math.max(0, Math.floor(b.y)), x1 = Math.min(W, Math.ceil(b.x + b.w)), y1 = Math.min(H, Math.ceil(b.y + b.h));
+        if (!(x1 > x0 && y1 > y0)) throw ijError('IJ_EMPTY_ROI', 'the selection is outside the image');
+        return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      })() : { x: 0, y: 0, w: W, h: H };
+      const bd = view.bitDepth;
+      const planeArrs = (c, z, t) => (rgb ? [view.channels[0].planes[t * nZ + z], view.channels[1].planes[t * nZ + z], view.channels[2].planes[t * nZ + z]] : [view.channels[c].planes[t * nZ + z]]);
+      // 16 / 32-bit slices go through convertToByte(true) over the display range of the image (the channel, for a hyperstack)
+      const toByte = (a, c) => {
+        if (bd === 8) return a;
+        const r = (p.ranges && p.ranges[c]) || { min: 0, max: 255 };
+        return root.IJOps.convert({ width: W, height: H, bitDepth: bd, data: a }, 8, { min: bd === 16 ? tr0(r.min) : r.min, max: bd === 16 ? tr0(r.max) : r.max, scale: true }).data;
+      };
+      const state = { interval: p.interval, angleInc: p.rotation };
+      const total = hyper ? nC * (p.allFrames && !rgb && nT > 1 ? nT : 1) : (rgb ? 3 : 1);
+      let part = 0;
+      const tkOf = () => { const b = part++; return async (f) => { await io.tick((b + Math.min(1, Math.max(0, f))) / total, 'op.stkProject3d'); }; };
+      const prep = async (vol, W0, rc, c, scaled) => {
+        // vol = slices as arrays of storage arrays; returns the per-colour projections
+        const k = vol[0].length;
+        const outs = [];
+        const tk = tkOf();
+        for (let j = 0; j < k; j++) {
+          let v = vol.map((s) => toByte(s[j], c));
+          let rr = rc, st = state;
+          if (p.interpolate && state.interval > 1) {
+            const sv = await prjZScale(v.map((a) => [a]), W0, rc, state.interval, io, null);
+            v = sv.map((s) => s[0]);
+            rr = { x: 0, y: 0, w: rc.w, h: rc.h };
+            st = { interval: 1.0, angleInc: state.angleInc };
+            const r = await prjProject(v, rc.w, rr, p, st, io, tk);
+            state.angleInc = st.angleInc;
+            outs.push(r);
+          } else outs.push(await prjProject(v, W0, rr, p, st, io, tk));
+        }
+        return outs;
+      };
+      const zscaled = !!p.interpolate && p.interval > 1;
+      const cal0 = view.calibration ? Object.assign({}, view.calibration) : view.calibration;
+      const defCal = { pixelWidth: 1, pixelHeight: 1, pixelDepth: 1, unit: 'pixel' };
+      const short = shortTitle(view.name);
+      const lutOf = (c) => { const d = (view.channels[c] && view.channels[c].display) || {}; return { lut: d.lut === undefined ? null : d.lut, invert: !!d.invert }; };
+      if (!hyper) {
+        const vol = [];
+        const N = nC * nZ * nT;
+        for (let n = 0; n < N; n++) { const c = n % nC, pi = (n - c) / nC; vol.push(rgb ? planeArrs(0, pi, 0) : [view.channels[c].planes[pi]]); }
+        if (rgb) {
+          const per = await prep(vol, W, rect, 0);
+          const nP = per[0].slices.length;
+          const slices = [];
+          for (let i = 0; i < nP; i++) slices.push([per[0].slices[i], per[1].slices[i], per[2].slices[i]]);
+          return [assemble({ name: 'Projection of  ' + short, W: per[0].pw, H: per[0].ph, bd: 8, rgb: true, nC: 1, nZ: nP, nT: 1, slices, calibration: defCal })];
+        }
+        const r = (await prep(vol, W, rect, 0))[0];
+        const l = lutOf(0);
+        return [assemble({ name: 'Projections of ' + short, W: r.pw, H: r.ph, bd: 8, rgb: false, nC: 1, nZ: r.slices.length, nT: 1, slices: r.slices.map((s) => [s]),
+          calibration: zscaled ? defCal : cal0, chans: [{ name: view.channels[0].name, color: view.channels[0].color, display: { min: 0, max: 255, lut: l.lut, invert: l.invert } }] })];
+      }
+      // hyperstack: every channel of the current frame (or of every frame), each (channel, frame) volume projected alone
+      const frames = p.allFrames && !rgb && nT > 1 ? Array.from({ length: nT }, (_, t) => t)
+        // Projector.doHyperstackProjections: f1 = f2 = imp.getFrame() (1-based) is then used as `f` (0-based) by Duplicator.run(…, f+1, f+1): the frame AFTER
+        // the current one is projected, the last frame when there is none
+        : [Math.min((view.t || 0) + 1, nT - 1)];
+      const allTP = frames.length > 1 || (p.allFrames && !rgb && nT > 1);
+      const pieces = [];
+      let pw = 0, ph = 0, nP = 0;
+      for (let c = 0; c < (rgb ? 1 : nC); c++) for (const t of frames) {
+        const vol = [];
+        for (let z = 0; z < nZ; z++) vol.push(planeArrs(c, z, t));
+        const per = await prep(vol, W, rect, c);
+        if (rgb) {
+          nP = per[0].slices.length;
+          const slices = [];
+          for (let i = 0; i < nP; i++) slices.push([per[0].slices[i], per[1].slices[i], per[2].slices[i]]);
+          // the plugin shows this projection and then fails on the image it never built: the projection of the frame on screen is what is left
+          return [assemble({ name: 'Projection of  DUP_' + short, W: per[0].pw, H: per[0].ph, bd: 8, rgb: true, nC: 1, nZ: nP, nT: 1, slices, calibration: defCal })];
+        }
+        pw = per[0].pw; ph = per[0].ph; nP = per[0].slices.length;
+        pieces.push({ c, t, slices: per[0].slices });
+      }
+      const nF = allTP ? nT : 1;
+      const outZ = allTP ? nP : (nC > 1 ? 1 : nP), outT = allTP ? nF : (nC > 1 ? nP : 1);
+      const slices = new Array(nC * outZ * outT);
+      for (const pc of pieces) {
+        const f = allTP ? pc.t : 0;
+        for (let i = 0; i < nP; i++) {
+          const z = allTP || nC === 1 ? i : 0, t = allTP ? f : (nC === 1 ? 0 : i);
+          slices[t * nC * outZ + z * nC + pc.c] = [pc.slices[i]];
+        }
+      }
+      const chans = [];
+      for (let c = 0; c < nC; c++) { const l = lutOf(c); chans.push({ name: view.channels[c].name, color: view.channels[c].color, display: { min: 0, max: 255, lut: l.lut, invert: l.invert } }); }
+      return [assemble({ name: 'Projections of ' + short, W: pw, H: ph, bd: 8, rgb: false, nC, nZ: outZ, nT: outT, slices, calibration: zscaled ? defCal : cal0, chans,
+        mode: nC > 1 ? view.mode : undefined, active: 0, hyper: true })];
     }
   });
 
@@ -1140,7 +1515,7 @@
     const ts = params.frames !== false && m.nT > 1 ? range0(m.nT) : [m.cur.t];
     const mode = typeof params.mode === 'string' ? params.mode : m.view.mode;
     const active = Array.isArray(params.visible) ? params.visible : (Array.isArray(m.view.visible) ? m.view.visible : m.view.channels.map(() => true));
-    if (io) io.reserve((zs.length * ts.length * 3 + m.nC) * m.W * m.H);
+    if (io) io.reserve((zs.length * ts.length * 3 + m.nC * 3 + (m.bd !== 8 ? m.nC : 0)) * m.W * m.H);
     let first = true;
     for (const t of ts) for (const z of zs) {
       const list = [];
@@ -1354,12 +1729,13 @@
 
   // Stack to RGB (Image > Color > Stack to RGB, ij.plugin.RGBStackConverter): a composite converts as RGB Color does; a 3-slice 8-bit stack
   // labelled Red / Green / Blue, Hue / Saturation / Brightness (or a 32-bit HSB (32-bit) one) becomes an RGB image.
-  function stackToRgbImage(m, params, inPlace) {
-    if (m.nC > 1 && !m.rgb) return rgbColorImage(m, params, inPlace);
+  function stackToRgbImage(m, params, inPlace, io) {
+    if (m.nC > 1 && !m.rgb) return rgbColorImage(m, params, inPlace, io);
     const labels = labelList(m) || [];
     const N = m.N;
     if (N !== 3 || m.rgb) throw ijError('IJ_BAD_TYPE', '2 or 3 slice stack, or composite, required');
     const n = m.W * m.H;
+    if (io) io.reserve(3 * n);
     const [a, b, c] = [0, 1, 2].map((i) => m.arrays(i)[0]);
     const hsb = labels[0] === 'Hue' && (m.bd === 8 || m.bd === 32);
     const R8 = new Uint8Array(n), G8 = new Uint8Array(n), B8 = new Uint8Array(n);
@@ -1376,12 +1752,12 @@
   R.define('stkStackToRgb', {
     kind: 'newdoc', version: 1, stack: 'whole', rgb: false, roi: 'ignore', scratchBytes: (info) => info.width * info.height * 3 * Math.max(1, info.channels),
     resolve: displaySnapshot,
-    async run(view, params) { return [stackToRgbImage(model(view), params || {}, false)]; }
+    async run(view, params, roi, io) { return [stackToRgbImage(model(view), params || {}, false, io)]; }
   });
   R.define('stkStackToRgbInPlace', {
     kind: 'size', version: 1, stack: 'whole', rgb: false, roi: 'ignore', scratchBytes: (info) => info.width * info.height * 3 * Math.max(1, info.channels),
     resolve: displaySnapshot,
-    async run(view, params) { return stackToRgbImage(model(view), params || {}, true); }
+    async run(view, params, roi, io) { return stackToRgbImage(model(view), params || {}, true, io); }
   });
 
   // Make Composite (Image > Color > Make Composite, ij.plugin.CompositeConverter): an RGB image becomes a 3-channel composite (labels
@@ -1420,34 +1796,45 @@
     const m = Roi.mask(roi, W, H);
     return { x: m.x, y: m.y, w: m.w, h: m.h, data: m.data };
   }
-  /** The planes a statistics / profile op reads: the luminance (rgbWeighted) of an RGB image, else the planes of the channel. */
-  function statPlanes(m, params, c) {
-    const out = [];
-    for (let n = 0; n < m.N; n++) {
-      if (!m.rgb) { if (n % m.nC === c || m.N === m.nZ * m.nT) out.push(m.arrays(n)[0]); continue; }
-      const a = m.arrays(n);
-      out.push(S.grayPlane(a[0], a[1], a[2], !!params.rgbWeighted));
-    }
-    return out;
-  }
-
   /** StackStatistics of the voxels of the planes inside the region: { voxels, mean, stdDev, min, max, mode, median, total }. NaN are skipped. */
   function stackStats(planes, bd, W, H, reg, thr) {
+    const g = stackStatsGen((k) => planes[k], planes.length, bd, W, H, reg, thr);
+    for (;;) { const r = g.next(); if (r.done) return r.value; }
+  }
+  /** The same statistics one plane at a time (a plane is produced on demand and dropped), yielding the fraction done after each plane of
+   *  each pass so a driver can check for cancellation and report progress; the order of summation is that of stackStats. */
+  async function stackStatsAsync(getPlane, count, bd, W, H, reg, thr, io, step) {
+    const g = stackStatsGen(getPlane, count, bd, W, H, reg, thr);
+    let i = 0;
+    for (;;) {
+      const r = g.next();
+      if (r.done) return r.value;
+      if ((++i & 7) === 0) { io.check(); await io.tick(r.value, step); }
+    }
+  }
+  function* stackStatsGen(getPlane, count, bd, W, H, reg, thr) {
     let n = 0, sum = 0, sum2 = 0, min = Infinity, max = -Infinity;
-    const values = (cb) => {
-      for (const p of planes) for (let y = 0; y < reg.h; y++) {
-        const row = (reg.y + y) * W + reg.x;
-        for (let x = 0; x < reg.w; x++) {
-          if (reg.data && !reg.data[y * reg.w + x]) continue;
-          const v = p[row + x];
-          if (v !== v) continue;
-          if (thr && (v < thr.lower || v > thr.upper)) continue;
-          cb(v);
+    const passes = bd === 16 ? 3 : 2;
+    let pass = 0;
+    function* values(cb) {
+      for (let k = 0; k < count; k++) {
+        const p = getPlane(k);
+        for (let y = 0; y < reg.h; y++) {
+          const row = (reg.y + y) * W + reg.x;
+          for (let x = 0; x < reg.w; x++) {
+            if (reg.data && !reg.data[y * reg.w + x]) continue;
+            const v = p[row + x];
+            if (v !== v) continue;
+            if (thr && (v < thr.lower || v > thr.upper)) continue;
+            cb(v);
+          }
         }
+        yield (pass * count + k + 1) / (passes * count);
       }
-    };
-    values((v) => { n++; sum += v; sum2 += v * v; if (v < min) min = v; if (v > max) max = v; });
-    const total = planes.length * (reg.data ? reg.data.reduce((s, v) => s + v, 0) : reg.w * reg.h);
+      pass++;
+    }
+    yield* values((v) => { n++; sum += v; sum2 += v * v; if (v < min) min = v; if (v > max) max = v; });
+    const total = count * (reg.data ? reg.data.reduce((s, v) => s + v, 0) : reg.w * reg.h);
     if (n === 0) return { voxels: 0, mean: NaN, stdDev: 0, min: 0, max: 0, mode: 0, median: null, total };
     const mean = sum / n;
     // ImageStatistics.calculateStdDev: stdDev = sqrt((n*sum2 - sum*sum)/n/(n-1))
@@ -1456,7 +1843,7 @@
     let mode, median = null;
     if (bd === 8 || bd === 16) {
       const hist = new Float64Array(bd === 8 ? 256 : 65536);
-      values((v) => { hist[v]++; });
+      yield* values((v) => { hist[v]++; });
       let cum = 0, i = -1;
       const half = n / 2.0;
       do { cum += hist[++i]; } while (cum <= half && i < hist.length - 1);
@@ -1467,7 +1854,7 @@
       // 256 bins over [min, max] (16-bit: the upper edge is max + 1); the mode is the lower edge of the fullest bin
       const histMax = bd === 16 ? max + 1 : max;
       const bins = new Float64Array(256), scale = histMax > min ? 256 / (histMax - min) : 0;
-      values((v) => { let k = d2i(scale * (v - min)); if (k > 255) k = 255; bins[k]++; });
+      yield* values((v) => { let k = d2i(scale * (v - min)); if (k > 255) k = 255; bins[k]++; });
       let mc = 0, mk = 0; for (let k = 0; k < 256; k++) if (bins[k] > mc) { mc = bins[k]; mk = k; }
       mode = min + mk * ((histMax - min) / 256);
     }
@@ -1480,8 +1867,10 @@
     async run(view, params, roi, io) {
       const m = model(view);
       const reg = regionOf(roi, m.W, m.H);
-      const planes = m.rgb ? statPlanes(m, params, 0) : sliceList(m).map((s) => s[0]);
-      const st = stackStats(planes, m.rgb ? 8 : m.bd, m.W, m.H, reg, params.limit ? params.threshold : null);
+      const getPlane = m.rgb
+        ? (k) => { const a = m.arrays(k); return S.grayPlane(a[0], a[1], a[2], !!params.rgbWeighted); }
+        : (k) => m.arrays(k)[0];
+      const st = await stackStatsAsync(getPlane, m.N, m.rgb ? 8 : m.bd, m.W, m.H, reg, params.limit ? params.threshold : null, io, 'op.stkStats');
       const cal = m.calibration || {};
       const vox = (cal.pixelWidth || 1) * (cal.pixelHeight || 1) * (cal.pixelDepth || 1);
       return { voxels: st.voxels, volume: st.voxels * vox, percentVolume: st.total ? st.voxels * 100.0 / st.total : 0, mean: st.mean, stdDev: st.stdDev, min: st.min, max: st.max, mode: st.mode, median: st.median,
@@ -1676,16 +2065,18 @@
   // cube. ImageJ 1.54p then refines the map (MedianCut.improveInverseMap); that refinement is NOT reproduced, so for an image of more colours than
   // the palette the indices may differ from ImageJ's by a neighbouring entry (an image of at most `colors` distinct 15-bit colours converts losslessly).
   // ------------------------------------------------------------------------------------------------
-  function medianCut(slices, nColors) {
+  async function medianCut(m, nColors, io, step, share) {
     const HSIZE = 32768;
     const count = new Float64Array(HSIZE), rs = new Float64Array(HSIZE), gs = new Float64Array(HSIZE), bs = new Float64Array(HSIZE);
-    for (const s of slices) {
+    for (let q = 0; q < m.N; q++) {
+      const s = m.arrays(q);
       const n = s[0].length;
       for (let i = 0; i < n; i++) {
         const r = s[0][i], g = s[1][i], b = s[2][i];
         const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
         count[key]++; rs[key] += r; gs[key] += g; bs[key] += b;
       }
+      if (io && (q & 7) === 7) { io.check(); await io.tick((q + 1) / m.N * share, step); }
     }
     const keys = [];
     for (let k = 0; k < HSIZE; k++) if (count[k] > 0) keys.push(k);
@@ -1730,28 +2121,28 @@
     });
     return { table, index, colors: cubes.length };
   }
-  function medianCutOf(m, params) {
+  async function medianCutOf(m, params, io, step, share) {
     if (!m.rgb) throw ijError('IJ_BAD_TYPE', 'RGB Color required');
     const n = params.colors;
     if (!isInt(n) || n < 2 || n > 256) throw bad('colors');
-    return medianCut(sliceList(m), n);
+    return medianCut(m, n, io, step, share);
   }
   R.define('stk8BitPalette', {
     kind: 'compute', version: 1, stack: 'whole', rgb: 'whole', roi: 'ignore', scratchBytes: (info) => info.width * info.height * 3 * 2,
-    async run(view, params) { const r = medianCutOf(model(view), params); return { table: r.table, colors: r.colors }; }
+    async run(view, params, roi, io) { const r = await medianCutOf(model(view), params, io, 'op.stk8BitColor', 1); return { table: r.table, colors: r.colors }; }
   });
   R.define('stk8BitColor', {
     kind: 'size', version: 1, stack: 'whole', rgb: 'whole', roi: 'ignore', scratchBytes: (info) => info.width * info.height * 3 * 2,
     async run(view, params, roi, io) {
       const m = model(view);
-      const r = medianCutOf(m, params);
+      const r = await medianCutOf(m, params, io, 'op.stk8BitColor', 0.5);
       io.reserve(m.N * m.W * m.H);
       const slices = [];
       for (let k = 0; k < m.N; k++) {
         const a = m.arrays(k), out = new Uint8Array(m.W * m.H);
         for (let i = 0; i < out.length; i++) out[i] = r.index[((a[0][i] >> 3) << 10) | ((a[1][i] >> 3) << 5) | (a[2][i] >> 3)];
         slices.push([out]);
-        if ((k & 7) === 7) { io.check(); await io.tick((k + 1) / m.N, 'op.stk8BitColor'); }
+        if ((k & 7) === 7) { io.check(); await io.tick(0.5 + (k + 1) / m.N * 0.5, 'op.stk8BitColor'); }
       }
       const lut = params.lutName || null;
       return resultOf(m, { slices, labels: labelList(m), nC: 1, nZ: m.nZ, nT: m.nT, hyper: m.flag, rgb: false, bd: 8, active: 0,
@@ -1778,8 +2169,10 @@
         const C = ctorOf(bd), COLORS = ['#ff0000', '#00ff00', '#0000ff', '#ffffff', '#00ffff', '#ff00ff', '#ffff00'];
         const k = rgb ? 3 : nC;
         if (!rgb && nC > 64) throw bad('dimensions');
-        if (k * NP > 10000000) throw ijError('IJ_OVER_BUDGET', 'hyperstack');
-        E.reserve(k * NP * a.width * a.height * bytesOf(bd));
+        // every plane costs a record, a baseline entry, a label and a stored Blob whatever its pixel count
+        const maxPlanes = Number.isSafeInteger(E.MAX_PLANES) ? E.MAX_PLANES : MAX_PLANES;
+        if (k * NP > maxPlanes) throw ijError('IJ_TOO_LARGE', 'too many planes');
+        E.reserve(k * NP * (a.width * a.height * bytesOf(bd) + PLANE_OVERHEAD_BYTES));
         const channels = [];
         for (let c = 0; c < k; c++) {
           const blank = new C(a.width * a.height);
@@ -1797,5 +2190,159 @@
     });
   }
 
-  root.IJStk = { shortLabel, insertPlanes, paste, model, sliceList, labelList, assemble, resultOf, reindex, parseIndexList, blankSlice, ORDERS, RGB_CHANNELS, ctorOf, bytesOf, d2i, ijError, range0, hasLabel };
+  // ------------------------------------------------------------------------------------------------
+  // Orthogonal Views   ij.plugin.Orthogonal_Views (ImageJ 1.54p, public domain): the XZ and YZ pictures of a stack at the crosshair (x, y).
+  // The page owns the crosshair and the two images; the worker command `stk.orthoBuild` builds (or refreshes in place) the pictures.
+  // Goldens: tests/fixtures/ij-pf/ortho (tools/ij_fixtures/pf/PfOrtho.java).
+  // ------------------------------------------------------------------------------------------------
+  const Ortho = (() => {
+    // Java's Math.round(double)
+    const jround = (x) => Math.floor(x + 0.5);
+    // the composite pictures of one (document, c, t, display) are kept while the planes they were rendered from are the same arrays
+    const cache = new Map();
+
+    /** What Orthogonal_Views.getStack() hands the plugin: the slices to cut, and how the pictures are shown.
+     *  → { W, H, bd, K, rgb, slices: [[array × K] per z], display } (display null for an RGB result). */
+    function sourceOf(view, pos, key) {
+      const m = model(view);
+      const hyper = displayedAsHyper(m) || m.nC > 1;
+      if (hyper ? m.nZ < 2 : m.N < 2) throw ijError('IJ_STK_NEEDS_STACK', 'stack required');
+      const out = { W: m.W, H: m.H, bd: m.bd, K: m.rgb ? 3 : 1, rgb: m.rgb, slices: [], display: null };
+      if (!hyper) {
+        for (let n = 0; n < m.N; n++) out.slices.push(m.arrays(n));
+        if (!m.rgb) out.display = Object.assign({}, view.channels[0].display);
+        return out;
+      }
+      const c = Math.min(pos.c || 0, m.nC - 1), t = Math.min(pos.t || 0, m.nT - 1);
+      if (m.nC > 1 && view.mode === 'composite') {
+        // "rgb = mode==IJ.COMPOSITE": every slice is the composite picture, new ColorProcessor(imp.getImage())
+        const visible = Array.isArray(view.visible) ? view.visible : view.channels.map(() => true);
+        const displays = view.channels.map((ch) => { const d = ch.display || {}; return { min: d.min, max: d.max, lut: d.lut === undefined ? null : d.lut, invert: !!d.invert }; });
+        const sig = JSON.stringify([t, m.nC, m.nZ, m.bd, visible, displays.map((d) => [d.min, d.max, typeof d.lut === 'string' ? d.lut : (d.lut ? Array.from(d.lut) : null), d.invert])]);
+        const refs = [];
+        for (let z = 0; z < m.nZ; z++) for (let ci = 0; ci < m.nC; ci++) refs.push(view.channels[ci].planes[t * m.nZ + z]);
+        const hit = cache.get(key);
+        if (hit && hit.sig === sig && hit.refs.length === refs.length && hit.refs.every((r, i) => r === refs[i])) { out.slices = hit.slices; }
+        else {
+          for (let z = 0; z < m.nZ; z++) {
+            const list = [];
+            for (let ci = 0; ci < m.nC; ci++) if (visible[ci] !== false) list.push(Render.renderChannel(m.arrays(m.index(ci, z, t))[0], m.bd, displays[ci], m.W, m.H));
+            out.slices.push(Render.renderComposite(list, m.W, m.H));
+          }
+          cache.set(key, { sig, refs, slices: out.slices });
+        }
+        out.bd = 8; out.K = 3; out.rgb = true;
+        return out;
+      }
+      for (let z = 0; z < m.nZ; z++) out.slices.push(m.arrays(m.index(c, z, t)));
+      if (!m.rgb) {
+        out.display = Object.assign({}, view.channels[c].display);
+        // a composite image in grayscale mode shows its channels through grays
+        if (m.nC > 1 && view.mode === 'gray') { out.display.lut = 'Grays'; out.display.invert = false; }
+      }
+      return out;
+    }
+
+    function setUnits(cal, x, y, z) {
+      cal.unit = x;
+      if (y !== x) cal.yUnit = y; else delete cal.yUnit;
+      if (z !== x) cal.zUnit = z; else delete cal.zUnit;
+    }
+    /** calibrate(): the calibrations of the two pictures. */
+    function calibrations(cal0, az, rotate, flip) {
+      const cal = cal0 || { pixelWidth: 1, pixelHeight: 1, pixelDepth: 1, unit: 'pixel' };
+      const xu = cal.unit, yu = cal.yUnit || cal.unit, zu = cal.zUnit || cal.unit;
+      const yz = Object.assign({}, cal), xz = Object.assign({}, cal);
+      const oDepth = cal.pixelDepth === undefined ? 1 : cal.pixelDepth, oHeight = cal.pixelHeight, oWidth = cal.pixelWidth;
+      if (rotate) { yz.pixelHeight = oDepth / az; yz.pixelWidth = oHeight; setUnits(yz, yu, zu, xu); }
+      else { yz.pixelWidth = oDepth / az; yz.pixelHeight = oHeight; setUnits(yz, zu, yu, xu); }
+      if (flip) yz.invertY = true;
+      xz.pixelWidth = oWidth; xz.pixelHeight = oDepth / az; setUnits(xz, xu, zu, yu);
+      if (flip) xz.invertY = true;
+      return { xz, yz };
+    }
+
+    async function resized(a, w, h, bd, nw, nh) {
+      return root.IJGeom.kernels.resizeImage(a, w, h, bd, { x: 0, y: 0, w, h }, nw, nh, 1, false, null);
+    }
+
+    /** updateViews(): src = sourceOf(...), o = { x, y, rotate, flip, az } (x, y already inside the image).
+     *  → { xz: { w, h, planes }, yz: { w, h, planes }, xzTitle, yzTitle } */
+    async function build(src, o) {
+      const { W, H, bd, K, slices } = src;
+      const ds = slices.length, C = ctorOf(bd);
+      const x = o.x, y = o.y, az = o.az;
+      const xzP = [], yzP = [];
+      for (let k = 0; k < K; k++) {
+        const a = new C(W * ds);
+        for (let i = 0; i < ds; i++) a.set(slices[i][k].subarray(W * y, W * y + W), W * (o.flip ? ds - i - 1 : i));
+        xzP.push(a);
+        let b;
+        if (o.rotate) {
+          // updateYZView (rows are the slices, columns the image rows); the plugin then flips it vertically unless flipXZ
+          b = new C(H * ds);
+          for (let i = 0; i < ds; i++) {
+            const p = slices[i][k], row = (o.flip ? ds - i - 1 : i) * H;
+            for (let j = 0; j < H; j++) b[row + j] = p[x + j * W];
+          }
+        } else {
+          // updateZYView (columns are the slices)
+          b = new C(ds * H);
+          for (let i = 0; i < ds; i++) { const p = slices[i][k]; for (let yy = 0; yy < H; yy++) b[i + yy * ds] = p[x + yy * W]; }
+        }
+        yzP.push(b);
+      }
+      let xz = { w: W, h: ds, planes: xzP };
+      const h2 = Math.max(1, jround(ds * az));
+      if (h2 !== ds) { const r = []; for (const a of xzP) r.push(await resized(a, W, ds, bd, W, h2)); xz = { w: W, h: h2, planes: r }; }
+      let yz;
+      if (o.rotate) {
+        yz = { w: H, h: ds, planes: yzP };
+        if (h2 !== ds) { const r = []; for (const a of yzP) r.push(await resized(a, H, ds, bd, H, h2)); yz = { w: H, h: h2, planes: r }; }
+      } else {
+        yz = { w: ds, h: H, planes: yzP };
+        if (h2 !== ds) { const r = []; for (const a of yzP) r.push(await resized(a, ds, H, bd, h2, H)); yz = { w: h2, h: H, planes: r }; }
+      }
+      return { xz, yz, xzTitle: 'XZ ' + y, yzTitle: (o.rotate ? 'ZY ' : 'YZ ') + x };
+    }
+
+    const clampInt = (v, hi) => { v = Math.trunc(Number(v) || 0); return v < 0 ? 0 : (v > hi ? hi : v); };
+
+    /** The worker command: a = { docId, x, y, rotate, flip, xzId?, yzId?, key? }. A picture whose document exists and has the size and type
+     *  of the new one is refreshed in place (no undo step); a missing one is created (volatile: shown, never stored); a mismatch is reported. */
+    async function handler(a, E) {
+      const view = E.readDoc(a.docId);
+      const pos = E.getPosition(a.docId);
+      const src = sourceOf(view, pos, a.docId);
+      const x = clampInt(a.x, src.W - 1), y = clampInt(a.y, src.H - 1);
+      const cal0 = view.calibration;
+      const az = cal0 && cal0.pixelWidth > 0 ? (cal0.pixelDepth === undefined ? 1 : cal0.pixelDepth) / cal0.pixelWidth : 1;
+      if (az > 100) throw ijError('IJ_STK_ORTHO_Z', 'Z spacing is too large');
+      const rotate = !!a.rotate, flip = !!a.flip;
+      const out = await build(src, { x, y, rotate, flip, az });
+      const cals = calibrations(cal0, az, rotate, flip);
+      const res = { x, y, z: pos.z, titles: { xz: out.xzTitle, yz: out.yzTitle }, display: src.display, rgb: src.rgb, bitDepth: src.bd };
+      for (const key of ['xz', 'yz']) {
+        const img = out[key], id = a[key + 'Id'];
+        if (id !== null && id !== undefined) {
+          const d = E.dims(id);
+          if (d.width === img.w && d.height === img.h && d.bitDepth === src.bd && !!d.rgb === !!src.rgb) {
+            await E.commitPlanes(id, img.planes.map((data, c) => ({ c, z: 0, t: 0, data })), { noUndo: true, labelKey: 'op.stkOrtho' });
+            res[key] = { id, updated: true };
+          } else res[key] = { id, mismatch: true };
+          continue;
+        }
+        const title = key === 'xz' ? out.xzTitle : out.yzTitle;
+        const image = { name: title, width: img.w, height: img.h, bitDepth: src.bd, calibration: cals[key] };
+        if (src.rgb) { image.rgb = true; image.channels = img.planes.map((data, c) => ({ data, name: RGB_CHANNELS[c].name, color: RGB_CHANNELS[c].color })); }
+        else image.channels = [{ data: img.planes[0], name: 'C1', color: '#ffffff', display: Object.assign({}, src.display) }];
+        res[key] = { info: E.createDoc(image, { volatile: true, clean: true, provenance: { orthoViews: true } }) };
+      }
+      return res;
+    }
+    if (R.defineCommand && !R.getCommand('stk.orthoBuild')) R.defineCommand('stk.orthoBuild', { pkg: 'stk', passive: true, handler });
+    return { sourceOf, build, calibrations, handler };
+  })();
+
+  root.IJStk = { shortLabel, insertPlanes, paste, model, sliceList, labelList, assemble, resultOf, reindex, parseIndexList, blankSlice, ORDERS, RGB_CHANNELS, ctorOf, bytesOf, d2i, ijError, range0, hasLabel, Ortho };
 })(typeof self !== 'undefined' ? self : globalThis);

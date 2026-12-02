@@ -29,6 +29,7 @@
   const analyzerPrecision = (api, st) => (st && Array.isArray(st.measurements) && st.measurements.includes('scientific') ? -1 : 1) * analyzerDecimals(api);
   // XYCoordinates keeps "invertY" in a static field: it survives from one run to the next
   let lastInvertY = false;
+  const tooLarge = () => Object.assign(new Error('too large'), { code: 'IJ_IO_TOO_LARGE' });
 
   const commands = [
     {
@@ -39,6 +40,7 @@
         const files = await api.pickFile({ accept: '.txt,.csv,.tsv,.text,text/plain', multiple: false });
         if (!files || !files.length) return;
         const f = files[0];
+        if (typeof f.size === 'number' && f.size > IJTextIo.MAX_READ_BYTES) throw tooLarge();
         const bytes = new Uint8Array(await f.arrayBuffer());
         const t = await IJTextIo.parseTextImageAsync(bytes);       // tokenized in slices: the page stays responsive
         const r = IJTextIo.floatRange(t.data);
@@ -56,6 +58,7 @@
         const files = await api.pickFile({ accept: '.csv,.tsv,.txt,.xls', multiple: false });
         if (!files || !files.length) return;
         const f = files[0];
+        if (typeof f.size === 'number' && f.size > IJTextIo.TABLE_MAX_BYTES) throw tooLarge();
         const t = IJTextIo.readTable(new Uint8Array(await f.arrayBuffer()), { name: String(f.name || '') });
         const rows = [];
         for (let i = 0; i < t.size; i++) {

@@ -42,6 +42,9 @@
  */
 (function (root) {
   'use strict';
+  // Vertex lists reach 1,000,000 entries: spreading them into Math.min/max overflows the argument stack.
+  const minOf = (a) => { let m = Infinity; for (let i = 0; i < a.length; i++) m = Math.min(m, a[i]); return m; };
+  const maxOf = (a) => { let m = -Infinity; for (let i = 0; i < a.length; i++) m = Math.max(m, a[i]); return m; };
 
   const IJRoi = root.IJRoi, IJOpRegistry = root.IJOpRegistry, IJShared = root.IJShared, IJRoiTools = root.IJRoiTools;
   if (!IJRoi || !IJOpRegistry || !IJShared || !IJRoiTools) throw Object.assign(new Error('ij-proc-sel needs ij-core, ij-proc-shared and ij-proc-roi'), { code: 'IJ_MODULE_MISSING' });
@@ -376,7 +379,7 @@
     // added back only to the kept vertices ("x[0] += r.x", "x[i2] = x2 + r.x", :352-366). The float convolution rounds differently
     // far from the origin, so the smoothing and the curvature must see the relative values.
     const n = xsAbs.length;
-    const rx = Math.min(...xsAbs), ry = Math.min(...ysAbs);
+    const rx = minOf(xsAbs), ry = minOf(ysAbs);
     const xs = xsAbs.map((v) => v - rx), ys = ysAbs.map((v) => v - ry);
     const x = smoothInt(xs), y = smoothInt(ys);
     // getCurvature(int[], int[], n): "ipx.convolve(kernel, kernel.length, 1)" on a float copy; curvature = |convolved − x|
@@ -471,6 +474,7 @@
     } else length = curveLen();
     let evaluationPoints = jint(length / 2.0);
     if (evaluationPoints < 100) evaluationPoints = 100;
+    if (!(evaluationPoints <= MAX_VERTS)) throw fail('IJ_ROI_TOO_COMPLEX', 'spline points');
     const sp = splineAbsolute(getSpline(nodes, outKind === 'polyline', evaluationPoints), nodes);
     const out = makePoly(outKind, sp.xs, sp.ys, roi, true);
     out.spline = true;
@@ -485,6 +489,7 @@
    * (a FREELINE was reduced by Fit Spline first, a straight line becomes a 2-point polyline). */
   function straighteningPoints(nodes) {
     const length = plainLength(nodes.xr, nodes.yr, false);
+    if (!(length <= 2 * MAX_VERTS)) throw fail('IJ_ROI_TOO_COMPLEX', 'spline points');
     const sp = getSpline(nodes, true, jint(length * 2) + 1);
     // the equidistant points are taken on the RELATIVE spline (the arrays getSpline returns); setSpline then resets the bounds
     const eq = equidistantPoints(sp.xs, sp.ys, 1.0);
@@ -898,7 +903,7 @@
    * wider than the vertices span. Used for the centre of a centred scale. */
   function lineIntBounds(roi) {
     const p = roi.type === 'line' ? { xs: [roi.x1, roi.x2], ys: [roi.y1, roi.y2] } : { xs: roi.points.map((q) => fr(q[0])), ys: roi.points.map((q) => fr(q[1])) };
-    const x0 = Math.min(...p.xs), x1 = Math.max(...p.xs), y0 = Math.min(...p.ys), y1 = Math.max(...p.ys);
+    const x0 = minOf(p.xs), x1 = maxOf(p.xs), y0 = minOf(p.ys), y1 = maxOf(p.ys);
     const x = Math.floor(x0 + 0.5), y = Math.floor(y0 + 0.5);
     return { x, y, w: Math.floor(x1 + 1.5) - x, h: Math.floor(y1 + 1.5) - y };
   }
@@ -982,7 +987,7 @@
       x0 = rb.x; y0 = rb.y; x1 = rb.x + rb.w; y1 = rb.y + rb.h;
     } else {
       const p = roi.type === 'line' ? { xs: [roi.x1, roi.x2], ys: [roi.y1, roi.y2] } : { xs: roi.points.map((q) => fr(q[0])), ys: roi.points.map((q) => fr(q[1])) };
-      x0 = Math.min(...p.xs); x1 = Math.max(...p.xs); y0 = Math.min(...p.ys); y1 = Math.max(...p.ys);
+      x0 = minOf(p.xs); x1 = maxOf(p.xs); y0 = minOf(p.ys); y1 = maxOf(p.ys);
       if ((roi.type === 'polyline' || roi.type === 'point' || roi.type === 'angle') && allInt(p.xs, p.ys)) { x1 += 1; y1 += 1; }
     }
     return [x0 + (x1 - x0) / 2.0, y0 + (y1 - y0) / 2.0];
@@ -1119,7 +1124,7 @@
     let ox = -0.5, oy = -0.5; // setLocation(bounds.x - 0.5, …) of a polygon whose own origin is its first-vertex minimum …
     if (roi.ellipse && sub) {
       // … but an EllipseRoi's getFloatBounds() is the integer box: the vertices land at floor(min) − 0.5 (fixture ellipse.json areaToLine)
-      ox = Math.floor(Math.min(...xs)) - 0.5 - Math.min(...xs); oy = Math.floor(Math.min(...ys)) - 0.5 - Math.min(...ys);
+      ox = Math.floor(minOf(xs)) - 0.5 - minOf(xs); oy = Math.floor(minOf(ys)) - 0.5 - minOf(ys);
     }
     const out = makePoly(type2, xs.map((x) => x + ox), ys.map((y) => y + oy), roi);
     return { roi: out };
@@ -1363,6 +1368,10 @@
     const p = straightenPoints(roi);
     if (p.xs.length * width > 1 << 27) throw fail('IJ_TOO_LARGE', 'straightened image too large');
     const C = view.channels.length;
+    if (ctl && ctl.reserve) {
+      const n = p.xs.length;
+      ctl.reserve(n * width * 4 * C + (C > 1 && view.bitDepth !== 32 ? n * width * (view.bitDepth / 8) * C : 0));
+    }
     const planes = [];
     for (let c = 0; c < C; c++) {
       const r = straightenPlane({ data: view.channels[c].data, width: view.width, height: view.height }, p, width, (f) => { if (ctl && ctl.check) ctl.check(); if (ctl && ctl.tick) ctl.tick((c + f) / C); });
@@ -1462,7 +1471,7 @@
       if (!roi || !(roi.type === 'polyline' || roi.type === 'line' || roi.type === 'angle')) throw fail('IJ_NEEDS_ROI', 'a line selection is needed');
       io.check();
       // io.tick is asynchronous; the pixel loop is synchronous, so its promise is not awaited (a cancel is seen by the next check())
-      const res = straightenPlanes(view, roi, p.width, { check: () => io.check(), tick: (f) => { const t = io.tick(f, 'op.straighten'); if (t && t.catch) t.catch(() => {}); } });
+      const res = straightenPlanes(view, roi, p.width, { check: () => io.check(), reserve: (b) => io.reserve(b), tick: (f) => { const t = io.tick(f, 'op.straighten'); if (t && t.catch) t.catch(() => {}); } });
       io.check();
       const src = view.channels;
       const cal = view.calibration;

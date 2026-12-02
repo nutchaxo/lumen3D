@@ -5,6 +5,500 @@
   "fiji": "1.54p99",
   "blackBackground": true,
   "commands": {
+    "Bleach Correction": {
+      "class": "emblcmci.BleachCorrection",
+      "menuPath": "Image>Adjust",
+      "input": {
+        "bitDepth": 8,
+        "dims": {
+          "c": 1,
+          "z": 1,
+          "t": 1
+        },
+        "roi": "rect",
+        "binary": false,
+        "composite": false,
+        "others": 1,
+        "id": "8bit-rect"
+      },
+      "dialogs": [
+        {
+          "kind": "GenericDialog",
+          "title": "Bleach Correction",
+          "smartRecording": false,
+          "components": [
+            {
+              "t": "choice",
+              "label": "Correction Method :",
+              "key": "correction",
+              "items": [
+                "Simple Ratio",
+                "Exponential Fit",
+                "Histogram Matching"
+              ],
+              "selected": "Simple Ratio"
+            }
+          ],
+          "processStack": false,
+          "recorded": "correction=[Simple Ratio]"
+        },
+        {
+          "kind": "GenericDialog",
+          "title": "Bleach Correction",
+          "smartRecording": false,
+          "components": [
+            {
+              "t": "numeric",
+              "label": "Background Intensity",
+              "key": "background",
+              "value": "0.0",
+              "decimals": 1
+            }
+          ],
+          "processStack": false,
+          "recorded": "background=0"
+        }
+      ],
+      "messages": [
+        {
+          "class": "ij.gui.MessageDialog",
+          "title": "Bleach Correction",
+          "text": "This command requires a stack"
+        }
+      ]
+    },
+    "Temporal-Color Code": {
+      "class": "Temporal-Color_Code.ijm (Fiji script, run through IJ.runMacroFile)",
+      "menuPath": "Image>Hyperstacks",
+      "input": {
+        "bitDepth": 8,
+        "dims": {
+          "c": 1,
+          "z": 1,
+          "t": 5
+        },
+        "roi": null,
+        "binary": false,
+        "composite": false,
+        "others": 1,
+        "id": "frames5"
+      },
+      "dialogs": [
+        {
+          "kind": "GenericDialog",
+          "title": "Color Code Settings",
+          "smartRecording": false,
+          "components": [
+            {
+              "t": "choice",
+              "label": "LUT",
+              "key": "lut",
+              "items": [
+                "Fire",
+                "Grays",
+                "Ice",
+                "Spectrum",
+                "3-3-2 RGB",
+                "Red",
+                "Green",
+                "Blue",
+                "Cyan",
+                "Magenta",
+                "Yellow",
+                "Red/Green",
+                "16 colors",
+                "5 ramps",
+                "6 shades",
+                "blue orange icb",
+                "brgbcmyw",
+                "cool",
+                "Cyan Hot",
+                "edges",
+                "gem",
+                "glasbey",
+                "glasbey inverted",
+                "glasbey on dark",
+                "glow",
+                "Green Fire Blue",
+                "HiLo",
+                "ICA",
+                "ICA2",
+                "ICA3",
+                "Magenta Hot",
+                "mpl-inferno",
+                "mpl-magma",
+                "mpl-plasma",
+                "mpl-viridis",
+                "Orange Hot",
+                "phase",
+                "physics",
+                "Rainbow RGB",
+                "Red Hot",
+                "royal",
+                "sepia",
+                "smart",
+                "thal",
+                "thallium",
+                "Thermal",
+                "unionjack",
+                "Yellow Hot"
+              ],
+              "selected": "Fire"
+            },
+            {
+              "t": "numeric",
+              "label": "start frame",
+              "key": "start",
+              "value": "1",
+              "decimals": 0
+            },
+            {
+              "t": "numeric",
+              "label": "end frame",
+              "key": "end",
+              "value": "5",
+              "decimals": 0
+            },
+            {
+              "t": "checkbox",
+              "label": "Create Time Color Scale Bar",
+              "key": "create",
+              "state": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Batch mode? (no image output)",
+              "key": "batch",
+              "state": false
+            }
+          ],
+          "processStack": false,
+          "recorded": "lut=Fire start=1 end=5 create"
+        }
+      ]
+    },
+    "Skeletonize (2D/3D)": {
+      "class": "sc.fiji.skeletonize3D.Skeletonize3D_",
+      "menuPath": "Plugins>Skeleton",
+      "noDialog": true,
+      "input": {
+        "bitDepth": 8,
+        "dims": {
+          "c": 1,
+          "z": 1,
+          "t": 1
+        },
+        "roi": "rect",
+        "binary": false,
+        "composite": false,
+        "others": 1,
+        "id": "8bit-rect"
+      }
+    },
+    "3D Objects Counter": {
+      "class": "_3D_objects_counter",
+      "menuPath": "Analyze",
+      "input": {
+        "bitDepth": 8,
+        "dims": {
+          "c": 1,
+          "z": 1,
+          "t": 1
+        },
+        "roi": "rect",
+        "binary": false,
+        "composite": false,
+        "others": 1,
+        "id": "8bit-rect"
+      },
+      "dialogs": [
+        {
+          "kind": "GenericDialog",
+          "title": "3D Object Counter v2.0",
+          "smartRecording": false,
+          "components": [
+            {
+              "t": "slider",
+              "label": "Threshold",
+              "key": "threshold",
+              "value": "148",
+              "min": 25.0,
+              "max": 255.0,
+              "scale": 1.0
+            },
+            {
+              "t": "slider",
+              "label": "Slice",
+              "key": "slice",
+              "value": "1",
+              "min": 1.0,
+              "max": 1.0,
+              "scale": 1.0
+            },
+            {
+              "t": "numeric",
+              "label": "Min.",
+              "key": "min.",
+              "value": "10",
+              "decimals": 0
+            },
+            {
+              "t": "numeric",
+              "label": "Max.",
+              "key": "max.",
+              "value": "6144",
+              "decimals": 0
+            },
+            {
+              "t": "checkbox",
+              "label": "Exclude objects on edges",
+              "key": "exclude_objects_on_edges",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Objects",
+              "key": "objects",
+              "state": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Surfaces",
+              "key": "surfaces",
+              "state": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Centroids",
+              "key": "centroids",
+              "state": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Centres of masses",
+              "key": "centres_of_masses",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Statistics",
+              "key": "statistics",
+              "state": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Summary",
+              "key": "summary",
+              "state": true
+            }
+          ],
+          "processStack": false,
+          "recorded": "threshold=148 slice=1 min.=10 max.=6144 exclude_objects_on_edges objects surfaces centroids centres_of_masses statistics summary"
+        }
+      ]
+    },
+    "3D OC Options": {
+      "class": "_3D_OC_Options",
+      "menuPath": "Analyze",
+      "input": {
+        "bitDepth": 8,
+        "dims": {
+          "c": 1,
+          "z": 1,
+          "t": 1
+        },
+        "roi": "rect",
+        "binary": false,
+        "composite": false,
+        "others": 1,
+        "id": "8bit-rect"
+      },
+      "dialogs": [
+        {
+          "kind": "GenericDialog",
+          "title": "3D-OC Set Measurements",
+          "smartRecording": false,
+          "components": [
+            {
+              "t": "checkbox",
+              "label": "Volume",
+              "key": "volume",
+              "state": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Surface",
+              "key": "surface",
+              "state": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Nb of Obj. voxels",
+              "key": "nb_of_obj._voxels",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Nb of Surf. voxels",
+              "key": "nb_of_surf._voxels",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Integrated Density",
+              "key": "integrated_density",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Mean Gray Value",
+              "key": "mean_gray_value",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Std Dev Gray Value",
+              "key": "std_dev_gray_value",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Median Gray Value",
+              "key": "median_gray_value",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Minimum Gray Value",
+              "key": "minimum_gray_value",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Maximum Gray Value",
+              "key": "maximum_gray_value",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Centroid",
+              "key": "centroid",
+              "state": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Mean distance to surface",
+              "key": "mean_distance_to_surface",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Std Dev distance to surface",
+              "key": "std_dev_distance_to_surface",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Median distance to surface",
+              "key": "median_distance_to_surface",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Centre of mass",
+              "key": "centre_of_mass",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Bounding box",
+              "key": "bounding_box",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Close original images while processing (saves memory)",
+              "key": "close_original_images_while_processing_(saves_memory)",
+              "state": false,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Show masked image (redirection requiered)",
+              "key": "show_masked_image_(redirection_requiered)",
+              "state": false,
+              "underscored": true
+            },
+            {
+              "t": "numeric",
+              "label": "Dots size",
+              "key": "dots_size",
+              "value": "5",
+              "decimals": 0,
+              "underscored": true
+            },
+            {
+              "t": "numeric",
+              "label": "Font size",
+              "key": "font_size",
+              "value": "10",
+              "decimals": 0,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Show numbers",
+              "key": "show_numbers",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "White numbers",
+              "key": "white_numbers",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "checkbox",
+              "label": "Store results within a table named after the image (macro friendly)",
+              "key": "store_results_within_a_table_named_after_the_image_(macro_friendly)",
+              "state": true,
+              "underscored": true
+            },
+            {
+              "t": "choice",
+              "label": "Redirect to:",
+              "key": "redirect_to",
+              "items": [
+                "none",
+                "other",
+                "capture"
+              ],
+              "selected": "none",
+              "underscored": true
+            }
+          ],
+          "processStack": false,
+          "recorded": "volume surface nb_of_obj._voxels nb_of_surf._voxels integrated_density mean_gray_value std_dev_gray_value median_gray_value minimum_gray_value maximum_gray_value centroid mean_distance_to_surface std_dev_distance_to_surface median_distance_to_surface centre_of_mass bounding_box dots_size=5 font_size=10 show_numbers white_numbers store_results_within_a_table_named_after_the_image_(macro_friendly) redirect_to=none"
+        }
+      ]
+    },
     "Frangi Vesselness": {
         "class": "net.imagej.ops.commands.filter.FrangiVesselness",
         "menuPath": "Process>Filters",

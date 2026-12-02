@@ -235,9 +235,38 @@
     if (res) await resetDisplay(api, st, [th.channel]);
   }
 
+  // ── Process > Filters > Gaussian Blur 3D … Variance 3D (ij.plugin.GaussianBlur3D, ij.plugin.Filters3D): the whole stack, in place ──
+  /* GaussianBlur3D / Filters3D: "Composite color images not supported" is shown before the dialog; the dialog asks three numbers (sigmas /
+   * radii, 1 decimal, default 2); the filtered stack replaces the image (one undo step). A multichannel result is a new composite image
+   * (imp.setImage + setC(1)): the view goes back to the first plane. */
+  async function filter3d(api, c) {
+    const st = api.state();
+    const doc = st.doc;
+    if (!doc) return;
+    if ((doc.nC || 1) > 1 && (doc.nZ || 1) === 1 && (doc.nT || 1) === 1) { api.error({ code: 'IJ_3D_COMPOSITE' }); return; }
+    const num = (id, key) => ({ type: 'number', id, labelKey: key, value: 2, min: c.gauss ? undefined : 0, step: 0.5, decimals: 1 });
+    const v = await api.dialog({
+      titleKey: c.titleKey,
+      fields: [num('x', c.gauss ? 'dlg.flt.f3d.xSigma' : 'dlg.flt.f3d.xRadius'), num('y', c.gauss ? 'dlg.flt.f3d.ySigma' : 'dlg.flt.f3d.yRadius'), num('z', c.gauss ? 'dlg.flt.f3d.zSigma' : 'dlg.flt.f3d.zRadius')]
+    });
+    if (!v) return;
+    const now = api.state();
+    if (!now.doc || now.doc.docId !== doc.docId) return;
+    const params = c.gauss ? { x: v.x, y: v.y, z: v.z } : { kind: c.kind, x: v.x, y: v.y, z: v.z };
+    const res = await api.run(c.op, params, { docId: doc.docId, noRoi: true, labelKey: c.labelKey });
+    if (res && !c.gauss && (doc.nC || 1) > 1) await api.setPosition({ c: 0, z: 0, t: 0 }, { docId: doc.docId });
+  }
+  const idle3d = (st) => has(st);
+  const F3D = ['Process', 'Filters'];
+  const filters3dCommands = [
+    { id: 'filtGauss3d', menu: F3D, order: 110, separatorBefore: true, long: true, enabled: idle3d, run: (api) => filter3d(api, { gauss: true, op: 'gaussianBlur3d', titleKey: 'dlg.flt.f3d.gaussTitle', labelKey: 'cmd.filtGauss3d' }) }
+  ].concat([['filtMedian3d', 'median', 120, 'dlg.flt.f3d.titleMedian'], ['filtMean3d', 'mean', 130, 'dlg.flt.f3d.titleMean'], ['filtMin3d', 'min', 140, 'dlg.flt.f3d.titleMin'],
+    ['filtMax3d', 'max', 150, 'dlg.flt.f3d.titleMax'], ['filtVar3d', 'var', 160, 'dlg.flt.f3d.titleVar']]
+    .map(([id, kind, order, titleKey]) => ({ id, menu: F3D, order, long: true, enabled: idle3d, run: (api) => filter3d(api, { op: 'filters3d', kind, titleKey, labelKey: 'cmd.' + id }) })));
+
   IJApp.extend({
     pkg: 'filters',
-    commands: filterCommands.map((c) => Object.assign({ enabled: has }, c)),
-    errors: { IJ_FLT_NO_THRESHOLD: 'err.fltNoThreshold' }
+    commands: filterCommands.concat(filters3dCommands).map((c) => Object.assign({ enabled: has }, c)),
+    errors: { IJ_FLT_NO_THRESHOLD: 'err.fltNoThreshold', IJ_3D_COMPOSITE: 'err.flt3dComposite', IJ_3D_5D: 'err.flt3d5d' }
   });
 })();

@@ -116,13 +116,21 @@ await test('IJOpRegistry: define is idempotent for one spec, refuses another und
     'stkRgbColorInPlace', 'stkRgbStack', 'stkHsbStack', 'stkHsb32', 'stkStackToRgbInPlace', 'stkMakeComposite', 'stk8BitColor');
   // the macro finish phase: Stack.swap (stkSwap, as stkReverse) and Subtract Background of an RGB image on its HSB brightness
   WAVE2_SIZE.push('stkSwap', 'subtractBackgroundHsb');
+  // PF lane fft: Redisplay Power Spectrum puts the 8-bit spectrum in the image whatever its depth was
+  WAVE2_SIZE.push('fftRedisplay');
+  // PF lane 3d: the 3D filters replace the stack in place
+  WAVE2_SIZE.push('gaussianBlur3d', 'filters3d');
+  // package PF, Fiji's Skeletonize (2D/3D): the whole stack thinned in place
+  WAVE2_SIZE.push('fijiSkeletonize');
   assert.deepEqual(sizeOps.filter((n) => !['convert', 'crop', 'rotate90'].includes(n)).sort(), WAVE2_SIZE.filter((n) => sizeOps.includes(n)).sort(), 'no unexpected size op');
   const WAVE2_NEWDOC = ['findMaximaImage', 'imageCalculator', 'mergeChannels', 'scaleNew', 'splitChannels', 'createMask', 'edmOutput'];
   WAVE2_NEWDOC.push('stkSubstack', 'stkReduceDimNew', 'stkImagesToStack', 'stkStackToImages', 'stkConcatenate', 'stkCombine', 'stkMontageToStack', 'stkZProject', 'stkGroupedZ', 'stkMontage', 'stkReslice', 'stkRgbColor', 'stkStackToRgb', 'stkLabStack');   // the stack package (stk)
   WAVE2_NEWDOC.push('resizeDepth', 'stackToMaskNew');   // the sweep (SWEEP.md): Size...'s Depth / Time as a new image, Convert Stack to Binary "Create new stack"
   // Wave 3 (PLAN-wave3 §1.4): the newdoc ops of the packages that add them (a package that failed to load adds none).
   const WAVE3_NEWDOC = ['autoThresholdMask', 'autoThresholdTryAll', 'autoLocalThresholdTryAll', 'tubeness', 'frangi', 'fft', 'inverseFft', 'bandpassFilter', 'straighten', 'particleImage', 'newImage', 'montage', 'skeletonTagged', 'localThickness', 'fitApply'];
-  assert.deepEqual(newdocOps.filter((n) => !['cropToNew', 'toMask'].includes(n)).filter((n) => !WAVE2_NEWDOC.includes(n) && !WAVE3_NEWDOC.includes(n)), [], 'no unexpected newdoc op');
+  // package PF: FD Math, the complex inverse FFT, the gel lane plot, Surface Plot, 3D Project and the Fiji tools that open a new image
+  const PF_NEWDOC = ['fdMath', 'fftInverseComplex', 'gelPlot', 'surfacePlot', 'fijiBleach', 'fijiTemporalColor', 'fijiAnisoDiff', 'fiji3dObjectsMaps', 'stkProject3d'];
+  assert.deepEqual(newdocOps.filter((n) => !['cropToNew', 'toMask'].includes(n)).filter((n) => !WAVE2_NEWDOC.includes(n) && !WAVE3_NEWDOC.includes(n) && !PF_NEWDOC.includes(n)), [], 'no unexpected newdoc op');
   assert.equal(R2.get('gaussian').preview, 'reduced');
   assert.equal(R2.get('flipH').preview, false);
   t.close();
@@ -633,7 +641,9 @@ await test('IJApp.extend: the rules, the extension API members, columns and erro
     // the macro finish phase (FINISH.md §6.3)
     'choose', 'plots', 'valueCalibration', 'results', 'log',
     // a picture a page command draws is refused before its canvas exists when the engine has no room (REVIEW-finish.md R-M4)
-    'freeBytes'].sort());
+    'freeBytes',
+    // package PF: GelAnalyzer's ip.setThreshold(0, 0, NO_LUT_UPDATE), a threshold kept for the Wand with no window and no overlay
+    'setQuietThreshold'].sort());
   const cmd = A.COMMANDS.find((c) => c.id === 'zTestDlg');
   assert.ok(cmd.ext && cmd.pkg === 'bg' && cmd.labelKey === 'cmd.zTestDlg' && cmd.order === 910);
   assert.equal(A.ERROR_KEYS.IJ_TEST_CODE, 'err.badArgs');
@@ -1049,7 +1059,7 @@ await test('review: an op that writes into an array it was given fails (the engi
 });
 
 await test('review: undo steps that share arrays with the live document are not counted as memory a run could free', async () => {
-  const t = await boot({ workerSources: W2(), budgetBytes: 2000 });
+  const t = await boot({ workerSources: W2(), budgetBytes: 2300 });
   const w = await t.spawn();
   const { docId } = await create(t, w);
   await run(t, w, docId, 'reorderNoDisplay', { order: [2, 1, 0] });

@@ -99,6 +99,10 @@
     // a macro's options may say normalize_all (ImageJ's former name of process_all)
     const v = await api.dialog({ title: api.tr('cmd.procEnhanceContrast'), okLabel: api.tr('dlg.ok'), fields });
     if (!v) return;
+    // the dialog is non-modal: the image it was opened for must still be the active one
+    const now = api.state();
+    if (!now.doc || now.doc.docId !== info.docId) return;
+    const selRoi = roi || null;
     last.saturated = Number(v.saturated);
     last.equalize = !!v.equalize;
     const processAll = stackSize > 1 && !!v.processAll;
@@ -108,7 +112,7 @@
     if (stackSize > 1 && (v.useStack || (processAll && v.equalize))) {
       // ContrastEnhancer.stretchHistogram / equalize with "Use stack histogram" (StackStatistics) or an equalized stack (slice 1's histogram)
       const sat = Math.min(100, Math.max(0, Number(v.saturated)));
-      const st2 = await api.compute('enhanceStackHistogram', { saturated: sat, first: !v.useStack }, Object.assign({ docId: info.docId, channel: ch, labelKey: 'op.saturatedRange' }, v.useStack ? {} : { noRoi: true }));
+      const st2 = await api.compute('enhanceStackHistogram', { saturated: sat, first: !v.useStack }, Object.assign({ docId: info.docId, channel: ch, labelKey: 'op.saturatedRange' }, v.useStack ? { roi: selRoi } : { noRoi: true }));
       if (!st2) return;
       const planes = processAll ? 'all' : 'current';
       if (v.equalize) {
@@ -131,7 +135,7 @@
       for (let t = 0; t < nT; t++) {
         for (let z = 0; z < nZ; z++) {
           const range = await api.compute('saturatedRange', { saturated: Math.min(100, Math.max(0, Number(v.saturated))) },
-            { docId: info.docId, channel: ch, pos: { z, t }, labelKey: 'op.saturatedRange' });
+            { docId: info.docId, channel: ch, roi: selRoi, pos: { z, t }, labelKey: 'op.saturatedRange' });
           if (!range) return;
           if (!range.valid) continue;
           const res = await api.run('enhanceNormalize', { min: range.min, max: range.max },
@@ -153,7 +157,7 @@
     }
 
     // stretchHistogram: the statistics of the selection (a line / point: its bounding rectangle, as ImageJ does)
-    const range = await api.compute('saturatedRange', { saturated: Math.min(100, Math.max(0, Number(v.saturated))) }, { docId: info.docId, channel: ch, labelKey: 'op.saturatedRange' });
+    const range = await api.compute('saturatedRange', { saturated: Math.min(100, Math.max(0, Number(v.saturated))) }, { docId: info.docId, channel: ch, roi: selRoi, labelKey: 'op.saturatedRange' });
     if (!range) return;
     if (!range.valid) {
       // hmax <= hmin: stretchHistogram does nothing, but run() still ends with
@@ -169,7 +173,7 @@
     // updateSelectionOnly = areaRoi && !entireImage (&& normalize): only the selection is remapped on 8 / 16 bits;
     // a 32-bit image is always normalised whole (normalizeFloat loops over every pixel, applyTable is a no-op).
     const selectionOnly = areaRoi && !v.entire && info.bitDepth !== 32;
-    const res = await api.run('enhanceNormalize', { min: range.min, max: range.max }, { docId: info.docId, channel: info.rgb ? 'all' : ch, noRoi: !selectionOnly, labelKey: 'op.enhanceNormalize' });
+    const res = await api.run('enhanceNormalize', { min: range.min, max: range.max }, { docId: info.docId, channel: info.rgb ? 'all' : ch, ...(selectionOnly ? { roi: selRoi } : { noRoi: true }), labelKey: 'op.enhanceNormalize' });
     if (!res) return;
     await api.setDisplay(info.docId, ch, { min: 0, max: maxValue }); // run(): ip.setMinAndMax(0, 1.0 | maxValue())
   }

@@ -402,11 +402,11 @@
       roiFor: roiModeFor,
       // the print() lines of a step run outside a macro (FINISH.md §7.6): merged into the step's result as `log` by the engine
       resultOf(p) { const list = p ? STEP_LOGS.get(p) : null; if (p) STEP_LOGS.delete(p); return list && list.length ? { log: list.slice() } : null; },
-      // RGB: the green and blue results of the plane wait in two full planes while the red one is written; a grey code that names
-      // getPixel may build its whole plane first (the zeroed copy of a selection)
+      // RGB: the three colour results wait in three full planes until the plane's three regions are cut (cut() copies each); a grey
+      // code that names getPixel may build its whole plane first (the zeroed copy of a selection)
       scratchBytes(info, p) {
         if (!info) return 0;
-        if (info.rgb) return 2 * info.width * info.height;
+        if (info.rgb) return 3 * info.width * info.height;
         return roiModeFor(p) === 'ignore' ? info.width * info.height * ((info.bitDepth | 0) / 8 || 4) : 0;
       },
       /* The apron is the whole plane, so the engine hands region() rectangles in plane coordinates (a preview's work window is then

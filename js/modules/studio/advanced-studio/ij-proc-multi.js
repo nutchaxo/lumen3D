@@ -248,7 +248,7 @@
     scratchBytes(info, params) {
       const s = calcShape(info, params || {});
       const n = params && params.all ? info.channels : 1;
-      const planes = params && params.slices === 'all' ? (info.nSlices || 1) / Math.max(1, info.channels || 1) : 1;
+      const planes = params && params.slices === 'all' ? Math.max(1, (info.nZ || 1) * (info.nT || 1)) : 1;
       return s.w * s.h * n * bytesOf(s.outBd) * Math.max(1, planes) + 8 * s.w * 4;
     },
     async run(view, params, roi, io) {
@@ -292,6 +292,7 @@
         const read = rowReader(v2.bitDepth, tempFloat ? 32 : outBd, ch2.display || { min: 0, max: 255 });
         const outs = [];
         for (const pi of planeList) {
+          io.reserve(w * h * bytesOf(outBd));
           const out = new Ctor(w * h);
           const src1 = ch1.planes ? ch1.planes[pi] : ch1.data;
           // image 2: the plane of the same number (stack x stack), its only plane (a single image), else the plane on screen
@@ -460,7 +461,9 @@
         const Rn = root.IJStkRender;
         if (!Rn) throw ijError('IJ_MODULE_MISSING', 'render');
         const planes = [[], [], []];
+        io.reserve((3 * NP + channels.length * 3 + 1) * first.width * first.height);
         for (let pi = 0; pi < NP; pi++) {
+          if ((pi & 7) === 7) { io.check(); await io.tick((pi + 1) / NP, 'op.mergeChannels'); }
           const list = channels.map((ch, k) => Rn.renderChannel(ch.planes ? ch.planes[pi] : ch.data, views[k].bitDepth, ch.display, first.width, first.height));
           const rgb = Rn.renderComposite(list, first.width, first.height);
           for (let k = 0; k < 3; k++) planes[k].push(rgb[k]);

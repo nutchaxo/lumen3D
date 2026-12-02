@@ -64,17 +64,17 @@ await test('Reslice: a fine output spacing is refused, a huge slice count is inv
 await test('New Hyperstack: refused before any allocation', async () => {
   const cmd = ctx.IJOpRegistry.getCommand('stk.newHyperstack');
   const E = { reserve(b) { if (b > 1e9) throw Object.assign(new Error('over'), { code: 'IJ_OVER_BUDGET' }); }, check() {}, createDoc() { return 'doc'; } };
-  const base = { type: '8', width: 512, height: 512, slices: 10000, frames: 10000, label: true };
+  const base = { type: '8', width: 512, height: 512, slices: 1000, frames: 100, label: true };
   await rejects(cmd.handler(Object.assign({ channels: 3 }, base), E), 'IJ_OVER_BUDGET');
   await rejects(cmd.handler(Object.assign({ channels: 100 }, base, { slices: 2, frames: 2 }), E), 'IJ_BAD_ARGS');
   assert.equal(await cmd.handler({ type: '8', width: 4, height: 4, channels: 3, slices: 4, frames: 5, label: true }, E), 'doc');
 });
 
-await test('Insert: a source clipped away yields nothing, copies reserve first', () => {
+await test('Insert: a source clipped away yields nothing, copies reserve first', async () => {
   const d = view({ w: 8, h: 8, n: 3 }), s = view({ w: 4, h: 4, n: 1 });
-  assert.equal(ctx.IJStk.insertPlanes(d, s, 20, 0).length, 0);
-  assert.equal(ctx.IJStk.insertPlanes(d, s, 0, 0).length, 3);
-  assert.throws(() => ctx.IJStk.insertPlanes(d, s, 0, 0, { reserve() { throw Object.assign(new Error('o'), { code: 'IJ_OVER_BUDGET' }); }, check() {} }), (e) => e.code === 'IJ_OVER_BUDGET');
+  assert.equal((await ctx.IJStk.insertPlanes(d, s, 20, 0)).length, 0);
+  assert.equal((await ctx.IJStk.insertPlanes(d, s, 0, 0)).length, 3);
+  await assert.rejects(ctx.IJStk.insertPlanes(d, s, 0, 0, { reserve() { throw Object.assign(new Error('o'), { code: 'IJ_OVER_BUDGET' }); }, check() {}, async tick() {} }), (e) => e.code === 'IJ_OVER_BUDGET');
 });
 
 console.log('test_audit_f20_stk_budget: ' + n + ' passed');

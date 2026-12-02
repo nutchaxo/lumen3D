@@ -147,13 +147,17 @@
   }
 
   // ═════════════════════════ Curve Fitting (panel) ═════════════════════════
+  const FIT_OPEN_MAX_BYTES = 16 * 1048576;
   const FIT_DATA = '0.00  0.00\n1.00  0.90\n2.00  4.50\n3.00  8.00\n4.00  18.00\n5.00  24.00\n';   // Fitter: dx = {0,1,2,3,4,5}, dy = {0,.9,4.5,8,18,24}
   // Fitter.getData: tokens " \t\n\r,", at least two pairs, an even count; a token that is not a number is an error
+  // Double.parseDouble's decimal forms (an optional f / d suffix); hex, binary, octal and a bare suffix are errors
+  const FIT_NUM = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[fFdD]?$/;
   function parseFitData(text) {
     const toks = String(text).replace(/[^\n\t\x20-\x7e]/g, ' ').split(/[ \t\n\r,]+/).filter((t) => t.length > 0);
     if (toks.length < 4 || toks.length % 2 !== 0) return { error: 'dlg.fiji.fitDataCount' };
     const x = [], y = [];
     for (let i = 0; i < toks.length; i += 2) {
+      if (!FIT_NUM.test(toks[i]) || !FIT_NUM.test(toks[i + 1])) return { error: 'dlg.fiji.fitDataBad', at: i / 2 };
       const a = Number(toks[i].replace(/[fFdD]$/, '')), b = Number(toks[i + 1].replace(/[fFdD]$/, ''));
       if (!isFinite(a) || !isFinite(b) || /^0x/i.test(toks[i]) || /^0x/i.test(toks[i + 1])) return { error: 'dlg.fiji.fitDataBad', at: i / 2 };
       x.push(a); y.push(b);
@@ -235,10 +239,14 @@
       try {
         const files = await papi.pickFile({ accept: '.txt,.csv,.tsv,text/plain', multiple: false });
         if (!files || !files[0]) return;
-        const text = await files[0].text();
-        // Fitter.open: reads lines until one is longer than 100 characters
+        // Fitter.open stops at the first line longer than 100 characters: only a bounded prefix is ever read
+        const file = files[0], cap = FIT_OPEN_MAX_BYTES;
+        const cut = typeof file.size === 'number' && file.size > cap;
+        const text = await (typeof file.slice === 'function' ? file.slice(0, cap) : file).text();
+        const lines = text.split(/\r?\n/);
+        if (cut) lines.pop();   // the last line of a cut prefix is incomplete
         const kept = [];
-        for (const line of text.split(/\r?\n/)) { if (line.length > 100) break; kept.push(line); }
+        for (const line of lines) { if (line.length > 100) break; kept.push(line); }
         area.value = kept.join('\n') + '\n';
       } catch (err) { papi.error(err); }
     } } });
@@ -396,9 +404,27 @@
     if (Number.isInteger(c.current) && c.current >= 1 && c.current <= CC.types.length) CC.current = c.current;
     if (typeof c.showNumbers === 'boolean') CC.showNumbers = c.showNumbers;
     if (typeof c.docId === 'string' || Number.isInteger(c.docId)) CC.docId = c.docId;
+    if (CC.docId !== null && !docInfoOf(api.state(), CC.docId)) { CC.docId = null; ccSave(api); }
   }
-  const ccMarkers = (api) => (CC.docId === null ? [] : api.annotations.get(CC.docId).items.filter((i) => i.tag === CC_TAG && i.kind === 'marker'));
-  const ccCounts = (api) => { const c = CC.types.map(() => 0); for (const m of ccMarkers(api)) if (m.type >= 1 && m.type <= c.length) c[m.type - 1]++; return c; };
+  function ccMarkers(api) {
+    if (CC.docId === null) return [];
+    // the bound image was closed while the panel was not there to hear it
+    if (!docInfoOf(api.state(), CC.docId)) { CC.docId = null; ccSave(api); return []; }
+    return api.annotations.get(CC.docId).items.filter((i) => i.tag === CC_TAG && i.kind === 'marker');
+  }
+  const CC_ANNOT_MAX = 100000; // the per-image cap of the annotation store
+  const ccTally = (api) => {
+    if (CC.docId === null || typeof api.annotations.count !== 'function') return null;
+    if (!docInfoOf(api.state(), CC.docId)) { CC.docId = null; ccSave(api); return null; }
+    return api.annotations.count(CC.docId, { tag: CC_TAG, kind: 'marker' });
+  };
+  const ccCounts = (api) => {
+    const c = CC.types.map(() => 0);
+    const tally = ccTally(api);
+    if (tally) { for (let i = 0; i < c.length; i++) c[i] = tally.byType[i + 1] || 0; return c; }
+    for (const m of ccMarkers(api)) if (m.type >= 1 && m.type <= c.length) c[m.type - 1]++;
+    return c;
+  };
   const ccItem = (x, y, type) => ({ kind: 'marker', x, y, type, color: CC.types[type - 1].color, label: CC.showNumbers, tag: CC_TAG });
   const ccRefreshUi = () => { if (CC.ui) CC.ui(); };
 
@@ -572,6 +598,8 @@
       if (!need()) return;
       const files = await papi.pickFile({ accept: '.xml,text/xml,application/xml', multiple: false });
       if (!files || !files[0]) return;
+      // ccReadXml's limit counts UTF-16 units: an accepted file is at most 3 bytes per unit
+      if (typeof files[0].size === 'number' && files[0].size > 3 * 64 * 1048576) throw Object.assign(new Error('xml'), { code: 'IJ_FIJI_BAD_XML' });
       const data = ccReadXml(await files[0].text());
       CC.types = data.types.map((t, i) => ({ name: t.name, color: (CC.types[i] && CC.types[i].color) || CC_COLORS[i % 8] }));
       CC.current = data.current;
@@ -630,6 +658,15 @@
     if (ev.type !== 'down' || (ev.button !== undefined && ev.button !== 0)) return;
     if (CC.docId === null || ev.docId !== CC.docId) return;
     const x = Math.floor(ev.x), y = Math.floor(ev.y);
+    if (!CC.deleteMode) {
+      const tally = ccTally(api);
+      if (tally) {
+        if (tally.count >= CC_MAX_MARKERS || tally.total >= CC_ANNOT_MAX) return;
+        api.annotations.add(CC.docId, [ccItem(x, y, CC.current)]);
+        ccRefreshUi();
+        return;
+      }
+    }
     const items = ccMarkers(api);
     if (CC.deleteMode) {
       let zoom = 1;
@@ -647,15 +684,235 @@
 
   async function runCellCounter(api) { await api.openPanel('cellCounter', { focus: true }); }
 
+  // PF-fiji: Plugins > Skeleton > Skeletonize (2D/3D): no dialog, thins the whole stack of the channel in place
+  async function runSkeletonize(api) {
+    const st = api.state();
+    if (!st.doc) return;
+    if (st.doc.bitDepth !== 8) throw badType();
+    await api.run('fijiSkeletonize', {}, { docId: st.doc.docId, channel: channelOf(st), labelKey: 'op.fijiSkeletonize' });
+  }
+
+  // PF-fiji: Image > Adjust > Bleach Correction. Fiji asks for the method, then (Simple Ratio only) for the background intensity.
+  const BLEACH_ITEMS = [['simple', 'dlg.fiji.bleachSimple'], ['exponential', 'dlg.fiji.bleachExp'], ['histogram', 'dlg.fiji.bleachHist']];
+  async function runBleach(api) {
+    const st = api.state();
+    if (!st.doc) return;
+    if (st.doc.bitDepth === 32 || st.doc.rgb) throw badType();
+    if ((st.doc.nZ || 1) * (st.doc.nT || 1) < 2) throw Object.assign(new Error('stack'), { code: 'IJ_FIJI_BLEACH_STACK' });
+    const v = await api.dialog({
+      title: api.tr('dlg.fiji.bleachTitle'), okLabel: api.tr('dlg.ok'),
+      fields: [{ type: 'choice', id: 'method', labelKey: 'dlg.fiji.bleachMethod', value: 'simple', options: BLEACH_ITEMS.map(([value, labelKey]) => ({ value, labelKey })) }]
+    });
+    if (!v) return;
+    const params = { method: v.method };
+    if (v.method === 'simple') {
+      const b = await api.dialog({
+        title: api.tr('dlg.fiji.bleachSimpleTitle'), okLabel: api.tr('dlg.ok'),
+        fields: [{ type: 'number', id: 'background', labelKey: 'dlg.fiji.bleachBackground', value: 0, min: 0, step: 1, decimals: 1 }]
+      });
+      if (!b) return;
+      params.background = b.background;
+    }
+    const opts = { docId: st.doc.docId, channel: channelOf(st) };
+    if (v.method === 'exponential') {
+      const fit = await api.compute('fijiBleachFit', {}, Object.assign({ labelKey: 'op.fijiBleach' }, opts));
+      if (!fit) return;
+      if (fit.ok) {
+        api.openTable(api.tr('res.bleachFit'), ['a', 'b', 'c', 'R^2', 'SSE'], [[fit.params[0], fit.params[1], fit.params[2], fit.rSquared, fit.sumResidualsSqr]]);
+        api.openPlot({
+          title: fit.formula, xLabel: 'Frame', yLabel: 'Mean', text: 'R^2 = ' + d2s(fit.rSquared, 4),
+          series: [{ kind: 'line', x: fit.curve.x, y: fit.curve.y, color: '#e53935' }, { kind: 'points', x: fit.means.map((_, i) => i), y: fit.means, color: '#1e88e5' }],
+          csv: { columns: ['frame', 'mean'], rows: fit.means.map((m, i) => [i, m]) }
+        });
+      }
+    }
+    await api.run('fijiBleach', params, Object.assign({ placement: 'tab', labelKey: 'op.fijiBleach' }, opts));
+  }
+
+  const TC_LUTS = ['Fire', 'Grays', 'Ice', 'Spectrum', '3-3-2 RGB', 'Red', 'Green', 'Blue', 'Cyan', 'Magenta', 'Yellow', 'Red/Green', '16 colors', '5 ramps', '6 shades', 'blue orange icb', 'brgbcmyw',
+    'cool', 'Cyan Hot', 'edges', 'gem', 'glasbey', 'glasbey inverted', 'glasbey on dark', 'glow', 'Green Fire Blue', 'HiLo', 'ICA', 'ICA2', 'ICA3', 'Magenta Hot', 'mpl-inferno', 'mpl-magma', 'mpl-plasma',
+    'mpl-viridis', 'Orange Hot', 'phase', 'physics', 'Rainbow RGB', 'Red Hot', 'royal', 'sepia', 'smart', 'thal', 'thallium', 'Thermal', 'unionjack', 'Yellow Hot'];
+  // PF-fiji: Image > Hyperstacks > Temporal-Color Code. The frames of the stack are the time axis (a z-stack is read as frames, like the script's swap).
+  async function runTemporalColor(api) {
+    const st = api.state();
+    if (!st.doc) return;
+    if (st.doc.rgb) throw badType();
+    const frames = (st.doc.nZ || 1) * (st.doc.nT || 1);
+    if (frames < 2) throw Object.assign(new Error('stack'), { code: 'IJ_FIJI_BLEACH_STACK' });
+    // the choice of the script's dialog (Fiji 2.18: the macro's getList("LUTs")): ImageJ's twelve tables, then 16 colors and Fiji's luts/ in file order
+    const lutNames = TC_LUTS;
+    const v = await api.dialog({
+      title: api.tr('dlg.fiji.tcTitle'), okLabel: api.tr('dlg.ok'),
+      fields: [
+        { type: 'choice', id: 'lut', labelKey: 'dlg.fiji.tcLut', value: 'Fire', options: lutNames.map((value) => ({ value, label: value })) },
+        { type: 'number', id: 'start', labelKey: 'dlg.fiji.tcStart', value: 1, min: 1, max: frames, step: 1, integer: true },
+        { type: 'number', id: 'end', labelKey: 'dlg.fiji.tcEnd', value: frames, min: 1, max: frames, step: 1, integer: true },
+        { type: 'check', id: 'scaleBar', labelKey: 'dlg.fiji.tcScaleBar', value: true },
+        { type: 'check', id: 'batch', labelKey: 'dlg.fiji.tcBatch', value: false }
+      ],
+      validate(x) { return x.end < x.start ? { end: 'dlg.fiji.tcRangeBad' } : null; }
+    });
+    if (!v) return;
+    if (v.batch) return;   // "Batch mode? (no image output)": the script leaves no image open
+    const table = Array.from(g.IJLuts.get(v.lut === '16 colors' ? '16 Colors' : v.lut));
+    await api.run('fijiTemporalColor', { lut: v.lut, table, start: v.start, end: v.end, scaleBar: !!v.scaleBar },{ docId: st.doc.docId, channel: channelOf(st), placement: 'tab', labelKey: 'op.fijiTemporalColor' });
+  }
+
+  // PF-fiji: Analyze > 3D Objects Counter and 3D OC Options (Bolte & Cordelieres 2006). The options live in the setting fiji.oc3d, as Fiji keeps them
+  // in its preferences; the counter reads them. Maps and statistics are two worker requests over the same labelling (fiji3dObjects computes the
+  // table, fiji3dObjectsMaps the images); the Log line, the table and the maps follow the plugin's outputs (tests/fixtures/ij-pf/fiji/3doc.json).
+  const OC_FLAGS = [['volume', 'ocVolume'], ['surface', 'ocSurface'], ['nbObj', 'ocNbObj'], ['nbSurf', 'ocNbSurf'], ['intDen', 'ocIntDen'], ['mean', 'ocMean'], ['sd', 'ocSd'],
+    ['median', 'ocMedian'], ['min', 'ocMin'], ['max', 'ocMax'], ['centroid', 'ocCentroid'], ['meanDist', 'ocMeanDist'], ['sdDist', 'ocSdDist'], ['medianDist', 'ocMedianDist'],
+    ['com', 'ocCom'], ['bbox', 'ocBbox']];
+  const OC_DEFAULTS = () => ({ flags: Object.fromEntries(OC_FLAGS.map(([k]) => [k, true])), closeOriginal: false, showMasked: false, dots: 5, font: 10, numbers: true, white: true, store: true, redirect: null });
+  const ocOptions = (api) => {
+    const s = api.settings.get('fiji.oc3d'), d = OC_DEFAULTS();
+    if (!s || typeof s !== 'object') return d;
+    const o = Object.assign(d, s);
+    o.flags = Object.assign(d.flags, s.flags && typeof s.flags === 'object' ? s.flags : {});
+    o.dots = Number.isInteger(o.dots) && o.dots >= 1 ? o.dots : 5;
+    o.font = Number.isInteger(o.font) && o.font >= 1 ? o.font : 10;
+    return o;
+  };
+  const ocCandidates = (st, doc) => (st.docs || []).filter((d) => !d.rgb && d.bitDepth !== 32 && d.width === doc.width && d.height === doc.height && d.nZ * d.nT === doc.nZ * doc.nT);
+  async function runOc3dOptions(api) {
+    const st = api.state(), o = ocOptions(api), doc = st.doc;
+    const cands = doc ? ocCandidates(st, doc) : [];
+    const known = o.redirect && cands.some((d) => d.docId === o.redirect);
+    const fields = OC_FLAGS.map(([k, key]) => ({ type: 'check', id: k, labelKey: 'dlg.fiji.' + key, value: !!o.flags[k] }));
+    fields.push({ type: 'check', id: 'closeOriginal', labelKey: 'dlg.fiji.ocCloseOriginal', value: !!o.closeOriginal });
+    fields.push({ type: 'check', id: 'showMasked', labelKey: 'dlg.fiji.ocShowMasked', value: !!o.showMasked });
+    fields.push({ type: 'number', id: 'dots', labelKey: 'dlg.fiji.ocDots', value: o.dots, min: 1, max: 1000, step: 1, integer: true });
+    fields.push({ type: 'number', id: 'font', labelKey: 'dlg.fiji.ocFont', value: o.font, min: 1, max: 1000, step: 1, integer: true });
+    fields.push({ type: 'check', id: 'numbers', labelKey: 'dlg.fiji.ocNumbers', value: !!o.numbers });
+    fields.push({ type: 'check', id: 'white', labelKey: 'dlg.fiji.ocWhite', value: !!o.white });
+    fields.push({ type: 'check', id: 'store', labelKey: 'dlg.fiji.ocStore', value: !!o.store });
+    fields.push({ type: 'check', id: 'redirectOn', labelKey: 'dlg.fiji.ocRedirect', value: !!known });
+    fields.push({ type: 'doc', id: 'redirectDoc', labelKey: 'dlg.fiji.ocRedirectImage', filter: (d) => !doc || cands.some((c) => c.docId === d.docId), value: known ? o.redirect : undefined, enabledIf: (x) => !!x.redirectOn });
+    const v = await api.dialog({ title: api.tr('dlg.fiji.ocoTitle'), okLabel: api.tr('dlg.ok'), fields });
+    if (!v) return;
+    const n = OC_DEFAULTS();
+    for (const [k] of OC_FLAGS) n.flags[k] = !!v[k];
+    for (const k of ['closeOriginal', 'showMasked', 'numbers', 'white', 'store']) n[k] = !!v[k];
+    n.dots = Number.isInteger(v.dots) ? v.dots : 5; n.font = Number.isInteger(v.font) ? v.font : 10;
+    n.redirect = v.redirectOn && v.redirectDoc !== undefined && v.redirectDoc !== '' ? v.redirectDoc : null;
+    api.settings.set('fiji.oc3d', n);
+  }
+  // the plugin's table text: a column whose values are all whole numbers (NaN apart) shows none, any other 3 decimals (half even), NaN as "NaN"
+  function ocFormatRows(rows) {
+    const nc = rows.length ? rows[0].length : 0, places = [];
+    for (let k = 0; k < nc; k++) places.push(rows.every((r) => r[k] !== r[k] || (Number.isInteger(r[k]) && Math.abs(r[k]) < 1e9)) ? 0 : 3);
+    const he = (v) => { const s = v * 1000, t = Math.trunc(s); let r = Math.round(s); if (Math.abs(s - t) === 0.5) r = t % 2 === 0 ? t : t + Math.sign(s); return (r / 1000).toFixed(3); };
+    return rows.map((r) => r.map((v, k) => (v !== v ? 'NaN' : places[k] === 0 ? String(v) : he(v))));
+  }
+  async function runOc3d(api) {
+    const st = api.state(), doc = st.doc;
+    if (!doc) return;
+    if (doc.rgb || doc.bitDepth === 32) throw badType();
+    const o = ocOptions(api), depth = (doc.nZ || 1) * (doc.nT || 1);
+    const last = api.settings.get('fiji.oc3dRun') || {};
+    const top = doc.bitDepth === 16 ? 65535 : 255;
+    const v = await api.dialog({
+      title: api.tr('dlg.fiji.oc3Title'), okLabel: api.tr('dlg.ok'),
+      fields: [
+        { type: 'slider', id: 'threshold', labelKey: 'dlg.fiji.ocThreshold', value: Number.isFinite(last.threshold) ? Math.min(top, last.threshold) : Math.round(top / 2), min: 0, max: top, step: 1 },
+        { type: 'number', id: 'slice', labelKey: 'dlg.fiji.ocSlice', value: 1, min: 1, max: depth, step: 1, integer: true },
+        { type: 'number', id: 'min', labelKey: 'dlg.fiji.ocMinSize', value: Number.isFinite(last.min) ? last.min : 10, min: 0, step: 1, integer: true },
+        { type: 'number', id: 'max', labelKey: 'dlg.fiji.ocMaxSize', value: depth * doc.width * doc.height, min: 0, step: 1, integer: true },
+        { type: 'check', id: 'exclude', labelKey: 'dlg.fiji.ocExclude', value: !!last.exclude },
+        { type: 'check', id: 'objects', labelKey: 'dlg.fiji.ocObjects', value: last.objects !== false },
+        { type: 'check', id: 'surfaces', labelKey: 'dlg.fiji.ocSurfaces', value: last.surfaces !== false },
+        { type: 'check', id: 'centroids', labelKey: 'dlg.fiji.ocCentroids', value: last.centroids !== false },
+        { type: 'check', id: 'com', labelKey: 'dlg.fiji.ocComMap', value: last.com !== false },
+        { type: 'check', id: 'stats', labelKey: 'dlg.fiji.ocStatistics', value: last.stats !== false },
+        { type: 'check', id: 'summary', labelKey: 'dlg.fiji.ocSummary', value: last.summary !== false }
+      ]
+    });
+    if (!v) return;
+    api.settings.set('fiji.oc3dRun', { threshold: v.threshold, min: v.min, exclude: !!v.exclude, objects: !!v.objects, surfaces: !!v.surfaces, centroids: !!v.centroids, com: !!v.com, stats: !!v.stats, summary: !!v.summary });
+    const other = o.redirect ? ocCandidates(st, doc).find((d) => d.docId === o.redirect) : null;
+    const title = other ? doc.name + ' redirect to ' + other.name : doc.name;
+    const maps = { objects: !!v.objects, surfaces: !!v.surfaces, centroids: !!v.centroids, com: !!v.com };
+    const params = { threshold: v.threshold, min: v.min, max: v.max, exclude: !!v.exclude, dots: o.dots, flags: o.flags, maps, title, redirect: other ? other.docId : undefined };
+    const any = maps.objects || maps.surfaces || maps.centroids || maps.com;
+    if (!any && !v.stats && !v.summary) return;
+    const opts = { docId: doc.docId, channel: channelOf(st) };
+    if (other) opts.docIds = [other.docId];
+    const res = await api.compute('fiji3dObjects', params, Object.assign({ labelKey: 'op.fiji3dObjects' }, opts));
+    if (!res) return;
+    if (res.noObject) api.toast('res.fiji3dNoObject');
+    // with nothing but "Summary" the plugin counts the voxels at or above the threshold, whatever the size filter and the edges
+    if (v.summary) api.log([title + ': ' + (any || v.stats ? res.count : res.above) + ' objects detected (Size filter set to ' + v.min + '-' + v.max + ' voxels, threshold set to: ' + v.threshold + ').']);
+    if (v.stats) {
+      if (o.store) api.openTable(api.tr('res.fiji3dStats', { title }), res.columns, ocFormatRows(res.rows));
+      else api.addResults(res.rows.map((r) => { const x = {}; res.columns.forEach((c, i) => { x[c] = r[i]; }); return x; }), { replace: false });
+    }
+    if (any) await api.run('fiji3dObjectsMaps', params, Object.assign({ placement: 'tab', labelKey: 'op.fiji3dObjectsMaps' }, opts));
+  }
+
+  // PF-fiji: Plugins > Process > Anisotropic Diffusion 2D. The dialog is the plugin's own (title, labels, defaults captured from Fiji 2.18.0);
+  // "Incorrect values will be replaced by defaults" is what the plugin does with them: whole numbers, at least 1, and a `keep` below 1
+  // keeps nothing but the last iteration. A negative dt is refused (the plugin's result for it is not a diffusion any more).
+  const javaDouble = (x) => (Number.isInteger(x) ? x.toFixed(1) : String(x));
+  async function runAnisoDiff(api) {
+    const st = api.state();
+    if (!st.doc) return;
+    if (st.doc.rgb || st.doc.bitDepth === 32) throw badType();
+    const v = await api.dialog({
+      title: api.tr('dlg.fiji.anisoTitle'), okLabel: api.tr('dlg.ok'),
+      fields: [
+        { type: 'number', id: 'number', labelKey: 'dlg.fiji.anisoNumber', value: 20, step: 1, decimals: 0 },
+        { type: 'number', id: 'smoothings', labelKey: 'dlg.fiji.anisoSmoothings', value: 1, step: 1, decimals: 0 },
+        { type: 'number', id: 'keep', labelKey: 'dlg.fiji.anisoKeep', unitsKey: 'dlg.fiji.anisoKeepUnits', value: 20, step: 1, decimals: 0 },
+        { type: 'number', id: 'a1', labelKey: 'dlg.fiji.anisoA1', value: 0.5, step: 0.05, decimals: 2 },
+        { type: 'number', id: 'a2', labelKey: 'dlg.fiji.anisoA2', value: 0.9, step: 0.05, decimals: 2 },
+        { type: 'number', id: 'dt', labelKey: 'dlg.fiji.anisoDt', value: 20, step: 1, decimals: 1 },
+        { type: 'number', id: 'edge', labelKey: 'dlg.fiji.anisoEdge', value: 5, step: 1, decimals: 1 },
+        { type: 'check', id: 'showFilter', labelKey: 'dlg.fiji.anisoShowFilter', value: false },
+        { type: 'check', id: 'showTime', labelKey: 'dlg.fiji.anisoShowTime', value: false },
+        { type: 'check', id: 'labels', labelKey: 'dlg.fiji.anisoLabels', value: false },
+        { type: 'message', id: 'note', labelKey: 'dlg.fiji.anisoNote' }
+      ],
+      validate(x) { return x.dt < 0 ? { dt: 'dlg.fiji.anisoDtBad' } : null; }
+    });
+    if (!v) return;
+    const number = Math.max(1, Math.floor(v.number)), smoothings = Math.max(1, Math.floor(v.smoothings));
+    const keep = Math.floor(v.keep) < 1 ? number : Math.floor(v.keep);
+    const ch = channelOf(st);
+    const params = { number, smoothings, keep, a1: v.a1, a2: v.a2, dt: v.dt, edge: v.edge, labels: !!v.labels };
+    const opts = { docId: st.doc.docId, channel: ch };
+    if (params.labels) params.labelValue = api.colorValue(st.doc.docId, ch, 'foreground');
+    const single = (st.doc.nZ || 1) * (st.doc.nT || 1) === 1;
+    if (v.showFilter && single && typeof api.log === 'function') {
+      const res = await api.compute('fijiAnisoDiffLog', params, Object.assign({ labelKey: 'op.fijiAnisoDiff' }, opts));
+      if (!res) return;
+      const lines = ['--- ' + (st.doc.name || '') + ' --- a1=' + javaDouble(v.a1) + ', a2 = ' + javaDouble(v.a2) + ', dt = ' + javaDouble(v.dt)];
+      res.log.forEach((x, i) => lines.push('iter ' + (i + 1) + ', xdt = ' + x));
+      if (v.showTime) {
+        const t = res.times, ms = (x) => Math.round(x) + ' ms';
+        lines.push('--- time statistics ---', 'initialization = ' + ms(Math.max(0, res.total - t.tensor - t.velocity - t.update)), 'gradients = ' + ms(t.tensor),
+          'G tensor field = 0 ms', 'T tensor field = 0 ms', 'velocity = ' + ms(t.velocity), 'update image = ' + ms(t.update));
+      }
+      api.log(lines);
+    }
+    await api.run('fijiAnisoDiff', params, Object.assign({ placement: 'tab', labelKey: 'op.fijiAnisoDiff' }, opts));
+  }
+
   IJApp.extend({
     pkg: 'fiji',
     commands: [
+      { id: 'fijiAnisoDiff', menu: ['Plugins', 'Process'], order: 10, long: true, enabled: (st) => !!st.doc && !st.busy && !st.doc.rgb && st.doc.bitDepth !== 32, run: runAnisoDiff },
+      { id: 'fijiTemporalColor',menu: ['Image', 'Hyperstacks'], order: 90, long: true, run: runTemporalColor },
+      { id: 'fijiBleach', menu: ['Image', 'Adjust'], order: 47, long: true, run: runBleach },
+      { id: 'fijiSkeletonize', menu: ['Plugins', 'Skeleton'], order: 10, long: true, enabled: is8, run: runSkeletonize },
       { id: 'skelAnalyze', menu: ['Analyze', 'Skeleton'], order: 10, long: true, enabled: is8, run: runSkeleton },
       { id: 'ltComplete', menu: ['Analyze', 'LocalThickness'], order: 10, long: true, enabled: is8, run: runThickness },
       { id: 'toolsFractalBoxCount', menu: ['Analyze', 'Tools'], order: 20, enabled: is8, run: runFractal },
       { id: 'toolsCurveFitting', menu: ['Analyze', 'Tools'], order: 40, run: runCurveFit },
       { id: 'colocColoc2', menu: ['Analyze', 'Colocalization'], order: 10, long: true, run: runColoc2 },
-      { id: 'pluginsCellCounter', menu: ['Plugins', 'Analyze', 'CellCounter'], order: 10, run: runCellCounter }
+      { id: 'pluginsCellCounter', menu: ['Plugins', 'Analyze', 'CellCounter'], order: 10, run: runCellCounter },
+      { id: 'fiji3dObjects', menu: ['Analyze'], order: 135, long: true, enabled: (st) => !!st.doc && !st.busy && !st.doc.rgb && st.doc.bitDepth !== 32, run: runOc3d },
+      { id: 'fiji3dOptions', menu: ['Analyze'], order: 136, run: runOc3dOptions }
     ],
     panels: {
       curveFitter: { titleKey: 'dlg.fiji.curveFitterTitle', build: buildCurveFitter, defaultSize: { w: 360, h: 420 } },
@@ -664,7 +921,7 @@
     tools: [{ id: 'counter', labelKey: 'tool.counter', icon: 'crosshair', cursor: 'crosshair', hidden: true, onPointer: counterPointer }],
     errors: {
       IJ_FIJI_NO_FOREGROUND: 'err.fijiNoForeground', IJ_FIJI_NOT_BINARY: 'err.fijiNotBinary', IJ_FIJI_EMPTY: 'err.fijiEmpty', IJ_FIJI_NO_SKELETON: 'err.fijiNoSkeleton',
-      IJ_FIJI_NO_BACKGROUND: 'err.fijiNoBackground', IJ_FIJI_KENDALL_TOO_LARGE: 'err.fijiKendallTooLarge', IJ_FIJI_BAD_XML: 'err.fijiBadXml'
+      IJ_FIJI_NO_BACKGROUND: 'err.fijiNoBackground', IJ_FIJI_BLEACH_STACK: 'err.fijiBleachStack', IJ_FIJI_BLEACH_FIT: 'err.fijiBleachFit', IJ_FIJI_OC_REDIRECT: 'err.fijiOcRedirect', IJ_FIJI_KENDALL_TOO_LARGE: 'err.fijiKendallTooLarge', IJ_FIJI_BAD_XML: 'err.fijiBadXml'
     }
   });
 

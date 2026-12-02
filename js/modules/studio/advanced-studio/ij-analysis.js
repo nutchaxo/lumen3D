@@ -1292,6 +1292,10 @@
       // holes); the array is reused by the next call. The output images of Analyze Particles are drawn from it.
       const sink = typeof opts.sink === 'function' ? opts.sink : null;
       const hook = typeof opts.perimeterOf === 'function' ? opts.perimeterOf : null;
+      // keepParticles:false: the sink is the only consumer, so no per-particle record is retained; charge(bytes) lets the caller bill what a kept particle holds
+      const keepAll = opts.keepParticles !== false;
+      const charge = typeof opts.charge === 'function' ? opts.charge : null;
+      let kept = 0;
       let pix = img || sink || hook ? new Int32Array(1024) : null, np = 0;
       const addPix = img || sink || hook ? function (i) {
         if (np === pix.length) { const bigger = new Int32Array(pix.length * 2); bigger.set(pix); pix = bigger; }
@@ -1430,13 +1434,15 @@
           outline: outline
         };
         if (img) rec.stats = particleStats(img, pix, np, pw, ph, w);
-        particles.push(rec);
-        if (sink) sink(rec, pix, np, particles.length);
+        kept++;
+        if (keepAll) particles.push(rec);
+        if (charge) charge(200 + 48 * outline.length + (rec.stats ? 256 : 0));
+        if (sink) sink(rec, pix, np, kept);
         totalAreaPx += areaPx;
         totalArea += area;
       }
 
-      const count = particles.length;
+      const count = kept;
       const fraction = roiPx > 0 ? totalAreaPx / roiPx : 0;  // ImageJ: the selection's area, else the whole image
       return {
         particles: particles,

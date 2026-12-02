@@ -194,6 +194,27 @@
       }
     },
 
+    // ── Process > Shadows (PF-shade): ij.plugin.filter.Shadows; no dialog of its own, the stack question is the engine's (IJ.setupDialog)
+    ...[['shadowN', 'north', 10], ['shadowNE', 'northeast', 20], ['shadowE', 'east', 30], ['shadowSE', 'southeast', 40], ['shadowS', 'south', 50],
+      ['shadowSW', 'southwest', 60], ['shadowW', 'west', 70], ['shadowNW', 'northwest', 80]].map(([id, dir, order]) => ({
+      id, menu: ['Process', 'Shadows'], order,
+      async run(api) {
+        const st = api.state();
+        if (!st.doc) return;
+        await api.run('shadows', { dir }, { docId: st.doc.docId, channel: st.activeChannel, labelKey: 'cmd.' + id });
+      }
+    })),
+    {
+      id: 'shadowDemo', menu: ['Process', 'Shadows'], order: 90, separatorBefore: true, long: true,
+      async run(api) {
+        const st = api.state();
+        if (!st.doc) return;
+        // Shadows.setup: a stack answers IJ.error("Shadows Demo does not work with stacks.") and DONE
+        if ((st.doc.nSlices || 1) > 1) { const e = new Error('IJ_SHADOWS_DEMO_STACK'); e.code = 'IJ_SHADOWS_DEMO_STACK'; throw e; }
+        await api.run('shadowsDemo', {}, { docId: st.doc.docId, channel: st.activeChannel, labelKey: 'cmd.shadowDemo' });
+      }
+    },
+
     // ── Plugins > Analyze > Tubeness
     {
       id: 'pluginsTubeness', menu: ['Plugins', 'Analyze'], order: 20, long: true,
@@ -226,6 +247,7 @@
     pkg: 'enh',
     commands: commands.map((c) => Object.assign({ enabled: has }, c)),
     errors: {
+      IJ_SHADOWS_DEMO_STACK: 'err.enhShadowsDemoStack',
       IJ_ENH_CLAHE_SLOW_TOO_LARGE: 'err.enhClaheSlowTooLarge',
       IJ_ENH_MASK_SIZE: 'err.enhMaskSize',
       IJ_ENH_MASK_TYPE: 'err.enhMaskType'

@@ -26,7 +26,7 @@ const P = W.IJMacroProto;
   const methods = Object.keys(P.RPC_METHODS).sort();
   assert.deepEqual(methods, ['batch.prefs', 'clipboard.copy', 'command.list', 'dialog.boolean', 'dialog.message', 'dialog.messageCancel', 'dialog.number', 'dialog.show',
     'dialog.string', 'dialog.waitForUser', 'error.show', 'flush', 'image.adopt', 'image.close', 'image.flatten', 'image.info', 'image.rename', 'image.select', 'image.show',
-    'install.set', 'overlay.get', 'plot.close', 'plot.image', 'plot.pixels', 'plot.show', 'plot.values', 'rm.action', 'run',
+    'install.set', 'ortho.views', 'overlay.get', 'plot.close', 'plot.image', 'plot.pixels', 'plot.show', 'plot.values', 'rm.action', 'run',
     'text.open', 'vfs.confirm', 'vfs.pick', 'vfs.regrant', 'view.geometry', 'window.close', 'window.print', 'window.select', 'window.text'],
   'RPC_METHODS is the closed list of §4.1 + FILES.md §5.4 + EXTRAS.md §10.2 + FINISH.md §3.1');
   for (const m of ['image.info', 'view.geometry', 'overlay.get', 'plot.show', 'plot.values', 'plot.image', 'plot.pixels', 'plot.close']) assert.equal(P.RPC_METHODS[m].interactive, false, m + ' has a timeout');

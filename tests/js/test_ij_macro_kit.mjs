@@ -1,7 +1,7 @@
 // Phase 0 of the finish phase of ImageJ macros (DOCS/studio-advanced/macros/FINISH.md §2): the worker extension kit of ij-proc-macro.js
 // (self.IJMacroExtensions → install(KIT) once, after the built-ins), its closed hook points (each one keeps today's behaviour when nothing is
 // registered), KIT.fileOp (FILE_OPS names only, never an implemented one), the refusal of a FILE_OPS name without an implementation, the
-// Orthogonal Views members refused by name, and the page registry IJMacroHostExt of ij-cmds-macro.js (built-in tables first, closed lists only).
+// Orthogonal Views members reaching the page, and the page registry IJMacroHostExt of ij-cmds-macro.js (built-in tables first, closed lists only).
 import assert from 'node:assert/strict';
 import { rt, okRun, TEXTS } from './ij_macro_rt_support.mjs';
 import { loadMacroPage, standInProto, until, tr } from './ij_macro_page_fakes.mjs';
@@ -19,13 +19,19 @@ const errText = (r) => (r.result && r.result.error ? String(r.result.error.messa
   assert.match(errText(r), /File\.openSequence is not available to macros: image sequences/, 'open.sequence: refused as before');
   r = await t.run('newImage("h", "8-bit label", 4, 4, 2, 1, 1);', { texts: MORE });
   assert.match(errText(r), /newImage\("8-bit label/, 'newImage.label: refused as before');
-  r = await t.run('newImage("s", "8-bit black", 4, 4, 3); Stack.startOrthoViews();', { texts: MORE });
-  assert.equal(r.result.error.message, 'Stack.startOrthoViews is not available to macros: this command is not in the Studio yet.');
-  for (const m of ['getOrthoViewsID()', 'getOrthoViewsIDs(a, b, c)', 'setOrthoViews(1, 2, 3)', 'getOrthoViews(x, y, z)']) {
-    r = await t.run('Stack.' + m + ';', { texts: MORE });
-    assert.match(errText(r), /^Stack\.\w+ is not available to macros: this command is not in the Studio yet\.$/, m);
-  }
-  okRun(await t.run('Stack.stopOrthoViews(); print("ok");', { texts: MORE }), 'stopOrthoViews stays a no-op');
+  // Orthogonal Views: the members ask the page (`ortho.views`); the views themselves are tested in test_ij_pf_ortho_page.mjs
+  const ov = { running: false, loc: [0, 0, 0], calls: [] };
+  t.page.answers['ortho.views'] = (x) => {
+    ov.calls.push(x.action);
+    if (x.action === 'set') ov.loc = [x.x, x.y, x.z];
+    if (x.action === 'stop') ov.running = false;
+    return { running: ov.running, ids: ov.running ? [1, 2, 3] : [0, 0, 0], loc: ov.running ? ov.loc : [0, 0, 0] };
+  };
+  t.page.answers.run = (a) => { if (a.name === 'Orthogonal Views') { ov.running = true; return { status: 'ok', current: a.current, created: [], closed: [] }; } return { status: 'unrecognized', text: 'Unrecognized command', current: a.current, created: [], closed: [] }; };
+  r = await t.run('newImage("s", "8-bit black", 4, 4, 3); Stack.startOrthoViews(); Stack.getOrthoViewsIDs(a, b, c); Stack.setOrthoViews(1, 2, 3); Stack.getOrthoViews(x, y, z); print(a + " " + b + " " + c + " " + x + " " + y + " " + z + " " + Stack.getOrthoViewsID());', { texts: MORE });
+  okRun(r, 'ortho members');
+  assert.deepEqual(r.log, ['1 2 3 1 2 3 1']);
+  okRun(await t.run('Stack.stopOrthoViews(); Stack.getOrthoViews(x, y, z); print(x + " " + Stack.getOrthoViewsID());', { texts: MORE }), 'stopOrthoViews');
   t.close();
 }
 

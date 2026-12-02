@@ -225,7 +225,10 @@
   }
   function numberText(v, f) {
     if (!Number.isFinite(v)) return javaToString(v);
-    if (f && Number.isInteger(f.decimals)) return v.toFixed(f.decimals);
+    if (f && Number.isInteger(f.decimals)) {
+      if (f.decimals >= 0) return v.toFixed(Math.min(100, f.decimals));
+      if (root.IJShared && typeof root.IJShared.d2s === 'function') return root.IJShared.d2s(v, f.decimals);
+    }
     if (Number.isInteger(v)) return String(v);
     return String(Number(v.toPrecision(10)));
   }
@@ -814,8 +817,8 @@
     { setup: true, rewrite: (o) => (o.startsWith('v=') ? 'code=' + o : o) })]);
   add('fftForward', 'FFT', 'A');
   add('fftInverse', 'Inverse FFT', 'A');
-  add('fftOptions', 'FFT Options...', 'A', [dlg('FFT Options...#0', 'FFT Options', { fftWindow: 'fft', rawPs: 'raw' },
-    { unread: ['complex', 'do'], unreadText: { key: 'err.macOptionNotYet' }, ignored: ['fast', 'reuse'] })]);
+  add('fftOptions', 'FFT Options...', 'A', [dlg('FFT Options...#0', 'FFT Options', { fftWindow: 'fft', rawPs: 'raw', complex: 'complex', doTransform: 'do' },
+    { ignored: ['fast', 'reuse'] })]);
   add('fftBandpass', 'Bandpass Filter...', 'A', [dlg('Bandpass Filter...#0', 'FFT Bandpass Filter',
     { large: 'filter_large', small: 'filter_small', stripes: 'suppress', tolerance: 'tolerance', autoscale: 'autoscale', saturate: 'saturate', displayFilter: 'display', all: 'process' },
     { items: { stripes: lowerOf(['None', 'Horizontal', 'Vertical']) } })],
@@ -1020,6 +1023,90 @@
     recordOrder: ['color', 'stroke', 'group'] })]);
   add('optRoundedRectTool', 'Rounded Rect Tool...', 'A', [dlg('Rounded Rect Tool...#0', 'Rounded Rectangle Tool', { stroke: 'stroke', corner: 'corner', color: 'color', fill: 'fill' })]);
 
+  // ── Package PF (ImageJ 1.54p / Fiji 2.18.0 commands built after the finish phase)
+  // ── PF 3d (3D filters, 3D Project)
+  add('filtGauss3d', 'Gaussian Blur 3D...', 'A', [dlg('Gaussian Blur 3D...#0', '3D Gaussian Blur', { x: 'x', y: 'y', z: 'z' })]);
+  add('filtMedian3d', 'Median 3D...', 'A', [dlg('Median 3D...#0', '3D Median', { x: 'x', y: 'y', z: 'z' })]);
+  add('filtMean3d', 'Mean 3D...', 'A', [dlg('Mean 3D...#0', '3D Mean', { x: 'x', y: 'y', z: 'z' })]);
+  add('filtMin3d', 'Minimum 3D...', 'A', [dlg('Minimum 3D...#0', '3D Minimum', { x: 'x', y: 'y', z: 'z' })]);
+  add('filtMax3d', 'Maximum 3D...', 'A', [dlg('Maximum 3D...#0', '3D Maximum', { x: 'x', y: 'y', z: 'z' })]);
+  add('filtVar3d', 'Variance 3D...', 'A', [dlg('Variance 3D...#0', '3D Variance', { x: 'x', y: 'y', z: 'z' })]);
+  // Projector.showDialog: "all" only on a hyperstack with frames; the surface / interior fields hold 100 - depthCue
+  add('stackProject3d', '3D Project...', 'A', [dlg('3D Project...#0', '3D Projection', {
+    projection: 'projection', axis: 'axis', slice: 'slice', initial: 'initial', total: 'total', rotation: 'rotation', lower: 'lower', upper: 'upper',
+    opacity: 'opacity', surface: 'surface', interior: 'interior', interpolate: 'interpolate', all: 'all' },
+  { items: { projection: { 'Nearest Point': 'nearest', 'Brightest Point': 'brightest', 'Mean Value': 'mean' }, axis: { 'X-Axis': 'x', 'Y-Axis': 'y', 'Z-Axis': 'z' } } })]);
+  // ── PF ortho (Orthogonal Views)
+  add('stackOrthoViews', 'Orthogonal Views', 'A');
+  // ── PF fft (FFT extras, Show Circular Masks)
+  add('fftRedisplay', 'Redisplay Power Spectrum', 'A');
+  add('fftCustom', 'Custom Filter...', 'A', [dlg('Custom Filter...#0', 'FFT Filter', { filter: 'filter', processStack: 'process' }, { titles: ['filter'] })]);
+  add('fftMath', 'FD Math...', 'A', [dlg('FD Math...#0', 'FFT Math', { image1: 'image1', operation: 'operation', image2: 'image2', title: 'result', inverse: 'do' },
+    { titles: ['image1', 'image2'], items: { operation: { Correlate: 'correlate', Convolve: 'convolve', Deconvolve: 'deconvolve' } } })]);
+  add('fftCircle', 'Make Circular Selection...', 'A', [dlg('Make Circular Selection...#0', 'Circular ROI', { radius: 'radius' })]);
+  add('fftCircMasks', 'Show Circular Masks...', 'A');
+  // ── PF shade (Shadows, Fiji LUTs, Display LUTs, Calibration Bar, Analyze › Label)
+  // Process › Shadows: Shadows.setup returns IJ.setupDialog(imp, DOES_ALL+SUPPORTS_MASKING): the stack question only, no dialog of its own
+  for (const [id, n] of [['shadowN', 'North'], ['shadowNE', 'Northeast'], ['shadowE', 'East'], ['shadowSE', 'Southeast'], ['shadowS', 'South'],
+    ['shadowSW', 'Southwest'], ['shadowW', 'West'], ['shadowNW', 'Northwest'], ['shadowDemo', 'Shadows Demo']]) add(id, n, 'A');
+  // the 34 file LUTs of Fiji 2.18 beyond 16 colors and HiLo (luts/<name with spaces for underscores>.lut); also the source of LUT_FILES below
+  const FIJI_LUTS = ['5 ramps', '6 shades', 'Cyan Hot', 'Green Fire Blue', 'ICA', 'ICA2', 'ICA3', 'Magenta Hot', 'Orange Hot', 'Rainbow RGB', 'Red Hot', 'Thermal',
+    'Yellow Hot', 'blue orange icb', 'brgbcmyw', 'cool', 'edges', 'gem', 'glasbey', 'glasbey inverted', 'glasbey on dark', 'glow', 'mpl-inferno', 'mpl-magma',
+    'mpl-plasma', 'mpl-viridis', 'phase', 'physics', 'royal', 'sepia', 'smart', 'thal', 'thallium', 'unionjack'];
+  for (const n of FIJI_LUTS) add('lutFiji_' + n.replace(/[^A-Za-z0-9]+/g, '_'), n, 'C', [], { notes: 'Fiji LUT luts/' + n.split(' ').join('_') + '.lut' });
+  add('lutDisplay', 'Display LUTs', 'A');
+  // Analyze > Tools > Calibration Bar: the dialog of CalibrationBar.showDialog (a macro runs with its own defaults, the options string answers it)
+  add('anaCalibrationBar', 'Calibration Bar...', 'A', [dlg('Calibration Bar...#0', 'Calibration Bar', { location: 'location', fill: 'fill', textColor: 'label', numLabels: 'number',
+    decimalPlaces: 'decimal', fontSize: 'font', zoom: 'zoom', bold: 'bold', overlay: 'overlay', showUnit: 'show' },
+    { items: { location: same(['Upper Right', 'Lower Right', 'Lower Left', 'Upper Left', 'At Selection', 'Separate Image']),
+      fill: same(['White', 'Light Gray', 'Dark Gray', 'Black', 'Red', 'Green', 'Blue', 'Yellow', 'None']), textColor: same(['White', 'Light Gray', 'Dark Gray', 'Black', 'Red', 'Green', 'Blue', 'Yellow', 'None']) } })]);
+  // Analyze > Label (Filler("label")): no dialog; macro mode only
+  add('anaLabel', 'Label', 'A');
+  // ── PF adjust (Window/Level, Color Balance, Color Threshold, Edit LUT)
+  // tool windows: the command opens the window and returns (ContrastAdjuster / ColorThresholder have no dialog); Edit LUT's GenericDialog holds a
+  // palette and four buttons, no field: a macro run opens the editor window and goes on (ImageJ would wait for its OK)
+  add('enhWindowLevel', 'Window/Level...', 'A');
+  add('enhColorBalance', 'Color Balance...', 'A');
+  add('enhColorThreshold', 'Color Threshold...', 'A');
+  add('lutEdit', 'Edit LUT...', 'A');
+  // ── PF gel (Gel analyzer, Analyze Line Graph, Surface Plot, Plot XY Profile, Magic Montage Tools)
+  // GelAnalyzer: the lane commands have no dialog of their own (Select First Lane asks once whether the lanes are horizontal, a macro answers Yes)
+  add('gelFirstLane', 'Select First Lane', 'A');
+  add('gelNextLane', 'Select Next Lane', 'A');
+  add('gelPlotLanes', 'Plot Lanes', 'A');
+  add('gelReplotLanes', 'Re-plot Lanes', 'A');
+  add('gelLabelPeaks', 'Label Peaks', 'A');
+  add('gelReset', 'Reset', 'A');
+  add('gelOptions', 'Gel Analyzer Options...', 'A', [dlg('Gel Analyzer Options...#0', 'Gel Analyzer', { vertical: 'vertical', horizontal: 'horizontal', uncalibrated: 'uncalibrated', label: 'label', invert: 'invert' })]);
+  add('anaLineGraph', 'Analyze Line Graph', 'A');
+  // SurfacePlotter.showDialog; the stack question is IJ.setupDialog(img, 0), asked by the command (a macro answers with the word `stack`)
+  add('anaSurfacePlot', 'Surface Plot...', 'A', [dlg('Surface Plot...#0', 'Surface Plotter', { polygon: 'polygon', wireframe: 'draw_wireframe', shade: 'shade', axis: 'draw_axis', source: 'source', fill: 'fill', one: 'one', smooth: 'smooth' })]);
+  add('anaPlotXY', 'Plot XY Profile', 'A');
+  add('magicMontage', 'Magic Montage Tools', 'A');
+  // ── PF fiji (Fiji tools)
+  add('fijiSkeletonize', 'Skeletonize (2D/3D)', 'B');
+  // the script's dialog as Fiji 2.18.0 shows it (PfDlgFiji): its LUT choice is getList("LUTs")
+  add('fijiTemporalColor', 'Temporal-Color Code', 'B', [dlg('Temporal-Color Code#0', 'Color Code Settings', { lut: 'lut', start: 'start', end: 'end', scaleBar: 'create', batch: 'batch' },
+    { items: { lut: same(['Fire', 'Grays', 'Ice', 'Spectrum', '3-3-2 RGB', 'Red', 'Green', 'Blue', 'Cyan', 'Magenta', 'Yellow', 'Red/Green', '16 colors', '5 ramps', '6 shades', 'blue orange icb', 'brgbcmyw',
+      'cool', 'Cyan Hot', 'edges', 'gem', 'glasbey', 'glasbey inverted', 'glasbey on dark', 'glow', 'Green Fire Blue', 'HiLo', 'ICA', 'ICA2', 'ICA3', 'Magenta Hot', 'mpl-inferno', 'mpl-magma', 'mpl-plasma',
+      'mpl-viridis', 'Orange Hot', 'phase', 'physics', 'Rainbow RGB', 'Red Hot', 'royal', 'sepia', 'smart', 'thal', 'thallium', 'Thermal', 'unionjack', 'Yellow Hot']) } })]);
+  add('fijiBleach', 'Bleach Correction', 'B', [dlg('Bleach Correction#0', 'Bleach Correction', { method: 'correction' },
+    { items: { method: { 'Simple Ratio': 'simple', 'Exponential Fit': 'exponential', 'Histogram Matching': 'histogram' } } }),
+    dlg('Bleach Correction#1', 'Bleach Correction', { background: 'background' })]);
+  add('fiji3dObjects', '3D Objects Counter', 'B', [dlg('3D Objects Counter#0', '3D Object Counter v2.0', { threshold: 'threshold', slice: 'slice', min: 'min.', max: 'max.', exclude: 'exclude_objects_on_edges',
+    objects: 'objects', surfaces: 'surfaces', centroids: 'centroids', com: 'centres_of_masses', stats: 'statistics', summary: 'summary' })]);
+  add('fiji3dOptions', '3D OC Options', 'B', [dlg('3D OC Options#0', '3D-OC Set Measurements', { volume: 'volume', surface: 'surface', nbObj: 'nb_of_obj._voxels', nbSurf: 'nb_of_surf._voxels',
+    intDen: 'integrated_density', mean: 'mean_gray_value', sd: 'std_dev_gray_value', median: 'median_gray_value', min: 'minimum_gray_value', max: 'maximum_gray_value', centroid: 'centroid',
+    meanDist: 'mean_distance_to_surface', sdDist: 'std_dev_distance_to_surface', medianDist: 'median_distance_to_surface', com: 'centre_of_mass', bbox: 'bounding_box',
+    closeOriginal: 'close_original_images_while_processing_(saves_memory)', showMasked: 'show_masked_image_(redirection_requiered)', dots: 'dots_size', font: 'font_size',
+    numbers: 'show_numbers', white: 'white_numbers', store: 'store_results_within_a_table_named_after_the_image_(macro_friendly)', redirectOn: null, redirectDoc: 'redirect_to' },
+    // ImageJ's one "Redirect to:" choice is the Studio's switch + image: redirect_to=none turns redirection off, an image title turns it on
+    { titles: ['redirectDoc'], items: { redirectDoc: { none: null } },
+      derive: { redirectOn: (options) => { const v = getValue(options, 'redirect_to', null); return v === null ? undefined : v !== 'none'; } },
+      recordText: { redirectDoc: (values, text) => (values.redirectOn ? text : 'none') } })]);
+  add('fijiAnisoDiff', 'Anisotropic Diffusion 2D', 'B', [dlg('Anisotropic Diffusion 2D#0', '2D Anisotropic Diffusion Tschumperle-Deriche v0.3',
+    { number: 'number', smoothings: 'smoothings', keep: 'keep', a1: 'a1', a2: 'a2', dt: 'dt', edge: 'edge', showFilter: 'show_filter', showTime: 'show_time', labels: 'add' })]);
+
   // Second ImageJ names of a Studio command, continued: "Line Width... " (Image › Adjust, LineWidthAdjuster) sets the same line width
   const ALIASES_FINISH = { 'Line Width... ': 'optLineWidth' };
 
@@ -1091,29 +1178,15 @@
     'Leaf', 'Line Graph', 'Mitosis (5D stack)', 'MRI Stack', 'M51 Galaxy (16-bits)', 'Neuron (5 channels)', 'Nile Bend', 'Organ of Corti (4D stack)',
     'Particles', 'T1 Head (16-bits)', 'T1 Head Renderings', 'TEM Filter', 'Tree Rings'];
 
-  // Commands of a later phase (FINISH.md §8): ImageJ / Fiji names the Studio does not have yet, refused with the reason, never "Unrecognized command"
+  // Commands the Studio does not have yet (FINISH.md §8): ImageJ names refused with the reason, never "Unrecognized command"
   const NOT_YET = {
-    filtGauss3d: 'Gaussian Blur 3D...', filtMedian3d: 'Median 3D...', filtMean3d: 'Mean 3D...', filtMin3d: 'Minimum 3D...', filtMax3d: 'Maximum 3D...',
-    filtVar3d: 'Variance 3D...', stackProject3d: '3D Project...', stackOrthoViews: 'Orthogonal Views', fftMath: 'FD Math...', fftCustom: 'Custom Filter...',
-    fftCircle: 'Make Circular Selection...', fftRedisplay: 'Redisplay Power Spectrum', shadowN: 'North', shadowNE: 'Northeast', shadowE: 'East',
-    shadowSE: 'Southeast', shadowS: 'South', shadowSW: 'Southwest', shadowW: 'West', shadowNW: 'Northwest', shadowDemo: 'Shadows Demo',
-    fijiSkeletonize: 'Skeletonize (2D/3D)', fiji3dObjects: '3D Objects Counter', fijiTemporalColor: 'Temporal-Color Code', fijiAnisoDiff: 'Anisotropic Diffusion 2D',
-    fijiBleach: 'Bleach Correction', anaPlotXY: 'Plot XY Profile', lutDisplay: 'Display LUTs', fftCircMasks: 'Show Circular Masks...', enhWindowLevel: 'Window/Level...',
-    enhColorBalance: 'Color Balance...', enhColorThreshold: 'Color Threshold...', lutEdit: 'Edit LUT...', anaSurfacePlot: 'Surface Plot...',
-    anaLineGraph: 'Analyze Line Graph', gelFirstLane: 'Select First Lane', gelNextLane: 'Select Next Lane', gelPlotLanes: 'Plot Lanes', gelReplotLanes: 'Re-plot Lanes',
-    gelLabelPeaks: 'Label Peaks', gelReset: 'Reset', gelOptions: 'Gel Analyzer Options...', anaCalibrationBar: 'Calibration Bar...', anaLabel: 'Label',
-    magicMontage: 'Magic Montage Tools',
     // Image › Overlay › Add Image… and Edit › Selection › Image to Selection…: the Studio has no image overlay element yet
     ovAddImage: 'Add Image...', selImageToSelection: 'Image to Selection...'
   };
-  // the LUTs of Fiji 2.18 (luts/*.lut, the menu shows the file name with spaces for underscores) the Studio does not register
-  for (const n of ['5 ramps', '6 shades', 'Cyan Hot', 'Green Fire Blue', 'ICA', 'ICA2', 'ICA3', 'Magenta Hot', 'Orange Hot', 'Rainbow RGB', 'Red Hot', 'Thermal',
-    'Yellow Hot', 'blue orange icb', 'brgbcmyw', 'cool', 'edges', 'gem', 'glasbey', 'glasbey inverted', 'glasbey on dark', 'glow', 'mpl-inferno', 'mpl-magma',
-    'mpl-plasma', 'mpl-viridis', 'phase', 'physics', 'royal', 'sepia', 'smart', 'thal', 'thallium', 'unionjack']) NOT_YET['lutFiji_' + n.replace(/[^A-Za-z0-9]+/g, '_')] = n;
   const NOT_YET_BY_NAME = new Map(Object.keys(NOT_YET).map((id) => [NOT_YET[id], id]));
   // the file LUTs of Fiji 2.18 (luts/<stem>.lut) by file stem → their menu name (spaces for underscores): the registered ones and the not-yet ones
   const LUT_FILES = new Map();
-  for (const n of ['16 colors', 'HiLo'].concat(Object.keys(NOT_YET).filter((id) => id.startsWith('lutFiji_')).map((id) => NOT_YET[id]))) LUT_FILES.set(n.split(' ').join('_'), n);
+  for (const n of ['16 colors', 'HiLo'].concat(FIJI_LUTS)) LUT_FILES.set(n.split(' ').join('_'), n);
   const LUT_FILES_CI = new Map();
   for (const [k, v] of LUT_FILES) if (!LUT_FILES_CI.has(k.toLowerCase())) LUT_FILES_CI.set(k.toLowerCase(), v);
 

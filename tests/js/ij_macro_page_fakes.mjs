@@ -39,7 +39,7 @@ export function makeDom() {
       set textContent(v) { for (const k of kids) k.parentNode = null; kids = []; text = String(v); },
       appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); kids.push(c); c.parentNode = n; return c; },
       removeChild(c) { kids = kids.filter((x) => x !== c); c.parentNode = null; return c; },
-      replaceChildren(...cs) { for (const k of kids) k.parentNode = null; kids = []; text = ''; for (const c of cs) n.appendChild(c); },
+      replaceChildren(...cs) { for (const k of kids) k.parentNode = null; kids = []; text = ''; for (const c of cs) { if (c && c.tagName === 'FRAGMENT') { for (const k of c.children) k.parentNode = null; for (const k of c.children) n.appendChild(k); } else n.appendChild(c); } },
       setAttribute(k, v) { attrs[k] = String(v); }, getAttribute: (k) => (k in attrs ? attrs[k] : null), attrs,
       addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
       removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter((x) => x !== f); },
@@ -51,7 +51,7 @@ export function makeDom() {
     };
     return n;
   }
-  const document = { createElement: node, body: node('body') };
+  const document = { createElement: node, createDocumentFragment: () => node('fragment'), body: node('body') };
   return { document, node };
 }
 

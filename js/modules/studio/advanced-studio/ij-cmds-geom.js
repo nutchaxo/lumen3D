@@ -545,8 +545,10 @@
       // Roi.getFloatBounds; a point selection is stored at the centre of its pixel: ImageJ's PointRoi coordinates are 0.5 less
       if (st.roi.type === 'point' && Array.isArray(st.roi.points) && st.roi.points.length) {
         const xs = st.roi.points.map((q) => q[0] - 0.5), ys = st.roi.points.map((q) => q[1] - 0.5);
-        const x0 = Math.min(...xs), y0 = Math.min(...ys);
-        b = { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+        const minOf = (a) => { let m = Infinity; for (let i = 0; i < a.length; i++) m = Math.min(m, a[i]); return m; };
+        const maxOf = (a) => { let m = -Infinity; for (let i = 0; i < a.length; i++) m = Math.max(m, a[i]); return m; };
+        const x0 = minOf(xs), y0 = minOf(ys);
+        b = { x: x0, y: y0, w: maxOf(xs) - x0, h: maxOf(ys) - y0 };
       } else {
         const bb = IJRoi.bounds(st.roi);
         b = { x: bb.x, y: bb.y, w: bb.w, h: bb.h };

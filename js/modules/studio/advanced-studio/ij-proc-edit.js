@@ -326,7 +326,7 @@
    *                     "case SEG_CLOSE: ip.lineTo(x+(int)sx, y+(int)sy)" — and NO setLineWidth: the processor's own width.
    * `lw0` = ip.getLineWidth() when the call starts (PlugInFilterRunner: ip.setLineWidth(Line.getWidth())).
    */
-  function drawRoiPixels(r, roi, strokeWidth, lw0) {
+  function drawRoiPixels(r, roi, strokeWidth, lw0, W, H) {
     const IJRoi = root.IJRoi;
     const sw = strokeWidth > 1 ? Math.round(strokeWidth) : 0;
     switch (roi.type) {
@@ -339,6 +339,8 @@
       }
       case 'oval': {
         const b = IJRoi.bounds(roi);
+        // the mask is allocated at the selection's own size, however far it lies off the image
+        if (b.w * b.h > Math.max(1 << 26, 16 * W * H)) throw ijError('IJ_TOO_LARGE', 'the selection is too large to draw');
         const m = ovalMask(b.w, b.h);
         const loops = maskOutlines(m, b.w, b.h, b.x, b.y);
         if (sw) r.setLineWidth(sw);
@@ -411,7 +413,7 @@
     const data = src.slice();
     const lw0 = staticWidth > 1 ? Math.round(staticWidth) : 1;
     const r = makeRaster(data, W, H, bd, value, lw0);
-    drawRoiPixels(r, roi, lineWidth, lw0);
+    drawRoiPixels(r, roi, lineWidth, lw0, W, H);
     return data;
   }
 

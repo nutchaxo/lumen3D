@@ -858,12 +858,267 @@
     }));
   }
 
+  // ───────────────────────────── Image › Color › Display LUTs (PF-shade) ─────────────────────────────
+
+  /* SimpleCommands "display" runs the macro ij.jar:ShowAllLuts: for every name of getList("LUTs") a 256 x 32 ramp (each column its own level, painted
+   * with the table) pasted at the top of a 256 x 48 white cell, the name centred at x = 128 with its baseline at y = 48 in black (SansSerif 12), then
+   * Canvas Size 258 x 50 Center (the cell moves by 1, 1), Make Montage columns 4, rows ceil(n/4), scale 1, border 0, titled "Lookup Tables".
+   * The colour bars are exact; the names are the browser's font, not Java's. The list is Image › Lookup Tables as the Studio shows it: ImageJ's
+   * twelve built-in tables, then Fiji's luts/ in Fiji's order. */
+  const LUT_CELL_W = 258, LUT_CELL_H = 50, LUT_COLUMNS = 4;
+  function lutListOf() {
+    const fiji = ['16 colors', 'HiLo'].concat(IJLuts.fijiNames()).sort((a, b) => { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; });
+    return ['Fire', 'Grays', 'Ice', 'Spectrum', '3-3-2 RGB', 'Red', 'Green', 'Blue', 'Cyan', 'Magenta', 'Yellow', 'Red/Green'].concat(fiji);
+  }
+  function lutTableOf(name) {
+    if (name === '3-3-2 RGB') return IJEdit.lutRgb332();
+    if (name === 'Red/Green') return IJEdit.lutRedGreen();
+    if (name === '16 colors') return IJLuts.get('16 Colors');
+    return IJLuts.get(name);
+  }
+  /** The montage as RGBA: { width, height, rgba }. `draw` false leaves the names out (tests compare the bars). */
+  function lutMontage(names) {
+    const rows = Math.ceil(names.length / LUT_COLUMNS), w = LUT_CELL_W * LUT_COLUMNS, h = LUT_CELL_H * rows;
+    checkPicture(null, w, h);
+    const s = UI.surface(w, h);
+    if (!s) throw ovError('IJ_OV_LABEL_CANVAS');
+    const ctx = s.ctx;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+    const bar = ctx.createImageData(256, 32);
+    ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    names.forEach((n, i) => {
+      const ox = (i % LUT_COLUMNS) * LUT_CELL_W, oy = Math.floor(i / LUT_COLUMNS) * LUT_CELL_H, t = lutTableOf(n);
+      for (let y = 0; y < 32; y++) for (let x = 0; x < 256; x++) { const o = (y * 256 + x) * 4; bar.data[o] = t[x * 3]; bar.data[o + 1] = t[x * 3 + 1]; bar.data[o + 2] = t[x * 3 + 2]; bar.data[o + 3] = 255; }
+      ctx.putImageData(bar, ox + 1, oy + 1);
+      ctx.fillStyle = '#000000';
+      ctx.fillText(n, ox + 1 + 128, oy + 1 + 48);
+    });
+    return { width: w, height: h, rgba: ctx.getImageData(0, 0, w, h).data };
+  }
+  async function displayLutsRun(api) {
+    // ImageJ's macro needs no image; the Studio's command, like every Image command of this package, acts from an image on screen
+    if (!api.state().doc) return;
+    const m = lutMontage(lutListOf());
+    await api.addDoc({ name: 'Lookup Tables', width: m.width, height: m.height, rgba: m.rgba });
+  }
+  G.IJOvLuts = { lutListOf, lutTableOf, lutMontage, LUT_CELL_W, LUT_CELL_H, LUT_COLUMNS };
+
+  // ───────────────────────────── Analyze › Tools › Calibration Bar, Analyze › Label (PF-shade) ─────────────────────────────
+
+  const CB_TAG = '|CB|';
+  /* Java's FontMetrics of SansSerif at a size: the height (ascent + descent + leading) and the ascent grow with the size by the same ratios in every size
+   * the plugin asks for (9, 10, 12, 14, 20, 21, 28: height round(1.31·size), ascent round(1.05·size), checked against the jar); the widths are the
+   * browser's own font, so the box of a bar is as wide as the labels drawn here. */
+  UI.fontHeight = (size) => Math.round(1.31 * size);
+  UI.fontAscent = (size) => Math.round(1.05 * size);
+  const cbMetrics = () => ({ width: (text, size, bold) => UI.measure(text, size, bold, false), height: (size) => UI.fontHeight(size), ascent: (size) => UI.fontAscent(size) });
+
+  const AREA_ROI = new Set(['rect', 'oval', 'polygon', 'freehand', 'traced', 'mask']);
+  const isAreaRoi = (roi) => !!roi && AREA_ROI.has(roi.type);
+  const cbInset = (info) => Math.max(4, Math.trunc((info.width + info.height) / 100));
+
+  /** The colour model the processor holds now (getCurrentColorModel) and the display range of the channel the bar describes. */
+  function cbImage(api, info, ch) {
+    const d = (info.channels[ch] || {}).display || {};
+    let table;
+    try { table = IJLuts.get(d.lut || 'Grays'); } catch (e) { table = IJLuts.get('Grays'); }
+    if (d.invert) table = IJEdit.invertLutTable(table);
+    const min = Number.isFinite(d.min) ? d.min : 0, max = Number.isFinite(d.max) ? d.max : (info.bitDepth === 8 ? 255 : 1);
+    // ByteProcessor.setMinAndMax installs the table stretched over the display range; 16 / 32-bit keep the plain table
+    if (info.bitDepth === 8) table = OV().stretchTable(table, min, max);
+    const vc = api.valueCalibration && typeof api.valueCalibration.get === 'function' ? api.valueCalibration.get(info.docId) : null;
+    const calibrated = !!vc && vc.function !== 'None' && typeof IJValueCal !== 'undefined';
+    return { table, bitDepth: info.bitDepth, min, max, cValue: calibrated ? (v) => IJValueCal.value(vc, v, info.bitDepth) : null, unit: vc && vc.unit ? vc.unit : 'Gray Value' };
+  }
+
+  /** updateColorBar(): where the box goes for `location`, then drawBarAsOverlay. → { items, winWidth, decimalPlaces } (items [] when nothing is drawn). */
+  function cbBuild(api, info, ch, cfg, roiBox, insetPad) {
+    const o = OV(), img = cbImage(api, info, ch), m = cbMetrics();
+    const T = Math.trunc, W = info.width, H = info.height, z = cfg.zoom;
+    const p = { x: 0, y: 0, zoom: z, numLabels: cfg.numLabels, fontSize: cfg.fontSize, decimalPlaces: cfg.decimalPlaces, decimalPlacesChanged: !!cfg.decimalPlacesChanged,
+      boldText: cfg.boldText, showUnit: cfg.showUnit, fillColor: cfg.fillColor, textColor: cfg.textColor, precision: cfg.precision };
+    const at = (x, y) => { p.x = x; p.y = y; p.decimalPlaces = cfg.decimalPlaces; return o.calBarBuild(p, img, m, CB_TAG); };
+    const width = () => { p.x = -1; p.y = -1; const r = o.calBarBuild(p, img, m, CB_TAG); cfg.decimalPlaces = r.decimalPlaces; return r.winWidth; };
+    const boxHeight = T(128 * z + 2 * T(10 * z));
+    let r;
+    switch (cfg.location) {
+      case 'At Selection': r = at(roiBox ? roiBox.x : 0, roiBox ? roiBox.y : 0); break;
+      case 'Upper Left': r = at(insetPad, insetPad); break;
+      case 'Upper Right': { const w = width(); r = at(W - insetPad - w, insetPad); break; }
+      case 'Lower Left': r = at(insetPad, H - T(128 * z + 2 * T(10 * z)) - T(insetPad * z)); break;
+      case 'Lower Right': { const w = width(); r = at(W - w - insetPad, H - boxHeight - insetPad); break; }
+      case 'Separate Image': r = at(insetPad, insetPad); break;
+      default: r = { items: [], winWidth: 0, decimalPlaces: cfg.decimalPlaces };
+    }
+    cfg.decimalPlaces = r.decimalPlaces;
+    return r;
+  }
+
+  /** The bounds of the first element of the bar (Overlay.get(0).getBounds()): the box, or the first line when the fill is None. */
+  function cbFirstBounds(items) {
+    const it = items[0];
+    if (it.kind === 'rect') return { x: it.x, y: it.y, w: it.w, h: it.h };
+    const r = it.roi;
+    return { x: Math.min(r.x1, r.x2), y: Math.min(r.y1, r.y2), w: Math.abs(r.x2 - r.x1) + 1, h: Math.abs(r.y2 - r.y1) + 1 };
+  }
+  function cbShift(items, dx, dy) {
+    return items.map((it) => {
+      const c = JSON.parse(JSON.stringify(it));
+      if (c.kind === 'rect' || c.kind === 'text') { c.x -= dx; c.y -= dy; }
+      else if (c.roi.type === 'line') { c.roi.x1 -= dx; c.roi.x2 -= dx; c.roi.y1 -= dy; c.roi.y2 -= dy; }
+      else { c.roi.x -= dx; c.roi.y -= dy; }
+      return c;
+    });
+  }
+
+  /** A new RGB image of the overlay items drawn over `base` (the displayed image; null = a white picture of w × h). */
+  async function cbPicture(api, docId, name, w, h, items, selection) {
+    checkPicture(api, w, h);
+    let s;
+    if (docId === null) { s = UI.surface(w, h); if (!s) throw ovError('IJ_OV_LABEL_CANVAS'); s.ctx.fillStyle = '#ffffff'; s.ctx.fillRect(0, 0, w, h); }
+    else s = await UI.displayed(api, docId, w, h);
+    burnItems(s.ctx, items, { selection: selection || null, selectionColor: '#ffff00', labels: null, plane: null });
+    const info = docId === null ? null : (api.state().docs || []).find((d) => d.docId === docId);
+    return api.addDoc({ name, width: w, height: h, calibration: info ? info.calibration : undefined, rgba: s.ctx.getImageData(0, 0, w, h).data });
+  }
+
+  async function calBarRun(api, mods) {
+    const st = api.state(), info = st.doc;
+    if (!info || !OV()) return;
+    const docId = info.docId, macro = !!(mods && mods.source === 'macro');
+    // `imp.getBitDepth()==24 || imp.getCompositeMode()==IJ.COMPOSITE`
+    if (info.rgb || ((info.channels || []).length > 1 && info.mode === 'composite')) throw ovError('IJ_CALBAR_UNSUPPORTED');
+    const ch = st.activeChannel || 0;
+    const saved = stored(api, 'ov.calBar');
+    const cfg = {
+      fillColor: pick(saved.fill, CBC(), 'White'), textColor: pick(saved.label, CBC(), 'Black'), location: pick(saved.location, CBL(), 'Upper Right'),
+      zoom: num(saved.zoom, 1) > 0 ? num(saved.zoom, 1) : 1, numLabels: Number.isInteger(saved.number) && saved.number >= 1 ? saved.number : 5,
+      fontSize: Number.isInteger(saved.font) && saved.font >= 1 ? saved.font : 12, decimalPlaces: Number.isInteger(saved.decimal) && saved.decimal >= -1 ? saved.decimal : 0,
+      flatten: bool(saved.flatten, false), boldText: bool(saved.bold, false), showUnit: false, decimalPlacesChanged: false,
+      precision: st.measurements && Number.isInteger(st.measurements.precision) ? st.measurements.precision : 3
+    };
+    const roiBox = isAreaRoi(st.roi) && typeof IJRoi !== 'undefined' ? (() => { try { const b = IJRoi.bounds(st.roi); return { x: b.x, y: b.y, w: b.w, h: b.h }; } catch (e) { return null; } })() : null;
+    if (roiBox) cfg.location = 'At Selection'; else if (cfg.location === 'At Selection') cfg.location = 'Upper Right';
+    // `if (zoom<=1 && mag<1) zoom = 1.0/mag`
+    const view = api.view(docId), mag = view && typeof view.getView === 'function' && view.getView() ? view.getView().zoom : 1;
+    if (cfg.zoom <= 1 && mag < 1) cfg.zoom = 1 / mag;
+    const insetPad = cbInset(info);
+    const previous = taggedItems(api, docId, CB_TAG);
+    const draw = (c) => { const r = cbBuild(api, info, ch, c, roiBox, insetPad); api.annotations.set(docId, r.items, { tag: CB_TAG }); return r; };
+    draw(cfg);
+    // a macro runs with the plugin's own defaults, the options string answering the dialog
+    if (macro) Object.assign(cfg, { flatten: true, fillColor: 'White', textColor: 'Black', location: 'Upper Right', zoom: 1, numLabels: 5, fontSize: 12, decimalPlaces: 0 });
+    const live = Object.assign({}, cfg);
+    let lastDecimal = cfg.decimalPlaces;
+    const fromValues = (v) => Object.assign({}, live, { location: v.location, fillColor: v.fill, textColor: v.textColor, numLabels: Math.trunc(v.numLabels), decimalPlaces: Math.trunc(v.decimalPlaces),
+      fontSize: Math.trunc(v.fontSize), zoom: v.zoom, boldText: !!v.bold, flatten: !v.overlay, showUnit: !!v.showUnit });
+    const v = await api.dialog({
+      title: api.tr('dlg.ov.cbTitle'), okLabel: api.tr('dlg.ok'),
+      fields: [
+        { type: 'choice', id: 'location', ijKey: 'location', labelKey: 'dlg.ov.cbLocation', value: cfg.location, options: opts('dlg.ov.cbl.', CBL()) },
+        { type: 'choice', id: 'fill', ijKey: 'fill', labelKey: 'dlg.ov.cbFill', value: cfg.fillColor, options: opts('dlg.ov.cbc.', CBC()) },
+        { type: 'choice', id: 'textColor', ijKey: 'label', labelKey: 'dlg.ov.cbLabelColor', value: cfg.textColor, options: opts('dlg.ov.cbc.', CBC()) },
+        { type: 'number', id: 'numLabels', ijKey: 'number', labelKey: 'dlg.ov.cbNumber', value: cfg.numLabels, min: 1, integer: true },
+        { type: 'number', id: 'decimalPlaces', ijKey: 'decimal', labelKey: 'dlg.ov.cbDecimal', value: cfg.decimalPlaces, min: -1, integer: true },
+        { type: 'number', id: 'fontSize', ijKey: 'font', labelKey: 'dlg.ov.cbFont', value: cfg.fontSize, min: 1, integer: true },
+        { type: 'number', id: 'zoom', ijKey: 'zoom', labelKey: 'dlg.ov.cbZoom', value: cfg.zoom, min: 0.1, step: 'any', decimals: 1 },
+        { type: 'check', id: 'bold', ijKey: 'bold', labelKey: 'dlg.ov.cbBold', value: cfg.boldText },
+        { type: 'check', id: 'overlay', ijKey: 'overlay', labelKey: 'dlg.ov.cbOverlay', value: !cfg.flatten },
+        { type: 'check', id: 'showUnit', ijKey: 'show', labelKey: 'dlg.ov.cbShowUnit', value: cfg.showUnit }],
+      preview: {
+        onChange(vals) {
+          if (!vals) { api.annotations.set(docId, previous, { tag: CB_TAG }); return; }
+          // LiveDialog.textValueChanged: a value below the minimum is ignored; typing the decimal places sets decimalPlacesChanged
+          const c = fromValues(vals);
+          if (!(c.numLabels >= 1) || !(c.fontSize >= 1) || !(c.zoom > 0)) return;
+          if (c.decimalPlaces < 0) return;
+          if (c.decimalPlaces !== lastDecimal) { live.decimalPlacesChanged = true; c.decimalPlacesChanged = true; lastDecimal = c.decimalPlaces; }
+          Object.assign(live, c);
+          draw(c);
+        }
+      }
+    });
+    // Cancel: `overlay.remove(CALIBRATION_BAR)` — the bar goes, the rest of the overlay stays
+    if (!v) { api.annotations.remove(docId, { tag: CB_TAG }); return; }
+    const done = Object.assign(fromValues(v), { decimalPlacesChanged: live.decimalPlacesChanged, precision: cfg.precision });
+    if (!macro) api.settings.set('ov.calBar', { fill: done.fillColor, label: done.textColor, location: done.location, zoom: done.zoom, number: done.numLabels, font: done.fontSize,
+      decimal: done.decimalPlaces, flatten: done.flatten, bold: done.boldText });
+    const final = draw(done);
+    const separate = done.location === 'Separate Image';
+    if (!(done.flatten || separate)) return;
+    // `imp.deleteRoi()`, then the bar goes into a new picture and out of the overlay
+    api.setRoi(null);
+    const items = final.items;
+    if (separate) {
+      if (items.length) {
+        const r = cbFirstBounds(items);
+        // IJ.createImage("CBar", "RGB", r.width, r.height, 1) (white), the bar translated by (-r.x, -r.y), flattened
+        await cbPicture(api, null, 'CBar', r.w, r.h, cbShift(items, r.x, r.y), null);
+      }
+    } else {
+      const ann = api.annotations.get(docId);
+      await cbPicture(api, docId, info.name + ' with bar', info.width, info.height, ann && ann.visible !== false ? ann.items : [], null);
+    }
+    api.annotations.remove(docId, { tag: CB_TAG });
+  }
+  const CBL = () => OV().CB_LOCATIONS, CBC = () => OV().CB_COLORS;
+
+  /* Analyze › Label: Filler("label").label — macro mode only, the Studio's Measure counter, the selection's outline in the foreground colour and
+   * the count in the pixels (the box in the background colour, a foreground = background pair becomes black on white). The label is the browser's font. */
+  const LABEL_ERROR_KEYS = { notMacro: 'IJ_LABEL_NOT_MACRO', zero: 'IJ_LABEL_COUNTER_ZERO' };
+  /** ImageProcessor.setColor(Color) of a grey channel (see ij-app.js colorValueOf): the value that draws `rgb`. */
+  function setColorValue(info, ch, rgb) {
+    const o = OV(), d = (info.channels[ch] || {}).display || {};
+    let table;
+    try { table = IJLuts.get(d.lut || 'Grays'); } catch (e) { table = IJLuts.get('Grays'); }
+    if (d.invert) table = IJEdit.invertLutTable(table);
+    const isDefault = (!d.lut || d.lut === 'Grays') && !d.invert;
+    const min = Number.isFinite(d.min) ? d.min : 0, max = Number.isFinite(d.max) ? d.max : 255;
+    if (info.bitDepth === 8) return o.burnValue(rgb, 8, table, isDefault, { min, max });
+    const best = o.bestIndex(rgb, table, isDefault);
+    const black = rgb[0] === 0 && rgb[1] === 0 && rgb[2] === 0;
+    if (best > 0 && min === 0 && max === 0) return best;
+    if (best === 0 && min > 0 && black) return 0;
+    const val = min + (max - min) * (best / 255.0);
+    return info.bitDepth === 16 ? Math.trunc(val) : Math.fround(val);
+  }
+  async function labelRun(api, mods) {
+    const st = api.state(), info = st.doc;
+    if (!info || !OV()) return;
+    const docId = info.docId, roi = st.roi;
+    if (!roi) throw ovError('IJ_NEEDS_ROI');                                   // ROI_REQUIRED
+    if (!(mods && mods.source === 'macro')) throw ovError(LABEL_ERROR_KEYS.notMacro);   // "if (!IJ.isMacro())"
+    const count = Number(st.resultsCount) || 0;
+    if (count === 0) throw ovError(LABEL_ERROR_KEYS.zero);                     // "Measurement counter is zero"
+    const o = OV();
+    const fgc = (o.decodeColor(api.settings.get('colors.foreground'), null) || { rgb: [255, 255, 255] }).rgb;
+    const bgc = (o.decodeColor(api.settings.get('colors.background'), null) || { rgb: [0, 0, 0] }).rgb;
+    // drawLabel: "if (foreground.equals(background)) { foreground = Color.black; background = Color.white; }": the label only, the outline keeps the colour
+    let tfg = fgc, bg = bgc;
+    if (tfg[0] === bg[0] && tfg[1] === bg[1] && tfg[2] === bg[2]) { tfg = [0, 0, 0]; bg = [255, 255, 255]; }
+    const fg = fgc;
+    const view = api.view(docId), mag = view && typeof view.getView === 'function' && view.getView() ? view.getView().zoom : 1;
+    let b;
+    try { b = IJRoi.bounds(roi); } catch (e) { b = { x: 0, y: 0, w: 0, h: 0 }; }
+    const geo = o.labelGeometry({ x: b.x, y: b.y, w: b.w, h: b.h }, count, mag, cbMetrics());
+    const patch = UI.rasterText(String(count), geo.size, false, false, 0, geo.w);
+    if (!patch) throw ovError('IJ_OV_LABEL_CANVAS');
+    const lineWidth = (roi.type === 'line' || roi.type === 'polyline') ? Math.max(1, Math.round(roi.width || 1)) : 1;
+    const params = {
+      shape: roi, fg: info.channels.map((x, c) => setColorValue(info, c, fg)), textFg: info.channels.map((x, c) => setColorValue(info, c, tfg)), bg: info.channels.map((x, c) => setColorValue(info, c, bg)),
+      lineWidth, staticWidth: mag < 1 ? Math.max(1, Math.trunc(1 / mag)) : 1, box: geo.box,
+      patch: { x: geo.x - patch.ax, y: geo.y - geo.ascent - patch.ay, w: patch.w, h: patch.h, data: patch.data }
+    };
+    await api.run('labelRoi', params, { docId, channel: info.rgb ? 'all' : (st.activeChannel || 0), roi, labelKey: 'cmd.anaLabel' });
+  }
+
   const overlayOf = (fn) => async (api) => { const st = api.state(); if (st.doc) fn(api, st.doc.docId); };
 
   IJApp.extend({
     pkg: 'ov',
     errors: {
       IJ_OV_NO_OVERLAY: 'err.ovNoOverlay', IJ_OV_MANAGER_EMPTY: 'err.ovManagerEmpty', IJ_OV_NO_ROI_ITEMS: 'err.ovNoRoiItems',
+      IJ_CALBAR_UNSUPPORTED: 'err.ovCalBarRgb', IJ_LABEL_NOT_MACRO: 'err.ovLabelNotMacro', IJ_LABEL_COUNTER_ZERO: 'err.ovLabelZero',
       IJ_OV_LABEL_TOO_LARGE: 'err.ovLabelTooLarge', IJ_OV_LABEL_CANVAS: 'err.ovLabelCanvas', IJ_NEEDS_IMAGE: 'err.ovNoImage'
     },
     commands: [
@@ -882,7 +1137,12 @@
       { id: 'ovOptions', menu: ['Image', 'Overlay'], order: 120, enabled: (st) => !st.busy, run: optionsRun },
       // Analyze › Tools
       { id: 'toolsScaleBar', menu: ['Analyze', 'Tools'], order: 60, enabled: idle, run: scaleBarRun },
-      { id: 'toolsGrid', menu: ['Analyze', 'Tools'], order: 90, enabled: idle, run: gridRun }
+      { id: 'toolsGrid', menu: ['Analyze', 'Tools'], order: 90, enabled: idle, run: gridRun },
+      // Image › Color (SimpleCommands "display")
+      { id: 'lutDisplay', menu: ['Image', 'Color'], order: 100, enabled: idle, run: displayLutsRun },
+      // Analyze › Tools › Calibration Bar and Analyze › Label
+      { id: 'anaCalibrationBar', menu: ['Analyze', 'Tools'], order: 70, enabled: idle, run: calBarRun },
+      { id: 'anaLabel', menu: ['Analyze'], order: 45, enabled: idle, run: labelRun }
     ]
   });
 })();

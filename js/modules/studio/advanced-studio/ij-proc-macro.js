@@ -26,6 +26,9 @@
  */
 (function (root) {
   'use strict';
+  // Vertex lists reach 1,000,000 entries: spreading them into Math.min/max overflows the argument stack.
+  const minOf = (a) => { let m = Infinity; for (let i = 0; i < a.length; i++) m = Math.min(m, a[i]); return m; };
+  const maxOf = (a) => { let m = -Infinity; for (let i = 0; i < a.length; i++) m = Math.max(m, a[i]); return m; };
   const R = root.IJOpRegistry;
   // The language (ij-macro-lang.js) is a top-level const of its own script: a global binding, not a property of self.
   const LANG = () => (typeof IJMacro !== 'undefined' ? IJMacro : null);
@@ -98,7 +101,9 @@
     // Plot.show: the plot window's pixels (the image the macro sees) and, at close(), the window itself
     'plot.pixels': Object.freeze({ interactive: false }),
     'plot.close': Object.freeze({ interactive: false }),
-    'image.flatten': Object.freeze({ interactive: true })
+    'image.flatten': Object.freeze({ interactive: true }),
+    // Stack.startOrthoViews and friends: the page runs the views (state / stop / set)
+    'ortho.views': Object.freeze({ interactive: false })
   });
 
   /** The closed list of run() file operations the worker executes (FILES.md §9.2): what a CmdResult `status: 'file'` may name. */
@@ -303,7 +308,7 @@
 
   root.IJMacroProto = Object.freeze({
     TEXT_KEYS, RPC_METHODS, WRITE_OPS, OPTION_SETTINGS, FILE_OPS,
-    log: Object.freeze({ MAX_LINES: LOG_MAX_LINES, apply: logApply, text: logText }),
+    log: Object.freeze({ MAX_LINES: LOG_MAX_LINES, SLACK: LOG_SLACK, apply: logApply, applyInPlace: logApplyInPlace, text: logText }),
     optionFor,
     BATCH_FORMATS, validateBatchFormat, filteredList,
     /** Worker: installs the Studio built-ins in the language (also what a Process › Math › Macro step calls, ij-macro-math.js). */
@@ -560,6 +565,7 @@
       this.fileFault = null;        // a background flush failure, raised by the next file built-in
       this.fileTimer = null;
       this.fileBusy = false;
+      this.fileTickP = null;
       this.changedPosted = new Set();
       this.macroPaths = [];         // getInfo("macro.filepath") inside runMacro(file)
       this.pendingNested = null;    // run("Run...", …): the macro file the run() statement runs next
@@ -594,7 +600,16 @@
         if (first || takeCurrent || moved || this.current === null || !this.images.has(this.current)) this.current = m.current;
         this.pageCurrent = m.current;
       }
-      if (m.selections && typeof m.selections === 'object') this.selections = Object.assign({}, m.selections);
+      if (m.selections && typeof m.selections === 'object') {
+        // same: the page's selection of that image is the one it sent last
+        const prev = this.selections || {};
+        const next = {};
+        for (const id of Object.keys(m.selections)) {
+          const v = m.selections[id];
+          next[id] = v && v.same === true && Object.prototype.hasOwnProperty.call(prev, id) ? prev[id] : v;
+        }
+        this.selections = next;
+      }
       if (m.roiManager && typeof m.roiManager === 'object') {
         const r = m.roiManager;
         // same: the list is the one the page sent last (it goes once per change)
@@ -690,9 +705,13 @@
     }
     async send(method, args, allTables) {
       if (this.ctrl.signal.aborted) throw new (LANG().MacroCancel)('abort');
-      if (method !== 'flush') { await this.commitAll(); this.P = null; }
+      if (method !== 'flush') {
+        await this.commitAll(); this.P = null;
+        if (this.ctrl.signal.aborted) throw new (LANG().MacroCancel)('abort');
+      }
       this.flushLog();
       const tablesDue = allTables === true || method !== 'flush' || now() - this.lastTableSend >= TABLE_FLUSH_MS;
+      if (this.ctrl.signal.aborted) throw new (LANG().MacroCancel)('abort');
       const writes = this.takeWrites(tablesDue);
       const reqId = ++this.reqSeq;
       this.rpcCount++;
@@ -705,6 +724,7 @@
             reject(macroError(this.tr('err.macPageTimeout', { method })));
           }, RPC_TIMEOUT_MS);
         }
+        if (this.ctrl.signal.aborted) { if (pend.timer) clearTimeout(pend.timer); reject(new (LANG().MacroCancel)('abort')); return; }
         this.pending = pend;
         try {
           this.E.postEvent({ event: 'macro.rpc', runId: this.runId, reqId, method, args, writes });
@@ -795,14 +815,24 @@
       // a copy leaves this.work only once its document took it: a commit that throws keeps the rest for the end-of-run publish
       const drop = (list) => { const gone = new Set(list.map((it) => it.data)); for (const [k, w] of Array.from(this.work)) if (gone.has(w.data)) this.work.delete(k); };
       const last = final || this.ctrl.signal.aborted;
+      let firstErr = null;
       for (const [docId, list] of byDoc) {
         let open = true;
         try { this.E.dims(docId); } catch (_) { open = false; }
         if (!open) { for (const it of list) this.E.release(it.data.byteLength); drop(list); continue; }
-        await this.E.commitPlanes(docId, list, last ? { labelKey: 'op.macRun', final: true } : { labelKey: 'op.macRun' });
+        try {
+          await this.E.commitPlanes(docId, list, last ? { labelKey: 'op.macRun', final: true } : { labelKey: 'op.macRun' });
+        } catch (err) {
+          if (!last && err && err.code === 'IJ_CANCELLED') throw err;
+          firstErr = firstErr || err;
+          // the final pass is the last chance: a document that cannot take its copies must not be retried
+          if (last) { for (const it of list) this.E.release(it.data.byteLength); drop(list); }
+          continue;
+        }
         drop(list);
         this.changed.add(docId);
       }
+      if (firstErr) throw firstErr;
     }
 
     // ---------------------------------------------------------------- host of IJMacro.run
@@ -1593,6 +1623,8 @@
     if (bi === 0 && min > 0 && (rgb[0] | rgb[1] | rgb[2]) === 0) return 0;
     return Math.fround(min + (max - min) * (bi / 255.0));
   }
+  /* newImage keeps one array slot per plane whatever its byte size, so the plane count is bounded on its own. */
+  const NEW_IMAGE_MAX_PLANES = 1 << 20;
   /** A drawing raster over the current writable plane: drawPixel / lineTo / drawRect / fill rectangle / fill mask, ImageProcessor's rules. */
   function raster(f, M) {
     const P = wproc(f, M);
@@ -1610,7 +1642,8 @@
         const r2 = r * r;
         r -= 0.5;
         const xo = xmin + r, yo = ymin + r;
-        for (let y = ymin; y < ymax; y++) for (let x = xmin; x < xmax; x++) { const xx = x - xo, yy = y - yo; if (xx * xx + yy * yy <= r2) drawPixel(x, y); }
+        const y0 = Math.max(ymin, 0), y1 = Math.min(ymax, H), x0 = Math.max(xmin, 0), x1 = Math.min(xmax, W);
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const xx = x - xo, yy = y - yo; if (xx * xx + yy * yy <= r2) drawPixel(x, y); }
       } else {
         let m = masks.get(lw);
         if (!m) { m = ovalMask(lw, lw); masks.set(lw, m); }
@@ -1809,8 +1842,9 @@
     const px = [];
     for (const p of roi.points) { const x = Math.floor(p[0]), y = Math.floor(p[1]); if (x >= 0 && y >= 0 && x < P.W && y < P.H) px.push([x, y]); }
     if (!px.length) return { rect: { x: 0, y: 0, w: 0, h: 0 }, mask: null };
-    const x0 = Math.min(...px.map((q) => q[0])), y0 = Math.min(...px.map((q) => q[1]));
-    const w = Math.max(...px.map((q) => q[0])) - x0 + 1, h = Math.max(...px.map((q) => q[1])) - y0 + 1;
+    const pxs = px.map((q) => q[0]), pys = px.map((q) => q[1]);
+    const x0 = minOf(pxs), y0 = minOf(pys);
+    const w = maxOf(pxs) - x0 + 1, h = maxOf(pys) - y0 + 1;
     const data = new Uint8Array(w * h);
     for (const q of px) data[(q[1] - y0) * w + (q[0] - x0)] = 1;
     return { rect: { x: x0, y: y0, w, h }, mask: data };
@@ -3218,7 +3252,7 @@
       const roi = selectionOf(M, P.docId);
       const reg = roiRegion(P, isAreaRoi(roi) ? roi : null);
       const r = isAreaRoi(roi) ? root.IJRoi.bounds(roi) : { x: 0, y: 0, w: P.W, h: P.H };
-      const xmin = r.x, ymin = r.y, xmax = r.x + r.w, ymax = r.y + r.h;
+      const xmin = Math.max(r.x, 0), ymin = Math.max(r.y, 0), xmax = Math.min(r.x + r.w, P.W), ymax = Math.min(r.y + r.h, P.H);
       const isFloat = !P.rgb && P.bd === 32;
       if (P.rgb) { lo = d2i(lo) & 0xffffff; hi = d2i(hi) & 0xffffff; }
       const top = P.bd === 8 ? 255 : 65535;
@@ -3456,6 +3490,7 @@
       return;
     }
     if (!(nBins > 0)) f.interp.error('Invalid number of bins');
+    if (nBins > ((LANG() && LANG().MAX_ARRAY_ELEMENTS) || (1 << 24))) f.interp.error('Out of memory');
     let st, inc = 1.0, start;
     if ((bdIJ === 8 || bdIJ === 24) && nBins !== 256) {
       // convertToShort(false) then getStatistics(…, nBins, 0, 256): the 16-bit binning over [0, 256]
@@ -3718,7 +3753,7 @@
     // a slice of the stack, flat index n (0-based): ImageJ fills slices 2..N the same way whatever the dimensions
     const nSlices = nC * planesPerChannel;
     const tooBig = () => macroError(M.tr('err.macNoMemory'));
-    if (!Number.isSafeInteger(nSlices) || !Number.isSafeInteger(nSlices * bytes) || (!rgb && nC > 64)) throw tooBig();
+    if (!Number.isSafeInteger(nSlices) || !Number.isSafeInteger(nSlices * bytes) || (!rgb && nC > 64) || nSlices * (rgb ? 3 : 1) > NEW_IMAGE_MAX_PLANES) throw tooBig();
     // what the fill really allocates: a fresh plane per slice for noise and RGB black, otherwise one plane (+ one shared blank plane)
     const ownPlanes = fill === 'noise' || (fill === 'black' && rgb) ? nSlices : 1;
     const needBlank = fill === 'black' && !rgb && nSlices > 1;
@@ -3729,6 +3764,8 @@
       if (err && err.code === 'IJ_OVER_BUDGET') throw tooBig();
       throw err;
     }
+    let held = total;
+    try {
     const first = firstSlice();
     const sliceArrays = (n) => {
       if (n === 0) return first;
@@ -3776,9 +3813,11 @@
     }
     await M.commitAll();
     const info = M.E.createDoc(image, { hidden: M.batch, provenance: { macro: { newImage: type } } });
+    held = 0;
     if (M.batch) M.batchDocs.push(info.docId);
     await adopt(M, info);
     return null;
+    } finally { if (held) M.E.release(held); }
   }
   /* ImageProcessor.noise(sd) as ij-proc-edit.js addNoise does (Byte / Short: a draw outside the range is drawn again). */
   function noise(data, bd, sd, rnd) {
@@ -4061,18 +4100,26 @@
         return NaN;
       } },
       getStatistics: { sig: 'v?vvvvV', sync: (f, a, M) => { const { sd } = pos3(f, M); needStack(f, sd); stackStatistics(f, M, a); return NaN; } },
-      // Orthogonal Views is a later phase (FINISH.md §8): every member that would need its window is refused by name
-      startOrthoViews: { sig: '', sync: (f, a, M) => orthoLater(f, M, 'startOrthoViews') },
-      stopOrthoViews: { sig: '', sync: () => NaN },
-      getOrthoViewsID: { sig: '', sync: (f, a, M) => orthoLater(f, M, 'getOrthoViewsID') },
-      getOrthoViewsIDs: { sig: 'vvv', sync: (f, a, M) => orthoLater(f, M, 'getOrthoViewsIDs') },
-      setOrthoViews: { sig: 'nnn', sync: (f, a, M) => orthoLater(f, M, 'setOrthoViews') },
-      getOrthoViews: { sig: 'vvv', sync: (f, a, M) => orthoLater(f, M, 'getOrthoViews') }
+      // Orthogonal_Views.start / stop / getImageID / getImageIDs / setCrossLoc / getCrossLoc: the page owns the views (`ortho.views`)
+      startOrthoViews: { sig: '', async: async (f, a, M) => {
+        const r = await orthoRpc(M, 'state');
+        if (!r.running) await runCommand(f, M, 'Orthogonal Views', '');
+        return NaN;
+      } },
+      stopOrthoViews: { sig: '', async: async (f, a, M) => { await orthoRpc(M, 'stop'); return NaN; } },
+      getOrthoViewsID: { sig: '', async: async (f, a, M) => (await orthoRpc(M, 'state')).ids[0] },
+      getOrthoViewsIDs: { sig: 'vvv', async: async (f, a, M) => { const r = await orthoRpc(M, 'state'); a[0].setValue(r.ids[0]); a[1].setValue(r.ids[1]); a[2].setValue(r.ids[2]); return NaN; } },
+      setOrthoViews: { sig: 'nnn', async: async (f, a, M) => { await orthoRpc(M, 'set', { x: d2i(a[0]), y: d2i(a[1]), z: d2i(a[2]) }); return NaN; } },
+      getOrthoViews: { sig: 'vvv', async: async (f, a, M) => { const r = await orthoRpc(M, 'state'); a[0].setValue(r.loc[0]); a[1].setValue(r.loc[1]); a[2].setValue(r.loc[2]); return NaN; } }
     }, 'Unrecognized Stack function');
   }
-  function orthoLater(f, M, member) {
-    f.interp.error(M.tr('err.macRefused', { command: 'Stack.' + member, reason: M.tr('err.macReasonNotYet') }));
-    return NaN;
+  /* The Orthogonal Views of the page (ij-cmds-stk.js): { running, ids: [xy, yz, xz] ImageJ ids (0 without views), loc: [x, y, z] (0-based z) }.
+   * `stop` and `set` change the page; the images they close / the position they move reach this run's mirror with the reply. */
+  async function orthoRpc(M, action, args) {
+    await M.commitAll();
+    const r = await M.rpc('ortho.views', Object.assign({ action }, args || {}));
+    M.P = null;
+    return { running: !!(r && r.running), ids: r && Array.isArray(r.ids) ? r.ids : [0, 0, 0], loc: r && Array.isArray(r.loc) ? r.loc : [0, 0, 0] };
   }
   function metadataGet(M, im, type) {
     if (type.indexOf('info') >= 0) { const v = propsOf(M, im.docId).Info; return typeof v === 'string' ? v : ''; }
@@ -4412,7 +4459,7 @@
       // the three shapes with a closed form answer without building the mask of the box up to (x, y)
       if (roi.type === 'rect' && !(roi.cornerDiameter > 0)) return x + 0.5 >= roi.x && x + 0.5 < roi.x + roi.w && y + 0.5 >= roi.y && y + 0.5 < roi.y + roi.h ? 1 : 0;
       if (roi.type === 'mask') return root.IJRoi.contains(roi, x + 0.5, y + 0.5) ? 1 : 0;
-      const m = root.IJRoi.mask(roi, x + 1, y + 1);
+      const m = root.IJRoi.mask(roi, x + 1, y + 1, x, y);
       const i = x - m.x, j = y - m.y;
       return i >= 0 && j >= 0 && i < m.w && j < m.h && m.data[j * m.w + i] ? 1 : 0;
     });
@@ -4789,9 +4836,42 @@
   }
   const isPlotDoc = (M, id) => !!(M.plotDocs && M.plotDocs.has(id));
   /* ij.util.WildcardMatch, case-insensitive: '*' any run, '?' one character. */
+  /* Same language as the regex ^…$ with the 'i' flag that '*' → '.*' and '?' → '.' would give, without backtracking: a row-by-row
+   * table, O(text × pattern) whatever the number of stars. A wildcard does not cross a line terminator, a literal can. */
+  const wildFold = (c) => {
+    const u = String.fromCharCode(c).toUpperCase();
+    if (u.length !== 1) return c;
+    const cu = u.charCodeAt(0);
+    return c >= 128 && cu < 128 ? c : cu;
+  };
+  const wildTerminator = (c) => c === 10 || c === 13 || c === 0x2028 || c === 0x2029;
+  function wildPattern(p) {
+    const src = String(p), out = [];
+    for (let i = 0; i < src.length; i++) {
+      const c = src.charCodeAt(i);
+      if (c === 42) { if (out.length && out[out.length - 1] === -1) continue; out.push(-1); } else if (c === 63) out.push(-2);
+      else out.push(wildFold(c));
+    }
+    return out;
+  }
   function wildMatch(s, p) {
-    const rx = new RegExp('^' + String(p).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
-    return rx.test(String(s));
+    const pat = Array.isArray(p) ? p : wildPattern(p), text = String(s);
+    const m = pat.length, n = text.length;
+    let cur = new Uint8Array(m + 1), nxt = new Uint8Array(m + 1);
+    cur[0] = 1;
+    for (let j = 1; j <= m; j++) cur[j] = pat[j - 1] === -1 ? cur[j - 1] : 0;
+    for (let i = 0; i < n; i++) {
+      const c = text.charCodeAt(i), term = wildTerminator(c), fc = wildFold(c);
+      nxt[0] = 0;
+      for (let j = 1; j <= m; j++) {
+        const q = pat[j - 1];
+        if (q === -1) nxt[j] = (nxt[j - 1] || (!term && cur[j])) ? 1 : 0;
+        else if (q === -2) nxt[j] = (!term && cur[j - 1]) ? 1 : 0;
+        else nxt[j] = (q === fc && cur[j - 1]) ? 1 : 0;
+      }
+      const t = cur; cur = nxt; nxt = t;
+    }
+    return cur[m] === 1;
   }
   /* setBatchMode(true | false | "show" | "hide" | "exit and display") (Functions.setBatchMode) */
   async function setBatchMode(f, M, arg) {
@@ -5667,7 +5747,7 @@
         const { roi } = cur(f, M);
         let x0, y0, x1, y1;
         if (roi.type === 'rect' || roi.type === 'oval' || roi.type === 'mask') { x0 = roi.x; y0 = roi.y; x1 = roi.x + roi.w; y1 = roi.y + roi.h; }
-        else { const v = vertices(f, M, roi); x0 = Math.min(...v.xs); y0 = Math.min(...v.ys); x1 = Math.max(...v.xs); y1 = Math.max(...v.ys); }
+        else { const v = vertices(f, M, roi); x0 = minOf(v.xs); y0 = minOf(v.ys); x1 = maxOf(v.xs); y1 = maxOf(v.ys); }
         a[0].setValue(x0); a[1].setValue(y0); a[2].setValue(x1 - x0); a[3].setValue(y1 - y0);
         return null;
       } },
@@ -6272,15 +6352,17 @@
   function fileTick(M) {
     if (M.fileBusy || !M.vfs || M.ending) return;
     M.fileBusy = true;
-    Promise.resolve()
+    M.fileTickP = Promise.resolve()
       .then(() => flushWriters(M, 'tick'))
       .then(() => (M.vfs ? M.vfs.flush() : null))
       .then(() => { postChanged(M); }, (err) => { if (!M.fileFault) M.fileFault = err; })
-      .then(() => { M.fileBusy = false; });
+      .then(() => { M.fileBusy = false; M.fileTickP = null; });
   }
   /** The end of a run (normal, error or abort): the writers are flushed, every handle closed. → { error: text | null, changedRoots }. */
   async function endRunFiles(M) {
     if (M.fileTimer) { clearInterval(M.fileTimer); M.fileTimer = null; }
+    // a tick write still in flight settles first: its fault is reported and its restored chunks are written by the flush below
+    if (M.fileTickP) { try { await M.fileTickP; } catch (_) { /* the tick chain never rejects */ } }
     let text = null;
     const note = (err) => {
       if (text !== null || err instanceof MacroCancel) return;
@@ -6952,11 +7034,13 @@
   }
   /** A decoded file becomes a document of the run (F19): the file name as title, its origin (null: an image made from a ROI or a LUT
    *  file, which ImageJ gives no FileInfo) for getInfo / File › Save. */
-  async function showOpened(M, image, origin, title, unique) {
+  async function showOpened(M, image, origin, title, unique, onCreated) {
     await M.commitAll();
     const t = M.batch || unique === false ? title : uniqueTitle(M, title);
     image.name = t;
     const info = M.E.createDoc(image, { hidden: M.batch, clean: true, provenance: origin ? { opened: true, file: origin } : { opened: true } });
+    // createDoc took over the caller's reservation: a later failure (adopt, a cancelled run) must not release it again
+    if (typeof onCreated === 'function') onCreated();
     if (M.batch) M.batchDocs.push(info.docId);
     await adopt(M, info);
     const im = M.images.get(info.docId);
@@ -7161,6 +7245,23 @@
     M.P = null;
     return null;
   }
+  /** A blank 8-bit image sized from file content: charged to the budget before its plane exists. */
+  async function blankDoc(M, w, h, path, name) {
+    const tooLarge = () => macroError(M.tr('err.macFileTooLarge', { path }));
+    if (!(Number.isSafeInteger(w) && Number.isSafeInteger(h) && w >= 1 && h >= 1 && Number.isSafeInteger(w * h))) throw tooLarge();
+    const bytes = w * h;
+    let held = 0;
+    try { M.E.reserve(bytes); held = bytes; } catch (err) {
+      if (err && err.code === 'IJ_OVER_BUDGET') throw tooLarge();
+      throw err;
+    }
+    try {
+      const docId = await showOpened(M, { width: w, height: h, bitDepth: 8, nZ: 1, nT: 1, rgb: false, hyperstack: false,
+        calibration: { pixelWidth: 1, pixelHeight: 1, pixelDepth: 1, unit: 'pixel' },
+        channels: [{ name: 'C1', color: '#ffffff', display: { min: 0, max: 255, lut: 'Grays', invert: false }, planes: [new Uint8Array(bytes)] }] }, null, name, undefined, () => { held = 0; });
+      return docId;
+    } finally { if (held) M.E.release(held); }
+  }
   /** RoiReader 1.54p: onto the current image, or a blank 8-bit image named after the file when none is open or it is too small. */
   async function openRoiFile(M, r, name, ctx) {
     const bytes = await attempt(M, r.vpath, () => readAll(M, r.vpath), (code) => { throw macroError(javaIoText(code, r.vpath)); });
@@ -7173,9 +7274,7 @@
     let im = M.images.get(M.current);
     if (!im || im.width < b.x + b.w || im.height < b.y + b.h) {
       const w = Math.max(1, b.x + b.w + 10), h = Math.max(1, b.y + b.h + 10);
-      const docId = await showOpened(M, { width: w, height: h, bitDepth: 8, nZ: 1, nT: 1, rgb: false, hyperstack: false,
-        calibration: { pixelWidth: 1, pixelHeight: 1, pixelDepth: 1, unit: 'pixel' },
-        channels: [{ name: 'C1', color: '#ffffff', display: { min: 0, max: 255, lut: 'Grays', invert: false }, planes: [new Uint8Array(w * h)] }] }, null, name);
+      const docId = await blankDoc(M, w, h, r.vpath, name);
       im = M.images.get(docId);
     }
     const roi = Object.assign({}, d.roi);
@@ -7459,9 +7558,7 @@
       let im = M.images.get(M.current) || null;
       if (!im || im.width < b.x + b.w || im.height < b.y + b.h) {
         const w = Math.abs(b.x) + b.w + 10, h = Math.abs(b.y) + b.h + 10;
-        const docId = await showOpened(M, { width: w, height: h, bitDepth: 8, nZ: 1, nT: 1, rgb: false, hyperstack: false,
-          calibration: { pixelWidth: 1, pixelHeight: 1, pixelDepth: 1, unit: 'pixel' },
-          channels: [{ name: 'C1', color: '#ffffff', display: { min: 0, max: 255, lut: 'Grays', invert: false }, planes: [new Uint8Array(w * h)] }] }, null, name);
+        const docId = await blankDoc(M, w, h, r.vpath, name);
         im = M.images.get(docId);
       }
       setSelection(M, im.docId, roi);
@@ -7500,7 +7597,8 @@
           image = hasHook('raw.read') ? await runHook('raw.read', { M, bytes, settings: Object.assign({}, o), name }) : undefined;
           if (image === undefined) throw macroError(M.tr('err.macNotInBrowser', { name: 'Raw... (' + o.type + (o.white && o.type !== '8-bit' ? ', white is zero' : '') + ')' }));
         }
-        return await showOpened(M, image, originOf(r, name, 'raw'), name);
+        const docId = await showOpened(M, image, originOf(r, name, 'raw'), name, undefined, () => { held = 0; });
+        return docId;
       } finally { if (held) M.E.release(held); }
     },
     /* Commands.save → FileSaver.save: a TIFF opened from a granted folder and still titled with its file name is replaced in place. */
@@ -8184,6 +8282,7 @@
   // Test hooks (pure helpers and the run registry): not part of the contract.
   root.IJMacroRuntime = Object.freeze({
     resolveCall, freeMemoryText, optionFor, logApply, logText, parseJavaDouble, fileTypeOf, javaDate, macroScan, builtinStatus,
+    Run,
     uniqueTitleOf: (titles, name) => uniqueTitle({ images: new Map(titles.map((t, i) => [i, { title: t, hidden: false }])) }, name),
     mount: () => Object.assign({}, MOUNT),
     runs: () => Array.from(RUNS.keys()),

@@ -23,7 +23,7 @@ const CONTRACT_RPC = ['run', 'dialog.show', 'dialog.message', 'dialog.messageCan
   'batch.prefs', 'install.set'];
 const FILES_RPC = ['vfs.pick', 'vfs.confirm', 'vfs.regrant', 'text.open', 'window.text'];
 // FINISH.md §3.1 / §3.2: answered by a built-in handler of ij-cmds-macro.js OR by a page file's IJMacroHostExt entry (§3.4)
-const FINISH_RPC = ['rm.action', 'image.info', 'view.geometry', 'overlay.get', 'plot.show', 'plot.values', 'plot.image', 'plot.pixels', 'plot.close', 'image.flatten'];
+const FINISH_RPC = ['rm.action', 'image.info', 'view.geometry', 'overlay.get', 'plot.show', 'plot.values', 'plot.image', 'plot.pixels', 'plot.close', 'image.flatten', 'ortho.views'];
 const FINISH_WRITES = ['overlay.set', 'property.set', 'paste.mode', 'roi.defaults', 'font.set'];
 const CONTRACT_WRITES = ['roi.set', 'display.set', 'display.lut', 'display.mode', 'display.visible', 'thr.set', 'thr.reset', 'thr.mode', 'table.replace',
   'table.remove', 'table.rename', 'table.show', 'rm.set', 'rm.select', 'rm.show', 'setting.set', 'measurements.set', 'colors.set', 'tool.set', 'status.show',

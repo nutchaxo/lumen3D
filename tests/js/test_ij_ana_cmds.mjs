@@ -310,6 +310,49 @@ await test('Analyze Particles › Overlay, Overlay Masks, Add to Manager, Compos
   t.close();
 });
 
+await test('Analyze Particles / more outlines than the annotation limit: the overlay and the Outlines labels are capped, the run does not fail (S2-6)', async () => {
+  const cap = (shown, total) => EN.warn.particleOverlayCapped.replace('{shown}', shown).replace('{total}', total);
+  // Overlay: only 5 places are left beside the items of another tag; the results and the Manager stay complete
+  {
+    const t = await fresh();
+    const id = await addDoc(t, {});
+    const filler = Array.from({ length: 100000 - 5 }, (_, i) => ({ kind: 'text', x: i % 50, y: 1, text: 'x', tag: 'other' }));
+    t.api('ana').annotations.add(id, filler);
+    assert.equal(t.api('ana').annotations.count(id).total, 100000 - 5);
+    const n0 = t.log.status.length;
+    await t.runCommand('analyzeParticles', { show: 'overlay', display: true, manager: true, clear: true });
+    await settle();
+    assert.ok(t.log.status.slice(n0).includes(cap(5, 8)), 'the operator is told: ' + JSON.stringify(t.log.status.slice(n0)));
+    assert.equal(t.log.errors.length, 0, 'no error box');
+    assert.equal(resultsRows(t).length - 1, 8, 'the results table is complete');
+    assert.equal(t.api('ana').roiManager.list().length, 8, 'the Manager is complete');
+    const a = t.api('ana').annotations.count(id, { tag: 'ana.particles' });
+    assert.ok(a.count > 0 && a.count <= 5, 'the particle annotations fit the room left: ' + a.count);
+    assert.equal(t.api('ana').annotations.count(id, { tag: 'other' }).count, 100000 - 5, 'the other items are untouched');
+    t.close();
+  }
+  // Show: Outlines: the worker reports 100 001 outlines, the numbers drawn on the new image stop at the limit
+  {
+    const t = await fresh();
+    await addDoc(t, {});
+    const N = 100001;
+    const outlines = Array.from({ length: N }, (_, i) => [[i % 60, 1], [(i % 60) + 1, 1], [(i % 60) + 1, 2]]);
+    const rows = Array.from({ length: 3 }, (_, i) => ({ area: i + 1, xStart: i, yStart: 0 }));
+    t.log.intercept = (m) => (m.cmd === 'doc.particles' ? { rows, outlines, summary: { count: rows.length, totalArea: 6, averageSize: 2, areaFraction: 0, percentArea: 0 } } : undefined);
+    const n0 = t.log.status.length;
+    await t.runCommand('analyzeParticles', { show: 'outlines', display: true, clear: true });
+    await settle();
+    t.log.intercept = null;
+    assert.ok(t.log.status.slice(n0).includes(cap(100000, N)), 'the operator is told: ' + JSON.stringify(t.log.status.slice(n0)));
+    assert.equal(t.log.errors.length, 0, 'no error box');
+    assert.equal(resultsRows(t).length - 1, 3, 'the results table is complete');
+    const drawing = (await t.docs()).find((d) => d.name === 'Drawing of particles');
+    assert.ok(drawing, 'the drawing exists');
+    assert.equal(t.api('ana').annotations.count(drawing.id || drawing.docId, { tag: 'ana.particles' }).count, 100000, 'the labels stop at the limit');
+    t.close();
+  }
+});
+
 // the image of the ImageJ 1.54p run that gave the numbers below (ParticleAnalyzer, Measurements.AREA|PERIMETER|SHAPE_DESCRIPTORS): a ring (8x8, hole 4x4),
 // a disk, a solid 10x6 rectangle and a 10x6 rectangle with an L-shaped hole of 3 pixels
 function compositeImage() {
@@ -810,7 +853,7 @@ await test('Find Commands: a search field over the commands, every word in the n
   type('gauss');
   assert.ok(names().includes('Gaussian Blur…'), names().join('|'));
   type('process gauss');
-  deq(names(), ['Gaussian Blur…'], 'a word may be part of the menu path');
+  deq(names(), ['Gaussian Blur 3D…', 'Gaussian Blur…'], 'a word may be part of the menu path');
   type('gauss nothing');
   assert.equal(names().length, 0);
   // matching is case-insensitive; the list is "Arrays.sort(commands)" (CommandFinder.java:472), a String sort that puts upper case before lower case

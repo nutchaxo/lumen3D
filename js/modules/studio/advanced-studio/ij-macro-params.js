@@ -672,7 +672,7 @@
 
   function decimalsOf(it) {
     const f = it.styleInfo.format;
-    if (f !== null) { const dot = f.indexOf('.'); return dot < 0 ? 0 : (f.slice(dot + 1).match(/[0#]/g) || []).length; }
+    if (f !== null) { const dot = f.indexOf('.'); return dot < 0 ? 0 : Math.min(100, (f.slice(dot + 1).match(/[0#]/g) || []).length); }
     if (it.integer) return 0;
     if (Number.isFinite(it.stepSize) && !Number.isInteger(it.stepSize)) {
       const s = javaDoubleString(it.stepSize);
@@ -955,6 +955,7 @@
     const isDigit = (c) => c >= 48 && c <= 57;
     function next() {
       if (pushed) { pushed = false; return ttype; }
+      for (;;) {
       sval = null;
       let c = peekc;
       if (c < 0) c = NEED;
@@ -1026,17 +1027,18 @@
             if (c < 0) return (ttype = TT_EOF);
             prevc = c;
           }
-          return next();
+          continue;
         }
         if (c === 47) {
           while ((c = read()) !== 10 && c !== 13 && c >= 0);
           peekc = c;
-          return next();
+          continue;
         }
         peekc = c;
         return (ttype = 47);
       }
       return (ttype = c);
+      }
     }
     return {
       next, pushBack: () => { if (ttype !== -4) pushed = true; },

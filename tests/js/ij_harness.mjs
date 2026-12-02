@@ -133,7 +133,7 @@ function fakeEl(tag) {
     classList: { add() {}, remove() {}, contains: () => false, toggle() {} },
     appendChild(c) { if (c.parentNode && c.parentNode !== this && c.parentNode.removeChild) c.parentNode.removeChild(c); kids.push(c); c.parentNode = this; return c; },
     removeChild(c) { kids = kids.filter((x) => x !== c); if (c) c.parentNode = null; return c; },
-    replaceChildren(...nodes) { for (const k of kids) k.parentNode = null; kids = []; for (const n of nodes) el.appendChild(n); },
+    replaceChildren(...nodes) { for (const k of kids) k.parentNode = null; kids = []; for (const n of nodes) { if (n && n.tagName === 'FRAGMENT') { for (const k of n.children) k.parentNode = null; for (const k of n.children) el.appendChild(k); } else el.appendChild(n); } },
     remove() { if (this.parentNode && this.parentNode.removeChild) this.parentNode.removeChild(this); },
     setAttribute() {}, removeAttribute() {}, addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
     removeEventListener() {}, focus() {}, click() { el.clicked = true; }, select() {}, listeners,
@@ -353,6 +353,7 @@ export async function boot(opts = {}) {
   page.URL = { createObjectURL(b) { log.download = b; lastBlob = b; return 'blob:fake'; }, revokeObjectURL() {} };
   const fire = (el, type) => { for (const f of (el.listeners[type] || []).slice()) f({ target: el, type }); };
   page.document = Object.assign(fakeEl('document'), {
+    createDocumentFragment: () => fakeEl('fragment'),
     createElement: (tag) => {
       const e = fakeEl(tag);
       // a file input answers with what t.pickFile scripted; a download anchor records what it was given

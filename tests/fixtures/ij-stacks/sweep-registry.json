@@ -221,7 +221,7 @@
    "pkg": "fft",
    "kind": "newdoc",
    "stack": "plane",
-   "rgb": "gray"
+   "rgb": "whole"
   },
   "inverseFft": {
    "pkg": "fft",
@@ -851,6 +851,186 @@
    "pkg": "thr",
    "kind": "compute",
    "stack": "whole",
+   "rgb": "gray"
+  },
+  "shadows": {
+   "pkg": "enh",
+   "kind": "pixel",
+   "stack": "ask",
+   "rgb": "each"
+  },
+  "shadowsDemo": {
+   "pkg": "enh",
+   "kind": "pixel",
+   "stack": "plane",
+   "rgb": "each"
+  },
+  "fijiSkeletonize": {
+   "pkg": "fiji",
+   "kind": "size",
+   "stack": "whole",
+   "rgb": "false"
+  },
+  "gaussianBlur3d": {
+   "pkg": "filters",
+   "kind": "size",
+   "stack": "whole",
+   "rgb": "whole"
+  },
+  "filters3d": {
+   "pkg": "filters",
+   "kind": "size",
+   "stack": "whole",
+   "rgb": "whole"
+  },
+  "stkProject3d": {
+   "pkg": "stk",
+   "kind": "newdoc",
+   "stack": "whole",
+   "rgb": "whole"
+  },
+  "fdMath": {
+   "pkg": "fft",
+   "kind": "newdoc",
+   "stack": "plane",
+   "rgb": "whole"
+  },
+  "fftCustom": {
+   "pkg": "fft",
+   "kind": "pixel",
+   "stack": "ask",
+   "rgb": "whole"
+  },
+  "fftRedisplay": {
+   "pkg": "fft",
+   "kind": "size",
+   "stack": "whole",
+   "rgb": "false"
+  },
+  "fftPowerSpectrum": {
+   "pkg": "fft",
+   "kind": "compute",
+   "stack": "plane",
+   "rgb": "gray"
+  },
+  "fftFilterPrep": {
+   "pkg": "fft",
+   "kind": "compute",
+   "stack": "plane",
+   "rgb": "gray"
+  },
+  "rgbBalance": {
+   "pkg": "enh",
+   "kind": "pixel",
+   "stack": "ask",
+   "rgb": "each"
+  },
+  "colorThreshold": {
+   "pkg": "thr",
+   "kind": "pixel",
+   "stack": "ask",
+   "rgb": "each"
+  },
+  "colorThresholdAnalyze": {
+   "pkg": "thr",
+   "kind": "compute",
+   "stack": "plane",
+   "rgb": "whole"
+  },
+  "fijiBleach": {
+   "pkg": "fiji",
+   "kind": "newdoc",
+   "stack": "whole",
+   "rgb": "false"
+  },
+  "fijiBleachFit": {
+   "pkg": "fiji",
+   "kind": "compute",
+   "stack": "whole",
+   "rgb": "gray"
+  },
+  "labelRoi": {
+   "pkg": "ov",
+   "kind": "pixel",
+   "stack": "plane",
+   "rgb": "each"
+  },
+  "gelPlot": {
+   "pkg": "ana",
+   "kind": "newdoc",
+   "stack": "plane",
+   "rgb": "gray"
+  },
+  "gelDrawLine": {
+   "pkg": "ana",
+   "kind": "pixel",
+   "stack": "plane",
+   "rgb": "false"
+  },
+  "gelLabel": {
+   "pkg": "ana",
+   "kind": "pixel",
+   "stack": "plane",
+   "rgb": "false"
+  },
+  "gelPeak": {
+   "pkg": "ana",
+   "kind": "compute",
+   "stack": "plane",
+   "rgb": "gray"
+  },
+  "lineGraph": {
+   "pkg": "ana",
+   "kind": "compute",
+   "stack": "plane",
+   "rgb": "gray"
+  },
+  "surfacePlot": {
+   "pkg": "ana",
+   "kind": "newdoc",
+   "stack": "whole",
+   "rgb": "false"
+  },
+  "plotXYProfiles": {
+   "pkg": "ana",
+   "kind": "compute",
+   "stack": "whole",
+   "rgb": "gray"
+  },
+  "fijiTemporalColor": {
+   "pkg": "fiji",
+   "kind": "newdoc",
+   "stack": "whole",
+   "rgb": "false"
+  },
+  "fftInverseComplex": {
+   "pkg": "fft",
+   "kind": "newdoc",
+   "stack": "whole",
+   "rgb": "false"
+  },
+  "fiji3dObjects": {
+   "pkg": "fiji",
+   "kind": "compute",
+   "stack": "whole",
+   "rgb": "gray"
+  },
+  "fiji3dObjectsMaps": {
+   "pkg": "fiji",
+   "kind": "newdoc",
+   "stack": "whole",
+   "rgb": "false"
+  },
+  "fijiAnisoDiff": {
+   "pkg": "fiji",
+   "kind": "newdoc",
+   "stack": "whole",
+   "rgb": "false"
+  },
+  "fijiAnisoDiffLog": {
+   "pkg": "fiji",
+   "kind": "compute",
+   "stack": "plane",
    "rgb": "gray"
   }
  }

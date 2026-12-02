@@ -700,9 +700,9 @@
     const out = new src.constructor(w * h);
     const maxValue = method === 'sum' ? (bd === 8 ? 255 : bd === 16 ? 65535 : 0) : 0;
     const n = xs * ys;
-    const px = new Float32Array(n);
+    const px = method === 'median' ? new Float32Array(n) : null;
     const isF = bd === 32;
-    const col = new Int32Array(w * xs); // one line of column sums, reused by every slice (binRowsSum, exact path)
+    const col = method === 'average' || method === 'sum' ? new Int32Array(w * xs) : null; // one line of column sums, reused by every slice (binRowsSum, exact path)
     const exact = !isF && n * (bd === 8 ? 255 : 65535) <= 16777216;
     // rows per slice so a progress / cancel check comes at least every ~TICK_PIXELS source pixels
     const rowsPer = M_max(1, M_floor(TICK_PIXELS / M_max(1, w * n)));
@@ -963,7 +963,7 @@
     },
     scratchBytes(info, p) {
       const rr = info.roi ? safeRect(info.roi, info.width, info.height) : { x: 0, y: 0, w: info.width, h: info.height };
-      const planes = p.stack && info.nSlices && info.channels ? Math.max(1, Math.round(info.nSlices / info.channels)) : 1;
+      const planes = p.stack ? Math.max(1, (info.nZ || 1) * (info.nT || 1)) : 1;
       return resizeScratch(info, p.width, p.height, rr, p.averageWhenDownsizing !== false) * Math.max(planes, p.depth || 1);
     },
     async run(view, p, roi, io) {
@@ -980,9 +980,13 @@
       const channels = [];
       for (let i = 0; i < n; i++) {
         const ch = view.channels[i];
-        const hook = list.length === 1 ? (f) => io.tick((i + f) / n, 'op.scaleNew') : null;
         let planes = [];
-        for (const pi of list) planes.push(await resizeImage(ch.planes ? ch.planes[pi] : ch.data, W, H, bd, rr, p.width, p.height, method, avg, hook));
+        for (let k = 0; k < list.length; k++) {
+          const pi = list[k];
+          const hook = (f) => io.tick((i + (k + f) / list.length) / n, 'op.scaleNew');
+          planes.push(await resizeImage(ch.planes ? ch.planes[pi] : ch.data, W, H, bd, rr, p.width, p.height, method, avg, hook));
+          await io.tick((i + (k + 1) / list.length) / n, 'op.scaleNew');
+        }
         if (all && newZ !== nZ) {
           const next = [];
           for (let t = 0; t < nT; t++) next.push(await resizeAlong(planes.slice(t * nZ, (t + 1) * nZ), p.width, p.height, bd, newZ, method, avg, io));
@@ -1064,7 +1068,7 @@
       for (const k of ['depth', 'time']) if (p[k] !== undefined && p[k] !== null) checkSizeDim(p[k], k);
     },
     scratchBytes(info, p) {
-      const planes = info.nSlices && info.channels ? Math.max(1, Math.round(info.nSlices / info.channels)) : 1;
+      const planes = Math.max(1, (info.nZ || 1) * (info.nT || 1));
       return info.channels * info.width * info.height * bppOf(info.bitDepth) * Math.max(planes, (p.depth || 1) * (p.time || 1)) * 2;
     },
     async run(view, p, roi, io) {
@@ -1175,9 +1179,10 @@
       if (info && (M_floor(info.width / p.xshrink) < 1 || M_floor(info.height / p.yshrink) < 1)) throw fail('IJ_GEOM_BIN_TOO_LARGE', 'the bin factor is larger than the image');
     },
     scratchBytes: (info, p) => {
-      const planes = info.nSlices && info.channels ? Math.max(1, Math.round(info.nSlices / info.channels)) : 1;
+      const planes = Math.max(1, (info.nZ || 1) * (info.nT || 1));
       return info.channels * M_floor(info.width / p.xshrink) * M_floor(info.height / p.yshrink) * bppOf(info.bitDepth) * planes + info.width * info.height * bppOf(info.bitDepth)
-        + (p.zshrink > 1 ? M_floor(info.width / p.xshrink) * planes * 4 : 0);
+        + (p.zshrink > 1 ? M_floor(info.width / p.xshrink) * planes * 4 : 0)
+        + (p.method === 'median' ? p.xshrink * p.yshrink * 4 : 0);
     },
     async run(view, p, roi, io) {
       const W = view.width, H = view.height, bd = view.bitDepth, n = view.channels.length;
@@ -1186,7 +1191,7 @@
       const w = M_floor(W / p.xshrink), h = M_floor(H / p.yshrink);
       if (w < 1 || h < 1) throw fail('IJ_GEOM_BIN_TOO_LARGE', 'the bin factor is larger than the image');
       if (zs > 1 && M_floor(nZ / zs) < 1) throw fail('IJ_GEOM_BIN_TOO_LARGE', 'the bin factor is larger than the stack');
-      io.reserve(n * w * h * bppOf(bd) * NP + W * H * bppOf(bd));
+      io.reserve(n * w * h * bppOf(bd) * NP + W * H * bppOf(bd) + (p.method === 'median' ? p.xshrink * p.yshrink * 4 : 0));
       const channels = [];
       for (let i = 0; i < n; i++) {
         const ch = view.channels[i];
@@ -1199,12 +1204,13 @@
             const r = dataRange(src);
             src = bd === 16 ? invertAbout(src, bd, r.min, r.max) : invertAbout(src, bd, d.min, d.max);
           }
-          const res = await binImage(src, W, H, bd, p.xshrink, p.yshrink, p.method, NP === 1 ? (f) => io.tick((i + f) / n, 'op.bin') : null);
+          const res = await binImage(src, W, H, bd, p.xshrink, p.yshrink, p.method, (f) => io.tick((i + (pi + f) / NP) / n, 'op.bin'));
           let data = res.data;
           if (inv) {
             if (bd === 16) { const r = dataRange(data); data = invertAbout(data, bd, r.min, r.max); } else data = invertAbout(data, bd, d.min, d.max);
           }
           planes.push(data);
+          await io.tick((i + (pi + 1) / NP) / n, 'op.bin');
         }
         // Binner.shrinkZ (per frame of a hyperstack)
         let outZ = nZ;

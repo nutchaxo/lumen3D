@@ -578,6 +578,8 @@
     let hbuf = null, clo = 0, chi = -1;   // hbuf holds the horizontal pass of the rows clo..chi (chi < clo: nothing)
     const pad = new Float64Array(W + 2 * Rx);
     const padIdx = new Int32Array(W + 2 * Rx);
+    // a cancel is looked for every 8 rows, and after every row when one row alone costs millions of operations
+    const hEvery = (2 * Rx + 1) * W > (1 << 22) ? 0 : 7, vEvery = (2 * Ry + 1) * W > (1 << 22) ? 0 : 7;
     for (let i = 0; i < padIdx.length; i++) padIdx[i] = mirror(i - Rx, W);
     function hrow(y, out, off) {
       const base = y * W;
@@ -630,7 +632,7 @@
           if (keep && y >= klo && y <= khi) continue;
           hrow(y, hbuf, (y - lo) * W);
           done++; stats.hrows++;
-          if (tk && (done & 7) === 7) await tk(0.5 * done / todo);
+          if (tk && (done & hEvery) === hEvery) await tk(0.5 * done / todo);
         }
         clo = lo; chi = hi;
         for (let t = first; t <= last; t++) {
@@ -648,7 +650,7 @@
             }
             if (store) for (let x = 0; x < W; x++) dst[o + x] = store(dst[o + x]);
           }
-          if (tk && ((t - first) & 7) === 7) await tk(0.5 + 0.5 * (t - first + 1) / (last - first + 1));
+          if (tk && ((t - first) & vEvery) === vEvery) await tk(0.5 + 0.5 * (t - first + 1) / (last - first + 1));
         }
       }
     };
@@ -700,10 +702,11 @@
     scratchBytes(info, p) {
       const W = info.width, H = info.height;
       const pw = p.useCalibration ? p.pixelWidth || 1 : 1, ph = p.useCalibration ? p.pixelHeight || 1 : 1;
-      const Ry = Math.ceil(3 * p.sigma / ph);
+      const Rx = Math.ceil(3 * p.sigma / pw), Ry = Math.ceil(3 * p.sigma / ph);
       const rows = Math.min(H, bandRowsFor(W, Ry));
-      void pw;
-      return W * H * 4 + ((rows + 2 + 2 * Ry) * W + (rows + 2) * W) * 8 + 4 * W * 8;
+      // the smoother's fixed arrays: both kernels, the padded row (Float64) and its index (Int32)
+      const kernels = (2 * Rx + 1) * 8 + (2 * Ry + 1) * 8 + (W + 2 * Rx) * 12;
+      return W * H * 4 + ((rows + 2 + 2 * Ry) * W + (rows + 2) * W) * 8 + 4 * W * 8 + kernels;
     },
     async run(view, p, roi, io) {
       const W = view.width, H = view.height;
@@ -713,6 +716,8 @@
       const pw = p.useCalibration ? p.pixelWidth : 1, ph = p.useCalibration ? p.pixelHeight : 1;
       const sx = p.sigma / pw, sy = p.sigma / ph;               // pixel sigmas
       const Rx = Math.ceil(3 * sx), Ry = Math.ceil(3 * sy);
+      const reach = 64 * Math.max(W, H);
+      if (!(2 * Rx + 1 <= reach && 2 * Ry + 1 <= reach && W * H * ((2 * Rx + 1) + (2 * Ry + 1)) <= 2 ** 40)) throw bad('sigma');
       const sm = makeSmoother(src, W, H, { k: gaussKernel(sx, Rx), R: Rx }, { k: gaussKernel(sy, Ry), R: Ry }, false);
       const out = new Float32Array(W * H);
       const tk = ioTicker(io, 'op.tubeness');
@@ -1011,7 +1016,230 @@
     return Math.max(0.01, 2 * (1.0e-7 + 1.0e-6 * (draws - 1)) * width * height * channels);
   }
 
+  // ----------------------------------------------------------------------------------------------------------
+  // Process > Shadows (PF-shade): ij.plugin.filter.Shadows, ip.convolve3x3(kernel) with one of eight kernels
+  // ----------------------------------------------------------------------------------------------------------
+  /* Shadows.java: north {1,2,1, 0,1,0, -1,-2,-1}, … The flags are DOES_ALL + SUPPORTS_MASKING behind IJ.setupDialog (the stack question). Every
+   * kernel sums to 1, so the "scale" of the convolution is 1; it is still read from the kernel (scale = sum, 0 → 1) as the processors do:
+   *   ByteProcessor.convolve3x3 / ShortProcessor.filter3x3(CONVOLVE): int sums, sum = (sum + scale/2)/scale (Java truncating division), clamped to 0..max,
+   *     the neighbourhood outside the image is the nearest edge pixel (p3/p6/p9 stay on the last column, the rows on the first / last), and pixels
+   *     outside the selection rectangle are read as they are;
+   *   FloatProcessor.filter3x3(CONVOLVE): float arithmetic, sum = k1*v1 + k2*v2 + … left to right, sum *= scale with scale = 1f/(float sum of the kernel);
+   *   ColorProcessor.convolve3x3 (a 24-bit image): each colour on its own, but only the INTERIOR is visited (xMin..xMax, yMin..yMax = the rectangle inset by
+   *     one pixel from every image border, ImageProcessor.setRoi) and `sum /= scale` has no rounding term: border pixels keep their value. */
+  const SHADOW_KERNELS = {
+    north: [1, 2, 1, 0, 1, 0, -1, -2, -1],
+    south: [-1, -2, -1, 0, 1, 0, 1, 2, 1],
+    east: [-1, 0, 1, -2, 1, 2, -1, 0, 1],
+    west: [1, 0, -1, 2, 1, -2, 1, 0, -1],
+    northwest: [2, 1, 0, 1, 1, -1, 0, -1, -2],
+    southeast: [-2, -1, 0, -1, 1, 1, 0, 1, 2],
+    northeast: [0, 1, 2, -1, 1, 1, -2, -1, 0],
+    southwest: [0, -1, -2, 1, 1, -1, 2, 1, 0]
+  };
+  const SHADOW_DIRS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+
+  function convolve3x3Region(full, rect, kernel, rgb) {
+    const W = full.width, H = full.height, bd = full.bitDepth, s = full.data;
+    const o = typedFor(bd, rect.w * rect.h);
+    let scale = 0;
+    for (let i = 0; i < 9; i++) scale += kernel[i];
+    if (scale === 0) scale = 1;
+    const k1 = kernel[0], k2 = kernel[1], k3 = kernel[2], k4 = kernel[3], k5 = kernel[4], k6 = kernel[5], k7 = kernel[6], k8 = kernel[7], k9 = kernel[8];
+    const top = bd === 8 ? 255 : 65535;
+    const half = Math.trunc(scale / 2);
+    const fscale = fround(1 / fround(scale));
+    // ColorProcessor: the rectangle inset from the image border; the other pixels of the rectangle are copied
+    const xLo = rgb ? Math.max(rect.x, 1) : rect.x, xHi = rgb ? Math.min(rect.x + rect.w - 1, W - 2) : rect.x + rect.w - 1;
+    const yLo = rgb ? Math.max(rect.y, 1) : rect.y, yHi = rgb ? Math.min(rect.y + rect.h - 1, H - 2) : rect.y + rect.h - 1;
+    for (let y = 0; y < rect.h; y++) {
+      const gy = rect.y + y;
+      const r0 = (gy > 0 ? gy - 1 : 0) * W, r1 = gy * W, r2 = (gy < H - 1 ? gy + 1 : H - 1) * W;
+      const ob = y * rect.w;
+      for (let x = 0; x < rect.w; x++) {
+        const gx = rect.x + x;
+        if (gx < xLo || gx > xHi || gy < yLo || gy > yHi) { o[ob + x] = s[r1 + gx]; continue; }
+        const a = gx > 0 ? gx - 1 : 0, c = gx < W - 1 ? gx + 1 : W - 1;
+        const p1 = s[r0 + a], p2 = s[r0 + gx], p3 = s[r0 + c];
+        const p4 = s[r1 + a], p5 = s[r1 + gx], p6 = s[r1 + c];
+        const p7 = s[r2 + a], p8 = s[r2 + gx], p9 = s[r2 + c];
+        if (bd === 32) {
+          let t = fround(fround(k1 * p1) + fround(k2 * p2));
+          t = fround(t + fround(k3 * p3)); t = fround(t + fround(k4 * p4)); t = fround(t + fround(k5 * p5));
+          t = fround(t + fround(k6 * p6)); t = fround(t + fround(k7 * p7)); t = fround(t + fround(k8 * p8)); t = fround(t + fround(k9 * p9));
+          o[ob + x] = fround(t * fscale);
+        } else {
+          let v = k1 * p1 + k2 * p2 + k3 * p3 + k4 * p4 + k5 * p5 + k6 * p6 + k7 * p7 + k8 * p8 + k9 * p9;
+          v = Math.trunc((rgb ? v : v + half) / scale);
+          o[ob + x] = v > top ? top : (v < 0 ? 0 : v);
+        }
+      }
+    }
+    return o;
+  }
+
+  REG.define('shadows', {
+    kind: 'pixel', version: 1, stack: 'ask', rgb: 'each', preview: false,
+    validate(p) { if (!p || !Object.prototype.hasOwnProperty.call(SHADOW_KERNELS, p.dir)) throw bad('shadows dir'); },
+    scratchBytes: () => 0,
+    prepare(view, c, p) {
+      const kernel = SHADOW_KERNELS[p.dir];
+      return { apron: { x: 1, y: 1 }, region: (full, rect) => convolve3x3Region(full, rect, kernel, !!view.rgb) };
+    }
+  });
+
+  /* Shadows Demo: 20 times north … northwest, each followed by `update` → ip.reset(): every direction starts from the image the command was given and
+   * the pixels it leaves are those it got (the window shows the frames, 50 ms apart; nothing here can show a frame between two passes). One round of
+   * the eight kernels stands for the twenty, with the progress of the eight passes, and an Escape (the cancel of the progress bar) ends it as
+   * `IJ.escapePressed()` ends the loop. Not on a stack: Shadows.setup ("Shadows Demo does not work with stacks.", DONE) — the page command refuses. */
+  REG.define('shadowsDemo', {
+    kind: 'pixel', version: 1, stack: 'plane', rgb: 'each', preview: false,
+    scratchBytes: (info) => info.width * info.height * (info.bitDepth === 8 ? 1 : info.bitDepth === 16 ? 2 : 4),
+    prepare(view, c, p, ctx) {
+      return {
+        apron: { x: 1, y: 1 },
+        async region(full, rect) {
+          for (let i = 0; i < SHADOW_DIRS.length; i++) {
+            if (ctx && ctx.check) ctx.check();
+            convolve3x3Region(full, rect, SHADOW_KERNELS[SHADOW_DIRS[i]], !!view.rgb);
+            if (ctx && ctx.tick) await ctx.tick((i + 1) / SHADOW_DIRS.length);
+          }
+          const o = typedFor(full.bitDepth, rect.w * rect.h);
+          for (let y = 0; y < rect.h; y++) for (let x = 0; x < rect.w; x++) o[y * rect.w + x] = full.data[(rect.y + y) * full.width + rect.x + x];
+          return o;
+        }
+      };
+    }
+  });
+
+  /* Image › Adjust › Color Balance (PF-adjust). ColorProcessor.setMinAndMax(min, max, channels) (ColorProcessor.java:165-186): one table
+   * i → (int)(256·(i − (int)min)/(max − min)) clamped to 0..255, applied to the colour planes the choice names; a window whose
+   * max < min changes nothing. The Studio keeps a display range per colour plane, so a plane without a range stays as it is. */
+  function balanceTable(min, max) {
+    const lut = new Uint8Array(256);
+    if (max < min) { for (let i = 0; i < 256; i++) lut[i] = i; return lut; }
+    const imin = jint(min);
+    for (let i = 0; i < 256; i++) {
+      let v = jint(256.0 * (i - imin) / (max - min));
+      if (v < 0) v = 0;
+      if (v > 255) v = 255;
+      lut[i] = v;
+    }
+    return lut;
+  }
+  /* The planes ImageJ's choice acts on (ColorProcessor.applyTable(lut, channels): 4 red, 2 green, 1 blue, sums for cyan 3, magenta 5, yellow 6, all 7). */
+  const BALANCE_CHANNELS = { Red: 4, Green: 2, Blue: 1, Cyan: 3, Magenta: 5, Yellow: 6, All: 7 };
+  function balancePlanes(channels) { return [(channels & 4) !== 0, (channels & 2) !== 0, (channels & 1) !== 0]; }
+  REG.define('rgbBalance', {
+    kind: 'pixel', version: 1, stack: 'ask', rgb: 'each', bitDepths: [8], display: true,
+    // the display ranges of the colour planes are not journaled: copy them in so a replay gives the same pixels
+    resolve(view, params, chans) {
+      const p = Object.assign({}, params);
+      p.ranges = Object.assign({}, p.ranges);
+      for (const c of chans) {
+        if (!p.ranges[c] && view.channels[c] && view.channels[c].display) {
+          const d = view.channels[c].display;
+          p.ranges[c] = { min: d.min, max: d.max };
+        }
+      }
+      return p;
+    },
+    prepare(view, c, p) {
+      const r = p.ranges && p.ranges[c];
+      const lut = r && isNum(r.min) && isNum(r.max) ? balanceTable(r.min, r.max) : null;
+      return { apron: { x: 0, y: 0 }, fn: (src) => { const o = src.data.slice(); if (lut) for (let i = 0; i < o.length; i++) o[i] = lut[o[i]]; return o; } };
+    }
+  });
+
+  /* Image › Color › Edit LUT (PF-adjust): ij.plugin.LUT_Editor's ColorPanel on three 256-entry byte tables and a map size. */
+  const jbyte = (d) => jint(d) & 255;
+  function lutState(table) {
+    const s = { reds: new Uint8Array(256), greens: new Uint8Array(256), blues: new Uint8Array(256), mapSize: 256 };
+    for (let i = 0; i < 256; i++) { s.reds[i] = table[i * 3]; s.greens[i] = table[i * 3 + 1]; s.blues[i] = table[i * 3 + 2]; }
+    return s;
+  }
+  function lutTable(s) {
+    // applyLUT: a table with fewer than 256 colours is scaled up to 256 with the chosen method
+    let r = s.reds, g = s.greens, b = s.blues;
+    if (s.mapSize < 256) {
+      r = new Uint8Array(256); g = new Uint8Array(256); b = new Uint8Array(256);
+      for (let i = 0; i < s.mapSize; i++) { r[i] = s.reds[i]; g[i] = s.greens[i]; b[i] = s.blues[i]; }
+      lutScale({ reds: r, greens: g, blues: b, mapSize: s.mapSize }, 256, s.method || 'Interpolation');
+    }
+    const t = new Uint8Array(768);
+    for (let i = 0; i < 256; i++) { t[i * 3] = r[i]; t[i * 3 + 1] = g[i]; t[i * 3 + 2] = b[i]; }
+    return t;
+  }
+  /* ColorPanel.colorRamp: entries initial..final become the ramp from the colour of the first to the colour of the last; float arithmetic as the Java. */
+  function lutRamp(s, initial, fin, c0, c1) {
+    if (initial > fin) { const t = initial; initial = fin; fin = t; const u = c0; c0 = c1; c1 = u; }
+    const f = fround, difference = fin - initial + 1;
+    const ch = [[s.reds, (c) => (c >> 16) & 255], [s.greens, (c) => (c >> 8) & 255], [s.blues, (c) => c & 255]];
+    for (const [arr, get] of ch) {
+      const start = get(c0), end = get(c1);
+      const step = f((end - start) / difference);
+      for (let i = initial; i <= fin; i++) arr[i] = jbyte(f(start + f((i - initial) * step)));
+    }
+  }
+  function lutInvert(s) {
+    const n = s.mapSize;
+    for (const a of [s.reds, s.greens, s.blues]) { const c = a.slice(0, n); for (let i = 0; i < n; i++) a[i] = c[n - i - 1]; }
+  }
+  /* ColorPanel.scale: replication when shrinking or asked for, else interpolation or a natural cubic spline (ij.measure.SplineFitter, int[] form). */
+  function lutScale(s, newSize, method) {
+    const n = s.mapSize;
+    if (newSize === n) return;
+    const arrs = [s.reds, s.greens, s.blues];
+    if (newSize < n || method === 'Replication') {
+      for (const a of arrs) { const c = new Uint8Array(256); c.set(a.subarray(0, n)); for (let i = 0; i < newSize; i++) a[i] = c[jint(i * (n / newSize))]; }
+    } else if (method === 'Interpolation') {
+      const scale = (n - 1) / (newSize - 1);
+      for (const a of arrs) {
+        const v = Array.from(a.subarray(0, n));
+        for (let i = 0; i < newSize; i++) {
+          const i1 = jint(i * scale); let i2 = i1 + 1; if (i2 === n) i2 = n - 1;
+          const fr = i * scale - i1;
+          a[i] = jbyte((1.0 - fr) * v[i1] + fr * v[i2]);
+        }
+      }
+    } else {
+      const xs = []; for (let i = 0; i < n; i++) xs.push(jint(i * newSize / (n - 1)));
+      for (const a of arrs) {
+        const ys = Array.from(a.subarray(0, n));
+        const sp = splineInit(xs, ys, n);
+        for (let i = 0; i < newSize; i++) {
+          let v = jround(splineEval(sp, xs, ys, n, i));
+          if (v < 0) v = 0; if (v > 255) v = 255;
+          a[i] = v;
+        }
+      }
+    }
+  }
+  /* ij.measure.SplineFitter(int[] x, int[] y, n) + evalSpline (Hornbeck's fast natural cubic spline). */
+  function splineInit(x, y, n) {
+    const y2 = new Float64Array(n), cp = new Float64Array(n);
+    let newX = x[1], newY = y[1], cj = x[1] - x[0], newDj = (y[1] - y[0]) / cj, j = 1;
+    while (j < n - 1) {
+      const oldX = newX, oldY = newY, aj = cj, oldDj = newDj;
+      newX = x[j + 1]; newY = y[j + 1];
+      cj = newX - oldX; newDj = (newY - oldY) / cj;
+      const bj = 2.0 * (cj + aj), inv = 1.0 / (bj - aj * cp[j - 1]), dj = 6.0 * (newDj - oldDj);
+      y2[j] = (dj - aj * y2[j - 1]) * inv; cp[j] = cj * inv; j++;
+    }
+    while (j > 0) { j--; y2[j] = y2[j] - cp[j] * y2[j + 1]; }
+    return y2;
+  }
+  function splineEval(y2, x, y, n, xp) {
+    let ls = 0, rs = n - 1;
+    while (rs > 1 + ls) { const m = Math.floor(0.5 * (ls + rs)); if (x[m] < xp) ls = m; else rs = m; }
+    const ba = x[rs] - x[ls], xa = xp - x[ls], bx = x[rs] - xp, ba2 = ba * ba;
+    const lower = xa * y[rs] + bx * y[ls], C = (xa * xa - ba2) * xa * y2[rs], D = (bx * bx - ba2) * bx * y2[ls];
+    return (lower + (C + D) / 6.0) / ba;
+  }
+  root.IJAdjust = { balanceTable, BALANCE_CHANNELS, balancePlanes, lutState, lutTable, lutRamp, lutInvert, lutScale };
+
   // Pure helpers the commands and the tests share.
+  root.IJShadows = { SHADOW_KERNELS, SHADOW_DIRS, convolve3x3Region };
   root.IJHessian = IJHessian;
   root.IJEnhPkg = { jint, jround, claheSeconds, noiseSeconds, NOISE_CHECK_DRAWS, jamaEig2, parseNumberList, parseSpacing, claheQuantize, makeEqualizer, nodeAxis, CLAHE_STRIDE, CLAHE_SLOW_MAX_PIXELS, MAX_SCALES, MAX_SCALE, NOISE_MAX_SD };
 })(typeof self !== 'undefined' ? self : globalThis);

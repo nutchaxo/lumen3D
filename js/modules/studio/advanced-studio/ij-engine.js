@@ -81,6 +81,8 @@ const IJEngine = (() => {
   const MiB = 1048576;
   const GiB = 1073741824;
   const TILE = 1024;
+  const MAX_PLANES = 1048576;           // planes of one document (channels × slices × frames)
+  const PLANE_OVERHEAD_BYTES = 256;     // what a plane costs beyond its samples (typed array header, record, journal entry)
   const TILE_CACHE_BYTES = 128 * MiB;   // the default; engine.configure { tileCacheBytes } moves it
   const SLICE_MS = 50;
   const IDLE_MS = 3000;
@@ -1022,8 +1024,10 @@ const IJEngine = (() => {
     const sessions = new Map();
     const latestPreview = new Map();
     const tiles = { map: new Map(), bytes: 0 };
-    // The last pyramid level that did not fit the cache: the next tile of that level reads it instead of downsampling the chain again.
-    let levelMemo = null;
+    // The pyramid levels that did not fit the cache (least recently used first): the next tile of such a level reads it instead
+    // of downsampling the chain again. Room for every channel's served level and coarsest level of a four-channel image.
+    const LEVEL_MEMO_MAX = 8;
+    const levelMemos = new Map();   // key → { docId, pi, src, img }
     const yielder = makeYielder();
     let transientBytes = 0;
     let idCounter = 0;
@@ -1058,8 +1062,8 @@ const IJEngine = (() => {
       post({ event: 'budget', usedBytes: usedBytes(), budgetBytes });
     }
 
-    function emitStorageError(code, docId) {
-      post({ event: 'storageError', code, docId: docId || null });
+    function emitStorageError(code, docId, scope) {
+      post(scope ? { event: 'storageError', code, docId: docId || null, scope } : { event: 'storageError', code, docId: docId || null });
     }
 
     // ---- storage queue ------------------------------------------------------
@@ -1078,9 +1082,15 @@ const IJEngine = (() => {
     }
 
     // Serial queue: a journal entry can never overtake the snapshot it follows.
-    function enqueue(job, doc) {
-      const p = queue.then(job).then(() => true, (err) => {
+    function enqueue(job, doc, opts) {
+      const metaKey = opts && opts.meta;
+      const p = queue.then(job).then(() => {
+        const sm = metaKey ? sessions.get(metaKey) : null;
+        if (sm && sm.metaFailed) { sm.metaFailed = false; post({ event: 'saved', at: Date.now(), scope: 'meta' }); }
+        return true;
+      }, (err) => {
         const code = storageErrorCode(err);
+        if (metaKey) { const sm = sessions.get(metaKey); if (sm) sm.metaFailed = true; }
         if (doc) {
           doc.protected = false; doc.dirty = true;
           doc.roiWritten = new Set(); doc.blobWritten = new Set();
@@ -1089,8 +1099,8 @@ const IJEngine = (() => {
           doc.unjournaledRev = doc.rev;
         }
         console.error('[IJEngine] storage write failed', err);
-        emitStorageError(code, doc ? doc.id : null);
-        if (doc) scheduleRetry();
+        emitStorageError(code, doc ? doc.id : null, metaKey && !doc ? 'meta' : undefined);
+        if (doc || metaKey) scheduleRetry();
         return false;
       });
       queue = p;
@@ -1110,6 +1120,11 @@ const IJEngine = (() => {
         for (const d of docs.values()) {
           if (!d.baselineStored && d.pendingBaseline) { storeBaseline(d); again = true; }
           if (d.dirty || !d.protected) { snapshotNow(d); again = true; }
+        }
+        for (const s of sessions.values()) {
+          if (!s.metaFailed) continue;
+          again = true;
+          enqueue(() => storage.putMeta(s.key, Object.assign({ datasetId: s.datasetId, docs: plainClone(s.docs), display: plainClone(s.display) }, s.ui ? { ui: s.ui } : {})), null, { meta: s.key });
         }
         if (!again) retryCount = 0;
       }, delay);
@@ -1141,7 +1156,7 @@ const IJEngine = (() => {
         if (d.grayCache) add(d.grayCache.data);
         if (d.lumCache) add(d.lumCache.data);
       }
-      if (levelMemo) add(levelMemo.img.data);
+      for (const m of levelMemos.values()) add(m.img.data);
       for (const t of tiles.map.values()) add(t.img.data);
       for (const b of blobs.values()) add(b.data);
       // the state a macro run restores on undo: the arrays the documents no longer hold stay in memory until the run ends
@@ -1161,7 +1176,7 @@ const IJEngine = (() => {
     function dropTiles() {
       tiles.map.clear();
       tiles.bytes = 0;
-      levelMemo = null;
+      levelMemos.clear();
       // the luminance of an RGB plane is a cache too
       for (const d of budgetDocs()) { d.grayCache = null; d.lumCache = null; }
     }
@@ -1169,13 +1184,15 @@ const IJEngine = (() => {
     // The blobs no document has used yet (nothing refers to them): given up when memory is short. A blob a preview refers to is
     // pinned (a floating paste is still on screen): only engine.dropBlob gives that one up.
     function dropUnusedBlobs() {
-      for (const [ref, b] of Array.from(blobs)) if (!b.docs.size && !b.pinned) { blobs.delete(ref); }
+      for (const [ref, b] of Array.from(blobs)) if (!b.docs.size && !holdsBlob(b)) { blobs.delete(ref); }
     }
 
     // The cached pyramid levels of a document (of the planes `pis` only when given). A cached level is only ever served for the
     // plane array it was built from (an array is immutable), so a stale entry can never answer; this gives the memory back.
     function purgeTiles(docId, pis) {
-      if (levelMemo && levelMemo.docId === docId && (!pis || pis === 'all' || pis.indexOf(levelMemo.pi) >= 0)) levelMemo = null;
+      for (const [k, m] of levelMemos) {
+        if (m.docId === docId && (!pis || pis === 'all' || pis.indexOf(m.pi) >= 0)) levelMemos.delete(k);
+      }
       for (const [k, t] of tiles.map) {
         if (t.docId === docId && (!pis || pis === 'all' || pis.indexOf(t.pi) >= 0)) { tiles.map.delete(k); tiles.bytes -= t.img.data.byteLength; }
       }
@@ -1196,10 +1213,10 @@ const IJEngine = (() => {
       let reclaimable = tiles.bytes;
       const add = (a) => { if (a && !seen.has(a)) { seen.add(a); reclaimable += a.byteLength; } };
       // a blob no document has used yet (a preview's clipboard, a cancelled paste) is given up like a cached tile
-      for (const b of blobs.values()) if (!b.docs.size && !b.pinned) add(b.data);
+      for (const b of blobs.values()) if (!b.docs.size && !holdsBlob(b)) add(b.data);
       for (const d of budgetDocs()) if (d.grayCache) add(d.grayCache.data);
       for (const d of budgetDocs()) if (d.lumCache) add(d.lumCache.data);
-      if (levelMemo) add(levelMemo.img.data);
+      for (const m of levelMemos.values()) add(m.img.data);
       const addRec = (r) => {
         if (r.patches) for (const p of r.patches) add(p.data);
         if (r.full) for (const c of r.full.channels) { if (c.planes) for (const a of c.planes) add(a); else add(c.data); }
@@ -1237,7 +1254,11 @@ const IJEngine = (() => {
       }
       dropTiles();
       dropUnusedBlobs();
-      while (usedBytes() + extra > budgetBytes) {
+      // What is still to free is tracked from the number of holders of each array: a step that goes frees an array only when
+      // it was the last holder. The final check below is a real walk, so a slip here can only evict too much, never overrun.
+      let holders = holderCounts();
+      let deficit = usedBytes() + extra - budgetBytes;
+      while (deficit > 0) {
         let best = null;
         for (const d of budgetDocs()) {
           for (const stack of [d.undo, d.redo]) {
@@ -1247,13 +1268,39 @@ const IJEngine = (() => {
         if (!best) {
           // last resort before refusing: the saved state of a macro run, the one that frees most first (its image gets no undo for the run)
           if (!dropMacroPre()) break;
+          holders = holderCounts();
+          deficit = usedBytes() + extra - budgetBytes;
           continue;
         }
-        best.stack.shift();
+        const gone = best.stack.shift();
+        for (const a of recArrays(gone)) {
+          const n = (holders.get(a) || 0) - 1;
+          if (n > 0) holders.set(a, n);
+          else { holders.delete(a); deficit -= a.byteLength; }
+        }
       }
       if (usedBytes() + extra > budgetBytes) {
         throw ijError('IJ_OVER_BUDGET', 'not enough memory for this operation', { needBytes: extra, usedBytes: usedBytes(), budgetBytes });
       }
+    }
+
+    // How many places hold each array usedBytes counts (an undo step that lists an array twice holds it twice).
+    function holderCounts() {
+      const m = new Map();
+      const inc = (a) => { if (a) m.set(a, (m.get(a) || 0) + 1); };
+      const incChannel = (c) => { if (c.planes) for (const a of c.planes) inc(a); else inc(c.data); };
+      for (const d of budgetDocs()) {
+        for (const c of d.channels) incChannel(c);
+        for (const st of [d.undo, d.redo]) for (const r of st) for (const a of recArrays(r)) inc(a);
+        if (d.baselineData) for (const a of d.baselineData) inc(a);
+        if (d.grayCache) inc(d.grayCache.data);
+        if (d.lumCache) inc(d.lumCache.data);
+      }
+      for (const memo of levelMemos.values()) inc(memo.img.data);
+      for (const t of tiles.map.values()) inc(t.img.data);
+      for (const b of blobs.values()) inc(b.data);
+      if (macroRun) for (const e of macroRun.docs.values()) if (e.pre) for (const c of e.pre.channels) incChannel(c);
+      return m;
     }
 
     // Gives up the saved pre-run state that frees the most memory (they were all taken at the same moment); false when none is left.
@@ -1357,7 +1404,7 @@ const IJEngine = (() => {
       enqueue(async () => {
         s.metaQueued = false;
         await storage.putMeta(s.key, { datasetId: s.datasetId, docs: plainClone(s.docs), display: plainClone(s.display) });
-      }, null);
+      }, null, { meta: s.key });
     }
 
     // p.channels[c] = { name, color, display, data, planes? } — a channel without `planes` is one plane (nZ = nT = 1). The
@@ -1367,6 +1414,7 @@ const IJEngine = (() => {
       const nZ = p.nZ === undefined ? 1 : p.nZ, nT = p.nT === undefined ? 1 : p.nT;
       if (!isInt(nZ) || nZ < 1 || !isInt(nT) || nT < 1) throw ijError('IJ_BAD_ARGS', 'stack dimensions');
       const NP = nZ * nT;
+      if (n * NP > MAX_PLANES) throw ijError('IJ_TOO_LARGE', 'too many planes');
       for (const c of p.channels) {
         if (!Array.isArray(c.planes)) c.planes = [c.data];
         if (c.planes.length !== NP) throw ijError('IJ_BAD_ARGS', 'planes of a channel');
@@ -1529,7 +1577,6 @@ const IJEngine = (() => {
       // held by a macro run: the stored state stays the pre-run one until the run ends (a crash restores that); a batch image never is
       if (doc.macroHold || doc.ephemeral) return queue;
       const rec = recordOf(doc, 'snapshot');
-      let bytes = recDataBytes(rec);
       const capturedBase = doc.baselineIndex;
       // The snapshot drops the stored selections of the entries it covers: the entries committed
       // from now on write the bodies they need again.
@@ -1538,17 +1585,27 @@ const IJEngine = (() => {
       doc.dirty = false;
       for (const r of doc.undo) r.replayable = false;
       for (const r of doc.redo) r.replayable = false;
-      return enqueue(async () => {
-        resolveBaseRefs(doc, rec, capturedBase);
-        bytes = recDataBytes(rec);
+      // A snapshot still waiting in the queue is superseded by this one: it takes the newer capture, so waiting jobs never
+      // pin older revisions of the arrays.
+      const waiting = doc.snapPending;
+      if (waiting && !waiting.started) { waiting.rec = rec; waiting.base = capturedBase; return waiting.promise; }
+      const job = { rec, base: capturedBase, started: false, promise: null };
+      doc.snapPending = job;
+      job.promise = enqueue(async () => {
+        job.started = true;
+        if (doc.snapPending === job) doc.snapPending = null;
+        const r = job.rec;
+        resolveBaseRefs(doc, r, job.base);
+        const bytes = recDataBytes(r);
         transientBytes += bytes;
-        try { await storage.putSnapshot(doc.sessionKey, rec); } finally { transientBytes -= bytes; }
+        try { await storage.putSnapshot(doc.sessionKey, r); } finally { transientBytes -= bytes; }
         // Stored state + journal restores the document only when no commit after the snapshot
         // went unjournaled (a journal write that failed while the doc was unprotected).
-        if (rec.rev >= doc.unjournaledRev) doc.protected = true;
+        if (r.rev >= doc.unjournaledRev) doc.protected = true;
         else { doc.dirty = true; scheduleIdle(); }
         post({ event: 'saved', at: Date.now(), docId: doc.id });
       }, doc);
+      return job.promise;
     }
 
     function scheduleIdle() {
@@ -1573,7 +1630,10 @@ const IJEngine = (() => {
     // write failed). Used to tell the page that "keep for later" did not keep anything.
     function unsafeDocs() {
       // a batch image of a macro is never stored; one a run holds is stored as it was before the run until the run ends
-      return [...docs.values()].filter((d) => !d.ephemeral && !d.macroHold && (d.dirty || !d.protected || (d.pendingBaseline && !d.baselineStored))).map((d) => d.id);
+      // (an image the run itself created has nothing stored before the run ends: it is not safe)
+      return [...docs.values()].filter((d) => !d.ephemeral && (d.macroHold
+        ? !!(macroRun && macroRun.docs.get(d.id) && macroRun.docs.get(d.id).born)
+        : (d.dirty || !d.protected || (d.pendingBaseline && !d.baselineStored)))).map((d) => d.id);
     }
 
     const ROI_REF_BYTES = 65536;
@@ -1711,7 +1771,8 @@ const IJEngine = (() => {
       scheduleIdle();
     }
 
-    function infoOf(doc) {
+    // `used`: the engine's memory total when the caller already has it (doc.list asks for it once for all documents)
+    function infoOf(doc, used) {
       const bytes = planeBytes(doc);
       const dims = stackDims(doc);
       return {
@@ -1725,10 +1786,10 @@ const IJEngine = (() => {
         // the file an image was opened from / saved to by a macro (FILES.md §10.2: virtual strings only)
         file: fileOf(doc),
         mode: doc.mode, active: doc.active, visible: doc.visible.slice(),
-        undoDepth: doc.undo.length, redoDepth: doc.redo.length, layoutRev: doc.layoutRev, hidden: !!doc.hidden, ephemeral: !!doc.ephemeral,
+        undoDepth: doc.undo.length, redoDepth: doc.redo.length, layoutRev: doc.layoutRev, hidden: !!doc.hidden, ephemeral: !!doc.ephemeral, volatile: !!doc.volatile,
         bytes, levels: levelCount(doc.width, doc.height), tileSize: TILE,
         unsaved: doc.savedRev !== doc.rev || !!doc.held, protected: !!(storageOn && doc.protected),
-        loading: false, memory: { usedBytes: usedBytes(), budgetBytes }
+        loading: false, memory: { usedBytes: used === undefined ? usedBytes() : used, budgetBytes }
       };
     }
 
@@ -1830,7 +1891,7 @@ const IJEngine = (() => {
         const Local = ROOT.IJLocalTiff;
         let compressed = false;
         try { compressed = !!(Local && Local.needsDecoder(bytes)); } catch (_) { compressed = false; }
-        img = compressed ? await Local.read(bytes, name, { check: check || (() => {}) }) : dep('IJTiff').read(bytes, name);
+        img = compressed ? await Local.read(bytes, name, { check: check || (() => {}), room: ensureRoom }) : dep('IJTiff').read(bytes, name, { room: ensureRoom });
         if (opt.plane !== undefined && opt.plane !== null) img = tiffPlane(img, opt.plane);
       } else if (opt.kind === 'picture') {
         const P = ROOT.IJPng;
@@ -1971,12 +2032,18 @@ const IJEngine = (() => {
       const opt = o || {};
       return lockDoc(doc, async () => {
         const rev = isInt(opt.rev) && opt.rev >= 0 ? Math.min(opt.rev, doc.rev) : doc.rev;
+        const before = doc.savedRev, pv0 = JSON.stringify(doc.provenance || {});
         doc.savedRev = rev;
         if (opt.file !== undefined) {
           const f = checkFileOrigin(opt.file);
           const pv = Object.assign({}, doc.provenance || {});
           if (f) pv.file = f; else delete pv.file;
           doc.provenance = pv;
+        }
+        // a save that changed no pixel still has to reach the snapshot a restore rebuilds from
+        if (!doc.ephemeral && storageOn && (doc.savedRev !== before || JSON.stringify(doc.provenance || {}) !== pv0)) {
+          doc.dirty = true;
+          if (!doc.macroHold) scheduleIdle();
         }
         markMeta(doc);
         return infoOf(doc);
@@ -2196,11 +2263,53 @@ const IJEngine = (() => {
     }
 
     function resolvedParams(doc, spec, args, chans, replay, others, commit = true, pin = false) {
-      let params = resolveBlobs(Object.assign({}, args.params || {}), liveBlob(commit ? doc : null, pin));
+      // A committing run only collects the blobs it reads: the document holds them from the commit (attachBlobs), so a run
+      // that is refused or fails leaves them reclaimable.
+      const refs = commit ? [] : null;
+      const lookup = commit ? (ref) => { const b = blobs.get(ref); if (!b) return null; refs.push({ ref, b }); return b.data; } : liveBlob(null, pin);
+      let params = resolveBlobs(Object.assign({}, args.params || {}), lookup);
+      // the run holds what its params read: neither this run's room-making nor another request's may give those bytes up
+      let hold = null;
+      if (refs && refs.length) {
+        hold = { refs, released: false };
+        for (const { b } of refs) b.runHolds = (b.runHolds || 0) + 1;
+        runHolds.set(args, hold);
+      }
       if (doc.rgb && spec.rgb === 'gray') params.rgbWeighted = !!params.rgbWeighted;
       if (spec.validate) spec.validate(params, infoFor(doc, chans, null, others));
       if (spec.resolve && !replay) { const r = spec.resolve(viewFor(doc, spec, posToPi(doc, args.pos), params, false, args.channel), params, chans); if (r) params = r; }
+      if (hold) blobsToAttach.set(params, hold);
       return params;
+    }
+
+    const runHolds = new WeakMap();
+    function releaseHold(hold) {
+      if (!hold || hold.released) return;
+      hold.released = true;
+      for (const { b } of hold.refs) b.runHolds = Math.max(0, (b.runHolds || 0) - 1);
+    }
+    // a run that ends without committing lets its blobs go back to reclaimable
+    function releaseRunBlobs(args) {
+      const hold = runHolds.get(args);
+      if (!hold) return;
+      runHolds.delete(args);
+      releaseHold(hold);
+    }
+    const holdsBlob = (b) => b.pinned || b.runHolds > 0;
+
+    // The commit of a run: the document now holds the blobs its params read. A blob given up while the run was going (its bytes
+    // lived on in the params) goes back into the store.
+    const blobsToAttach = new WeakMap();
+    function attachBlobs(doc, params) {
+      const hold = blobsToAttach.get(params);
+      if (!hold) return;
+      blobsToAttach.delete(params);
+      for (const { ref, b } of hold.refs) {
+        const cur = blobs.get(ref) || (blobs.set(ref, b), b);
+        cur.docs.add(doc.id);
+        cur.used = true;
+      }
+      releaseHold(hold);
     }
 
     function newRecord(doc, op) {
@@ -2414,6 +2523,9 @@ const IJEngine = (() => {
     function retainedByBaseline(doc, arr) { return !!(doc.baselineData && doc.baselineIndex.has(arr)); }
 
     async function runPixel(doc, spec, args, task, replay) {
+      try { return await runPixelBody(doc, spec, args, task, replay); } finally { releaseRunBlobs(args); }
+    }
+    async function runPixelBody(doc, spec, args, task, replay) {
       const op = args.op;
       const roi = args.roi || null;
       const W = doc.width, H = doc.height, bd = doc.bitDepth;
@@ -2530,6 +2642,7 @@ const IJEngine = (() => {
       if (planeCountOf(doc) > 1) { entry.pos = piToPos(doc, pi0); entry.planes = pis.slice(); }
       if (noUndo) {
         entry.noUndo = true;
+        attachBlobs(doc, params);
         doc.rev++;
         purgeTiles(doc.id, pis);
         if (!replay) { noteCommit(doc, entry); if (storageOn) snapshotNow(doc); } else doc.journalSeq++;
@@ -2549,6 +2662,7 @@ const IJEngine = (() => {
       }
       for (let k = 0; k < nPl; k++) for (let i = 0; i < nCh; i++) swapPlane(chans[i], pis[k], outs[k][i]);
       pushUndo(doc, rec);
+      attachBlobs(doc, params);
       doc.rev++;
       purgeTiles(doc.id, pis);
       if (!replay) noteCommit(doc, entry);
@@ -2591,6 +2705,9 @@ const IJEngine = (() => {
     }
 
     async function runSize(doc, spec, args, task, replay) {
+      try { return await runSizeBody(doc, spec, args, task, replay); } finally { releaseRunBlobs(args); }
+    }
+    async function runSizeBody(doc, spec, args, task, replay) {
       const op = args.op;
       checkBitDepth(spec, doc);
       const all = doc.channels.map((c, i) => i);
@@ -2658,6 +2775,7 @@ const IJEngine = (() => {
       // Undo gives the old name back only when THIS step renamed the document (a later Rename is not undoable).
       rec.nameChanged = res.name !== undefined && String(res.name) !== doc.name;
       pushUndo(doc, rec);
+      attachBlobs(doc, params);
       const oldByData = new Map();
       for (const c of old) for (const a of c.planes) if (!oldByData.has(a)) oldByData.set(a, c);
       doc.width = res.width; doc.height = res.height; doc.bitDepth = res.bitDepth;
@@ -2700,6 +2818,9 @@ const IJEngine = (() => {
     }
 
     async function runNewDoc(doc, spec, args, task, extraDocs) {
+      try { return await runNewDocBody(doc, spec, args, task, extraDocs); } finally { releaseRunBlobs(args); }
+    }
+    async function runNewDocBody(doc, spec, args, task, extraDocs) {
       checkBitDepth(spec, doc);
       const all = doc.channels.map((c, i) => i);
       const params = resolvedParams(doc, spec, args, all, false, extraDocs);
@@ -2766,7 +2887,8 @@ const IJEngine = (() => {
           created.push(nd);
         }
       } finally { transientBytes -= heldOut; }
-      return { changed: { channels: [], sizeChanged: false }, newDocIds: created.map((d) => d.id), newInfos: created.map(infoOf) };
+      attachBlobs(doc, params);
+      return { changed: { channels: [], sizeChanged: false }, newDocIds: created.map((d) => d.id), newInfos: created.map((d) => infoOf(d)) };
     }
 
     // ---- undo / redo / revert ------------------------------------------------------------
@@ -3002,43 +3124,68 @@ const IJEngine = (() => {
     // A level is cached per (document, channel, plane, level) and only served for the very array it was built from: planes are
     // immutable, so the array IS the version — an edit of another plane, or a calibration-only step, keeps the others valid.
     function levelImage(doc, c, level, pi) {
+      return levelChain(doc, c, level, pi, { used: null, target: level });
+    }
+    // `st.used` = the engine's memory total, walked once for the whole chain and kept up to date as levels come and go.
+    function levelChain(doc, c, level, pi, st) {
       const p = pi === undefined || pi === null ? curPi(doc) : pi;
       const src = doc.channels[c].planes[p];
       if (level === 0) return chImg(doc.width, doc.height, doc.bitDepth, src);
       const key = doc.id + ':' + c + ':' + p + ':' + level;
       const hit = tiles.map.get(key);
       if (hit && hit.src === src) { tiles.map.delete(key); tiles.map.set(key, hit); return hit.img; }
-      if (levelMemo && levelMemo.key === key && levelMemo.src === src) return levelMemo.img;
-      if (hit) { tiles.map.delete(key); tiles.bytes -= hit.img.data.byteLength; }
-      const prev = levelImage(doc, c, level - 1, p);
+      const memo = levelMemos.get(key);
+      if (memo && memo.src === src) { levelMemos.delete(key); levelMemos.set(key, memo); return memo.img; }
+      if (hit) { tiles.map.delete(key); tiles.bytes -= hit.img.data.byteLength; st.used = null; }
+      if (memo) { levelMemos.delete(key); st.used = null; }
+      const prev = levelChain(doc, c, level - 1, p, st);
       const dims = levelDims(doc.width, doc.height, level);
       const img = chImg(dims.w, dims.h, doc.bitDepth, unwrap(dep('IJOps').downsample2(prev), dims.w * dims.h));
       const bytes = img.data.byteLength;
-      if (levelMemo && levelMemo.key === key) levelMemo = null;
-      // give cached levels (least recently used first) up before giving up caching this one: undo steps are not touched here
-      while (usedBytes() + bytes > budgetBytes && tiles.map.size) evictOldestTile();
-      if (usedBytes() + bytes <= budgetBytes) {
+      if (st.used === null) st.used = usedBytes();
+      // give cached levels (least recently used first) up before giving up caching this one: undo steps are not touched here;
+      // the level this one was built from stays, its own child may still be asked for. A level below the one asked for is only
+      // a step of the chain: it never pushes a level somebody asked for out of the cache.
+      while (level === st.target && st.used + bytes > budgetBytes) {
+        const freed = evictOldestTile(prev);
+        if (!freed) break;
+        st.used -= freed;
+      }
+      if (st.used + bytes <= budgetBytes) {
         tiles.map.set(key, { docId: doc.id, pi: p, src, img });
         tiles.bytes += bytes;
+        st.used += bytes;
         while (tiles.bytes > tileCacheBytes && tiles.map.size > 1) {
           const first = tiles.map.keys().next().value;
           const t = tiles.map.get(first);
           tiles.map.delete(first);
           tiles.bytes -= t.img.data.byteLength;
+          st.used -= t.img.data.byteLength;
         }
       } else {
-        levelMemo = { key, docId: doc.id, pi: p, src, img };
+        levelMemos.set(key, { docId: doc.id, pi: p, src, img });
+        st.used += bytes;
+        let memoBytes = 0;
+        for (const m of levelMemos.values()) memoBytes += m.img.data.byteLength;
+        // the entry just stored (the newest) always stays
+        while (levelMemos.size > 1 && (levelMemos.size > LEVEL_MEMO_MAX || memoBytes > tileCacheBytes)) {
+          const oldest = levelMemos.keys().next().value;
+          memoBytes -= levelMemos.get(oldest).img.data.byteLength;
+          st.used -= levelMemos.get(oldest).img.data.byteLength;
+          levelMemos.delete(oldest);
+        }
       }
       return img;
     }
+    // Frees the least recently used cached level (but `keepImg`) and answers the bytes it held, 0 when there is none to give up.
     function evictOldestTile(keepImg) {
       for (const [k, t] of tiles.map) {
         if (t.img === keepImg) continue;
         tiles.map.delete(k);
         tiles.bytes -= t.img.data.byteLength;
-        return true;
+        return t.img.data.byteLength;
       }
-      return false;
+      return 0;
     }
 
     // ---- statistics ------------------------------------------------------------------------------
@@ -3202,7 +3349,7 @@ const IJEngine = (() => {
               const k = yy * m.w + xx;
               if (m.data[k] && own[(m.y + yy) * doc.width + m.x + xx] !== 0) sub[k] = 1;
             }
-            r2 = { type: 'mask', x: m.x, y: m.y, w: m.w, h: m.h, rle: Uint32Array.from(IJRoi.rleEncode(sub)) };
+            r2 = { type: 'mask', x: m.x, y: m.y, w: m.w, h: m.h, rle: IJRoi.rleEncode(sub, IJRoi.MAX_RUNS) };
           }
         }
         const row = T.measureArea({ img: redirect.img, roi: r2, cal: redirect.doc.calibration, keys: Array.isArray(keys) && keys.length ? keys.filter((k) => !PARTICLE_OWN.has(k)) : BASE_KEYS.filter((k) => !PARTICLE_OWN.has(k)), thr: null, limit: false });
@@ -3315,7 +3462,7 @@ const IJEngine = (() => {
         if (typeof cal !== 'object' || !(cal.pixelWidth > 0) || !isFinite(cal.pixelWidth) || !(cal.pixelHeight > 0) || !isFinite(cal.pixelHeight) ||
           (cal.unit !== undefined && (typeof cal.unit !== 'string' || cal.unit.length > 64))) throw ijError('IJ_BAD_ARGS', 'calibration');
       }
-      return bytes;
+      return bytes + sh.NP * img.channels.length * PLANE_OVERHEAD_BYTES;
     }
     // A display the channel may carry: finite min < max and a look-up table that resolves; anything else is the default.
     function sanitizeDisplay(d) {
@@ -3358,8 +3505,10 @@ const IJEngine = (() => {
         ? [{ name: 'Red', color: '#ff0000' }, { name: 'Green', color: '#00ff00' }, { name: 'Blue', color: '#0000ff' }]
         : a.channels;
       if (!Array.isArray(specs) || !specs.length) throw ijError('IJ_BAD_ARGS', 'channels');
+      if (specs.length > 64) throw ijError('IJ_BAD_ARGS', 'channels');
       const NP = nZ * nT;
-      ensureRoom(a.width * a.height * specs.length * NP * (a.bitDepth / 8));
+      if (specs.length * NP > MAX_PLANES) throw ijError('IJ_TOO_LARGE', 'too many planes');
+      ensureRoom(a.width * a.height * specs.length * NP * (a.bitDepth / 8) + specs.length * NP * PLANE_OVERHEAD_BYTES);
       const id = newId();
       const provenance = a.provenance || {};
       const fill = a.fill || null;
@@ -3467,9 +3616,12 @@ const IJEngine = (() => {
       try { compressed = !!(Local && Local.needsDecoder(a.bytes)); } catch (_) { compressed = false; }   // a file neither reader takes: IJTiff says why
       let img;
       if (compressed) {
-        img = await Local.read(a.bytes, name, { check: () => ctx.task.check() });
+        img = await Local.read(a.bytes, name, { check: () => ctx.task.check(), room: ensureRoom });
         ensureRoom(imageBytes(img));
-      } else img = dep('IJTiff').read(a.bytes, name);
+      } else {
+        img = dep('IJTiff').read(a.bytes, name, { room: ensureRoom });
+        ensureRoom(imageBytes(img));
+      }
       const doc = addDocFromImage(img, Object.assign({ opened: true }, a.provenance || {}), a.sessionKey);
       // A file just read from disk is what is on disk: nothing is unsaved until it is edited.
       doc.savedRev = doc.rev;
@@ -3487,7 +3639,10 @@ const IJEngine = (() => {
       return infoOf(getDoc(a.docId));
     };
 
-    handlers['doc.list'] = () => ({ docs: [...docs.values()].map(infoOf) });
+    handlers['doc.list'] = () => {
+      const used = usedBytes();
+      return { docs: [...docs.values()].map((d) => infoOf(d, used)) };
+    };
 
     handlers['doc.close'] = (a) => {
       const pr = projects.get(a.docId);
@@ -3914,7 +4069,7 @@ const IJEngine = (() => {
               e.pre = null;
               if (doc.ephemeral) return;
               if (e.born) writeBaseline(doc);
-              else if (moved) snapshotNow(doc, true);
+              else if (moved || doc.dirty) snapshotNow(doc, true);
               // the meta the run held back (display, position, a shown batch image)
               markMeta(doc);
             });
@@ -4087,7 +4242,19 @@ const IJEngine = (() => {
         const peak = IJP.scratchBytes(doc.width, doc.height, { roi: !!o.roi }) + (thr ? doc.width * doc.height : 0) + 2 * doc.width * doc.height;
         ensureRoom(peak);
         transientBytes += peak;
-        ctx.release = () => { transientBytes -= peak; };
+        // the per-particle objects (outline, record, mask, result row) grow with the image's content: they are billed in 1 MiB steps as they are made
+        let charged = 0, reservedMore = 0;
+        const STEP = 1 << 20;
+        const bill = (b) => {
+          charged += b;
+          if (charged > reservedMore) {
+            const add = Math.max(STEP, charged - reservedMore);
+            ensureRoom(add);
+            transientBytes += add; reservedMore += add;
+          }
+        };
+        o.charge = bill;
+        ctx.release = () => { transientBytes -= peak + reservedMore; reservedMore = 0; };
         if (thr) {
           // ImageProcessor levels: 8 / 16-bit compare integer pixel values, 32-bit the float values (NaN never inside the range)
           analysed = new Uint8Array(src8.length);
@@ -4113,7 +4280,7 @@ const IJEngine = (() => {
           const bw = rect.w, bh = rect.h, bx = rect.x, by = rect.y;
           const sub = new Uint8Array(bw * bh);
           for (let k = 0; k < np; k++) { const px = pix[k], x = px % doc.width, y = (px - x) / doc.width; sub[(y - by) * bw + (x - bx)] = 1; }
-          return { type: 'mask', x: bx, y: by, w: bw, h: bh, rle: Uint32Array.from(dep('IJRoi').rleEncode(sub)) };
+          return { type: 'mask', x: bx, y: by, w: bw, h: bh, rle: dep('IJRoi').rleEncode(sub, dep('IJRoi').MAX_RUNS) };
         };
         if (composite && T0 && T0.maskPerimeter) {
           // Composite ROIs: the perimeter (so Circ. and the circularity filter) is the length of the selection ThresholdToSelection builds from the
@@ -4131,6 +4298,7 @@ const IJEngine = (() => {
             const m = lastMask || maskOf(rec, pix, np, { x: rec.bx, y: rec.by, w: rec.bw, h: rec.bh });
             lastMask = null;
             ownMasks[index - 1] = m;
+            bill(32 + 4 * m.rle.length + 300);
             if (composite && rec.bw * rec.bh > np) {
               const filled = IJRoi.mask({ type: 'polygon', points: rec.outline }, doc.width, doc.height);
               let fc = 0;
@@ -4193,10 +4361,8 @@ const IJEngine = (() => {
       if (tx < 0 || ty < 0 || x >= d.w || y >= d.h) throw ijError('IJ_BAD_TILE', 'tile');
       const w = Math.min(TILE, d.w - x), h = Math.min(TILE, d.h - y);
       const img = levelImage(doc, c, level, posToPi(doc, a.pos));
-      // A tile is a few MiB: never worth an undo step, so only the cache gives way.
-      const tileNeed = w * h * (doc.bitDepth / 8);
-      while (usedBytes() + tileNeed > budgetBytes && evictOldestTile(img)) { /* the level just served stays */ }
-      if (usedBytes() + tileNeed > budgetBytes && levelMemo && levelMemo.img !== img) levelMemo = null;
+      // The copy is at most TILE² samples and leaves at once; the cached levels stay (they are what spares the next request a
+      // recomputation) and both caches remain reclaimable by ensureRoom.
       const data = copyRect(img.data, d.w, x, y, w, h);
       ctx.transfer.push(data.buffer);
       return { width: w, height: h, bitDepth: doc.bitDepth, data };
@@ -4223,7 +4389,9 @@ const IJEngine = (() => {
       const doc = getDoc(a.docId);
       return lockDoc(doc, async () => {
         const rev = isInt(a.rev) && a.rev >= 0 ? Math.min(a.rev, doc.rev) : doc.rev;
+        const changed = doc.savedRev !== rev;
         doc.savedRev = rev;
+        if (changed && !doc.ephemeral && !doc.macroHold && storageOn) { doc.dirty = true; scheduleIdle(); }
         markMeta(doc);
         return { savedRev: rev, unsaved: doc.savedRev !== doc.rev };
       });
@@ -4343,10 +4511,20 @@ const IJEngine = (() => {
       let total = 0;
       const sizes = {};
       for (const k of Object.keys(ui)) { sizes[k] = jsonBytes(ui[k]); total += sizes[k]; }
-      for (const k of ['annotations', 'ext', 'luts', 'results']) {
+      // a list that alone fills the cap is what overflows the record: it goes first, so the annotations and the registered LUTs survive it
+      for (const k of ['rois', 'measurements']) {
+        if (ui[k] !== undefined && sizes[k] > META_TOTAL_BYTES / 2) { total -= sizes[k]; delete ui[k]; bad(k, 'IJ_LAY_META_TOO_LARGE'); }
+      }
+      for (const k of ['annotations', 'ext', 'luts', 'results', 'rois', 'measurements', 'windows', 'sync', 'layout']) {
         if (total <= META_TOTAL_BYTES) break;
         if (ui[k] === undefined) continue;
         total -= sizes[k]; delete ui[k]; bad(k, 'IJ_LAY_META_TOO_LARGE');
+      }
+      while (total > META_TOTAL_BYTES) {
+        let big = null;
+        for (const k of Object.keys(ui)) if (big === null || sizes[k] > sizes[big]) big = k;
+        if (big === null) break;
+        total -= sizes[big]; delete ui[big]; bad(big, 'IJ_LAY_META_TOO_LARGE');
       }
       return { ui, dropped };
     }
@@ -4358,8 +4536,10 @@ const IJEngine = (() => {
       const s = sessions.get(key);
       if (s) s.ui = checked.ui;
       // Storage only updates a session that already holds a document (no ghost session).
-      await enqueue(() => storage.putMeta(key, { ui: checked.ui }), null);
-      return checked.dropped.length ? { dropped: checked.dropped } : {};
+      const stored = await enqueue(() => storage.putMeta(key, { ui: checked.ui }), null, s ? { meta: key } : undefined);
+      const out = stored ? {} : { stored: false };
+      if (checked.dropped.length) out.dropped = checked.dropped;
+      return out;
     };
 
     handlers['session.restore'] = async (a, ctx) => {
@@ -4393,6 +4573,8 @@ const IJEngine = (() => {
           const base = rec.baseline, snap = rec.snapshot;
           const src = snap || base;
           if (!src) { warnings.push({ docId, code: 'IJ_NO_BASELINE' }); continue; }
+          if (!(isInt(src.width) && src.width > 0 && isInt(src.height) && src.height > 0 && (src.bitDepth === 8 || src.bitDepth === 16 || src.bitDepth === 32) &&
+            Array.isArray(src.channels) && src.channels.length > 0)) { warnings.push({ docId, code: 'IJ_RESTORE_FAILED', cause: 'IJ_BAD_RECORD' }); continue; }
           let missing = false;
           // The record of a stack holds `planes: [{ data } | { sameAsBaseline, baseIndex }]` per channel; a record made before
           // stacks (or of a single-plane document) holds the channel's own `data` / `baseIndex`: it restores as a 1 x 1 stack.
@@ -4416,6 +4598,10 @@ const IJEngine = (() => {
             return [d];
           });
           if (missing || nZs * nTs !== lists[0].length) { warnings.push({ docId, code: 'IJ_NO_BASELINE' }); continue; }
+          // a plane of another kind or length would restore and corrupt every later read (the tag is read, not instanceof: a record may come from another realm)
+          const planeTag = ctorFor(src.bitDepth).name, planeLen = src.width * src.height;
+          const planesOk = lists.every((l) => l.length === nZs * nTs && l.every((d) => ArrayBuffer.isView(d) && Object.prototype.toString.call(d) === '[object ' + planeTag + ']' && d.length === planeLen));
+          if (!planesOk) { warnings.push({ docId, code: 'IJ_RESTORE_FAILED', cause: 'IJ_BAD_RECORD' }); continue; }
           const arrays = [];
           for (const l of lists) for (const d of l) arrays.push(d);
           const loadedBytes = arrays.reduce((n, d) => n + d.byteLength, 0);
@@ -4622,7 +4808,7 @@ const IJEngine = (() => {
     handlers['engine.dropBlob'] = (a) => {
       const b = blobs.get(a.blobRef);
       let dropped = false;
-      if (b && !b.docs.size) { blobs.delete(a.blobRef); dropped = true; finishMutation(); }
+      if (b && !b.docs.size && !(b.runHolds > 0)) { blobs.delete(a.blobRef); dropped = true; finishMutation(); }
       return { dropped };
     };
 
@@ -4641,6 +4827,7 @@ const IJEngine = (() => {
       let openGroup = null;   // the macro run this request opened and has not ended (ended for it when the request ends)
       const E = {
         budgetBytes,
+        MAX_PLANES,
         // what would fit once the tile cache and every undo step were given up (no side effect): a macro's file read checks it first
         freeBytes: () => Math.max(0, budgetBytes - (usedBytes() - reclaimableBytes())),
         ijError,
@@ -4654,19 +4841,31 @@ const IJEngine = (() => {
           const k = Math.min(Math.max(0, Number(n) || 0), reserved);
           transientBytes -= k; reserved -= k;
         },
+        // Bytes that outlive this request (an image streamed in over several): counted until the handle is released, which createDoc({ held })
+        // does when the document takes the bytes over.
+        hold(n) {
+          if (!(n >= 0)) throw ijError('IJ_BAD_ARGS', 'hold');
+          ensureRoom(n); transientBytes += n;
+          const h = { bytes: n, done: false, release() { if (!h.done) { h.done = true; transientBytes -= n; } } };
+          return h;
+        },
         // A document the handler built: arrays it reserved become the document's own (the reservation shrinks by their size).
         // o.clean: an image read from a file is what is on disk (nothing unsaved until it is edited); o.provenance.file = its FileOrigin.
         createDoc(image, o) {
           const opt = o || {};
           const bytes = checkImageArgs(image);
-          const covered = Math.min(bytes, reserved);
+          const heldBytes = opt.held && !opt.held.done ? opt.held.bytes : 0;
+          const covered = Math.min(bytes, reserved + heldBytes);
           if (bytes > covered) ensureRoom(bytes - covered);
           const provenance = Object.assign({}, opt.provenance && typeof opt.provenance === 'object' ? opt.provenance : {});
           if (provenance.file !== undefined) { const f = checkFileOrigin(provenance.file); if (f) provenance.file = f; else delete provenance.file; }
           const doc = addDocFromImage(image, provenance, typeof opt.sessionKey === 'string' && opt.sessionKey ? opt.sessionKey : undefined, !!opt.hidden || opt.ephemeral === true);
           // o.ephemeral: the run's own image (the picture of a shown plot): hidden, closed by the page when the run ends, never stored
           if (opt.ephemeral === true && macroRun) { doc.hidden = true; doc.ephemeral = true; }
+          // o.volatile: a view the page keeps in step with another image (Orthogonal Views): shown, never stored, survives the end of a run
+          if (opt.volatile === true) { doc.ephemeral = true; doc.volatile = true; }
           doc.savedRev = opt.clean === true ? doc.rev : -1;
+          if (opt.held) opt.held.release();
           markMeta(doc);
           E.release(bytes);
           finishMutation();
@@ -4742,18 +4941,22 @@ const IJEngine = (() => {
             }
             const covered = Math.min(bytes, reserved);
             if (bytes > covered) ensureRoom(bytes - covered);
-            const rec = newRecord(doc, (o && typeof o.labelKey === 'string' && o.labelKey) || 'commitPlanes');
-            rec.replayable = false;
-            rec.patches = items.map((it) => ({ c: it.c, pi: it.pi, rect: { x: 0, y: 0, w: doc.width, h: doc.height }, data: doc.channels[it.c].planes[it.pi] }));
+            // o.noUndo: a volatile view refreshed in place (no undo step, nothing for the journal)
+            const quiet = !!(o && o.noUndo === true) && doc.volatile === true;
+            let rec = null;
+            if (!quiet) {
+              rec = newRecord(doc, (o && typeof o.labelKey === 'string' && o.labelKey) || 'commitPlanes');
+              rec.replayable = false;
+              rec.patches = items.map((it) => ({ c: it.c, pi: it.pi, rect: { x: 0, y: 0, w: doc.width, h: doc.height }, data: doc.channels[it.c].planes[it.pi] }));
+            }
             for (const it of items) setPlane(doc, it.c, it.pi, it.data);
             E.release(bytes);
-            pushUndo(doc, rec);
+            if (rec) pushUndo(doc, rec);
             const pis = Array.from(new Set(items.map((it) => it.pi))).sort((x, y) => x - y);
             const chs = Array.from(new Set(items.map((it) => it.c))).sort((x, y) => x - y);
             doc.rev++;
             purgeTiles(doc.id, pis);
-            noteCommit(doc, null);
-            if (storageOn) snapshotNow(doc);
+            if (!quiet) { noteCommit(doc, null); if (storageOn) snapshotNow(doc); } else doc.savedRev = doc.rev;
             post({ event: 'invalidate', docId: doc.id, channels: chs, sizeChanged: false, planes: pis });
             finishMutation();
             return { changed: { channels: chs, sizeChanged: false, planes: pis } };
@@ -4909,20 +5112,42 @@ const IJEngine = (() => {
         let work;
         const bpp = bd / 8;
         const chanSrc = doc.channels[c].planes[pPi];
-        const cachedKey = doc.id + ':' + c + ':' + pPi + ':' + level;
-        const cachedLevel = level > 0 && ((tiles.map.has(cachedKey) && tiles.map.get(cachedKey).src === chanSrc) || (levelMemo && levelMemo.key === cachedKey && levelMemo.src === chanSrc));
-        // the work copy and the filtered output are both held while the pass runs
+        const hasLevel = (l) => {
+          const k = doc.id + ':' + c + ':' + pPi + ':' + l;
+          const t = tiles.map.get(k);
+          const m = levelMemos.get(k);
+          return !!((t && t.src === chanSrc) || (m && m.src === chanSrc));
+        };
+        // the work copy, the filtered output and the selection mask are all held while the pass runs
         let reserve = 2 * ww * wh * bpp;
-        if (level > 0 && !cachedLevel) {
-          const fitsLevel = usedBytes() + lvl.w * lvl.h * bpp + reserve <= budgetBytes;
-          if (!fitsLevel) reserve += Math.ceil((Math.min(W, wx1 * s) - wx0 * s) * (Math.min(H, wy1 * s) - wy0 * s) * bpp * 1.34);
+        if (full0) {
+          const mw = Math.min(wx1, Math.ceil((full0.x + full0.w) / s)) - Math.max(wx0, Math.floor(full0.x / s));
+          const mh = Math.min(wy1, Math.ceil((full0.y + full0.h) / s)) - Math.max(wy0, Math.floor(full0.y / s));
+          reserve += mw > 0 && mh > 0 ? mw * mh : 1;
         }
+        // the room is made first: it may drop the cached levels, which the choice below must see as they are afterwards
         ensureRoomNoEvict(reserve);
         transientBytes += reserve; held.bytes += reserve;
+        // building a level builds every level under it that is not cached: the whole chain has to fit
+        let viaLevel = false;
+        if (level > 0) {
+          if (hasLevel(level)) viaLevel = true;
+          else {
+            let cost = 0;
+            for (let l = level; l >= 1 && !hasLevel(l); l--) { const d = levelDims(W, H, l); cost += d.w * d.h * bpp; }
+            viaLevel = usedBytes() + cost <= budgetBytes;
+          }
+          if (!viaLevel) {
+            const extra = Math.ceil((Math.min(W, wx1 * s) - wx0 * s) * (Math.min(H, wy1 * s) - wy0 * s) * bpp * 1.34);
+            ensureRoomNoEvict(extra);
+            transientBytes += extra; held.bytes += extra; reserve += extra;
+          }
+        }
         if (level === 0) work = copyRect(chanSrc, W, wx0, wy0, ww, wh);
-        else if (cachedLevel || usedBytes() + lvl.w * lvl.h * bpp <= budgetBytes) {
+        else if (viaLevel) {
           // the cached pyramid level holds exactly these pixels: the aligned blocks of the downsampling have even sizes at every halving
           const li = levelImage(doc, c, level, pPi);
+          if (li.width < wx1 || li.height < wy1) throw ijError('IJ_INTERNAL', 'preview geometry');
           work = copyRect(li.data, li.width, wx0, wy0, ww, wh);
         } else {
           // level-L pixels [wx0,wx1) × [wy0,wy1) = downsample2 applied L times to the aligned level-0 block.

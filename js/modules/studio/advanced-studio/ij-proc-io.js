@@ -362,9 +362,17 @@
       return ex * ex + ey * ey;
     }
 
+    const COMPOSITE_CAP = 268435456;
+    /* A composite is refused once one loop passes IJRoi.MAX_VERTS or all loops together pass four times that: the flattened
+     * points are small arrays on the heap, so the bound has to hold while they are produced, not after. */
+    function spend(budget, loopLength) {
+      budget.total++;
+      if (loopLength > root.IJRoi.MAX_VERTS || budget.total > 4 * root.IJRoi.MAX_VERTS) throw ijError('IJ_ROI_TOO_COMPLEX', 'composite vertices');
+    }
+
     /* Subdivides a Bézier (control points `c`, 4 or 3 points) until each leaf is flatter than `flatness` (depth ≤ 10) and
      * appends the end point of every leaf to `out`: java.awt.geom.FlatteningPathIterator's left-first order. */
-    function flattenCurve(c, flatness, out) {
+    function flattenCurve(c, flatness, out, budget) {
       const sq = flatness * flatness;
       const rec = (p, level) => {
         const n = p.length;
@@ -381,13 +389,31 @@
             const p01 = m(p[0], p[1]), p12 = m(p[1], p[2]), mid = m(p01, p12);
             rec([p[0], p01, mid], level + 1); rec([mid, p12, p[2]], level + 1);
           }
-        } else out.push([p[n - 1][0], p[n - 1][1]]);
+        } else {
+          out.push([p[n - 1][0], p[n - 1][1]]);
+          if (budget) spend(budget, out.length);
+        }
       };
       rec(c, 0);
     }
 
     /* The subpaths of a shape array as closed vertex loops (curves flattened). */
     function shapeLoops(arr, flatness) {
+      // a curve lies in the hull of its control points: a hull larger than the mask limit can never be filled
+      let hx0 = Infinity, hy0 = Infinity, hx1 = -Infinity, hy1 = -Infinity;
+      for (let i = 0; i < arr.length;) {
+        const type = arr[i];
+        if (!(type >= 0 && type <= 4) || !Number.isInteger(type)) throw ijError('IJ_IO_BAD_ROI', 'segment type');
+        const nc = SEG_COORDS[type];
+        if (i + 1 + nc > arr.length) break;
+        for (let k = 0; k < nc; k += 2) {
+          const x = arr[i + 1 + k], y = arr[i + 2 + k];
+          if (x < hx0) hx0 = x; if (x > hx1) hx1 = x; if (y < hy0) hy0 = y; if (y > hy1) hy1 = y;
+        }
+        i += 1 + nc;
+      }
+      if (hx1 >= hx0 && (Math.ceil(hx1) - Math.floor(hx0)) * (Math.ceil(hy1) - Math.floor(hy0)) > COMPOSITE_CAP) throw ijError('IJ_ROI_TOO_COMPLEX', 'composite too large');
+      const budget = { total: 0 };
       const loops = [];
       let cur = null, last = null;
       for (let i = 0; i < arr.length;) {
@@ -398,9 +424,9 @@
         const c = arr.slice(i + 1, i + 1 + nc);
         i += 1 + nc;
         if (type === SEG.MOVE) { cur = [[c[0], c[1]]]; loops.push(cur); last = [c[0], c[1]]; }
-        else if (type === SEG.LINE) { if (!cur) continue; cur.push([c[0], c[1]]); last = [c[0], c[1]]; }
-        else if (type === SEG.QUAD) { if (!cur) continue; flattenCurve([last, [c[0], c[1]], [c[2], c[3]]], flatness, cur); last = [c[2], c[3]]; }
-        else if (type === SEG.CUBIC) { if (!cur) continue; flattenCurve([last, [c[0], c[1]], [c[2], c[3]], [c[4], c[5]]], flatness, cur); last = [c[4], c[5]]; }
+        else if (type === SEG.LINE) { if (!cur) continue; cur.push([c[0], c[1]]); spend(budget, cur.length); last = [c[0], c[1]]; }
+        else if (type === SEG.QUAD) { if (!cur) continue; flattenCurve([last, [c[0], c[1]], [c[2], c[3]]], flatness, cur, budget); last = [c[2], c[3]]; }
+        else if (type === SEG.CUBIC) { if (!cur) continue; flattenCurve([last, [c[0], c[1]], [c[2], c[3]], [c[4], c[5]]], flatness, cur, budget); last = [c[4], c[5]]; }
         else if (type === SEG.CLOSE) { cur = null; }
       }
       return loops.filter((l) => l.length >= 3);
@@ -413,7 +439,7 @@
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const l of loops) for (const p of l) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
       const bx = Math.floor(x0), by = Math.floor(y0), W = Math.ceil(x1) - bx, H = Math.ceil(y1) - by;
-      if (W * H > 268435456) throw ijError('IJ_ROI_TOO_COMPLEX', 'composite too large');
+      if (W * H > COMPOSITE_CAP) throw ijError('IJ_ROI_TOO_COMPLEX', 'composite too large');
       const canvas = new Uint8Array(Math.max(0, W * H));
       for (const l of loops) {
         const m = root.IJRoi.mask({ type: 'polygon', points: l });
@@ -679,13 +705,19 @@
     // ================================================================ RoiSet
     /* RoiManager.getUniqueName: a name already used by another entry gets "-1", "-2" … (a trailing "-nnn" of at most 3
      * characters is replaced), until nobody else has it. */
-    function uniqueName(names, index) {
-      let name = names[index], n = 1;
-      const other = (nm) => { for (let i = 0; i < names.length; i++) if (i !== index && names[i] === nm) return true; return false; };
+    function uniqueName(names, index, counts) {
+      if (!counts) { counts = new Map(); for (const nm of names) counts.set(nm, (counts.get(nm) || 0) + 1); }
+      const original = names[index];
+      let name = original, n = 1;
+      const other = (nm) => (counts.get(nm) || 0) - (original === nm ? 1 : 0) > 0;
       while (other(name)) {
         const dash = name.lastIndexOf('-');
         if (dash !== -1 && name.length - dash < 5) name = name.substring(0, dash);
         name = name + '-' + n; n++;
+      }
+      if (name !== original) {
+        if (counts.get(original) > 1) counts.set(original, counts.get(original) - 1); else counts.delete(original);
+        counts.set(name, (counts.get(name) || 0) + 1);
       }
       names[index] = name;
       return name;
@@ -694,11 +726,13 @@
     /* entries = [{ roi, name, stroke?, fill?, width?, position? }] → the ZIP RoiManager.saveMultiple writes ('<name>.roi'). */
     function encodeSet(entries) {
       const names = entries.map((e) => (typeof e.name === 'string' && e.name ? e.name : (e.roi && e.roi.name) || 'roi'));
+      const counts = new Map();
+      for (const nm of names) counts.set(nm, (counts.get(nm) || 0) + 1);
       const used = new Set();
       const list = entries.map((e, i) => {
         // RoiManager.saveMultiple: the first entry of a name keeps it; a duplicate ZipException makes getUniqueName pick another
         let label = /\.roi$/.test(names[i]) ? names[i] : names[i] + '.roi';
-        if (used.has(label)) { label = uniqueName(names, i); if (!/\.roi$/.test(label)) label += '.roi'; }
+        if (used.has(label)) { label = uniqueName(names, i, counts); if (!/\.roi$/.test(label)) label += '.roi'; }
         while (used.has(label)) label = label.replace(/\.roi$/, '') + '-x.roi';
         used.add(label);
         return { name: label, bytes: encode(e.roi, { name: e.name, stroke: e.stroke, fill: e.fill, width: e.width, position: e.position }) };
@@ -728,6 +762,7 @@
     /* OvalRoi.getPolygon(): the Wand's outline of the oval mask (autoOutline(width/2, height/2, 255, 255), 8-connected
      * legacy mode), vertices where the direction changes, starting from the right of the box and walking up. */
     function ovalPolygon(x, y, w, h) {
+      if (!(w * h <= COMPOSITE_CAP)) throw ijError('IJ_ROI_TOO_COMPLEX', 'oval too large');
       const mask = new Uint8Array(w * h);
       let a = w / 2, b = h / 2;
       const a2 = a * a, b2 = b * b;
@@ -1023,15 +1058,16 @@
       let commasReplaced = false;
       if (csv && text.indexOf('"') >= 0) {
         // replaceQuotedCommas
-        const parts = [];
+        const parts = [], chunks = [];
         let inQuotes = false, from = 0;
         for (let i = 0; i < text.length; i++) {
           const ch = text.charCodeAt(i);
           if (ch === 34) inQuotes = !inQuotes;
-          else if (inQuotes && ch === 44) { parts.push(text.substring(from, i), COMMA_SUBSTITUTE); from = i + 1; }
+          else if (inQuotes && ch === 44) { parts.push(text.substring(from, i), COMMA_SUBSTITUTE); from = i + 1; if (parts.length >= 65536) { chunks.push(parts.join('')); parts.length = 0; } }
         }
         parts.push(text.substring(from));
-        text = parts.join('');
+        chunks.push(parts.join(''));
+        text = chunks.join('');
         commasReplaced = true;
       }
       const lines = javaSplit(text, '\n');
@@ -1140,7 +1176,7 @@
       return lines.join('\n') + (lines.length ? '\n' : '');
     }
 
-    return { parseTextImage, parseTextImageAsync, floatRange, makeSink, encodeTextImage, xyWriterText, autoFormat, floatToString, d2s, MAX_VALUES, MAX_OUT_BYTES,
+    return { parseTextImage, parseTextImageAsync, floatRange, makeSink, encodeTextImage, xyWriterText, autoFormat, floatToString, d2s, MAX_VALUES, MAX_OUT_BYTES, MAX_READ_BYTES, TABLE_MAX_BYTES,
       readTable, tableText, openAsStringText, javaSplit, javaParseDouble };
   })();
 

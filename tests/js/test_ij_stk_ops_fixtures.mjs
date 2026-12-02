@@ -168,7 +168,7 @@ let seen = 0, skipped = 0;
 async function runStep(step, views, cur) {
   if (step.kind === 'insert') {
     const dst = views[step.dst], src = views[step.src];
-    const list = ctx.IJStk.insertPlanes(dst, src, step.x, step.y);
+    const list = await ctx.IJStk.insertPlanes(dst, src, step.x, step.y);
     // the destination as the engine's commitPlanes leaves it: the pasted planes replace the old ones
     const channels = dst.channels.map((ch) => ({ name: ch.name, color: ch.color, planes: ch.planes.slice() }));
     for (const it of list) channels[it.c].planes[it.t * dst.nZ + it.z] = it.data;

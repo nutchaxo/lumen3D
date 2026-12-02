@@ -1294,6 +1294,272 @@
     }
   });
 
+  // ----------------------------------------------------------------------------------------------------------
+  // Process > Filters > Gaussian Blur 3D, Median 3D, Mean 3D, Minimum 3D, Maximum 3D, Variance 3D (ij.plugin.GaussianBlur3D,
+  // ij.plugin.Filters3D + ij.process.StackProcessor.filter3D, ImageJ 1.54p)
+  // ----------------------------------------------------------------------------------------------------------
+  /* A view as ImageJ's flat stack: slice n = t*nC*nZ + z*nC + c, a slice being its storage arrays ([R, G, B] for an RGB image, where nC is 1).
+   * `hyper` = ImagePlus.isHyperStack(): more than three dimensions with the hyperstack flag (a multichannel image always has it). */
+  function stack3d(view) {
+    const rgb = !!view.rgb, nZ = view.nZ || 1, nT = view.nT || 1, ch = view.channels, nC = rgb ? 1 : ch.length;
+    const dims = (nC > 1 ? 1 : 0) + (nZ > 1 ? 1 : 0) + (nT > 1 ? 1 : 0);
+    return {
+      W: view.width, H: view.height, bd: view.bitDepth, rgb, K: rgb ? 3 : 1, nC, nZ, nT, N: nC * nZ * nT, ch,
+      hyper: dims >= 2 && (!!view.hyperstack || nC > 1),
+      // "Composite color images not supported": imp.isComposite() && imp.getNChannels()==imp.getStackSize()
+      composite: nC > 1 && nZ === 1 && nT === 1,
+      index: (c, z, t) => t * nC * nZ + z * nC + c,
+      arrays(n) {
+        const c = n % nC, pi = (n - c) / nC;
+        return rgb ? [ch[0].planes[pi], ch[1].planes[pi], ch[2].planes[pi]] : [ch[c].planes[pi]];
+      }
+    };
+  }
+  const bytesOf3d = (bd) => (bd === 8 ? 1 : bd === 16 ? 2 : 4);
+
+  /* findMinAndMax of Byte (0..255) / Short / FloatProcessor: NaN skipped. */
+  function planeRange(a, bd) {
+    if (bd === 8) return { min: 0, max: 255 };
+    let i = 0;
+    const n = a.length;
+    if (bd === 32) while (i < n && a[i] !== a[i]) i++;
+    if (i >= n) return { min: 0, max: 0 };
+    let min = a[i], max = a[i];
+    for (; i < n; i++) { const v = a[i]; if (v < min) min = v; else if (v > max) max = v; }
+    return { min, max };
+  }
+
+  /* The stack image of a result: `slices[n]` = storage arrays of slice n, `bd` its type; o.display(c, planes, oldDisplay) → the channel's
+   * display (null = the engine's default), o.labels as the engine reads them (null drops them, undefined keeps them). */
+  function result3d(g, view, slices, bd, o) {
+    const out = { width: g.W, height: g.H, bitDepth: bd, nZ: g.nZ, nT: g.nT, hyperstack: !!view.hyperstack, rgb: g.rgb, channels: [] };
+    const NP = g.nZ * g.nT, nOut = g.rgb ? 3 : g.nC;
+    for (let c = 0; c < nOut; c++) {
+      const planes = new Array(NP);
+      for (let pi = 0; pi < NP; pi++) planes[pi] = g.rgb ? slices[pi][c] : slices[pi * g.nC + c][0];
+      const old = g.ch[c] || {};
+      const d = { name: old.name, color: old.color, planes };
+      const disp = o.display(c, planes, old.display || {});
+      if (disp) d.display = disp;
+      out.channels.push(d);
+    }
+    if (o.labels !== undefined) out.labels = o.labels;
+    if (g.nC > 1 && view.mode) out.mode = view.mode;
+    if (g.nC > 1 && Number.isInteger(view.active)) out.active = view.active;
+    return out;
+  }
+
+  // GaussianBlur3D: the lists of flat slice indices ImageJ blurs along z as one stack
+  function gaussVolumes(g) {
+    if (!g.hyper) return [Array.from({ length: g.N }, (_, n) => n)];
+    const vols = [];
+    for (let c = 0; c < g.nC; c++) {
+      if (g.nZ === 1) vols.push(Array.from({ length: g.nT }, (_, t) => g.index(c, 0, t)));
+      else for (let t = 0; t < g.nT; t++) vols.push(Array.from({ length: g.nZ }, (_, z) => g.index(c, z, t)));
+    }
+    return vols;
+  }
+
+  REG.define('gaussianBlur3d', {
+    kind: 'size', version: 1, stack: 'whole', rgb: 'whole', roi: 'ignore',
+    validate(p) { for (const k of ['x', 'y', 'z']) if (!isNum(p[k])) throw bad('sigma ' + k); },
+    scratchBytes: (info) => info.width * info.height * (info.nZ || 1) * (info.nT || 1) * info.channels * bytesOf3d(info.bitDepth) * 2 + info.width * info.height * 12,
+    async run(view, p, roi, io) {
+      const g = stack3d(view);
+      if (g.composite) throw fail('IJ_3D_COMPOSITE', 'Composite color images not supported');
+      const sx = p.x, sy = p.y, sz = p.z, W = g.W, H = g.H, bd = g.bd;
+      const doXY = sx > 0 || sy > 0, doZ = sz > 0;
+      if (!doXY && !doZ) return null;
+      // GaussianBlur3D.blur: accuracy = (imp.getBitDepth()==8||imp.getBitDepth()==24)?0.002:0.0002
+      const acc = bd === 8 ? 0.002 : 0.0002;
+      const cur = new Array(g.N);
+      const total = (doXY ? g.N : 0) + (doZ ? H * g.K : 0);
+      let done = 0;
+      if (doXY) {
+        // blurGaussian(ip, sigmaX, sigmaY, accuracy): per slice and colour channel, X then Y in float, back into the pixel type
+        const px = sx > 0 ? directionPlan(sx, acc, W) : null, py = sy > 0 ? directionPlan(sy, acc, H) : null;
+        const cx = lineCaches(), cy = lineCaches();
+        for (let n = 0; n < g.N; n++) {
+          const outs = [];
+          for (const a of g.arrays(n)) {
+            const f = Float32Array.from(a);
+            if (px) for (let y = 0; y < H; y++) blurLine(px, (i) => f[y * W + i], f, 0, W, y * W, 1, 0, cx);
+            if (py) for (let x = 0; x < W; x++) blurLine(py, (i) => f[i * W + x], f, 0, H, x, W, 0, cy);
+            outs.push(floatToType(f, bd));
+          }
+          cur[n] = outs;
+          io.check();
+          if ((n & 3) === 3) await io.tick((n + 1) / total, 'op.gaussianBlur3d');
+        }
+        done = g.N;
+      } else for (let n = 0; n < g.N; n++) cur[n] = g.arrays(n).map((a) => a.slice());
+      if (doZ) {
+        // blurZ: for each row y, the (x, z) plane of the volume is a float image blurred along its second axis
+        const plans = new Map();
+        const cz = lineCaches();
+        const top = bd === 8 ? 255 : 65535;
+        for (const vol of gaussVolumes(g)) {
+          const d = vol.length;
+          if (!plans.has(d)) plans.set(d, directionPlan(sz, acc, d));
+          const pz = plans.get(d);
+          for (let k = 0; k < g.K; k++) {
+            const zp = new Float32Array(W * d);
+            for (let y = 0; y < H; y++) {
+              for (let z = 0; z < d; z++) { const a = cur[vol[z]][k], o = y * W, zo = z * W; for (let x = 0; x < W; x++) zp[zo + x] = a[o + x]; }
+              for (let x = 0; x < W; x++) blurLine(pz, (i) => zp[i * W + x], zp, 0, d, x, W, 0, cz);
+              for (let z = 0; z < d; z++) {
+                const a = cur[vol[z]][k], o = y * W, zo = z * W;
+                if (bd === 32) for (let x = 0; x < W; x++) a[o + x] = zp[zo + x];
+                else if (g.rgb) for (let x = 0; x < W; x++) a[o + x] = jint(zp[zo + x]) & 255; // ImageStack.setVoxels(…, channel): (int)voxels[i], no rounding
+                else for (let x = 0; x < W; x++) { let v = zp[zo + x]; if (v > top) v = top; else if (v < 0) v = 0; a[o + x] = jint(fround(v + 0.5)); }
+              }
+              if ((y & 7) === 7) { io.check(); await io.tick((done + y + 1) / total, 'op.gaussianBlur3d'); }
+            }
+            done += H;
+          }
+        }
+      }
+      // the display range and the labels are left alone (imp.updateAndDraw())
+      return result3d(g, view, cur, bd, { labels: view.labels ? view.labels.slice() : undefined, display: (c, planes, old) => (old.min !== undefined ? Object.assign({}, old) : null) });
+    }
+  });
+
+  // StackProcessor.createKernelEllipsoid: float radii, the neighbourhood is the voxels with i²/rx² + j²/ry² + k²/rz² <= 1, listed k, j, i
+  function ellipsoid(radx, rady, radz) {
+    const vx = Math.ceil(radx), vy = Math.ceil(rady), vz = Math.ceil(radz);
+    const inv = (r) => { const r2 = fround(r * r); return r2 !== 0 ? 1.0 / r2 : 0; };
+    const rx2 = inv(radx), ry2 = inv(rady), rz2 = inv(radz);
+    const dx = [], dy = [], dz = [];
+    for (let k = -vz; k <= vz; k++) for (let j = -vy; j <= vy; j++) for (let i = -vx; i <= vx; i++) {
+      if (i * i * rx2 + j * j * ry2 + k * k * rz2 <= 1.0) { dx.push(i); dy.push(j); dz.push(k); }
+    }
+    return { vx, vy, vz, dx: Int32Array.from(dx), dy: Int32Array.from(dy), dz: Int32Array.from(dz), n: dx.length };
+  }
+
+  /* Filters3D.filter → StackProcessor.filter3D on one stack of single-array slices; an edge voxel has a smaller neighbourhood.
+   * Returns the output arrays (Float32Array for the variance, the input type otherwise), written as ImageStack.setVoxel(x, y, z, double). */
+  async function filter3dStack(planes, W, H, bd, kind, radii, io, t0, t1) {
+    const D = planes.length, K = ellipsoid(radii.x, radii.y, radii.z), nb = K.n;
+    const isVar = kind === 'var';
+    const outs = new Array(D);
+    for (let z = 0; z < D; z++) outs[z] = isVar ? new Float32Array(W * H) : (bd === 8 ? new Uint8Array(W * H) : bd === 16 ? new Uint16Array(W * H) : new Float32Array(W * H));
+    const off = new Int32Array(nb);
+    for (let t = 0; t < nb; t++) off[t] = K.dy[t] * W + K.dx[t];
+    const buf = new Float32Array(nb), hist = bd === 8 ? new Int32Array(256) : null;
+    const top = bd === 8 ? 255 : 65535;
+    const direct = isVar || bd === 32;
+    for (let z = 0; z < D; z++) {
+      const out = outs[z], zin = z >= K.vz && z < D - K.vz;
+      for (let y = 0; y < H; y++) {
+        const yin = zin && y >= K.vy && y < H - K.vy;
+        for (let x = 0; x < W; x++) {
+          const pos = y * W + x;
+          let n = 0;
+          if (yin && x >= K.vx && x < W - K.vx) {
+            for (let t = 0; t < nb; t++) buf[t] = planes[z + K.dz[t]][pos + off[t]];
+            n = nb;
+          } else {
+            for (let t = 0; t < nb; t++) {
+              const i = x + K.dx[t], j = y + K.dy[t], k = z + K.dz[t];
+              if (i >= 0 && j >= 0 && k >= 0 && i < W && j < H && k < D) buf[n++] = planes[k][j * W + i];
+            }
+          }
+          let v;
+          switch (kind) {
+            case 'mean': { let s = 0; for (let t = 0; t < n; t++) s += buf[t]; v = s / n; break; }
+            case 'min': { v = buf[0]; for (let t = 1; t < n; t++) if (buf[t] < v) v = buf[t]; break; }
+            case 'max': { v = buf[0]; for (let t = 1; t < n; t++) if (buf[t] > v) v = buf[t]; break; }
+            case 'var': {
+              if (n === 1) { v = 0; break; }
+              let s = 0, s2 = 0;
+              for (let t = 0; t < n; t++) { const b = buf[t]; s += b; s2 += fround(b * b); } // ArrayUtil.getVariance: float products
+              v = (s2 - (s * s / n)) / (n - 1);
+              break;
+            }
+            default: { // ArrayUtil.medianSort: the middle float, or 0.5f * (a + b) in float arithmetic
+              if (hist) {
+                hist.fill(0);
+                for (let t = 0; t < n; t++) hist[buf[t]]++;
+                const kth = (r) => { let acc = 0; for (let b = 0; b < 256; b++) { acc += hist[b]; if (acc > r) return b; } return 255; };
+                v = (n & 1) ? kth(n >> 1) : fround(fround(kth(n / 2 - 1) + kth(n / 2)) * 0.5);
+              } else {
+                const s = buf.subarray(0, n);
+                s.sort();
+                v = (n & 1) ? s[n >> 1] : fround(fround(s[n / 2 - 1] + s[n / 2]) * 0.5);
+              }
+            }
+          }
+          if (direct) out[pos] = v;
+          else { if (v > top) v = top; else if (v < 0) v = 0; out[pos] = jint(v + 0.5); }
+        }
+      }
+      io.check();
+      await io.tick(t0 + (t1 - t0) * (z + 1) / D, 'op.filters3d');
+    }
+    return outs;
+  }
+
+  REG.define('filters3d', {
+    kind: 'size', version: 1, stack: 'whole', rgb: 'whole', roi: 'ignore',
+    validate(p) {
+      if (['median', 'mean', 'min', 'max', 'var'].indexOf(p.kind) < 0) throw bad('kind');
+      for (const k of ['x', 'y', 'z']) if (!isNum(p[k]) || p[k] < 0) throw bad('radius ' + k);
+    },
+    scratchBytes: (info, p) => info.width * info.height * (info.nZ || 1) * (info.nT || 1) * info.channels * (p && p.kind === 'var' ? 4 : bytesOf3d(info.bitDepth)) * 2,
+    async run(view, p, roi, io) {
+      const g = stack3d(view);
+      if (g.composite) throw fail('IJ_3D_COMPOSITE', 'Composite color images not supported');
+      // Filters3D.filterHyperstack: "5D hyperstacks are currently not supported"
+      if (g.hyper && g.nC > 1 && g.nZ > 1 && g.nT > 1) throw fail('IJ_3D_5D', '5D hyperstacks are currently not supported');
+      const radii = { x: fround(p.x), y: fround(p.y), z: fround(p.z) };
+      const W = g.W, H = g.H, bd = g.bd, isVar = p.kind === 'var';
+      const outBd = isVar ? 32 : bd;
+      const NP = g.nZ * g.nT;
+      let slices;
+      if (g.nC === 1) {
+        const all = Array.from({ length: g.N }, (_, n) => g.arrays(n));
+        if (!g.rgb) {
+          const outs = await filter3dStack(all.map((s) => s[0]), W, H, bd, p.kind, radii, io, 0, 1);
+          slices = outs.map((a) => [a]);
+        } else {
+          // Filters3D.filterRGB: the three colour stacks filtered alone, then RGBStackMerge.mergeStacks
+          const per = [];
+          for (let k = 0; k < 3; k++) per.push(await filter3dStack(all.map((s) => s[k]), W, H, 8, p.kind, radii, io, k / 3, (k + 1) / 3));
+          slices = all.map((_, n) => per.map((o) => {
+            if (!isVar) return o[n];
+            // RGBStackMerge.getPixels: a float slice goes through convertToByte(true), over its own minimum and maximum
+            const r = planeRange(o[n], 32);
+            return root.IJOps.convert({ width: W, height: H, bitDepth: 32, data: o[n] }, 8, { min: r.min, max: r.max, scale: true }).data;
+          }));
+        }
+        const rbd = g.rgb ? 8 : outBd;
+        return result3d(g, view, slices, rbd, {
+          labels: null,
+          display: (c, planes, old) => {
+            const pi = (view.t || 0) * g.nZ + (view.z || 0), r = planeRange(planes[pi], rbd);
+            return { min: r.min, max: r.max, lut: old.lut, invert: old.invert };
+          }
+        });
+      }
+      // several channels: each channel's (z, t) planes are one volume (ChannelSplitter.split), merged back as a composite image
+      const perC = [];
+      for (let c = 0; c < g.nC; c++) {
+        const planes = [];
+        for (let pi = 0; pi < NP; pi++) planes.push(view.channels[c].planes[pi]);
+        perC.push(await filter3dStack(planes, W, H, bd, p.kind, radii, io, c / g.nC, (c + 1) / g.nC));
+      }
+      slices = new Array(g.N);
+      for (let pi = 0; pi < NP; pi++) for (let c = 0; c < g.nC; c++) slices[pi * g.nC + c] = [perC[c][pi]];
+      const merged = result3d(g, view, slices, outBd, {
+        labels: null,
+        // imp.setImage(merged); imp.setC(1): the display range is that of the first plane of each channel
+        display: (c, planes, old) => { const r = planeRange(planes[0], outBd); return { min: r.min, max: r.max, lut: old.lut, invert: old.invert }; }
+      });
+      merged.active = 0;
+      return merged;
+    }
+  });
+
   // Pure helpers the commands and the tests share.
   root.IJFiltersPkg = {
     jint, floatToType, filter3x3Region, kernelScale,

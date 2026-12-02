@@ -37,6 +37,7 @@ const EXTRA_KEYS = {
   'Make Subset...#0': ['channels', 'frames'],
   'Enhance Local Contrast (CLAHE)#0': ['process_as_composite'],                      // composite input only
   'Directionality#0': [],
+  '3D Project...#0': ['all'],                                                        // Projector.java:117-118 (hyperstack with frames)
   'Z Project...#0': ['all'],                                                         // ZProjector.java:299 (hyperstack with frames)
   'Concatenate...#0': ['image4', 'image5', 'image6', 'image7', 'image8'],           // Concatenator.java:368 (one choice per open image)
   'Enhance Contrast...#0': ['process_all', 'use'],                                   // ContrastEnhancer.java:66-69 (stack)
@@ -54,7 +55,9 @@ const EXTRA_KEYS = {
 // fields whose own ijKey is wrong: the table holds the jar's key (change requests to the owning package)
 const IJKEY_DIFF = {};
 // fields a dialog shows only with more images open than this test keeps (Concatenate: one choice per open image)
-const SHOWN_WITH_MORE_IMAGES = { stackConcatenate: ['image4', 'image5', 'image6', 'image7', 'image8'] };
+const SHOWN_WITH_MORE_IMAGES = { stackConcatenate: ['image4', 'image5', 'image6', 'image7', 'image8'],
+  // FD Math lists only square power-of-2 images and asks nothing without one (FFTMath.showDialog); this test's images are not (tests/js/test_ij_pf_fft.mjs runs it)
+  fftMath: ['image1', 'operation', 'image2', 'title', 'inverse'] };
 // fields a dialog shows only for a selection of one point (Coordinates.java:56-60 "Point Coordinates"); this test's point input has two points
 const SHOWN_WITH_ONE_POINT = { adjustCoordinates: ['x', 'y', 'z'] };
 // fields a dialog shows only when a macro runs the command (this test runs them as the operator does): ImageJ's in-place Image Calculator,

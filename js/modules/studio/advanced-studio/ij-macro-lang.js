@@ -1024,8 +1024,9 @@ function tokenize(program) {
 /* Tokenizer.addUserFunctions: marks every use of a user function name. */
 function addUserFunctions(pgm) {
   const code = pgm.code;
+  const targets = new Map();
   for (let i = 0; i < code.length; i++) {
-    let token = code[i] & TOK_MASK;
+    const token = code[i] & TOK_MASK;
     if (token === K_FUNCTION) {
       const nextToken = code[i + 1] & TOK_MASK;
       if (nextToken === WORD || (nextToken >= PREDEFINED_FUNCTION && nextToken <= ARRAY_FUNCTION)) {
@@ -1039,16 +1040,19 @@ function addUserFunctions(pgm) {
         const sym = pgm.table[address2];
         sym.type = USER_FUNCTION;
         sym.value = i + 1;   // address of the function
-        for (let j = 0; j < code.length; j++) {
-          token = code[j] & TOK_MASK;
-          if ((token === WORD || (token >= PREDEFINED_FUNCTION && token <= ARRAY_FUNCTION)) &&
-              (code[j] >> TOK_SHIFT) === address && (j === 0 || (code[j - 1] & 0xfff) !== K_FUNCTION)) {
-            code[j] = USER_FUNCTION;
-            code[j] += address2 << TOK_SHIFT;
-          } else if (token === EOF) break;
-        }
+        // the first definition of a name claims its uses: a later one finds none left to rewrite
+        if (!targets.has(address)) targets.set(address, address2);
       }
     } else if (token === EOF) break;
+  }
+  if (targets.size === 0) return;
+  for (let j = 0; j < code.length; j++) {
+    const token = code[j] & TOK_MASK;
+    if (token === EOF) break;
+    if ((token === WORD || (token >= PREDEFINED_FUNCTION && token <= ARRAY_FUNCTION)) && (j === 0 || (code[j - 1] & 0xfff) !== K_FUNCTION)) {
+      const address2 = targets.get(code[j] >> TOK_SHIFT);
+      if (address2 !== undefined) code[j] = USER_FUNCTION + (address2 << TOK_SHIFT);
+    }
   }
 }
 
@@ -4248,12 +4252,14 @@ define('num', K_RANDOM, function* (f) {
 
 /* ---- split ---- */
 /* java.util.regex.Matcher.find loop: every non-overlapping match, an empty match advancing by one. */
-function javaFindAll(rx, s) {
+const SPLIT_TOO_MANY = { splitTooMany: true };
+function javaFindAll(rx, s, max = Infinity) {
   const out = [];
   rx.lastIndex = 0;
   for (;;) {
     const m = rx.exec(s);
     if (m === null) break;
+    if (out.length >= max) throw SPLIT_TOO_MANY;
     out.push(m);
     if (m[0].length === 0) rx.lastIndex++;
     if (rx.lastIndex > s.length) break;
@@ -4262,11 +4268,11 @@ function javaFindAll(rx, s) {
 }
 /* String.split(regex, limit) with a negative limit: trailing empty strings kept; a zero-width match at
  * index 0 never produces a leading empty string. */
-function javaSplit(s, re) {
+function javaSplit(s, re, max = Infinity) {
   const rx = javaRegex(re, false, 'g');
   const list = [];
   let index = 0;
-  for (const m of javaFindAll(rx, s)) {
+  for (const m of javaFindAll(rx, s, max)) {
     const end = m.index + m[0].length;
     if (index === 0 && m.index === 0 && end === 0) continue;
     list.push(s.substring(index, m.index));
@@ -4277,7 +4283,7 @@ function javaSplit(s, re) {
   return list;
 }
 /* java.util.StringTokenizer(str, delims): the runs of non-delimiter characters. */
-function stringTokens(str, delims) {
+function stringTokens(str, delims, max = Infinity) {
   const out = [];
   let i = 0;
   const n = str.length;
@@ -4286,31 +4292,36 @@ function stringTokens(str, delims) {
     if (i >= n) break;
     const start = i;
     while (i < n && delims.indexOf(str.charAt(i)) < 0) i++;
+    if (out.length >= max) throw SPLIT_TOO_MANY;
     out.push(str.substring(start, i));
   }
   return out;
 }
 /* BufferedReader.readLine over the string: \n, \r and \r\n end a line; no empty last line. */
-function splitLines(str) {
+function splitLines(str, max = Infinity) {
   const out = [];
   let start = 0;
   const n = str.length;
   for (let i = 0; i < n; i++) {
     const c = str.charCodeAt(i);
     if (c === 10 || c === 13) {
+      if (out.length >= max) throw SPLIT_TOO_MANY;
       out.push(str.substring(start, i));
       if (c === 13 && i + 1 < n && str.charCodeAt(i + 1) === 10) i++;
       start = i + 1;
     }
   }
-  if (start < n) out.push(str.substring(start));
+  if (start < n) {
+    if (out.length >= max) throw SPLIT_TOO_MANY;
+    out.push(str.substring(start));
+  }
   return out;
 }
 /* ij.util.Tools.split(str, delim) */
-function toolsSplit(str, delim) {
+function toolsSplit(str, delim, max = Infinity) {
   if (delim === undefined) delim = ' \t\n\r';
-  if (delim === '\n') return splitLines(str);
-  const t = stringTokens(str, delim);
+  if (delim === '\n') return splitLines(str, max);
+  const t = stringTokens(str, delim, max);
   return t;   // Tools.split: countTokens() > 0 ? tokens : new String[0]
 }
 define('arr', K_SPLIT, function* (f) {
@@ -4321,15 +4332,17 @@ define('arr', K_SPLIT, function* (f) {
   else s2 = yield* f.getLastString();
   let strings;
   try {
-    if (s1.length > 0 && s2 !== null && (s2 === ',' || s2 === ';')) strings = javaSplit(s1, s2);
+    if (s1.length > 0 && s2 !== null && (s2 === ',' || s2 === ';')) strings = javaSplit(s1, s2, MAX_ARRAY_ELEMENTS + 1);
     else if (s1.length > 0 && s2 !== null && s2.length >= 3 && s2.startsWith('(') && s2.endsWith(')'))
-      strings = javaSplit(s1, s2.substring(1, s2.length - 1));
-    else strings = (s2 === null || s2 === '') ? toolsSplit(s1) : toolsSplit(s1, s2);
+      strings = javaSplit(s1, s2.substring(1, s2.length - 1), MAX_ARRAY_ELEMENTS + 1);
+    else strings = (s2 === null || s2 === '') ? toolsSplit(s1, undefined, MAX_ARRAY_ELEMENTS + 1) : toolsSplit(s1, s2, MAX_ARRAY_ELEMENTS + 1);
   } catch (e) {
+    if (e === SPLIT_TOO_MANY) { checkArraySize(it, MAX_ARRAY_ELEMENTS + 1); return []; }
     if (isInternalFault(e)) throw e;
     it.error(errText(e));
     return [];
   }
+  if (strings.length > MAX_ARRAY_ELEMENTS) { checkArraySize(it, strings.length); return []; }
   return strings.map((x) => Variable.string(x));
 });
 
@@ -4378,8 +4391,7 @@ function checkArraySize(it, n) { if (n > MAX_ARRAY_ELEMENTS) it.error('Out of me
 
 /* IJ.pad */
 function ijPad(s, digits) {
-  while (s.length < digits) s = '0' + s;
-  return s;
+  return s.length >= digits ? s : s.padStart(digits, '0');
 }
 function* padFn(f) {
   const it = f.interp;
@@ -4614,7 +4626,7 @@ function javaFormat(fmt, params) {
     const width = m[3] !== undefined ? parseInt(m[3], 10) : -1;
     const prec = m[4] !== undefined ? parseInt(m[4].slice(1), 10) : -1;
     const conv = m[6];
-    if (width > MAX_STRING_CHARS) throw new JavaEx('java.lang.OutOfMemoryError', 'Java heap space');
+    if (width > MAX_STRING_CHARS || prec > MAX_STRING_CHARS) throw new JavaEx('java.lang.OutOfMemoryError', 'Java heap space');
     if (m[5] !== undefined) throw new JavaEx('java.util.IllegalFormatConversionException', m[5] + ' != java.lang.Double');
     const left = flags.indexOf('-') >= 0, plus = flags.indexOf('+') >= 0, space = flags.indexOf(' ') >= 0;
     const zero = flags.indexOf('0') >= 0, comma = flags.indexOf(',') >= 0, paren = flags.indexOf('(') >= 0, alt = flags.indexOf('#') >= 0;
@@ -5331,7 +5343,7 @@ define('arr', K_ARRAY_FUNC, function* (f) {
       it.getRightParen();
       const len = a.length;
       if (len === 0) return a;
-      while (rot < 0) rot += len;
+      if (rot < 0) rot = ((rot % len) + len) % len;
       const b = new Array(len);
       for (let i = 0; i < len; i++) b[(i + rot) % len] = a[i];
       for (let i = 0; i < len; i++) a[i] = b[i];
@@ -7411,15 +7423,17 @@ defineS('arr', K_SPLIT, function (f) {
   else s2 = f.getLastString$s();
   let strings;
   try {
-    if (s1.length > 0 && s2 !== null && (s2 === ',' || s2 === ';')) strings = javaSplit(s1, s2);
+    if (s1.length > 0 && s2 !== null && (s2 === ',' || s2 === ';')) strings = javaSplit(s1, s2, MAX_ARRAY_ELEMENTS + 1);
     else if (s1.length > 0 && s2 !== null && s2.length >= 3 && s2.startsWith('(') && s2.endsWith(')'))
-      strings = javaSplit(s1, s2.substring(1, s2.length - 1));
-    else strings = (s2 === null || s2 === '') ? toolsSplit(s1) : toolsSplit(s1, s2);
+      strings = javaSplit(s1, s2.substring(1, s2.length - 1), MAX_ARRAY_ELEMENTS + 1);
+    else strings = (s2 === null || s2 === '') ? toolsSplit(s1, undefined, MAX_ARRAY_ELEMENTS + 1) : toolsSplit(s1, s2, MAX_ARRAY_ELEMENTS + 1);
   } catch (e) {
+    if (e === SPLIT_TOO_MANY) { checkArraySize(it, MAX_ARRAY_ELEMENTS + 1); return []; }
     if (isInternalFault(e)) throw e;
     it.error(errText(e));
     return [];
   }
+  if (strings.length > MAX_ARRAY_ELEMENTS) { checkArraySize(it, strings.length); return []; }
   return strings.map((x) => Variable.string(x));
 });
 function padFn$s(f) {
@@ -7863,7 +7877,7 @@ defineS('arr', K_ARRAY_FUNC, function (f) {
       it.getRightParen();
       const len = a.length;
       if (len === 0) return a;
-      while (rot < 0) rot += len;
+      if (rot < 0) rot = ((rot % len) + len) % len;
       const b = new Array(len);
       for (let i = 0; i < len; i++) b[(i + rot) % len] = a[i];
       for (let i = 0; i < len; i++) a[i] = b[i];
@@ -8178,6 +8192,18 @@ function readVariable(interp, name) {
   return null;
 }
 
+/* A native failure of the interpreter as the macro error ImageJ would report: null when interp recorded it (with its line),
+ * else the message of an error without a line. The native stack can run out before ImageJ's own 1000-slot limit (a small worker
+ * stack, a deep recursion in the plain twin): reported the way Interpreter.push does. */
+function mapNativeError(interp, e) {
+  let message;
+  if (e instanceof RangeError && /call stack/i.test(e.message)) message = 'Stack overflow';
+  else if (e instanceof RangeError && /Invalid (string|array) length/.test(e.message)) message = 'Out of memory';
+  else return 'Internal error: ' + (e && e.message ? e.message : String(e));
+  try { interp.errorCount = 0; interp.ignoreErrors = false; interp.done = false; interp.error(message); } catch (e2) { /* the error is recorded */ }
+  return interp.wasError ? null : message;
+}
+
 /* IJMacro.run: interprets `source` (text, or a Prepared of IJMacro.prepare with an optional entry); resolves, never rejects. */
 async function run(source, opts) {
   opts = opts || {};
@@ -8200,17 +8226,7 @@ async function run(source, opts) {
       if (e.kind === 'abort') aborted = true;
       else if (e.kind === 'exit') exited = true;
     } else if (e instanceof JavaException) internal = e.message;
-    else if (e instanceof RangeError && /call stack/i.test(e.message)) {
-      /* The native stack ran out before ImageJ's own 1000-slot limit (a small worker stack, a deep recursion in the plain
-       * twin): report it the way Interpreter.push does, with the line of the statement that was running. */
-      try { interp.errorCount = 0; interp.ignoreErrors = false; interp.done = false; interp.error('Stack overflow'); } catch (e2) { /* the error is recorded */ }
-      if (!interp.wasError) internal = 'Stack overflow';
-    }
-    else if (e instanceof RangeError && /Invalid (string|array) length/.test(e.message)) {
-      try { interp.errorCount = 0; interp.ignoreErrors = false; interp.done = false; interp.error('Out of memory'); } catch (e2) { /* the error is recorded */ }
-      if (!interp.wasError) internal = 'Out of memory';
-    }
-    else internal = 'Internal error: ' + (e && e.message ? e.message : String(e));
+    else internal = mapNativeError(interp, e);
   }
   if (signal && onAbort) signal.removeEventListener('abort', onAbort);
   let error = null;
@@ -8264,7 +8280,7 @@ async function pixelProgram(code, opts) {
   catch (e) {
     if (e instanceof MacroCancel) { if (!interp.wasError && e.kind === 'abort') internal = MACRO_CANCELED; }
     else if (e instanceof JavaException) internal = e.message;
-    else throw e;
+    else internal = mapNativeError(interp, e);
   }
   // the listener stays while the program lives (runAsync reads the same context); dispose() removes it
   if ((interp.wasError || internal !== null) && opts.signal && onAbort) opts.signal.removeEventListener('abort', onAbort);
@@ -8297,7 +8313,8 @@ async function pixelProgram(code, opts) {
     }
     if (e instanceof SyncViolation) return plain(hostText());
     if (e instanceof JavaException) return plain(e.message);
-    throw e;
+    const m = mapNativeError(interp, e);
+    return m === null ? errorOf(interp) : plain(m);
   };
   const rewind = () => {
     interp.topOfStack = interp.topOfGlobals;
@@ -8384,6 +8401,6 @@ function coverage() {
   return out;
 }
 
-return { run, prepare, pixelProgram, PC_START, PIXEL_PREFIX, hasWord, tokenize, compile, define, coverage, analyze, BUILTINS, K, NAME_OF, d2s, d2s3, numToString, javaDouble, parseJavaDouble,
+return { MAX_ARRAY_ELEMENTS, run, prepare, pixelProgram, PC_START, PIXEL_PREFIX, hasWord, tokenize, compile, define, coverage, analyze, BUILTINS, K, NAME_OF, d2s, d2s3, numToString, javaDouble, parseJavaDouble,
   Interpreter, Functions, Variable, Program, MacroCancel, SLICE };
 })();

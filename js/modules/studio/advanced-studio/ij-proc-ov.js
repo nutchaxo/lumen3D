@@ -681,6 +681,105 @@
     return s;
   }
 
+  // ───────────────────────────── Analyze › Tools › Calibration Bar, Analyze › Label (PF-shade) ─────────────────────────────
+
+  /* ij.plugin.CalibrationBar 1.54p (CalibrationBar.java: drawBarAsOverlay, addVerticalColorBar, addText), as the overlay it builds. A pure function of
+   * its parameters and of three font measures the caller supplies (Java's FontMetrics: stringWidth, getHeight, getAscent of SansSerif at a size and
+   * weight; the browser has other fonts, so the box width and the label rows follow the browser's metrics, never Java's):
+   *   p   { x, y (the top left of the box, or -1, -1 for the width alone), zoom, numLabels, fontSize, decimalPlaces, decimalPlacesChanged, boldText,
+   *         showUnit, fillColor, textColor, precision (Analyzer.getPrecision, for decimalPlaces -1) }
+   *   img { table (768: the colour model the processor holds now), bitDepth, min, max (the display range), cValue(v) | null (the value calibration),
+   *         unit (Calibration.getValueUnit) }
+   *   m   { width(text, size, bold), height(size, bold), ascent(size, bold) }
+   * -> { items (the overlay, every element tagged), winWidth, decimalPlaces (the field of the plugin AFTER the call: addText may raise it to 2) }
+   * Java ints: `(int)(XMARGIN*zoom)` truncates; Math.round(double) = floor(x + 0.5); a label is the d2s of the value, a space and the unit. */
+  const CB_BAR_LENGTH = 128, CB_BAR_THICKNESS = 12, CB_XMARGIN = 10, CB_YMARGIN = 10, CB_STROKE_WIDTH = 1.0001;
+  const CB_LOCATIONS = ['Upper Right', 'Lower Right', 'Lower Left', 'Upper Left', 'At Selection', 'Separate Image'];
+  const CB_COLORS = ['White', 'Light Gray', 'Dark Gray', 'Black', 'Red', 'Green', 'Blue', 'Yellow', 'None'];
+  const CB_RGB = { White: [255, 255, 255], 'Light Gray': [192, 192, 192], 'Dark Gray': [64, 64, 64], Black: [0, 0, 0], Red: [255, 0, 0], Green: [0, 255, 0], Blue: [0, 0, 255], Yellow: [255, 255, 0] };
+  /** getColor(String): white for an unknown name, null for "None". */
+  function cbColor(name) {
+    if (name === 'None') return null;
+    return Object.prototype.hasOwnProperty.call(CB_RGB, name) ? CB_RGB[name] : CB_RGB.White;
+  }
+  function calBarBuild(p, img, m, tag) {
+    const zoom = p.zoom, T = M_trunc;
+    let decimalPlaces = p.decimalPlaces;
+    const bold = !!p.boldText;
+    const text = cbColor(p.textColor);
+    const fontSize = p.fontSize < 9 ? 9 : T(p.fontSize * zoom);
+    const barLength = CB_BAR_LENGTH * zoom;
+    const barLen = T(barLength);
+    const mapSize = 256;
+    // addText(overlay, x, y): returns the width of the widest label (+5) and, with `items`, adds the labels
+    function addText(items, x, y) {
+      if (text === null) return 0;
+      let barStep = barLength;
+      if (p.numLabels > 2) barStep /= (p.numLabels - 1);
+      const fontHeight = m.height(fontSize, bold), ascent = m.ascent(fontSize, bold);
+      let maxLength = 0;
+      let min = img.min, max = img.max;
+      if (img.bitDepth === 8) { if (min < 0) min = 0; if (max > 255) max = 255; }
+      for (let i = 0; i < p.numLabels; i++) {
+        const yLabel = M_floor(y + barLength - i * barStep - 1 + 0.5);
+        let grayLabel = min + (max - min) / (p.numLabels - 1) * i;
+        if (img.cValue) {
+          grayLabel = img.cValue(grayLabel);
+          const cmin = img.cValue(min), cmax = img.cValue(max);
+          if (!p.decimalPlacesChanged && decimalPlaces === 0 && (T(cmax) !== cmax || T(cmin) !== cmin)) decimalPlaces = 2;
+        }
+        const s = p.showUnit ? img.unit : '';
+        const todisplay = d2s(grayLabel, decimalPlaces) + ' ' + s;
+        // TextRoi(text, x, y, font): y is the baseline, the box starts one ascent above it
+        if (items) items.push({ kind: 'text', text: todisplay, x: x + 5, y: yLabel + T(fontHeight / 2) - ascent, size: fontSize, color: cssOpaqueRgb(text), background: null, bold, serif: false, align: 'left', tag });
+        const iLength = m.width(todisplay, fontSize, bold);
+        if (iLength > maxLength) maxLength = iLength + 5;
+      }
+      return maxLength;
+    }
+    const maxTextWidth = addText(null, 0, 0);
+    const winWidth = T(CB_XMARGIN * zoom) + 5 + T(CB_BAR_THICKNESS * zoom) + maxTextWidth + T((CB_XMARGIN / 2) * zoom);
+    if (p.x === -1 && p.y === -1) return { items: [], winWidth, decimalPlaces };
+    const items = [];
+    const fill = cbColor(p.fillColor);
+    if (fill !== null) items.push({ kind: 'rect', x: p.x, y: p.y, w: winWidth, h: T(CB_BAR_LENGTH * zoom + 2 * T(CB_YMARGIN * zoom)), fill: cssOpaqueRgb(fill) + 'ff', tag });
+    if (decimalPlaces === -1) decimalPlaces = p.precision;
+    const bx = T(CB_XMARGIN * zoom) + p.x, by = T(CB_YMARGIN * zoom) + p.y, thickness = T(CB_BAR_THICKNESS * zoom);
+    // addVerticalColorBar: one line per row, from the LUT entry round(i*colors/length) (8-bit: the entries of the display range)
+    let colors = mapSize, start = 0;
+    if (img.bitDepth === 8) {
+      let lo = T(img.min); if (lo < 0) lo = 0;
+      let hi = T(img.max); if (hi > 255) hi = 255;
+      colors = hi - lo + 1; start = lo;
+    }
+    const t = img.table;
+    for (let i = 0; i < barLen; i++) {
+      let iMap = start + M_floor((i * colors) / barLength + 0.5);
+      if (iMap >= mapSize) iMap = mapSize - 1;
+      const j = barLen - i - 1;
+      items.push({ kind: 'roi', roi: { type: 'line', x1: bx, y1: j + by, x2: thickness + bx, y2: j + by }, stroke: cssOpaqueRgb([t[iMap * 3], t[iMap * 3 + 1], t[iMap * 3 + 2]]), width: CB_STROKE_WIDTH, tag });
+    }
+    items.push({ kind: 'roi', roi: { type: 'rect', x: bx, y: by, w: thickness, h: barLen }, stroke: '#000000', width: 1, tag });
+    addText(items, bx + thickness, by);
+    return { items, winWidth, decimalPlaces };
+  }
+  const cssOpaqueRgb = (c) => '#' + [c[0], c[1], c[2]].map((v) => (v < 16 ? '0' : '') + v.toString(16)).join('');
+
+  /* Filler.drawLabel, the part of Analyze > Label after the outline: the text box and the baseline of the label "count" at the centre of the
+   * selection's bounds r. `mag` = the canvas magnification (< 1 enlarges the font: size /= mag, an int division of the int by the double).
+   *   int size = 9;  if (mag<1.0) size /= mag;  if (size==9 && r.width>50 && r.height>50) size = 12;
+   *   x = r.x + r.width/2 - w/2;  y = r.y + r.height/2 + Math.max(size/2,6);   (int divisions)
+   *   ip.setRoi(x-1, y-h+2, w+1, h-3); ip.fill();  then ip.drawString(label, x, y) */
+  function labelGeometry(r, count, mag, m) {
+    let size = 9;
+    if (mag < 1) size = M_trunc(size / mag);
+    if (size === 9 && r.w > 50 && r.h > 50) size = 12;
+    const w = m.width(String(count), size, false), h = m.height(size, false);
+    const x = r.x + M_trunc(r.w / 2) - M_trunc(w / 2);
+    const y = r.y + M_trunc(r.h / 2) + M_max(M_trunc(size / 2), 6);
+    return { size, x, y, w, h, ascent: m.ascent(size, false), box: { x: x - 1, y: y - h + 2, w: w + 1, h: h - 3 } };
+  }
+
   if (root.IJOpRegistry) {
     root.IJOpRegistry.define('paintMask', {
       // Scale Bar › Overlay off: the bar, its background and its text are written into the pixels. `layers` = [{ runs, values }]
@@ -707,10 +806,56 @@
     });
   }
 
+  if (root.IJOpRegistry) {
+    // Analyze > Label (Filler.label in macro mode): the selection drawn in the foreground colour (roi.drawPixels), then the count of the
+    // measurement in a box of the background colour: ip.setRoi(box); ip.fill(); ip.setColor(fg); ip.drawString(count, x, y).
+    // params { shape, fg: [value per channel] (the outline), textFg: [..] (the label: black on white when foreground = background, drawLabel), bg: [..], lineWidth, staticWidth, box { x, y, w, h }, patch { x, y, w, h, data } | null }:
+    // `patch` is the raster of the label (1 = painted at half coverage or more) the page drew with its own font.
+    root.IJOpRegistry.define('labelRoi', {
+      kind: 'pixel', version: 1, stack: 'plane', rgb: 'each', roi: 'ignore', preview: false,
+      validate(p, info) {
+        if (!p || !p.shape || !p.box || !Array.isArray(p.fg) || !Array.isArray(p.bg)) throw bad('labelRoi params');
+        if (info && (p.fg.length !== info.channels || p.bg.length !== info.channels)) throw bad('labelRoi values');
+        for (const v of p.fg.concat(p.bg)) if (!isNum(v)) throw bad('labelRoi value');
+        for (const k of ['x', 'y', 'w', 'h']) if (!Number.isInteger(p.box[k])) throw bad('labelRoi box');
+        if (p.patch) {
+          for (const k of ['x', 'y', 'w', 'h']) if (!Number.isInteger(p.patch[k])) throw bad('labelRoi patch');
+          if (!p.patch.data || p.patch.data.length !== p.patch.w * p.patch.h) throw bad('labelRoi patch data');
+        }
+        root.IJRoi.validate(p.shape);
+      },
+      scratchBytes: (info) => info.width * info.height * (info.bitDepth === 8 ? 1 : info.bitDepth === 16 ? 2 : 4),
+      prepare(view, c, p) {
+        const E = root.IJEdit;
+        if (!E || typeof E.drawRoi !== 'function') throw fail('IJ_MODULE_MISSING', 'labelRoi needs the Edit package');
+        const W = view.width, H = view.height;
+        return {
+          apron: { x: 0, y: 0 }, whole: true,
+          fn(src) {
+            const out = E.drawRoi(src.data, W, H, view.bitDepth, p.shape, p.fg[c], p.lineWidth || 1, p.staticWidth || 1);
+            const b = p.box;
+            for (let y = M_max(0, b.y); y < M_min(H, b.y + b.h); y++) for (let x = M_max(0, b.x); x < M_min(W, b.x + b.w); x++) out[y * W + x] = p.bg[c];
+            const q = p.patch;
+            const tf = (p.textFg || p.fg)[c];
+            if (q) {
+              for (let j = 0; j < q.h; j++) {
+                const y = q.y + j;
+                if (y < 0 || y >= H) continue;
+                for (let i = 0; i < q.w; i++) { const x = q.x + i; if (x >= 0 && x < W && q.data[j * q.w + i]) out[y * W + x] = tf; }
+              }
+            }
+            return out;
+          }
+        };
+      }
+    });
+  }
+
   root.IJOv = {
     d2s, getDigits, getDigitsOfString, round125, decodeColor, colorName, cssOpaque, cssRgba, colorByName, unitsOf, pluralOf, isScaled,
     GRID_TYPES, GRID_COLORS, gridMinArea, gridDefaultArea, gridRandomOffset, gridGeometry, gridItem,
     SB_LOCATIONS, SB_COLORS, SB_BCOLORS, scaleBarConfig, scaleBarColor, scaleBarBackground, scaleBarDefaults, scaleBarNeedsDefaults, scaleBarGeometry, scaleBarItems,
-    bestIndex, stretchTable, burnValue, buildMaskRuns, paintBand
+    bestIndex, stretchTable, burnValue, buildMaskRuns, paintBand,
+    CB_LOCATIONS, CB_COLORS, cbColor, calBarBuild, labelGeometry
   };
 })(typeof self !== 'undefined' ? self : globalThis);

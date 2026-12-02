@@ -271,18 +271,36 @@
   /** The Log magic of ImageJ through the shared pure implementation (ij-proc-macro.js), so the page and the worker agree. */
   function applyLogLines(lines, raw) {
     const P = typeof IJMacroProto !== 'undefined' && IJMacroProto && IJMacroProto.log && typeof IJMacroProto.log.apply === 'function' ? IJMacroProto.log : null;
+    if (P && typeof P.applyInPlace === 'function') return P.applyInPlace(lines, raw, P.SLACK);
     if (P) return P.apply(lines, raw);
     // the package's page copy is absent: plain lines (the macro commands are disabled in that case, this only keeps a stray event harmless)
     return lines.concat(raw.filter((r) => typeof r === 'string' && opensLog(r)));
   }
   const isDropMarker = (l) => !!l && typeof l === 'object' && Number.isFinite(l.dropped);
+  /** The lines a list shows: a list kept in place holds up to SLACK text lines past the cap, whose oldest are folded into the drop marker. */
+  function shownLines(list, tr) {
+    const P = typeof IJMacroProto !== 'undefined' && IJMacroProto && IJMacroProto.log ? IJMacroProto.log : null;
+    const max = P && P.MAX_LINES > 0 ? P.MAX_LINES : 100000;
+    let dropped = 0, n = 0;
+    for (const l of list) { if (isDropMarker(l)) dropped += l.dropped; else n++; }
+    let skip = n > max ? n - max : 0;
+    const out = [];
+    if (dropped + skip > 0) out.push(tr('dlg.mac.linesDropped', { n: dropped + skip }));
+    for (const l of list) {
+      if (isDropMarker(l)) continue;
+      if (skip > 0) { skip--; continue; }
+      out.push(String(l));
+    }
+    return out;
+  }
 
   // ───────────────────────────── state ─────────────────────────────
 
   const M = {
     seq: 0,
     log: [],                       // the Log, raw lines as IJMacroProto.log.apply keeps them (a { dropped } marker first when capped)
-    texts: new Map(),              // [Title] text windows: title → lines
+    texts: new Map(),              // [Title] text windows: title → lines (every write must bump textRev: the panel repaints on it)
+    textRev: new Map(),            // [Title] → count of changes to its lines
     activeText: null,
     editorText: null,              // loaded from the setting on first use
     editorFile: null,              // name of the .ijm / .txt file last opened in the editor (Save suggests it)
@@ -314,8 +332,9 @@
   // ── Log ──
   function logLines() {
     const a = apiOf();
-    return M.log.map((l) => (isDropMarker(l) ? a.tr('dlg.mac.linesDropped', { n: l.dropped }) : String(l)));
+    return shownLines(M.log, (k, p) => a.tr(k, p));
   }
+  function bumpText(t) { M.textRev.set(t, (M.textRev.get(t) || 0) + 1); }
   function receiveLog(a, raw) {
     if (!Array.isArray(raw) || !raw.length) return;
     let show = null;
@@ -330,6 +349,7 @@
   function openTextWindow(a, title) {
     const t = strOf(title);
     M.texts.set(t, []);
+    bumpText(t);
     M.activeText = t;
     openQuiet(a, 'macroText', true);
     noteFront(a, 'text', t);
@@ -337,11 +357,13 @@
   }
   function printToWindow(a, title, text) {
     const t = String(title);
-    if (text === '\\Close') { M.texts.delete(t); if (M.activeText === t) M.activeText = M.texts.size ? Array.from(M.texts.keys())[0] : null; if (!M.texts.size) closeQuiet(a, 'macroText'); scheduleRender(); return; }
+    if (text === '\\Close') { M.texts.delete(t); M.textRev.delete(t); if (M.activeText === t) M.activeText = M.texts.size ? Array.from(M.texts.keys())[0] : null; if (!M.texts.size) closeQuiet(a, 'macroText'); scheduleRender(); return; }
     M.texts.set(t, applyLogLines(M.texts.get(t) || [], [String(text)]));
+    bumpText(t);
+    // a window already in front and open needs neither another open nor another front note per print
+    const inFront = M.activeText === t && M.panels.text.size > 0;
     M.activeText = t;
-    openQuiet(a, 'macroText');
-    noteFront(a, 'text', t);
+    if (!inFront) { openQuiet(a, 'macroText'); noteFront(a, 'text', t); }
     scheduleRender();
   }
 
@@ -635,6 +657,7 @@
     'text.open': (a, x) => {
       const t = strOf(x.title);
       M.texts.set(t, strOf(x.text).split('\n'));
+      bumpText(t);
       M.activeText = t;
       openQuiet(a, 'macroText');
       noteFront(a, 'text', t);
@@ -649,19 +672,21 @@
       return r && r.ok ? (Array.isArray(r.created) && r.created.length ? { ok: true, created: r.created } : { ok: true }) : { ok: false, text: strOf(r && r.text) };
     },
     'image.info': async (a, x) => ({ text: await a.macro.imageInfo(x.docId, { batch: typeof x.batch === 'boolean' ? x.batch : undefined }) }),
-    'view.geometry': (a, x) => a.macro.viewGeometry(x.docId)
+    'view.geometry': (a, x) => a.macro.viewGeometry(x.docId),
+    // Stack.startOrthoViews / stopOrthoViews / getOrthoViews… (the controller of Orthogonal Views lives in ij-cmds-stk.js)
+    'ortho.views': (a, x) => (typeof IJOrthoViews !== 'undefined' ? IJOrthoViews.rpc(a, x) : { running: false, ids: [0, 0, 0], loc: [0, 0, 0] })
   };
 
   /** Lines as TextPanel.save writes them: each line followed by the (POSIX) line separator. */
   function linesText(lines, a) {
-    return lines.map((l) => (isDropMarker(l) ? a.tr('dlg.mac.linesDropped', { n: l.dropped }) : String(l)) + '\n').join('');
+    return shownLines(lines, (k, p) => a.tr(k, p)).map((l) => l + '\n').join('');
   }
   /** window.text: a text window, the Log, or a table as TextPanel.saveAs writes it (ResultsTable.saveAs: tab-delimited here, the
    *  headings and row numbers as the I/O options say). */
   function windowText(a, x) {
     const t = strOf(x.title);
     if (M.texts.has(t)) return { found: true, text: linesText(M.texts.get(t), a) };
-    if (t === 'Log') return { found: true, text: linesText(logLines(), a) };
+    if (t === 'Log') return { found: true, text: linesText(M.log, a) };
     const table = t === 'Results' ? a.macro.results.get() : (a.macro.tables.list().indexOf(t) >= 0 ? a.macro.tables.get(t) : null);
     if (!table || (t === 'Results' && !table.size)) return { found: false, text: '' };
     if (typeof IJTextIo === 'undefined' || !IJTextIo || typeof IJTextIo.tableText !== 'function') throw macroError('window.text: no table writer');
@@ -1079,24 +1104,52 @@
       r = newRoot('files', 'Files', item.handle ? { entries: [] } : { snapshot: { rels: [], files: [], dirs: [] } });
       V.roots.push(r);
     }
+    let name;
     if (item.handle) {
-      const name = String(item.handle.name);
+      const base = String(item.handle.name);
       if (!Array.isArray(r.entries)) { r.entries = []; r.snapshot = null; }
-      r.entries = r.entries.filter((e) => e.name !== name).concat([{ name, handle: item.handle, writable: !!item.writable }]);
+      let same = null;
+      for (const e of r.entries) {
+        if (e.name !== base && !sameStem(e.name, base)) continue;
+        let isSame = false;
+        try { isSame = e.handle === item.handle || (typeof e.handle.isSameEntry === 'function' && await e.handle.isSameEntry(item.handle)); } catch (_) { isSame = false; }
+        if (isSame) { same = e; break; }
+      }
+      if (same) {
+        name = same.name;
+        same.handle = item.handle;
+        same.writable = !!item.writable;
+      } else {
+        name = uniqueName(base, r.entries.map((e) => e.name));
+        r.entries.push({ name, handle: item.handle, writable: !!item.writable });
+      }
     } else {
       if (Array.isArray(r.entries)) throw macroError('a file without a handle in a root of handles');
-      const name = String(item.file.name);
+      const base = String(item.file.name);
       const s = r.snapshot || { rels: [], files: [], dirs: [] };
-      const i = s.rels.indexOf(name);
-      if (i >= 0) s.files[i] = item.file; else { s.rels.push(name); s.files.push(item.file); }
+      const i = s.rels.findIndex((rel, k) => (rel === base || sameStem(rel, base)) && sameFile(s.files[k], item.file));
+      if (i >= 0) { s.files[i] = item.file; name = s.rels[i]; }
+      else { name = uniqueName(base, s.rels); s.rels.push(name); s.files.push(item.file); }
       r.snapshot = s;
     }
     r.lastUsedAt = Date.now();
     await saveRoot(r);
     await refreshPermission(r);
     filesChanged();
-    return r;
+    return { root: r, name };
   }
+  const splitExt = (n) => { const d = n.lastIndexOf('.'); return d > 0 ? [n.slice(0, d), n.slice(d)] : [n, '']; };
+  /** `name-2.ext` of a pick whose bare name another pick of the same root already holds. */
+  function sameStem(have, base) {
+    const [hs, he] = splitExt(have), [bs, be] = splitExt(base);
+    return he === be && new RegExp('^' + bs.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '-\\d+$').test(hs);
+  }
+  function uniqueName(base, taken) {
+    if (taken.indexOf(base) < 0) return base;
+    const [stem, ext] = splitExt(base);
+    for (let k = 2; ; k++) { const n = stem + '-' + k + ext; if (taken.indexOf(n) < 0) return n; }
+  }
+  const sameFile = (a, b) => !!a && !!b && a === b || (!!a && !!b && a.size === b.size && a.lastModified === b.lastModified);
   async function removeRoot(papi, r) {
     if (running()) return;
     if (isOverlay(r)) {
@@ -1249,8 +1302,8 @@
     if (res.fsa) { const r = await addFsaRoot(res.fsa, res.readOnly); return { vpath: '/' + r.name + '/', grant: grantOf(r) }; }
     if (res.writeRefused) return { writeRefused: true };
     if (res.snap) { const r = await addSnapshotRoot(res.snap); return { vpath: '/' + r.name + '/', grant: grantOf(r) }; }
-    if (res.fileHandle) { const r = await addLooseFile({ handle: res.fileHandle, writable: res.writable }); return { vpath: '/' + r.name + '/' + String(res.fileHandle.name), grant: grantOf(r) }; }
-    if (res.file) { const r = await addLooseFile({ file: res.file }); return { vpath: '/' + r.name + '/' + String(res.file.name), grant: grantOf(r) }; }
+    if (res.fileHandle) { const l = await addLooseFile({ handle: res.fileHandle, writable: res.writable }); return { vpath: '/' + l.root.name + '/' + l.name, grant: grantOf(l.root) }; }
+    if (res.file) { const l = await addLooseFile({ file: res.file }); return { vpath: '/' + l.root.name + '/' + l.name, grant: grantOf(l.root) }; }
     return { cancelled: true };
   }
   const choose = (kind, o) => startPicker(kind, o).then(adoptPick);
@@ -1894,9 +1947,9 @@
       const key = n + ':' + M.errorLine;
       if (key === gutterKey) return;
       gutterKey = key;
-      const rows = [];
-      for (let i = 1; i <= n; i++) rows.push(el('div', { class: 'ij-mac-gutter-line' + (i === M.errorLine ? ' ij-mac-err' : ''), text: String(i) }));
-      gutter.replaceChildren(...rows);
+      const frag = document.createDocumentFragment();
+      for (let i = 1; i <= n; i++) frag.appendChild(el('div', { class: 'ij-mac-gutter-line' + (i === M.errorLine ? ' ij-mac-err' : ''), text: String(i) }));
+      gutter.replaceChildren(frag);
       gutter.scrollTop = ta.scrollTop;
     }
     function render() {
@@ -1915,6 +1968,7 @@
       Promise.resolve(pr).then(async (list) => {
         const f = list && list[0];
         if (!f) return;
+        if (Number(f.size) > STORE_MAX) { await infoBox(papi, papi.tr('dlg.mac.open'), papi.tr('err.macFileTooLarge', { path: String(f.name || '') })); return; }
         const t = await f.text();
         ta.value = t;
         M.editorText = ta.value;
@@ -2052,13 +2106,13 @@
     const tabs = el('div', { class: 'ij-mac-tabs', attrs: { role: 'tablist' } });
     const pane = textPane();
     pane.pre.setAttribute('role', 'tabpanel');
-    const lines = () => (M.activeText !== null && M.texts.has(M.activeText) ? M.texts.get(M.activeText) : [])
-      .map((l) => (isDropMarker(l) ? papi.tr('dlg.mac.linesDropped', { n: l.dropped }) : String(l))).join('\n');
+    const lines = () => shownLines(M.activeText !== null && M.texts.has(M.activeText) ? M.texts.get(M.activeText) : [], (k, p) => papi.tr(k, p)).join('\n');
     rootEl.appendChild(el('div', { class: 'ij-mac-textwin' }, tabs, pane.pre,
       el('div', { class: 'ij-mac-toolbar' },
-        button(papi.tr('dlg.mac.clear'), () => { if (M.activeText !== null && M.texts.has(M.activeText)) { M.texts.set(M.activeText, []); notify('text'); } }),
+        button(papi.tr('dlg.mac.clear'), () => { if (M.activeText !== null && M.texts.has(M.activeText)) { M.texts.set(M.activeText, []); bumpText(M.activeText); notify('text'); } }),
         button(papi.tr('dlg.mac.copy'), () => { copyFromClick(papi, lines()); }))));
     let tabKey = null;
+    let paneKey = null;
     const inst = {
       render() {
         if (M.activeText === null || !M.texts.has(M.activeText)) M.activeText = M.texts.size ? Array.from(M.texts.keys())[0] : null;
@@ -2071,7 +2125,9 @@
               attrs: { role: 'tab', 'aria-selected': on ? 'true' : 'false' }, on: { click: () => { M.activeText = t; notify('text'); } } });
           }));
         }
-        pane.set(lines());
+        // the text is rebuilt only when the shown window, its content or the language of the drop marker changed
+        const pk = M.activeText === null ? '' : M.activeText + '\u0002' + (M.textRev.get(M.activeText) || 0) + '\u0002' + papi.tr('dlg.mac.linesDropped', { n: 0 });
+        if (pk !== paneKey) { paneKey = pk; pane.set(lines()); }
       },
       _state: () => ({ tabs, pre: pane.pre })
     };
@@ -2079,7 +2135,7 @@
     inst.render();
     if (!M.texts.size) setTimeout(() => { if (!M.texts.size) closeQuiet(papi, 'macroText'); }, 0);
     // the text of a [Title] window goes with its window, as the Log's
-    return { refresh() {}, dispose() { M.panels.text.delete(inst); M.texts.clear(); M.activeText = null; }, _state: inst._state };
+    return { refresh() {}, dispose() { M.panels.text.delete(inst); M.texts.clear(); M.textRev.clear(); M.activeText = null; }, _state: inst._state };
   }
 
   // ───────────────────────────── extras: Recorder, #@ parameters, Install / Startup, Batch, Math (EXTRAS.md) ─────────────────────────────
@@ -2372,6 +2428,7 @@
     const name = strOf(f && f.name);
     // MacroInstaller.showDialog: only .txt and .ijm files
     if (!(name.endsWith('.txt') || name.endsWith('.ijm'))) { await infoBox(a, a.tr('dlg.mac.install.title'), a.tr('err.macInstallExt')); return null; }
+    if (Number(f.size) > STORE_MAX) { await infoBox(a, a.tr('dlg.mac.install.title'), a.tr('err.macFileTooLarge', { path: name })); return null; }
     const text = decodeMacroBytes(new Uint8Array(await f.arrayBuffer()));
     return installSet(a, text, { fileName: name, set: 'installed', origin: 'file', autoRun: true, persist: true, boxes: true });
   }
@@ -2864,7 +2921,21 @@
 
   // ───────────────────────────── commands ─────────────────────────────
 
+  // Image > Stacks > Tools > Magic Montage Tools (SimpleCommands "magic" -> MacroInstaller.installFromIJJar("/macros/MagicMontageTools.txt")): the toolset
+  // ImageJ 1.54p ships inside ij-1.54p.jar (macros/MagicMontageTools.txt, public domain, J. Mutterer), byte for byte; the Studio installs it like any set
+  const MAGIC_MONTAGE_TOOLS = "//--version--1.6\n// 1.6 adds the '?' button that points to the wiki page\n//     panel labels are now drawn on an overlay\n//     added overlay commands and copy to system clipboard to the rightclick menu\n// Montage tools for easy montage manipulation\n// jerome.mutterer at ibmp.fr\n\nvar str=\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\";\nvar lcas=false;\nvar antialiasedLabels = true;\nvar n=0;\nvar xoffset=0.05;\nvar yoffset=0.05;\nvar pos=\"Clicked quadrant\";\n\nvar commands = newArray(\"Copy\", \"Paste\",\"-\", \"Scale Bar...\", \n    \"Brightness/Contrast...\", \"-\", \"Extract Selected Panels\",\"Crop Montage [F3]\",\"-\",\n    \"Add Panel to Manager [F1]\",\"Selected panels to stack [F2]\", \"Montage to Stack\", \"-\",\n    \"Fit Clipboard content into panel [F4]\",\"Fill Panel with Clipboard content [F5]\",\"-\",\n    \"Set Montage Layout\",\"Change Montage Layout\",\"-\",\n    \"Hide Overlay\",\"Show Overlay\", \"Remove Overlay\", \"Flatten\", \"-\",\n    \"Copy to System\"));\n\nvar toolCmds = newMenu(\"Magic Montage Menu Tool\",commands);\nvar pmCmds = newMenu(\"Popup Menu\",commands);\n \nmacro \"Popup Menu\" {\n   runCommand();\n}\n\nmacro \"Auto Montage Action Tool - C66fF0077C6f6F9977Cf66F9077C888F0977\" {\n    setBatchMode(true);\n    b=bitDepth;\n    if ((b!=24)&&(nSlices==1)) \t{ exit(\"Stack, Composite, or RGB image required.\");}\n    if ((b==24)&&(nSlices==1)) \t{ run(\"Make Composite\"); b=8;}\n    Stack.getDimensions(width, height, channels, slices, frames);\n    getVoxelSize(xp,yp,zp,unit);\n    if (channels==1) { channels = channels* frames*slices; Stack.setDimensions(channels,1,1); }\n    id=getImageID;\n    t=getTitle;\n    if (b!=24) {\n        newImage(\"tempmont\", \"RGB\", width, height,channels);\n        id2=getImageID;\n        for (i=1;i<=channels;i++) {\n            setPasteMode(\"copy\");\n            selectImage(id);\n            Stack.setChannel(i);\n            getLut(r,g,b);\n            run(\"Duplicate...\", \"title=temp\"+i);\n            setLut(r,g,b);\n            run(\"RGB Color\");\n            run(\"Copy\");\n            selectImage(id2);\n            setSlice(i);\n            run(\"Paste\");\n        }\n    }\n    run(\"Make Montage...\", \"scale=1 border=0\");\n    rename(getTitle+\" of \"+t);\n    setVoxelSize(xp,yp,zp,unit);\n    setBatchMode(false);\n}\n\nmacro \"Select Panels Tool - Cf44R0077R9077C888R9977R0977\"{\n    run(\"Select None\");\n    setPasteMode(\"copy\");\n    w = getWidth;\n    h = getHeight;\n    getCursorLoc(x, y, z, flags);\n    id=getImageID;\n    t=getTitle;\n    selectImage(id);\n    xn = info(\"xMontage\");\n    yn = info(\"yMontage\");\n    if ((xn==0)||(yn==0))\n       exit;\n    xc = floor(x/(w/xn));\n    yc = floor(y/(h/yn));\n    makeRectangle(xc*(w/xn),yc*(h/yn),(w/xn),(h/yn));\n    xstart = x; ystart = y;\n    x2=x; y2=y;\n    x2c=xc;y2c=yc;\n    while (flags&16 !=0) {\n        getCursorLoc(x, y, z, flags);\n        if (x!=x2 || y!=y2) {\n            x2c = floor(x/(w/xn));\n            y2c = floor(y/(h/yn));\n            makeRectangle(xc*(w/xn),yc*(h/yn),(w/xn)*(x2c-xc+1),(h/yn)*(y2c-yc+1));\n            x2=x; y2=y;\n            wait(10);\n        }\n    }\n    setPasteMode(\"add\");\n}\n\nmacro \"Extract Selected Panels\"{\n    t=getTitle;\n    xn = info(\"xMontage\");\n    yn = info(\"yMontage\");\n    pw = getWidth/xn;\n    ph = getHeight/yn;\n    run(\"Duplicate...\", \"title=[Extract of \"+t+\"]\");\n    setMetadata(\"Info\",\"xMontage=\"+getWidth/pw+\"\\nyMontage=\"+getHeight/ph+\"\\n\");\n}\n\nmacro \"Montage Shuffler Tool - C888R0077R9977C44fR0977R9077\"{\n    id=getImageID;\n    run(\"Select None\");\n    setPasteMode(\"copy\");\n    w = getWidth;\n    h = getHeight;\n    getCursorLoc(x, y, z, flags);\n    xn = info(\"xMontage\");\n    yn = info(\"yMontage\");\n    if ((xn==0)||(yn==0))\n       exit;\n    xstart = x; ystart = y;\n    x2=x; y2=y;\n    while (flags&16 !=0) {\n        getCursorLoc(x, y, z, flags);\n        if (x!=x2 || y!=y2) spring(xstart, ystart, x, y);\n        x2=x; y2=y;\n        wait(10);\n    }\n    if (x!=xstart || y!=ystart) {\n        xext=0;\n        yext=0;\n        if (x>w) xext=1;\n        if (y>h) yext=1;\n        if ((xext>0)||(yext>0)) {\n            run(\"Canvas Size...\", \"width=\"+w+xext*(w/xn)+\" height=\"+h+yext*(h/yn)+\" position=Top-Left zero\");\n            setMetadata(\"Info\",\"xMontage=\"+(parseInt(xn)+parseInt(xext))+\"\\nyMontage=\"+(parseInt(yn)+parseInt(yext))+\"\\n\");\n            exit;\n        }\n        sc = floor(xstart/(w/xn));\n        tc = floor(x/(w/xn));\n        sr = floor(ystart/(h/yn));\n        tr = floor(y/(h/yn));\n        swap(sc,sr,tc,tr);\n\n    }\n}\n\nmacro \"Annotation Tool - C700 T2709A T8709B T1f09C T8f09D\" {\n    xn = info(\"xMontage\");\n    yn = info(\"yMontage\");\n    \n    getCursorLoc(x, y, z, flags);\n    iw = getWidth/xn;\n    ih = getHeight/yn;\n    \n    co = floor(x/iw);\n    li = floor(y/ih);\n\n    fontsize = ih/10;\n    if (fontsize<12) fontsize=12;\n    marque = substring(str,n,n+1);\n    if (lcas==1) marque= toLowerCase(marque);\n    opt=\"\";\n\n    if (pos == \"Clicked quadrant\") {\n    xoffset=0.05; yoffset=0.05; \n    if (x>((co+0.5)*iw)) xoffset=0.90; \n    if (y<((li+0.5)*ih)) yoffset=0.85; \n    }\n\n    if (antialiasedLabels==true) opt=opt+\"antialiased\";\n    setFont(\"SanSerif\",fontsize, opt);\n    fg = getValue(\"rgb.foreground\");\n    makeText(marque ,co*iw+xoffset*iw,(li+1)*ih-yoffset*ih-getValue(\"font.height\"));\n    Roi.setStrokeColor(fg&0xff0000>>16,fg&0x00ff00>>8,fg&0x0000ff);\n    Overlay.addSelection(\"\",0);\n    run(\"Select None\");\n    n++; if (n>lengthOf(str)) n=0;\n}\n\nmacro \"Annotation Tool Options\" {\n    if (nImages>0) setupUndo;\n    Dialog.create(\"Annotation - Options\");\n    Dialog.addString(\"Labels\",str);\n    Dialog.addCheckbox(\"Lowercase labels\",lcas);\n    Dialog.addCheckbox(\"Reset label counter\",true);\n    Dialog.addCheckbox(\"Antialiased\",true);\n    Dialog.addChoice(\"Position\",newArray(\"Clicked quadrant\",\"Lower left\",\"Lower right\",\"Upper right\",\"Upper left\"),pos);\n    Dialog.show;\n    str  = Dialog.getString;\n    lcas = Dialog.getCheckbox;\n    resetCounter = Dialog.getCheckbox;\n    if (resetCounter==true)\tn=0;\n    antialiasedLabels = Dialog.getCheckbox;\n    pos=Dialog.getChoice();\n    if (pos==\"Lower left\") {xoffset=0.05; yoffset=0.05;}\n    else if (pos==\"Lower right\") {xoffset=0.90; yoffset=0.05;}\n    else if (pos==\"Upper left\") {xoffset=0.05; yoffset=0.85;}\n    else if (pos==\"Upper right\") {xoffset=0.90; yoffset=0.85;}\n\n}\n\nmacro \"Montage Sync Tool - C800L07f7L707fG\" {\n    w=getWidth;\n    h= getHeight;\n    getCursorLoc(x,y,z,flags);\n    xn = info(\"xMontage\");\n    yn = info(\"yMontage\");\n    if ((xn==0)||(yn==0)) {\n       run(\"Set Montage Layout\");\n       exit;\n    }\n    xc = floor(x/(w/xn));\n    yc = floor(y/(h/yn));\n    x0 = x-xc*w/xn;\n    y0 = y-yc*h/yn;\n    np = 1*xn*yn;\n    xp =newArray(np);\n    yp =newArray(np);\n    for (i=0;i<xn;i++) {\n        for (j=0;j<yn;j++) {\n            xp[j*xn+i] = x0+i*(w/xn);\n            yp[j*xn+i] = y0+j*(h/yn);\n        }\n    }\n    makeSelection(\"point yellow large hybred\",xp,yp);\n}\n\nmacro \"Magic Montage Menu Tool - C800G027ff200\" {\n   runCommand();\n}\n\nfunction runCommand() {\n   cmd = getArgument();\n    if (cmd==\"Scale Bar...\")\n       doCommand(cmd);\n    else\n       run(getArgument());\n}\n\nmacro \"Magic Montage Help Action Tool - C911T4e18?\"{\n     run(\"URL...\", \"url=http://wsr.imagej.net/macros/toolsets/MagicMontage.pdf\");\n      //run(\"URL...\", \"url=http://imagejdocu.tudor.lu/doku.php?id=howto:working:work_with_magic_montage\");     \n}\n\n// Returns numeric value associated with 'key' or 0 if not found. \nfunction info(key) {\n   value = getInfo(key);\n   if (value==\"\")\n      return 0;\n   else\n      return parseInt(value);\n}\n\nfunction swap(a,b,c,d) {\n    setupUndo;\n    setBatchMode(true);\n    makeRectangle(a*(w/xn),b*(h/yn),(w/xn),(h/yn));\n    run(\"Duplicate...\", \"title=tmp\");\n    selectImage(id);\n    makeRectangle(c*(w/xn),d*(h/yn),(w/xn),(h/yn));\n    run(\"Copy\");\n    makeRectangle(a*(w/xn),b*(h/yn),(w/xn),(h/yn));\n    run(\"Paste\");\n    selectWindow(\"tmp\");\n    run(\"Select All\");\n    run(\"Copy\");\n    selectImage(id);\n    makeRectangle(c*(w/xn),d*(h/yn),(w/xn),(h/yn));\n    run(\"Paste\");\n    run(\"Select None\");\n    setBatchMode(false);\n}\n\nfunction spring(x0,y0,x1,y1) {\n    d = sqrt((y1-y0)*(y1-y0)+(x1-x0)*(x1-x0));\n    step=3;\n    r=15;\n    xa = newArray(floor(d/step));\n    ya = newArray(xa.length);\n    for (i=0;i<xa.length;i++) {\n        j=i*step;\n        xa[i]=x0+j*(x1-x0)/d+sin(j/7)*r;\n        ya[i]=y0+j*(y1-y0)/d+cos(j/7)*r;\n    }\n    if (xa.length>1) {\n        xa[0]=x0;\n        ya[0]=y0;\n        xa[xa.length-1]=x1;\n        ya[ya.length-1]=y1;\n    }\n    makeSelection(\"freeline\",xa,ya);\n}\n\nmacro \"Add Panel to Manager [F1]\" {\n    roiManager(\"Add\");\n    setOption(\"Show All\",true);\n}\n\nmacro \"Montage to Stack\" {\n   columns = info(\"xMontage\");\n   rows = info(\"yMontage\");\n   if (rows==0 || columns==0) {\n       run(\"Set Montage Layout\");\n       columns = info(\"xMontage\");\n       rows = info(\"yMontage\");\n    }\n   run(\"Montage to Stack...\", \"columns=&columns rows=&rows\");\n}\n\nmacro \"Selected panels to stack [F2]\" {\n    id=getImageID;\n    t=getTitle;\n    selectImage(id);\n    roiManager(\"select\",0);\n    getSelectionBounds(x,y,sw,sh);\n    setBatchMode(true);\n    newImage(\"Extracted Panels of \"+t, \"RGB\", sw,sh,roiManager(\"count\"));\n    id2=getImageID;\n    setPasteMode(\"copy\");\n    for (i=0;i<roiManager(\"count\");i++) {\n        selectImage(id);\n        roiManager(\"select\",i);\n        run(\"Copy\");\n        selectImage(id2);\n        setSlice(i+1);\n        run(\"Paste\");\n    }\n    setBatchMode(false);\n}\n\nmacro \"Crop Montage [F3]\" {\n    setBatchMode(true);\n    setPasteMode(\"copy\");\n    w=getWidth;\n    h= getHeight;\n    b=bitDepth;\n    getSelectionBounds(x,y,sw,sh);\n    t=getTitle;\n    id=getImageID;\n    getVoxelSize(xp,yp,zp,unit);\n    xn = info(\"xMontage\");\n    yn = info(\"yMontage\");\n    xc = floor(x/(w/xn));\n    yc = floor(y/(h/yn));\n    xpa = x-xc*(w/xn);\n    ypa= y-yc*(h/yn);\n    newImage(\"Crop of \"+t,b+\"RGB\",sw,sh,(xn)*(yn));\n    id2=getImageID;\n    for (j=0;j<yn;j++) {\n        for (i=0;i<xn;i++) {\n            selectImage(id);\n            makeRectangle(i*(w/xn)+xpa,j*(h/yn)+ypa,sw,sh);\n            run(\"Copy\");\n            selectImage(id2);\n            setSlice(j*(xn)+i+1);\n            run(\"Paste\");\n        }\n    }\n    setVoxelSize(xp,yp,zp,unit);\n    setBatchMode(false);\n    setSlice(nSlices);\n    setSlice(1);\n}\n\nmacro \"Fit Clipboard content into panel [F4]\" {\n    getSelectionBounds(x,y,sw,sh);\n    id=getImageID;\n    setBatchMode(true);\n    ffp=sw/sh;\n    run(\"Internal Clipboard\");\n    run(\"RGB Color\");\n    ffc=getWidth/getHeight;\n    if (ffc>ffp) {\n        run(\"Size...\", \"width=\"+sw+\" height=\"+sw/ffc+\" constrain interpolate\");\n        run(\"Canvas Size...\", \"width=\"+sw+\" height=\"+sh+\" position=Center zero\");\n    } else {\n        run(\"Size...\", \"width=\"+sh*ffc+\" height=\"+sh+\" constrain interpolate\");\n        run(\"Canvas Size...\", \"width=\"+sw+\" height=\"+sh+\" position=Center zero\");\n    }\n    run(\"Copy\");\n    close;\n    selectImage(id);\n    setBatchMode(false);\n    setPasteMode(\"Copy\");\n    run(\"Paste\");\n}\n\nmacro \"Fill Panel with Clipboard content [F5]\" {\n    getSelectionBounds(x,y,sw,sh);\n    id=getImageID;\n    setBatchMode(true);\n    ffp=sw/sh;\n    run(\"Internal Clipboard\");\n    run(\"RGB Color\");\n    ffc=getWidth/getHeight;\n    if (ffc>ffp) {\n        run(\"Size...\", \"width=\"+sw*ffc+\" height=\"+sh+\" constrain interpolate\");\n        run(\"Canvas Size...\", \"width=\"+sw+\" height=\"+sh+\" position=Center zero\");\n    } else {\n        run(\"Size...\", \"width=\"+sw+\" height=\"+sh/ffc+\" constrain interpolate\");\n        run(\"Canvas Size...\", \"width=\"+sw+\" height=\"+sh+\" position=Center zero\");\n    }\n    run(\"Copy\");\n    close;\n    selectImage(id);\n    setBatchMode(false);\n    setPasteMode(\"Copy\");\n    run(\"Paste\");\n    \n}\n\nmacro \"Set Montage Layout\" {\n    columns = info(\"xMontage\");\n    rows = info(\"yMontage\");\n    if (columns>0 && rows>0)\n       exit(\"Layout (\"+columns+\"x\"+rows+\") is already set\");\n    Dialog.create(\"Set Montage Layout\");\n    Dialog.addNumber(\"Width:\", 2);\n    Dialog.addNumber(\"Height:\", 2);\n    Dialog.show;\n    mw = Dialog.getNumber;\n    mh = Dialog.getNumber;\n    setMetadata(\"Info\",\"xMontage=\"+mw+\"\\nyMontage=\"+mh+\"\\n\");\n}\n\nmacro \"Change Montage Layout\" {\n   columns = info(\"xMontage\");\n   rows = info(\"yMontage\");\n   if (rows==0 || columns==0) {\n       run(\"Set Montage Layout\");\n       columns = info(\"xMontage\");\n       rows = info(\"yMontage\");\n    }\n    id1 = getImageID;\n    title = getTitle;\n    getVoxelSize(xp,yp,zp,unit);\n    Dialog.create(\"Change Montage Layout\");\n    Dialog.addNumber(\"Columns:\", columns);\n    Dialog.addNumber(\"Rows:\", rows);\n    Dialog.show;\n    columns2 = Dialog.getNumber;\n    rows2 = Dialog.getNumber;\n    run(\"Montage to Stack...\", \"columns=&columns rows=&rows\");\n    id2 = getImageID;\n    run(\"Make Montage...\", \"columns=&columns2 rows=&rows2 scale=1.0\");\n    rename(title);\n    setVoxelSize(xp,yp,zp,unit);\n    selectImage(id1); close;\n    selectImage(id2); close;\n}\n\n";
+
   const commands = [
+    {
+      // SimpleCommands.installMagicMontageTools: "if (IJ.shiftKeyDown()) Toolbar.showCode(name, text) else mi.installFromIJJar(path)"
+      id: 'magicMontage', menu: ['Image', 'Stacks', 'Tools'], order: 120,
+      enabled: (st) => !(st && st.busy) && !!PAR(),
+      async run(api, mods) {
+        if (api.state().busy) { api.toast('err.macBusy'); return; }
+        if (mods && mods.shift) { openTextWindow(api, 'MagicMontageTools.txt'); printToWindow(api, 'MagicMontageTools.txt', MAGIC_MONTAGE_TOOLS); return; }
+        await installSet(api, MAGIC_MONTAGE_TOOLS, { fileName: null, set: 'installed', origin: 'file', autoRun: true, persist: false, boxes: false });
+      }
+    },
     {
       // Plugins › Macros › Run… (Macro_Runner with no argument): the OpenDialog "Run Macro…" in the click, then runMacroFile — the file goes into
       // the granted folders and the run takes it through File.openDialog, so File.directory / File.name and getInfo("macro.filepath") are the
@@ -3046,7 +3117,7 @@
       state: () => M,
       reset() {
         clearTimeout(M.persistTimer); clearTimeout(M.renderTimer);
-        Object.assign(M, { log: [], texts: new Map(), activeText: null, editorText: null, editorFile: null, persisted: null, notPersisted: false, persistTimer: 0, lastError: null, errorLine: 0,
+        Object.assign(M, { log: [], texts: new Map(), textRev: new Map(), activeText: null, editorText: null, editorFile: null, persisted: null, notPersisted: false, persistTimer: 0, lastError: null, errorLine: 0,
           run: null, status: { kind: 'idle', text: '' }, memPrefs: null, renderTimer: 0 });
       },
       startRun,

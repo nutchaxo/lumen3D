@@ -1916,6 +1916,717 @@
     });
   }
 
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  // PF-fiji. Skeletonize (2D/3D): Lee, Kashyap & Chu 1994 thinning, fitted to and verified against the plugin's OUTPUTS only.
+  // Six sub-iterations (N, S, E, W, U, B = the face neighbour y-1, y+1, x+1, x-1, z+1, z-1 is background), each collecting the border
+  // voxels that are not line ends (more than one object neighbour) and are simple points, then deleting them one by one after a fresh
+  // simple-point re-check. A single image (depth 1) uses the four in-plane sub-iterations. A pass with no deletion ends the run.
+  // Simple point = one 26-connected object component in the 26-neighbourhood and one 6-connected background component (in the
+  // 18-neighbourhood) touching the voxel's faces; a voxel with no object neighbour passes the re-check (a 2x2x2 block vanishes in the plugin).
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  const SKL = (() => {
+    const OFF = [];
+    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) OFF.push([dx, dy, dz]);
+    const N26 = [];
+    for (let i = 0; i < 27; i++) if (i !== 13) N26.push(i);
+    const near = (i, j, f) => { const a = OFF[i], b = OFF[j]; return f(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])); };
+    const adj26 = OFF.map((_, i) => N26.filter((j) => j !== i && near(i, j, (x, y, z) => x <= 1 && y <= 1 && z <= 1)));
+    const adj6 = OFF.map((_, i) => N26.filter((j) => j !== i && near(i, j, (x, y, z) => x + y + z === 1)));
+    const in18 = OFF.map((o) => Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) <= 2);
+    const FACE_CELLS = [4, 10, 12, 14, 16, 22];
+    const memo = new Map();
+    function simpleOf(mask, n) {
+      // n: the 27 cells, centre unused
+      let comps = 0;
+      const seen = new Uint8Array(27);
+      for (const s of N26) {
+        if (!n[s] || seen[s]) continue;
+        comps++;
+        const st = [s]; seen[s] = 1;
+        while (st.length) { const u = st.pop(); for (const v of adj26[u]) if (n[v] && !seen[v]) { seen[v] = 1; st.push(v); } }
+      }
+      if (comps === 0) return 2;            // re-check only (see header)
+      if (comps !== 1) return 0;
+      seen.fill(0);
+      let bg = 0;
+      for (const s of FACE_CELLS) {
+        if (n[s] || seen[s]) continue;
+        bg++;
+        const st = [s]; seen[s] = 1;
+        while (st.length) { const u = st.pop(); for (const v of adj6[u]) if (in18[v] && !n[v] && !seen[v]) { seen[v] = 1; st.push(v); } }
+      }
+      return bg === 1 ? 1 : 0;
+    }
+    async function thin(vol, w, h, d, hooks) {
+      const W = w + 2, H = h + 2, D = d + 2, WH = W * H;
+      const g = new Uint8Array(W * H * D);
+      let alive = 0;
+      for (let z = 0; z < d; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (vol[(z * h + y) * w + x]) { g[((z + 1) * H + y + 1) * W + x + 1] = 1; alive++; }
+      const start = alive;
+      const cell = [];
+      for (const o of OFF) cell.push(o[0] + o[1] * W + o[2] * WH);
+      const n = new Uint8Array(27);
+      const read = (i) => {
+        let mask = 0, cnt = 0;
+        for (let k = 0; k < 27; k++) { const v = k === 13 ? 0 : g[i + cell[k]]; n[k] = v; if (v) { cnt++; mask += k < 13 ? 2 ** k : 2 ** (k - 1); } }
+        return { mask, cnt };
+      };
+      const lookup = (mask) => { let r = memo.get(mask); if (r === undefined) { r = simpleOf(mask, n); if (memo.size > 400000) memo.clear(); memo.set(mask, r); } return r; };
+      const faces = d === 1 ? [-W, W, 1, -1] : [-W, W, 1, -1, WH, -WH];
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const fo of faces) {
+          const list = [];
+          for (let z = 1; z <= d; z++) {
+            for (let y = 1; y <= h; y++) {
+              let i = (z * H + y) * W + 1;
+              for (let x = 1; x <= w; x++, i++) {
+                if (!g[i] || g[i + fo]) continue;
+                const r = read(i);
+                if (r.cnt <= 1) continue;
+                if (lookup(r.mask) !== 1) continue;
+                list.push(i);
+              }
+              if ((y & 7) === 0) hooks.check();
+            }
+          }
+          for (const i of list) { const r = read(i); if (lookup(r.mask) === 0) continue; g[i] = 0; alive--; changed = true; }
+          await hooks.tick(start > 0 ? 1 - alive / start : 1);
+        }
+      }
+      const out = new Uint8Array(w * h * d);
+      for (let z = 0; z < d; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (g[((z + 1) * H + y + 1) * W + x + 1]) out[(z * h + y) * w + x] = 255;
+      return out;
+    }
+    return { thin };
+  })();
+
+  if (R && S) {
+    R.define('fijiSkeletonize', {
+      kind: 'size', version: 1, stack: 'whole', rgb: false, bitDepths: [8], channels: 'one', roi: 'ignore', preview: false,
+      validate() {},
+      // padded grid (1 B) + the border list (4 B per border voxel, bounded by the voxel count) + the output
+      scratchBytes(info) {
+        const planes = info.nSlices && info.channels ? Math.max(1, Math.round(info.nSlices / info.channels)) : 1;
+        return (info.width + 2) * (info.height + 2) * (planes + 2) + info.width * info.height * planes * 6 + 1048576;
+      },
+      async run(view, p, roi, io) {
+        const c = io.channel !== null && io.channel !== undefined ? io.channel : view.active || 0;
+        const ch = view.channels[c] || view.channels[0];
+        const w = view.width, h = view.height, NP = (view.nZ || 1) * (view.nT || 1), n = w * h;
+        io.reserve((w + 2) * (h + 2) * (NP + 2) + n * NP * 6);
+        const vol = new Uint8Array(n * NP);
+        for (let pi = 0; pi < NP; pi++) { const src = ch.planes ? ch.planes[pi] : ch.data; for (let i = 0; i < n; i++) if (src[i] !== 0) vol[pi * n + i] = 1; }
+        await io.tick(0, 'op.fijiSkeletonize');
+        const out = await SKL.thin(vol, w, h, NP, { check: () => io.check(), tick: (f) => io.tick(f, 'op.fijiSkeletonize') });
+        const planes = [];
+        for (let pi = 0; pi < NP; pi++) planes.push(out.subarray(pi * n, (pi + 1) * n).slice());
+        const channels = view.channels.map((x, k) => {
+          const o = { name: x.name, color: x.color };
+          if (x.display) o.display = Object.assign({}, x.display);
+          if (k === c) { if (NP === 1) o.data = planes[0]; else o.planes = planes; }
+          else if (x.planes) o.planes = x.planes; else o.data = x.data;
+          return o;
+        });
+        const prov = Object.assign({}, view.provenance || {}); delete prov.cropOrigin;
+        return { width: w, height: h, bitDepth: 8, nZ: view.nZ || 1, nT: view.nT || 1, hyperstack: !!view.hyperstack, calibration: view.calibration, channels, provenance: prov };
+      }
+    });
+  }
+
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  // PF-fiji. Bleach Correction (Miura et al.): Simple Ratio, Exponential Fit, Histogram Matching on the frames of a stack. Fitted to the
+  // plugin's outputs (8- and 16-bit; 32-bit is refused like the plugin). Every frame is a plane of the chosen channel, in order.
+  //   Simple Ratio        out = round( max(0, v - bg) * mean0 / mean(z) ), means over the image minus the background (clamped at 0), saturating;
+  //                       a frame of mean 0 becomes 0 (Java: 0 * Infinity = NaN -> (int) 0)
+  //   Exponential Fit     CurveFitter y = a*exp(-bx) + c on (frame index from 0, frame mean); out = round( v * f(0) / f(z) ). The fit is a
+  //                       minimisation: the parameters agree with the plugin's printed ones to about 1e-6 relative, so a pixel whose exact
+  //                       value lies within ~1e-5 of a rounding tie can differ by one grey level
+  //   Histogram Matching  each frame's cumulative histogram is matched to the first frame's: v -> the smallest level j with cdf0(j) >= cdz(v)
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  const BLEACH_METHODS = ['simple', 'exponential', 'histogram'];
+  function checkBleachParams(p) {
+    if (!p || BLEACH_METHODS.indexOf(p.method) < 0) throw ijError('IJ_BAD_ARGS', 'method');
+    if (p.background !== undefined && !(typeof p.background === 'number' && isFinite(p.background) && p.background >= 0)) throw ijError('IJ_BAD_ARGS', 'background');
+  }
+  const planeMeans = (planes, n, sub) => planes.map((a) => { let s = 0; if (sub === undefined) for (let i = 0; i < n; i++) s += a[i]; else for (let i = 0; i < n; i++) { const v = a[i] - sub; s += v > 0 ? v : 0; } return s / n; });
+  async function bleachFit(planes, n, hooks) {
+    const ys = planeMeans(planes, n);
+    const fit = await IJCurveFit.fitCurve({ fitType: IJCurveFit.TYPES.EXP_WITH_OFFSET, x: ys.map((_, i) => i), y: ys, randomSeed: 1 }, hooks);
+    return { ys, fit };
+  }
+  async function bleachCorrect(planes, n, bd, p, hooks) {
+    const max = bd === 8 ? 255 : 65535, NP = planes.length, ctor = bd === 8 ? Uint8Array : Uint16Array;
+    const out = new Array(NP);
+    const sat = (t) => { const x = Math.floor(t + 0.5); return x !== x ? 0 : x > max ? max : x < 0 ? 0 : x; };
+    if (p.method === 'simple') {
+      const bg = p.background || 0, m = planeMeans(planes, n, bg);
+      for (let z = 0; z < NP; z++) {
+        const r = z === 0 ? 1 : m[0] / m[z], a = planes[z], o = new ctor(n);
+        for (let i = 0; i < n; i++) { const v = a[i] - bg; o[i] = sat((v > 0 ? v : 0) * r); }
+        out[z] = o; hooks.check(); await hooks.tick((z + 1) / NP);
+      }
+    } else if (p.method === 'exponential') {
+      const { fit } = await bleachFit(planes, n, hooks);
+      if (!fit.ok) throw ijError('IJ_FIJI_BLEACH_FIT', 'fit');
+      const q = fit.params, f = (t) => q[0] * Math.exp(-q[1] * t) + q[2], f0 = f(0);
+      for (let z = 0; z < NP; z++) {
+        const fz = f(z), a = planes[z], o = new ctor(n);
+        for (let i = 0; i < n; i++) o[i] = sat(a[i] * f0 / fz);
+        out[z] = o; hooks.check(); await hooks.tick((z + 1) / NP);
+      }
+    } else {
+      const L = max + 1, cum = (a) => { const h = new Float64Array(L); for (let i = 0; i < n; i++) h[a[i]]++; for (let i = 1; i < L; i++) h[i] += h[i - 1]; return h; };
+      const ref = cum(planes[0]);
+      for (let z = 0; z < NP; z++) {
+        const cz = cum(planes[z]), map = new ctor(L);
+        let j = 0;
+        for (let v = 0; v < L; v++) { while (j < max && ref[j] < cz[v]) j++; map[v] = j; }
+        const a = planes[z], o = new ctor(n);
+        for (let i = 0; i < n; i++) o[i] = map[a[i]];
+        out[z] = o; hooks.check(); await hooks.tick((z + 1) / NP);
+      }
+    }
+    return out;
+  }
+  const bleachInput = (view, io) => {
+    const c = io.channel !== null && io.channel !== undefined ? io.channel : view.active || 0;
+    const ch = view.channels[c] || view.channels[0], NP = (view.nZ || 1) * (view.nT || 1);
+    if (NP < 2) throw ijError('IJ_FIJI_BLEACH_STACK', 'stack');
+    const planes = [];
+    for (let pi = 0; pi < NP; pi++) planes.push(ch.planes ? ch.planes[pi] : ch.data);
+    return { ch, planes };
+  };
+  if (R && S) {
+    R.define('fijiBleach', {
+      kind: 'newdoc', version: 1, stack: 'whole', rgb: false, bitDepths: [8, 16], channels: 'one', roi: 'ignore', preview: false,
+      validate(p) { checkBleachParams(p); },
+      scratchBytes(info) { const planes = info.nSlices && info.channels ? Math.max(1, Math.round(info.nSlices / info.channels)) : 1; return info.width * info.height * planes * (info.bitDepth / 8) * 2 + (1 << 20) + (info.bitDepth === 16 ? 65536 * 16 : 0); },
+      async run(view, p, roi, io) {
+        checkBleachParams(p);
+        const { ch, planes } = bleachInput(view, io);
+        const n = view.width * view.height, NP = planes.length;
+        io.reserve(n * NP * (view.bitDepth / 8));
+        await io.tick(0, 'op.fijiBleach');
+        const out = await bleachCorrect(planes, n, view.bitDepth, p, { check: () => io.check(), tick: (f) => io.tick(f, 'op.fijiBleach') });
+        const display = ch.display ? Object.assign({}, ch.display) : undefined;
+        return [{ name: 'DUP_' + String(view.name || 'Untitled'), width: view.width, height: view.height, bitDepth: view.bitDepth, nZ: view.nZ || 1, nT: view.nT || 1, hyperstack: false,
+          calibration: view.calibration ? Object.assign({}, view.calibration) : view.calibration, channels: [{ name: ch.name, color: ch.color, planes: out, display }] }];
+      }
+    });
+    // the fit the Exponential Fit method prints: parameters, goodness, the frame means and the curve
+    R.define('fijiBleachFit', {
+      kind: 'compute', version: 1, stack: 'whole', rgb: 'gray', bitDepths: [8, 16], channels: 'one', roi: 'ignore', preview: false,
+      validate() {},
+      scratchBytes(info) { return info.width * info.height * 8 + (1 << 20); },
+      async run(view, p, roi, io) {
+        const { planes } = bleachInput(view, io);
+        const { ys, fit } = await bleachFit(planes, view.width * view.height, { check: () => io.check(), tick: () => {} });
+        return { means: ys, ok: fit.ok, params: fit.params, rSquared: fit.rSquared, sumResidualsSqr: fit.sumResidualsSqr, sd: fit.sd, status: fit.statusString, iterations: fit.iterations, curve: fit.curve, formula: fit.formula };
+      }
+    });
+  }
+  root.IJBleach = { correct: bleachCorrect, fit: bleachFit };
+
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  // PF-fiji. Temporal-Color Code (Image > Hyperstacks). Fitted to the script's outputs. The frames start..end (1-based) of the stack are
+  // reduced to 8 bits, tinted by the LUT entry floor(256*k/count) (k = 0.. from the first frame of the range, count = end-start+1) and
+  // the RGB frames max-projected per channel: out = max_k round(g*lut[idx]/255). 16-bit: g = round((v-min)*256/(max-min+1)) and 32-bit
+  // round((v-min)*255/(max-min)) of the FIRST frame's range (ImageJ's 8-bit conversion of the displayed slice), clamped to 0..255.
+  // "color time scale": the LUT ramp (rows 0-31 of a 256x48 RGB image); its numbers are drawn text and are not reproduced.
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  function checkTemporalParams(p, info) {
+    if (!p || typeof p.lut !== 'string' || !p.lut) throw ijError('IJ_BAD_ARGS', 'lut');
+    if (!Number.isInteger(p.start) || !Number.isInteger(p.end) || p.start < 1 || p.end < p.start) throw ijError('IJ_BAD_ARGS', 'range');
+    if (info && info.frames && p.end > info.frames) throw ijError('IJ_BAD_ARGS', 'range');
+    if (p.scaleBar !== undefined && typeof p.scaleBar !== 'boolean') throw ijError('IJ_BAD_ARGS', 'scaleBar');
+    if (p.table !== undefined && !(Array.isArray(p.table) && p.table.length === 768)) throw ijError('IJ_BAD_ARGS', 'table');
+  }
+  function temporalColor(planes, n, bd, p, lut, hooks) {
+    const count = p.end - p.start + 1, out = [new Uint8Array(n), new Uint8Array(n), new Uint8Array(n)];
+    let lo = 0, hi = 0;
+    const first = planes[0];
+    if (bd !== 8) {
+      lo = Infinity; hi = -Infinity;
+      for (let i = 0; i < n; i++) { const v = first[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    }
+    const scale = bd === 16 ? 256 / (hi - lo + 1) : bd === 32 ? (hi - lo > 0 ? 255 / (hi - lo) : 1) : 1;
+    for (let k = 0; k < count; k++) {
+      const a = planes[p.start - 1 + k], idx = Math.floor(256 * k / count), c0 = lut[3 * idx], c1 = lut[3 * idx + 1], c2 = lut[3 * idx + 2];
+      for (let i = 0; i < n; i++) {
+        let g = a[i];
+        if (bd !== 8) { g = Math.floor((g - lo) * scale + 0.5); g = g < 0 ? 0 : g > 255 ? 255 : g; }
+        if (g === 0) continue;
+        let v = Math.floor(g * c0 / 255 + 0.5); if (v > out[0][i]) out[0][i] = v;
+        v = Math.floor(g * c1 / 255 + 0.5); if (v > out[1][i]) out[1][i] = v;
+        v = Math.floor(g * c2 / 255 + 0.5); if (v > out[2][i]) out[2][i] = v;
+      }
+      hooks.check();
+    }
+    return out;
+  }
+  if (R && S) {
+    R.define('fijiTemporalColor', {
+      kind: 'newdoc', version: 1, stack: 'whole', rgb: false, bitDepths: [8, 16, 32], channels: 'one', roi: 'ignore', preview: false,
+      validate(p, info) { checkTemporalParams(p, null); },
+      scratchBytes(info) { return info.width * info.height * 4 + 65536; },
+      async run(view, p, roi, io) {
+        const { planes } = bleachInput(view, io);
+        checkTemporalParams(p, { frames: planes.length });
+        const n = view.width * view.height;
+        io.reserve(n * 4 + 65536);
+        // the page resolves the table (3-3-2 RGB and Red/Green are registered there); a bare name is looked up in the worker's registry
+        const lut = Array.isArray(p.table) ? Uint8Array.from(p.table) : root.IJLuts.get(p.lut === '16 colors' ? '16 Colors' : p.lut);
+        await io.tick(0, 'op.fijiTemporalColor');
+        const out = temporalColor(planes, n, view.bitDepth, p, lut, { check: () => io.check() });
+        const rgb = (name, w, h, a) => ({ name, width: w, height: h, bitDepth: 8, rgb: true, channels: [['Red', '#ff0000'], ['Green', '#00ff00'], ['Blue', '#0000ff']].map(([nm, color], k) => ({ name: nm, color, data: a[k] })) });
+        const docs = [rgb('MAX_colored', view.width, view.height, out)];
+        if (p.scaleBar) {
+          const bar = [new Uint8Array(256 * 48), new Uint8Array(256 * 48), new Uint8Array(256 * 48)];
+          for (let y = 0; y < 32; y++) for (let x = 0; x < 256; x++) for (let c = 0; c < 3; c++) bar[c][y * 256 + x] = lut[3 * x + c];
+          docs.push(rgb('color time scale', 256, 48, bar));
+        }
+        await io.tick(1, 'op.fijiTemporalColor');
+        return docs;
+      }
+    });
+  }
+
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  // PF-fiji. Anisotropic Diffusion 2D (Plugins > Process). Tschumperle & Deriche 2005, "Vector-valued image regularization with PDEs":
+  //   du/dt = trace(T H), T = c1 v1 v1' + c2 v2 v2', c_i = (1 + lambda1 + lambda2)^(-a_i), the structure tensor G = grad(u) grad(u)'.
+  // The plugin is GPL and was never read: the details below were fitted to its outputs (tests/fixtures/ij-pf/fiji/aniso.json) —
+  //  * the image is scaled by f = 256 / sd (population standard deviation of the plane) before anything else, and each plane is its
+  //    own image (min / max / sd, border replication, ROI = a crop that is pasted back);
+  //  * grad = Tschumperle's rotation-invariant 3x3 kernel (rows a, b, a with a = (2 - sqrt 2) / 4, b = (sqrt 2 - 1) / 2), so
+  //    lambda1 + lambda2 = |grad|^2 and v2 is the gradient direction; q = |grad|^2 / edge^2, H = the 5-point second differences and
+  //    the 4-point mixed one;
+  //  * one iteration computes T once, then applies `smoothings` steps u += 6 dt V / max|V| (T fixed, V and the maximum recomputed);
+  //  * u is clamped to [min, max] of the plane, stored as float, and the integer image is the truncation of the float.
+  // The plugin's own float arithmetic differs from this double one in the last bits only; a pixel whose gradient is aligned with an
+  // axis to better than 1e-4 is numerically unstable in the plugin itself and may differ by a few percent of its change.
+  // ════════════════════════════════════════════════════════════════════════════════════════════════
+  const ANISO_A = (2 - Math.SQRT2) / 4, ANISO_B = (Math.SQRT2 - 1) / 2;
+  function anisoParams(p, requireInt) {
+    if (!p || typeof p !== 'object') throw ijError('IJ_BAD_ARGS', 'params');
+    const intOk = (v) => Number.isInteger(v) && v >= 1;
+    if (!intOk(p.number) || !intOk(p.smoothings) || !intOk(p.keep)) throw ijError('IJ_BAD_ARGS', 'iterations');
+    for (const k of ['a1', 'a2', 'dt', 'edge']) if (typeof p[k] !== 'number' || !isFinite(p[k])) throw ijError('IJ_BAD_ARGS', k);
+    if (p.dt < 0) throw ijError('IJ_BAD_ARGS', 'dt');
+    if (p.number > 100000 || p.smoothings > 1000) throw ijError('IJ_BAD_ARGS', 'iterations');
+  }
+  /** The iterations whose result is kept: every `keep`-th before the last, plus the last (and the original when any other is kept). */
+  function anisoKeptIterations(p) {
+    const its = [];
+    for (let i = p.keep; i < p.number; i += p.keep) its.push(i);
+    return its;
+  }
+  /* anisoDiffuse(src, w, h, p, hooks, wantFrames) → { frames: [{ it, data: Float32Array }], log: [xdt of each iteration], times }.
+   * `frames` holds the kept iterations and the last one (it = p.number); the caller adds the original. */
+  async function anisoDiffuse(src, w, h, p, hooks, wantFrames) {
+    const n = w * h;
+    let mean = 0, vmin = Infinity, vmax = -Infinity;
+    for (let i = 0; i < n; i++) { const v = src[i]; mean += v; if (v < vmin) vmin = v; if (v > vmax) vmax = v; }
+    mean /= n;
+    let ss = 0;
+    for (let i = 0; i < n; i++) { const d = src[i] - mean; ss += d * d; }
+    const f = 256 / Math.sqrt(ss / n);
+    const u = new Float32Array(n);
+    for (let i = 0; i < n; i++) u[i] = src[i];
+    const xl = new Int32Array(w), xr = new Int32Array(w);
+    for (let x = 0; x < w; x++) { xl[x] = x > 0 ? x - 1 : 0; xr[x] = x < w - 1 ? x + 1 : w - 1; }
+    const T = new Float64Array(3 * n), V = new Float64Array(n);
+    const keep = wantFrames ? new Set(anisoKeptIterations(p)) : new Set();
+    const frames = [], log = [], times = { gradients: 0, tensor: 0, velocity: 0, update: 0 };
+    const now = typeof performance !== 'undefined' && performance.now ? () => performance.now() : () => Date.now();
+    const e2 = p.edge * p.edge, ef = f * f / e2;
+    const nanAll = p.edge === 0 || !isFinite(f);
+    if (nanAll) u.fill(NaN);
+    for (let it = 1; it <= p.number; it++) {
+      let t0 = now();
+      for (let y = 0; y < h; y++) {
+        const ro = (y > 0 ? y - 1 : 0) * w, rc = y * w, rp = (y < h - 1 ? y + 1 : h - 1) * w;
+        for (let x = 0; x < w; x++) {
+          const l = xl[x], r = xr[x];
+          const gx = ANISO_A * (u[ro + r] - u[ro + l]) + ANISO_B * (u[rc + r] - u[rc + l]) + ANISO_A * (u[rp + r] - u[rp + l]);
+          const gy = ANISO_A * (u[rp + l] - u[ro + l]) + ANISO_B * (u[rp + x] - u[ro + x]) + ANISO_A * (u[rp + r] - u[ro + r]);
+          const g2 = gx * gx + gy * gy, i = rc + x;
+          const q = g2 * ef, c1 = Math.pow(1 + q, -p.a1), c2 = Math.pow(1 + q, -p.a2);
+          let nx = 1, ny = 0;
+          if (g2 > 0) { const g = Math.sqrt(g2); nx = gx / g; ny = gy / g; }
+          const d = c2 - c1;
+          T[3 * i] = c1 + d * nx * nx; T[3 * i + 1] = d * nx * ny; T[3 * i + 2] = c1 + d * ny * ny;
+        }
+      }
+      times.tensor += now() - t0;
+      let xdt = 0;
+      for (let s = 0; s < p.smoothings; s++) {
+        t0 = now();
+        let mx = 0;
+        for (let y = 0; y < h; y++) {
+          const ro = (y > 0 ? y - 1 : 0) * w, rc = y * w, rp = (y < h - 1 ? y + 1 : h - 1) * w;
+          for (let x = 0; x < w; x++) {
+            const l = xl[x], r = xr[x], i = rc + x, c = u[i];
+            const uxx = u[rc + r] - 2 * c + u[rc + l], uyy = u[rp + x] - 2 * c + u[ro + x];
+            const uxy = (u[rp + r] + u[ro + l] - u[ro + r] - u[rp + l]) / 4;
+            const v = T[3 * i] * uxx + 2 * T[3 * i + 1] * uxy + T[3 * i + 2] * uyy;
+            V[i] = v;
+            const av = v < 0 ? -v : v;
+            if (!(av <= mx)) mx = av;
+          }
+        }
+        times.velocity += now() - t0;
+        t0 = now();
+        // V is in the units of the unscaled image, the plugin's in those of the scaled one: V_s = f V, max_s = f max, du_s = 6 dt V_s / max_s
+        xdt = p.dt * 6 / (f * mx);
+        if (mx > 0) {
+          const k = p.dt * 6 / (mx * f);
+          for (let i = 0; i < n; i++) {
+            let v = u[i] + k * V[i];
+            if (v < vmin) v = vmin; else if (v > vmax) v = vmax;
+            u[i] = v;
+          }
+        }
+        times.update += now() - t0;
+      }
+      log.push(xdt);
+      if (keep.has(it) || it === p.number) frames.push({ it, data: Float32Array.from(u) });
+      if (hooks) { hooks.check(); if (hooks.tick) await hooks.tick(it / p.number); }
+    }
+    return { frames, log, times };
+  }
+  function anisoToInt(fr, bd) {
+    const n = fr.length, top = bd === 8 ? 255 : 65535, out = bd === 8 ? new Uint8Array(n) : new Uint16Array(n);
+    for (let i = 0; i < n; i++) { const v = Math.floor(fr[i]); out[i] = v < 0 ? 0 : v > top ? top : v === v ? v : 0; }
+    return out;
+  }
+  const ANISO_LABEL_SIZE = 20, ANISO_LABEL_X = 4, ANISO_LABEL_BASELINE = 24;
+  /** "Add labels": the text of the frame in the foreground colour at the top left (the plugin's own font is Java's: the glyph pixels
+   *  differ, the place and the size follow it). Without a drawing surface (Node) the frame is left as it is. */
+  function anisoLabel(data, w, h, text, value) {
+    if (typeof OffscreenCanvas === 'undefined') return;
+    let ctx = null;
+    try { ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }); } catch (_) { ctx = null; }
+    if (!ctx) return;
+    ctx.font = ANISO_LABEL_SIZE + 'px Arial, Helvetica, sans-serif';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(text, ANISO_LABEL_X, ANISO_LABEL_BASELINE);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    for (let i = 0; i < data.length; i++) if (px[i * 4 + 3] >= 128) data[i] = value;
+  }
+  function anisoRegion(view, roi, io) {
+    const W = view.width, H = view.height;
+    const b = roi && io.roiMask ? io.roiMask(roi) : null;
+    if (!b || !(b.w > 0) || !(b.h > 0)) return { x: 0, y: 0, w: W, h: H, whole: true };
+    const x0 = Math.max(0, b.x), y0 = Math.max(0, b.y), x1 = Math.min(W, b.x + b.w), y1 = Math.min(H, b.y + b.h);
+    if (x1 <= x0 || y1 <= y0) return { x: 0, y: 0, w: W, h: H, whole: true };
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, whole: x1 - x0 === W && y1 - y0 === H };
+  }
+  function anisoCrop(src, W, r) {
+    if (r.whole) return src;
+    const out = new src.constructor(r.w * r.h);
+    for (let y = 0; y < r.h; y++) out.set(src.subarray((r.y + y) * W + r.x, (r.y + y) * W + r.x + r.w), y * r.w);
+    return out;
+  }
+  function anisoPaste(base, W, r, part) {
+    if (r.whole) return part;
+    const out = base.slice();
+    for (let y = 0; y < r.h; y++) out.set(part.subarray(y * r.w, (y + 1) * r.w), (r.y + y) * W + r.x);
+    return out;
+  }
+  if (R && S) {
+    R.define('fijiAnisoDiff', {
+      kind: 'newdoc', version: 1, stack: 'whole', rgb: false, bitDepths: [8, 16], channels: 'one', roi: 'bounds', preview: false,
+      validate(p) { anisoParams(p); },
+      scratchBytes(info, p) {
+        const frames = p && Number.isInteger(p.number) && Number.isInteger(p.keep) ? anisoKeptIterations(p).length + 2 : 2;
+        const planes = Math.max(1, info.nSlices && info.channels ? Math.round(info.nSlices / info.channels) : 1);
+        return info.width * info.height * (8 * 5 + 4 * 2 + (info.bitDepth / 8 + 4) * Math.max(frames, planes)) + (1 << 20);
+      },
+      async run(view, p, roi, io) {
+        anisoParams(p);
+        const { ch, planes } = anisoInput(view, io);
+        const W = view.width, H = view.height, NP = planes.length, bd = view.bitDepth;
+        const region = anisoRegion(view, roi, io);
+        const single = NP === 1;
+        io.reserve(W * H * (8 * 5 + 4 * 2 + 4) + (single ? W * H * (bd / 8) * (anisoKeptIterations(p).length + 2) : W * H * (bd / 8) * NP));
+        await io.tick(0, 'op.fijiAnisoDiff');
+        const outPlanes = [];
+        const title = String(view.name || 'Untitled');
+        for (let k = 0; k < NP; k++) {
+          const part = anisoCrop(planes[k], W, region);
+          const res = await anisoDiffuse(part, region.w, region.h, p, {
+            check: () => io.check(), tick: (f) => io.tick((k + f) / NP, 'op.fijiAnisoDiff')
+          }, single);
+          const mk = (data) => anisoPaste(planes[k], W, region, anisoToInt(data, bd));
+          if (single) {
+            const list = [];
+            if (res.frames.length > 1) list.push({ label: 'Original', data: planes[0].slice() });
+            for (const fr of res.frames) list.push({ label: 'Iteration ' + fr.it, data: mk(fr.data) });
+            if (p.labels) for (const e of list) anisoLabel(e.data, W, H, e.label, p.labelValue === undefined ? bd === 8 ? 255 : 65535 : p.labelValue);
+            for (const e of list) outPlanes.push(e.data);
+          } else outPlanes.push(mk(res.frames[res.frames.length - 1].data));
+        }
+        const nOut = outPlanes.length, display = ch.display ? Object.assign({}, ch.display) : undefined;
+        const doc = { name: title + '-iter' + p.number, width: W, height: H, bitDepth: bd, nZ: single ? nOut : view.nZ || 1, nT: single ? 1 : view.nT || 1, hyperstack: false,
+          calibration: view.calibration ? Object.assign({}, view.calibration) : view.calibration,
+          channels: [nOut > 1 ? { name: ch.name, color: ch.color, planes: outPlanes, display } : { name: ch.name, color: ch.color, data: outPlanes[0], display }] };
+        if (!single) doc.hyperstack = !!view.hyperstack;
+        return [doc];
+      }
+    });
+    // "Show filter stats" / "Show time stats": what the plugin writes to the Log, computed with the same algorithm
+    R.define('fijiAnisoDiffLog', {
+      kind: 'compute', version: 1, stack: 'plane', rgb: 'gray', bitDepths: [8, 16], channels: 'one', roi: 'bounds', preview: false,
+      validate(p) { anisoParams(p); },
+      scratchBytes(info) { return info.width * info.height * (8 * 5 + 4 * 3) + (1 << 20); },
+      async run(view, p, roi, io) {
+        anisoParams(p);
+        const c = io.channel !== null && io.channel !== undefined ? io.channel : view.active;
+        const ch = view.channels[c] || view.channels[0];
+        const src = ch.data || (ch.planes && ch.planes[0]);
+        const region = anisoRegion(view, roi, io);
+        const t0 = Date.now();
+        const res = await anisoDiffuse(anisoCrop(src, view.width, region), region.w, region.h, p, { check: () => io.check() }, false);
+        return { log: res.log, times: res.times, total: Date.now() - t0 };
+      }
+    });
+  }
+  root.IJAniso = { diffuse: anisoDiffuse, toInt: anisoToInt, keptIterations: anisoKeptIterations };
+  function anisoInput(view, io) {
+    const c = io.channel !== null && io.channel !== undefined ? io.channel : view.active;
+    const ch = view.channels[c] || view.channels[0], NP = (view.nZ || 1) * (view.nT || 1), planes = [];
+    for (let pi = 0; pi < NP; pi++) planes.push(ch.planes ? ch.planes[pi] : ch.data);
+    return { ch, planes };
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════════
+  // PF-fiji. 3D Objects Counter (Bolte & Cordelieres 2006, J Microsc 224:213; imagej.net "3D Objects Counter"). The plugin is GPL: its source was
+  // never read; every rule below was fitted to the numbers and images a real Fiji 2.18.0 produced (tests/fixtures/ij-pf/fiji/3doc*.json).
+  //   objects     the voxels >= threshold, 26-connected, numbered in the raster order (z, then y, then x) of their first voxel; an object is
+  //               kept when min <= voxel count <= max (both inclusive) and, with "exclude objects on edges", it has no voxel on the x / y
+  //               faces of the stack (the z faces too when the stack has more than one slice); the kept ones are renumbered 1..n
+  //   surface     a voxel with a face neighbour (6-connected) outside the object or outside the image; Surface = the exposed faces, each
+  //               direction weighted by the calibrated area of that face. A single image has no z faces: Surface = voxels x pw x ph and a
+  //               surface voxel has an in-plane exposed face
+  //   distances   from the object's centroid to the centre of each of its surface voxels (calibrated), sample SD, median of the sorted list
+  //   centroid / centre of mass / bounding box: in pixels, x and y from 0, z from 1 on a stack and 0 on a single image (its depth is 0)
+  //   maps        8-bit up to 255 objects, 16-bit beyond; a centroid is a filled OvalRoi(dots) with its top left at floor(c) - dots/2 (+1 for an even size when that is negative),
+  //               drawn in the slice floor(z index) of the object, carrying the object number
+  // ══════════════════════════════════════════════════════════════════════════════
+  const OC3 = (() => {
+    const NB26 = [];
+    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy || dz) NB26.push(dx, dy, dz);
+    // ij.gui.OvalRoi.getMask (the polygon fill of ImageProcessor.fillOval paints the same pixels)
+    function ovalMask(width, height) {
+      const m = new Uint8Array(width * height);
+      let a = width / 2.0, b = height / 2.0;
+      const a2 = a * a, b2 = b * b;
+      a -= 0.5; b -= 0.5;
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const xx = x - a, yy = y - b; if ((xx * xx / a2 + yy * yy / b2) <= 1.0) m[y * width + x] = 1; }
+      return m;
+    }
+    const FLAGS = ['volume', 'surface', 'nbObj', 'nbSurf', 'intDen', 'mean', 'sd', 'median', 'min', 'max', 'centroid', 'meanDist', 'sdDist', 'medianDist', 'com', 'bbox'];
+    const columnsFor = (unit) => ['Volume (' + unit + '^3)', 'Surface (' + unit + '^2)', 'Nb of obj. voxels', 'Nb of surf. voxels', 'IntDen', 'Mean', 'StdDev', 'Median', 'Min', 'Max',
+      'X', 'Y', 'Z', 'Mean dist. to surf. (' + unit + ')', 'SD dist. to surf. (' + unit + ')', 'Median dist. to surf. (' + unit + ')', 'XM', 'YM', 'ZM', 'BX', 'BY', 'BZ', 'B-width', 'B-height', 'B-depth'];
+    const median = (a) => { const n = a.length; if (!n) return 0; a.sort(); return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; };
+    const sampleSd = (s, s2, n) => (n > 1 ? Math.sqrt(Math.max(0, (s2 - s * s / n) / (n - 1))) : 0);
+    function makeMaps(w, h, d, cnt) {
+      const C = cnt > 255 ? Uint16Array : Uint8Array, n = w * h;
+      const mk = () => { const pl = []; for (let z = 0; z < d; z++) pl.push(new C(n)); return pl; };
+      return { bitDepth: cnt > 255 ? 16 : 8, objects: mk(), surfaces: mk(), centroids: mk(), com: mk() };
+    }
+
+    /** planes: the d planes of w*h; vals: the planes the intensities come from (the same arrays unless redirected). */
+    async function analyze(planes, w, h, d, p, vals, cal, hooks, want) {
+      const n = w * h, N = n * d, th = p.threshold;
+      const mask = new Uint8Array(N);
+      let above = 0;
+      for (let z = 0; z < d; z++) { const a = planes[z], o = z * n; for (let i = 0; i < n; i++) if (a[i] >= th) { mask[o + i] = 1; above++; } hooks.check(); }
+      const empty = { noObject: above === 0, count: 0, rows: [], above, columns: columnsFor(cal.unit), maps: null };
+      if (!above) { if (want.maps) empty.maps = makeMaps(w, h, d, 0); return empty; }
+      const label = new Int32Array(N), queue = new Int32Array(above), starts = [], ends = [], edge = [];
+      let qn = 0, nobj = 0, popped = 0;
+      for (let s = 0; s < N; s++) {
+        if (!mask[s] || label[s]) continue;
+        nobj++;
+        const q0 = qn; let head = q0, touches = false;
+        label[s] = nobj; queue[qn++] = s;
+        while (head < qn) {
+          const v = queue[head++];
+          const z = (v / n) | 0, r = v - z * n, y = (r / w) | 0, x = r - y * w;
+          if (x === 0 || x === w - 1 || y === 0 || y === h - 1 || (d > 1 && (z === 0 || z === d - 1))) touches = true;
+          for (let k = 0; k < NB26.length; k += 3) {
+            const nx = x + NB26[k], ny = y + NB26[k + 1], nz = z + NB26[k + 2];
+            if (nx < 0 || ny < 0 || nz < 0 || nx >= w || ny >= h || nz >= d) continue;
+            const u = nz * n + ny * w + nx;
+            if (mask[u] && !label[u]) { label[u] = nobj; queue[qn++] = u; }
+          }
+          if ((++popped & 32767) === 0) { hooks.check(); hooks.tick(0.5 * popped / above); }
+        }
+        starts.push(q0); ends.push(qn); edge.push(touches);
+      }
+      const kept = [];
+      for (let o = 0; o < nobj; o++) { const size = ends[o] - starts[o]; if (size >= p.min && size <= p.max && !(p.exclude && edge[o])) kept.push(o); }
+      const cnt = kept.length;
+      const res = { noObject: false, count: cnt, rows: [], above, columns: columnsFor(cal.unit), maps: null };
+      const f = p.flags || {};
+      const pw = cal.pw, ph = cal.ph, pd = cal.pd;
+      const maps = want.maps ? makeMaps(w, h, d, cnt) : null;
+      const cen = new Float64Array(cnt * 3), com = new Float64Array(cnt * 3);
+      const z1 = d > 1 ? 1 : 0;
+      for (let j = 0; j < cnt; j++) {
+        const o = kept[j], q0 = starts[o], q1 = ends[o], size = q1 - q0;
+        let sx = 0, sy = 0, sz = 0, sv = 0, sv2 = 0, wx = 0, wy = 0, wz = 0, wsum = 0, fx = 0, fy = 0, fz = 0, nsurf = 0;
+        let x0 = w, x1 = -1, y0 = h, y1 = -1, zz0 = d, zz1 = -1, vmin = Infinity, vmax = -Infinity;
+        const surf = new Uint8Array(size), intens = f.median ? new Float64Array(size) : null;
+        for (let t = 0; t < size; t++) {
+          const v = queue[q0 + t];
+          const z = (v / n) | 0, r = v - z * n, y = (r / w) | 0, x = r - y * w;
+          const val = vals[z][r];
+          sx += x; sy += y; sz += z; sv += val; sv2 += val * val; wx += val * x; wy += val * y; wz += val * z; wsum += val;
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < zz0) zz0 = z; if (z > zz1) zz1 = z;
+          if (val < vmin) vmin = val; if (val > vmax) vmax = val;
+          if (intens) intens[t] = val;
+          let s = 0;
+          if (x === 0 || !mask[v - 1]) { fx++; s = 1; }
+          if (x === w - 1 || !mask[v + 1]) { fx++; s = 1; }
+          if (y === 0 || !mask[v - w]) { fy++; s = 1; }
+          if (y === h - 1 || !mask[v + w]) { fy++; s = 1; }
+          if (d > 1) {
+            if (z === 0 || !mask[v - n]) { fz++; s = 1; }
+            if (z === d - 1 || !mask[v + n]) { fz++; s = 1; }
+          }
+          if (s) { surf[t] = 1; nsurf++; }
+        }
+        const cx = sx / size, cy = sy / size, cz = sz / size;
+        const mx = wx / wsum, my = wy / wsum, mz = wz / wsum;   // 0/0 = NaN when a redirected object has no intensity: printed NaN, its dot is drawn at (int)NaN = 0
+        cen[3 * j] = cx; cen[3 * j + 1] = cy; cen[3 * j + 2] = cz;
+        com[3 * j] = mx; com[3 * j + 1] = my; com[3 * j + 2] = mz;
+        if (want.stats) {
+          let dm = 0, dsd = 0, dmed = 0;
+          if (f.meanDist || f.sdDist || f.medianDist) {
+            const ds = new Float64Array(nsurf);
+            let k = 0, s1 = 0, s2 = 0;
+            for (let t = 0; t < size; t++) {
+              if (!surf[t]) continue;
+              const v = queue[q0 + t], z = (v / n) | 0, r = v - z * n, y = (r / w) | 0, x = r - y * w;
+              const ex = (x - cx) * pw, ey = (y - cy) * ph, ez = (z - cz) * pd;
+              const dist = Math.sqrt(ex * ex + ey * ey + ez * ez);
+              ds[k++] = dist; s1 += dist; s2 += dist * dist;
+            }
+            dm = s1 / nsurf; dsd = sampleSd(s1, s2, nsurf); dmed = f.medianDist ? median(ds) : 0;
+          }
+          const surfArea = d > 1 ? fx * ph * pd + fy * pw * pd + fz * pw * ph : size * pw * ph;
+          res.rows.push([
+            f.volume ? size * pw * ph * pd : 0, f.surface ? surfArea : 0, f.nbObj ? size : 0, f.nbSurf ? nsurf : 0,
+            f.intDen ? sv : 0, f.mean ? sv / size : 0, f.sd ? sampleSd(sv, sv2, size) : 0, f.median ? median(intens) : 0, f.min ? vmin : 0, f.max ? vmax : 0,
+            f.centroid ? cx : 0, f.centroid ? cy : 0, f.centroid ? cz + z1 : 0,
+            f.meanDist ? dm : 0, f.sdDist ? dsd : 0, f.medianDist ? dmed : 0,
+            f.com ? mx : 0, f.com ? my : 0, f.com ? mz + z1 : 0,
+            f.bbox ? x0 : 0, f.bbox ? y0 : 0, f.bbox ? zz0 + z1 : 0, f.bbox ? x1 - x0 + 1 : 0, f.bbox ? y1 - y0 + 1 : 0, f.bbox ? (d > 1 ? zz1 - zz0 + 1 : 0) : 0
+          ]);
+        }
+        if (maps) {
+          for (let t = 0; t < size; t++) {
+            const v = queue[q0 + t], z = (v / n) | 0, r = v - z * n;
+            maps.objects[z][r] = j + 1;
+            if (surf[t]) maps.surfaces[z][r] = j + 1;
+          }
+        }
+        if ((j & 63) === 0) { hooks.check(); hooks.tick(0.5 + 0.5 * j / cnt); }
+      }
+      if (maps) {
+        const dots = Math.max(1, p.dots | 0), om = ovalMask(dots, dots), half = dots >> 1;
+        const stamp = (pl, c, j) => {
+          const ix = (v) => (v === v ? Math.floor(v) : 0), z = ix(c[3 * j + 2]);
+          // an even-sized oval whose top left falls before the image is drawn one pixel further in (the plugin's fill; odd sizes are not moved)
+          const tl = (v) => { const t = ix(v) - half; return t < 0 && (dots & 1) === 0 ? t + 1 : t; };
+          const cx = tl(c[3 * j]), cy = tl(c[3 * j + 1]);
+          if (z < 0 || z >= d) return;
+          const a = pl[z];
+          for (let y = 0; y < dots; y++) { const yy = cy + y; if (yy < 0 || yy >= h) continue; for (let x = 0; x < dots; x++) { const xx = cx + x; if (xx < 0 || xx >= w || !om[y * dots + x]) continue; a[yy * w + xx] = j + 1; } }
+        };
+        for (let j = 0; j < cnt; j++) { stamp(maps.centroids, cen, j); stamp(maps.com, com, j); }
+        res.maps = maps;
+      }
+      return res;
+    }
+    return { analyze, columnsFor, FLAGS, ovalMask };
+  })();
+
+  function checkOc3Params(p) {
+    if (!p || typeof p !== 'object') throw ijError('IJ_BAD_ARGS', 'params');
+    for (const k of ['threshold', 'min', 'max']) if (typeof p[k] !== 'number' || !isFinite(p[k])) throw ijError('IJ_BAD_ARGS', k);
+    if (p.dots !== undefined && !(Number.isInteger(p.dots) && p.dots >= 1 && p.dots <= 1000)) throw ijError('IJ_BAD_ARGS', 'dots');
+    if (p.exclude !== undefined && typeof p.exclude !== 'boolean') throw ijError('IJ_BAD_ARGS', 'exclude');
+    if (p.flags !== undefined && (!p.flags || typeof p.flags !== 'object')) throw ijError('IJ_BAD_ARGS', 'flags');
+  }
+  // the planes of the channel the plugin counts (a hyperstack's z and t both run through the stack, as in the plugin's stack) and those the
+  // intensities come from ("Redirect to": another image of the same size)
+  function oc3Input(view, io, p) {
+    const c = io.channel !== null && io.channel !== undefined ? io.channel : view.active || 0;
+    const ch = view.channels[c] || view.channels[0], NP = (view.nZ || 1) * (view.nT || 1);
+    const planes = [];
+    for (let pi = 0; pi < NP; pi++) planes.push(ch.planes ? ch.planes[pi] : ch.data);
+    let vals = planes;
+    if (p.redirect) {
+      const v2 = io.readDoc(p.redirect), c2 = v2.channels[p.redirectChannel || 0] || v2.channels[0], NP2 = (v2.nZ || 1) * (v2.nT || 1);
+      if (v2.width !== view.width || v2.height !== view.height || NP2 !== NP || v2.bitDepth === 32) throw ijError('IJ_FIJI_OC_REDIRECT', 'redirect');
+      vals = [];
+      for (let pi = 0; pi < NP; pi++) vals.push(c2.planes ? c2.planes[pi] : c2.data);
+    }
+    const cl = view.calibration || {};
+    const unit = cl.unit && cl.unit !== 'px' && cl.unit !== 'pixel' ? cl.unit : 'pixel';
+    const cal = { pw: cl.pixelWidth > 0 ? cl.pixelWidth : 1, ph: cl.pixelHeight > 0 ? cl.pixelHeight : 1, pd: cl.pixelDepth > 0 ? cl.pixelDepth : 1, unit };
+    return { planes, vals, NP, cal };
+  }
+  if (R && S) {
+    const ocScratch = (info, maps) => info.width * info.height * (info.nSlices || 1) * (9 + (maps ? 8 : 0)) + 1048576;
+    R.define('fiji3dObjects', {
+      kind: 'compute', version: 1, stack: 'whole', rgb: 'gray', bitDepths: [8, 16], channels: 'one', roi: 'ignore', preview: false,
+      validate(p) { checkOc3Params(p); },
+      scratchBytes(info) { return ocScratch(info, false); },
+      async run(view, p, roi, io) {
+        checkOc3Params(p);
+        const { planes, vals, NP, cal } = oc3Input(view, io, p);
+        io.reserve(ocScratch({ width: view.width, height: view.height, nSlices: NP }, false));
+        await io.tick(0, 'op.fiji3dObjects');
+        const r = await OC3.analyze(planes, view.width, view.height, NP, p, vals, cal, { check: () => io.check(), tick: (f) => io.tick(f, 'op.fiji3dObjects') }, { stats: true, maps: false });
+        await io.tick(1, 'op.fiji3dObjects');
+        return { count: r.count, noObject: r.noObject, columns: r.columns, rows: r.rows, above: r.above };
+      }
+    });
+    R.define('fiji3dObjectsMaps', {
+      kind: 'newdoc', version: 1, stack: 'whole', rgb: false, bitDepths: [8, 16], channels: 'one', roi: 'ignore', preview: false,
+      validate(p) { checkOc3Params(p); if (p.title !== undefined && typeof p.title !== 'string') throw ijError('IJ_BAD_ARGS', 'title'); },
+      scratchBytes(info) { return ocScratch(info, true); },
+      async run(view, p, roi, io) {
+        checkOc3Params(p);
+        const { planes, vals, NP, cal } = oc3Input(view, io, p);
+        io.reserve(ocScratch({ width: view.width, height: view.height, nSlices: NP }, true));
+        await io.tick(0, 'op.fiji3dObjectsMaps');
+        const r = await OC3.analyze(planes, view.width, view.height, NP, p, vals, cal, { check: () => io.check(), tick: (f) => io.tick(f, 'op.fiji3dObjectsMaps') }, { stats: false, maps: true });
+        const title = p.title || view.name || 'image', m = r.maps, docs = [];
+        const mk = (name, pl) => ({
+          name: name + ' of ' + title, width: view.width, height: view.height, bitDepth: m.bitDepth, nZ: NP, nT: 1, hyperstack: false, calibration: view.calibration,
+          channels: [Object.assign({ name: 'C1', color: '#ffffff', display: { min: 0, max: Math.max(1, r.count), lut: 'Grays', invert: false } }, NP === 1 ? { data: pl[0] } : { planes: pl })]
+        });
+        const w = p.maps || {};
+        if (w.objects) docs.push(mk('Objects map', m.objects));
+        if (w.surfaces) docs.push(mk('Surface map', m.surfaces));
+        if (w.centroids) docs.push(mk('Centroids map', m.centroids));
+        if (w.com) docs.push(mk('Centres of mass map', m.com));
+        await io.tick(1, 'op.fiji3dObjectsMaps');
+        return docs;
+      }
+    });
+  }
+  root.IJOC3 = OC3;
+
+  root.IJSkeletonize = { thin: SKL.thin };
   root.IJSkeleton = { analyze: analyzeSkeletonImage, cycleCuts: skeletonCycleCuts, SKELETON_COLUMNS, SKELETON_PATH_COLUMNS, BRANCH_COLUMNS, TAGS: { END: SK_END, JUNCTION: SK_JUNCTION, SLAB: SK_SLAB, PATH: SK_PATH } };
 
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -284,8 +284,11 @@ await test('the operator\'s part: lines are drawn into the plots, the wand measu
     api.setRoi({ type: 'line', x1, y1, x2, y2, width: 1 }, { docId: plots });
     await new Promise((r) => setTimeout(r, 40));
   }
-  await new Promise((r) => setTimeout(r, 200));
-  samePixels(await t.pixels(plots, 0), decode(fx.afterLines.data, 8), W, H, [{ x: 5, y: 0, w: javaWidth(12, fx.title + '; Uncalibrated'), h: 17 }], 'after the lines');
+  // the burns are queued behind the gestures: wait for the last one, however slow the machine
+  const linesWant = decode(fx.afterLines.data, 8), titleBox = { x: 5, y: 0, w: javaWidth(12, fx.title + '; Uncalibrated'), h: 17 };
+  const burnt = (px) => { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (x >= titleBox.x && x < titleBox.x + titleBox.w && y < titleBox.h) continue; if (px[y * W + x] !== linesWant[y * W + x]) return false; } return true; };
+  for (let k = 0; k < 200 && !burnt(await t.pixels(plots, 0)); k++) await new Promise((r) => setTimeout(r, 100));
+  samePixels(await t.pixels(plots, 0), linesWant, W, H, [titleBox], 'after the lines');
   // the wand tool: a click inside each peak
   api.setTool('wand');
   const got = [];
@@ -296,7 +299,7 @@ await test('the operator\'s part: lines are drawn into the plots, the wand measu
     await new Promise((r) => setTimeout(r, 80));
     got.push(res);
   }
-  await new Promise((r) => setTimeout(r, 200));
+  for (let k = 0; k < 200 && (api.results.get().columns.Area || []).length < fx.measured.length; k++) await new Promise((r) => setTimeout(r, 100));
   if (process.env.PF_VERBOSE) console.log('errors', JSON.stringify(t.errors), JSON.stringify(api.results.get()).slice(0, 300));
   const areas = api.results.get().columns.Area;
   assert.equal(areas.length, fx.measured.length, 'one row per click');

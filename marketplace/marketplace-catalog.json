@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "serial": 40,
-  "issuedAt": "2026-12-01T15:12:29Z",
+  "serial": 41,
+  "issuedAt": "2026-12-02T08:08:17Z",
   "plugins": [
     {
       "id": "gaussian-filter",
@@ -98,11 +98,11 @@
       "icon": "microscope",
       "platformCompat": ">=1.88.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.7.0",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/plugin-advanced-studio-1.7.0.zip",
+      "latestVersion": "1.8.1",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/plugin-advanced-studio-1.8.1.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/SHA256SUMS.sig",
-      "sha256": "29188f0c80f91133641ab2c01d0f0708d09844d5dd9253c3ca7a350893dcc2cf",
+      "sha256": "10176cfe654288619829e669f5b8683ece2d163926428cd891f3d6baa74d8d46",
       "recommended": true
     },
     {

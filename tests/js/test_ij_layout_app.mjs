@@ -44,14 +44,17 @@ await test('open: the projection gets its own view in a tab; the provider is the
   t.close();
 });
 
-await test('placeholder of a streamed load lives in the new document\'s own view (no docId -1, no second view)', async () => {
+await test('a load has a window of its own from the first moment (a numeric placeholder id), taken away when the image is done: no docId -1, one view left', async () => {
   const t = await boot({ pageSources });
   const sh = await t.open();
   const id = t.activeId();
-  assert.ok(sh.images.length >= 1);
-  assert.ok(sh.images.every((i) => !i || i.docId === id), 'a placeholder (when the source can draw one) carries the id of the document being built');
-  assert.equal(sh.lay.adds.length, 1, 'one view for the placeholder and the image that replaces it');
+  const placeholders = sh.images.filter((i) => i && typeof i.docId === 'number' && i.docId <= -1000);
+  assert.ok(placeholders.length >= 1, 'the window of the load existed before the image');
+  assert.equal(new Set(placeholders.map((i) => i.docId)).size, 1, 'one placeholder window for the load');
+  assert.ok(sh.images.some((i) => i && i.docId === id), 'the image has its own view');
   assert.ok(!sh.images.some((i) => i && i.docId === -1));
+  assert.equal(sh.loading.size, 0, 'no loading card is left');
+  assert.ok(!sh.layout.has(placeholders[0].docId), 'the placeholder window is gone');
   t.close();
 });
 

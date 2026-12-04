@@ -287,6 +287,22 @@
 }
 @keyframes ij-indeterminate { from { transform: translateX(0); } to { transform: translateX(185%); } }
 .ij-progress-label { flex: 0 1 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ij-text); }
+/* ── The loading card of an image still being read: centred in its own window, with its own bar and Cancel ── */
+.ij-loading {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--ij-bg, #000) 55%, transparent);
+}
+.ij-loading-box {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  min-width: min(260px, 80%); max-width: 80%; padding: 14px 18px;
+  border: 1px solid var(--ij-border, rgba(255, 255, 255, 0.15)); border-radius: 8px;
+  background: var(--ij-panel, var(--bg-active)); color: var(--ij-text);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+}
+.ij-loading-label { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
+.ij-loading-bar { flex: 0 0 auto; width: 100%; height: 8px; }
+.ij-loading-pct { min-height: 1.2em; font-family: var(--ij-mono); font-size: 11px; color: var(--ij-muted); }
 .ij-warning { flex: 0 1 36%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ij-warn-text); }
 
 /* ── Buttons, inputs ────────────────────────────────────── */
@@ -415,8 +431,9 @@
   align-items: center;
   gap: 8px;
 }
-.ij-field--message,
-.ij-field--check { grid-template-columns: 1fr; }
+.ij-field--message { grid-template-columns: 1fr; }
+/* a tick box sits on the same line as its text */
+.ij-field--check { grid-template-columns: auto 1fr; justify-content: start; column-gap: 8px; }
 .ij-field--check .ij-field-label { color: var(--ij-text); }
 .ij-field-label { color: var(--ij-muted); }
 .ij-field-control { display: flex; align-items: center; gap: 6px; min-width: 0; }

@@ -59,7 +59,7 @@ await test('the dialog offers Stack beside the projections; a Stack answer is no
   const method = spec.fields.find((f) => f.id === 'method');
   assert.equal(method.options[method.options.length - 1].value, 'stack');
   assert.equal(method.value, 'median');
-  await until(() => t.shells.length && t.shell.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'image');
+  await until(() => t.shells.length && t.shell.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'image');
   assert.equal(t.settings.get('lib.method'), 'median', 'the last projection stays the default');
   t.close();
 });
@@ -119,7 +119,7 @@ await test('a Stack that does not fit the memory is refused by the dialog own ch
   assert.equal(spec.validate({ ...base, source: 'processed', method: 'stack' }), null, 'the small processed volume fits as a stack');
   assert.equal(spec.validate({ start: 2, stop: 2, source: 'tiff', method: 'stack', level: 0 }), null, 'one plane of the TIFF fits');
   assert.equal(routes.get(big.index.url).log.requests, 0, 'nothing was requested');
-  await until(() => t.shells.length && t.shell.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'image');
+  await until(() => t.shells.length && t.shell.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'image');
   t.close();
 });
 

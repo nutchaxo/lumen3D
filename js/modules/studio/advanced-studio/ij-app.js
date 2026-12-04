@@ -735,7 +735,7 @@ const IJApp = (() => {
     results: [], measurements: loadMeasurements(),
     wins: new Map(), winUpdaters: new Map(),
     tool: 'rect', lineWidth: 1,
-    busy: false, busyLabel: '', loadAbort: null,
+    busy: false, busyLabel: '', loads: new Map(), loadSeq: 0,
     leaving: null, figureKey: null, desc: null, enterToken: 0,
     previewSeq: 0, previewTimer: 0, previewRedo: null, pointer: null, pixelBusy: false, pixelDirty: false,
     persistTimer: 0, persistAsked: false, firstCommitDone: false,
@@ -1177,12 +1177,16 @@ const IJApp = (() => {
         console.error('[advanced-studio] worker init failed', m.code);
         if (client) onWorkerCrash(client, 'PLUGIN_SCRIPT_FAILED');
         break;
-      case 'progress':
+      case 'progress': {
+        // a load in flight: the bar of its own window, whatever else is running
+        const job = loadOfRequest(m.id);
+        if (job) { const step = m.stepKey ? tr(m.stepKey) : ''; setLoad(job, m.fraction, step && step !== m.stepKey ? step : job.label); break; }
         if (S.busy && S.shell) {
           const step = m.stepKey ? tr(m.stepKey) : '';
           S.shell.setProgress({ fraction: m.fraction, label: step && step !== m.stepKey ? step : S.busyLabel, cancellable: true });
         }
         break;
+      }
       case 'preview':
         { const v = viewOf(m.docId); if (m.seq === S.previewSeq && v && previewOnScreenPlane(m)) { v.setPreview(m); S.previewDocs.add(m.docId); } }
         break;
@@ -1239,7 +1243,7 @@ const IJApp = (() => {
   }
 
   function cancelRunning() {
-    if (S.loadAbort) S.loadAbort.abort();
+    abortLoads();
     const c = S.worker;
     if (!c) return;
     let asked = false;
@@ -1301,6 +1305,76 @@ const IJApp = (() => {
     else if (S.shell) S.shell.setProgress(null);
     refreshUi();
   }
+  // ───────────────────────────── loads in flight ─────────────────────────────
+
+  /**
+   * A load in flight owns a window of its own: a placeholder image carrying its own progress bar (ij-loading) and Cancel, so another
+   * image can be opened meanwhile and each one shows what it is doing. A load never takes the busy state of the operator's commands.
+   * `id` is the docId of the placeholder: the engine's own for a streamed projection (the window becomes the image), a negative one for
+   * a read that has no document yet (the window is replaced by the image when it is done).
+   * spec = { ac (AbortController), name, width, height, channels: [{ name, color }], calibration, label, docId? }.
+   */
+  function beginLoad(spec) {
+    const id = spec.docId !== undefined && spec.docId !== null ? spec.docId : -(1000 + (++S.loadSeq));
+    const job = { id, ac: spec.ac, reqId: null, label: spec.label || '', fraction: null };
+    S.loads.set(id, job);
+    if (S.shell) {
+      hideEmpty();
+      const fake = { docId: id, name: spec.name, width: spec.width, height: spec.height, bitDepth: 8, calibration: spec.calibration,
+        channels: (spec.channels || []).map((c) => ({ name: c.name, color: c.color, display: { min: 0, max: 255, lut: c.color } })) };
+      S.placing = true;
+      try { S.shell.setImage(fake, {}); } finally { S.placing = false; }
+      const v = viewOf(id);
+      const prov = placeholderProvider({ width: spec.width, height: spec.height });
+      if (v && prov) v.setTileProvider(prov);
+      paintLoad(job);
+    }
+    return job;
+  }
+  function paintLoad(job) {
+    if (S.shell && S.loads.get(job.id) === job) S.shell.setLoading(job.id, { fraction: job.fraction, label: job.label, cancellable: true, onCancel: () => cancelLoad(job) });
+  }
+  /** The bar of a load: `fraction` null = unknown, `label` kept when absent. */
+  function setLoad(job, fraction, label) {
+    job.fraction = Number.isFinite(fraction) ? fraction : null;
+    if (label) job.label = label;
+    paintLoad(job);
+  }
+  /** The engine request that carries the load's long command (its progress events name it). */
+  function loadOfRequest(reqId) {
+    if (reqId === undefined || reqId === null) return null;
+    for (const job of S.loads.values()) if (job.reqId === reqId) return job;
+    return null;
+  }
+  /** One load stops: its own reads and, when a worker command is running for it, that command. */
+  function cancelLoad(job) {
+    try { job.ac.abort(); } catch (_) { /* aborted */ }
+    if (job.reqId !== null && S.worker && !S.worker.dead) call('cancel', { targetId: job.reqId }).catch(() => {});
+  }
+  function abortLoads() { for (const job of Array.from(S.loads.values())) cancelLoad(job); }
+  /** The load is over: its card goes; the placeholder window goes too unless the same window carries the finished image (`keep`). */
+  function endLoad(job, keep) {
+    if (S.loads.get(job.id) !== job) return;
+    S.loads.delete(job.id);
+    if (!S.shell) return;
+    S.shell.setLoading(job.id, null);
+    if (!keep) { S.placing = true; try { S.shell.removeImage(job.id); } finally { S.placing = false; } }
+  }
+  /** After a failed or cancelled load: the workspace as it was, or the empty screen when no image and no other load is left. */
+  async function afterLoadFailure() {
+    if (!S.shell) return;
+    if (!S.docs.size && !S.loads.size) { S.shell.clearImage(); showEmpty(); }
+    else if (S.activeId !== null && S.docs.has(S.activeId)) await showDoc(S.activeId);
+  }
+  /** Shows the image a load made: it takes the focus unless the operator is working on another image meanwhile. */
+  async function showLoaded(docId, job, opt) {
+    if (opt && opt.made) opt.made.docId = docId;
+    const mine = S.activeId === null || !S.docs.has(S.activeId) || S.activeId === docId || (S.shell && S.shell.activeDocId() === job.id);
+    if (mine) await showDoc(docId); else refreshView(docId);
+    const v = viewOf(docId);
+    if (v) v.fit();
+  }
+
   async function busy(label, fn) {
     if (S.lane && S.lane.cmd) {
       // a command a macro started: no second busy state, no error box; the progress line names the step, then the run again
@@ -2805,6 +2879,9 @@ const IJApp = (() => {
 
   async function closeImage(docId, o) {
     const id = docId !== undefined ? docId : S.activeId;
+    // the window of an image still being read: closing it stops the read
+    const loading = S.loads.get(id);
+    if (loading) { cancelLoad(loading); return; }
     const info = S.docs.get(id);
     if (!info) return;
     // o.noAsk: a macro's close() never asks (ImageJ's macro close sets "changes = false" first)
@@ -3135,7 +3212,7 @@ const IJApp = (() => {
       if (a !== 'fresh') { if (!S.docs.size) { S.leaving = 'simple'; await S.api.exit(); } return; }
     }
     const done = await zProject();
-    if (!done && !S.docs.size) { S.leaving = 'simple'; await S.api.exit(); }
+    if (!done && !S.docs.size && !S.loads.size) { S.leaving = 'simple'; await S.api.exit(); }
   }
 
   function showUnavailable(desc) {
@@ -3232,15 +3309,25 @@ const IJApp = (() => {
     if (tiff) settingSet('lib', 'lib.source', v.source === 'processed' ? 'processed' : 'tiff');
     const separate = nCh > 1 && v.separate === true;
     if (nCh > 1) settingSet('lib', 'lib.separate', separate);
+    // the load writes the id of the image it made into `made.docId`: several loads can run side by side
+    const made = {};
     let loaded;
-    if (method === 'stack') loaded = await loadStack(desc, tiff && v.source !== 'processed' ? tiff : null, { level: Number(v.level), a, b, n0 });
-    else if (tiff && v.source !== 'processed') loaded = await loadTiffProjection(desc, tiff, { method: multi ? method : 'avg', a, b, n0 });
-    else loaded = await loadProjection(desc, { method, level: Number(v.level), a, b, n0 });
+    if (method === 'stack') loaded = await loadStack(desc, tiff && v.source !== 'processed' ? tiff : null, { level: Number(v.level), a, b, n0, made });
+    else if (tiff && v.source !== 'processed') loaded = await loadTiffProjection(desc, tiff, { method: multi ? method : 'avg', a, b, n0, made });
+    else loaded = await loadProjection(desc, { method, level: Number(v.level), a, b, n0, made });
     // the composite stays open, as Image › Color › Split Channels leaves it: its channels join it in one grid
-    if (loaded && separate) {
-      try { await runCommandExt('colorSplitChannels'); } catch (err) { await reportError(err); }
-    }
+    if (loaded && separate && made.docId !== undefined) await splitLoadedChannels(made.docId);
     return loaded;
+  }
+
+  /** The channels of the image a load made, one image each (Image › Color › Split Channels on THAT image, whatever is active meanwhile). */
+  async function splitLoadedChannels(docId) {
+    const info = S.docs.get(docId);
+    if (!info || info.rgb || (info.channels || []).length < 2) return;
+    // an operator step started meanwhile holds the engine for a moment: wait for it rather than skipping the split
+    for (let i = 0; i < 100 && (S.busy || laneLocked()); i++) await new Promise((r) => setTimeout(r, 100));
+    try { await runExt('splitChannels', {}, { docId, noRoi: true, labelKey: 'op.splitChannels', placement: 'gridWithSource' }); }
+    catch (err) { await reportError(err); }
   }
 
   /** The original TIFF of the figure's dataset, indexed and judged (IJLibSource.tiffFacts), or null: no library, a figure that is not an
@@ -3303,30 +3390,29 @@ const IJApp = (() => {
       : tr('proj.nameSingle', { dataset: desc.datasetName, axis: String(desc.axis).toUpperCase(), a: ia });
     const calibration = f.pixelUm ? { pixelWidth: f.pixelUm.x, pixelHeight: f.pixelUm.y, unit: 'µm' } : { pixelWidth: 1, pixelHeight: 1, unit: 'pixel' };
     const ac = new AbortController();
-    S.loadAbort = ac;
-    beginBusy(tr('load.openTiff'));
+    const job = beginLoad({ ac, name, width: f.width, height: f.height, calibration, label: tr('load.openTiff'),
+      channels: f.names.map((n, i) => ({ name: n, color: f.colors[i] })) });
     let docId = null, ok = false;
     try {
-      const res = await call('doc.tiff.project', { url: tiff.index.url, index: tiff.index, z0: r.jlo, z1: r.jhi, frame: f.frame, method,
+      const pending = call('doc.tiff.project', { url: tiff.index.url, index: tiff.index, z0: r.jlo, z1: r.jhi, frame: f.frame, method,
         channels: f.names.map((n, i) => ({ c: i, name: n, color: f.colors[i] })), name, calibration, provenance, sessionKey }, [], { long: true });
+      job.reqId = pending.reqId;
+      const res = await pending;
       const info = res.info;
       docId = info.docId;
       registerDoc(info, { clean: true, sessionKey, provenance });
       holdSessionLock(sessionKey);
       ok = true;
-      await showDoc(docId);
-      if (viewOf(docId)) viewOf(docId).fit();
+      endLoad(job, false);
+      await showLoaded(docId, job, opt);
       commitHook();
     } catch (err) {
       if (docId !== null && !ok) call('doc.close', { docId }).catch(() => {});
-      if (S.shell && !S.docs.size) { S.shell.clearImage(); showEmpty(); }
-      else if (S.activeId !== null) await showDoc(S.activeId);
-      endBusy();
-      S.loadAbort = null;
+      endLoad(job, false);
+      await afterLoadFailure();
       await reportError(err);
       return false;
-    } finally { S.loadAbort = null; }
-    endBusy();
+    }
     return ok;
   }
 
@@ -3379,12 +3465,12 @@ const IJApp = (() => {
   async function loadStack(desc, tiff, opt) {
     const fkey = figureKeyOf(desc);
     const ac = new AbortController();
-    S.loadAbort = ac;
-    beginBusy(tiff ? tr('load.openTiff') : tr('load.open'));
+    const axis = String(desc.axis).toUpperCase();
+    const fine = finestLevel(desc);
+    let job = null;
     let docId = null, token = null, session = null, ok = false;
     try {
       let args, command, sessionKey, provenance;
-      const axis = String(desc.axis).toUpperCase();
       if (tiff) {
         const f = tiff.facts, { ia, ib, r } = tiffRangeOfFigure(desc, tiff, opt.a, opt.b);
         sessionKey = [fkey, 'tiff', tiff.entry.file, 'stack', opt.a + '-' + opt.b, Date.now().toString(36)].join('|');
@@ -3395,12 +3481,15 @@ const IJApp = (() => {
         const name = ib > ia ? tr('proj.nameStack', { dataset: desc.datasetName, axis, a: ia, b: ib }) : tr('proj.nameSingle', { dataset: desc.datasetName, axis, a: ia });
         command = 'doc.tiff.stack';
         args = { url: tiff.index.url, index: tiff.index, z0: r.jlo, z1: r.jhi, frame: f.frame, channels: f.names.map((n, i) => ({ c: i, name: n, color: f.colors[i] })), name, calibration, provenance, sessionKey };
-        const res = await call(command, args, [], { long: true });
+        job = beginLoad({ ac, name, width: f.width, height: f.height, calibration, label: tr('load.openTiff'), channels: f.names.map((n, i) => ({ name: n, color: f.colors[i] })) });
+        const pending = call(command, args, [], { long: true });
+        job.reqId = pending.reqId;
+        const res = await pending;
         docId = res.info.docId;
         registerDoc(res.info, { clean: true, sessionKey, provenance });
       } else {
         const lvDesc = (desc.levels || []).find((l) => l.level === opt.level);
-        if (!lvDesc) { endBusy(); S.loadAbort = null; return false; }
+        if (!lvDesc) return false;
         const [lo, hi] = mapRange(opt.a, opt.b, opt.n0, lvDesc.indices.length);
         const depth = hi - lo;
         const channels = desc.channels || [];
@@ -3411,6 +3500,8 @@ const IJApp = (() => {
         if (lvDesc.voxelUm && lvDesc.voxelUm[desc.axis] > 0) cal.pixelDepth = lvDesc.voxelUm[desc.axis];
         const name = depth > 1 ? tr('proj.nameStack', { dataset: desc.datasetName, axis, a: lvDesc.indices[lo], b: lvDesc.indices[hi - 1] })
           : tr('proj.nameSingle', { dataset: desc.datasetName, axis, a: lvDesc.indices[lo] });
+        job = beginLoad({ ac, name, width: lvDesc.width || (fine && fine.width) || 1, height: lvDesc.height || (fine && fine.height) || 1, calibration: cal, label: tr('load.open'),
+          channels: channels.map((c) => ({ name: c.name, color: c.color })) });
         session = await S.ctx.studio.source.open({ level: lvDesc.level, signal: ac.signal });
         const begin = await call('doc.stack.begin', { width: session.width, height: session.height, depth, channels: channels.map((c) => ({ name: c.name, color: c.color })), name, calibration: cal, provenance, sessionKey });
         token = begin.token;
@@ -3429,7 +3520,7 @@ const IJApp = (() => {
             const data = blk.data.map(transferable);
             await call('doc.stack.add', { token, y0, rows: blk.rows, z0: z0 - lo, depth: z1 - z0, data }, data.map((u) => u.buffer));
             done += z1 - z0;
-            if (S.shell) S.shell.setProgress({ fraction: done / total, cancellable: true, label: tr('dlg.lib.progressZ', { pct: Math.round((100 * done) / total) }) });
+            setLoad(job, done / total, tr('dlg.lib.progressZ', { pct: Math.round((100 * done) / total) }));
           }
         }
         const fin = await call('doc.stack.finish', { token });
@@ -3439,25 +3530,19 @@ const IJApp = (() => {
       }
       holdSessionLock(sessionKey);
       ok = true;
-      await showDoc(docId);
-      if (viewOf(docId)) viewOf(docId).fit();
+      endLoad(job, false);
+      await showLoaded(docId, job, opt);
       commitHook();
     } catch (err) {
       if (token) call('doc.stack.abort', { token }).catch(() => {});
       if (docId !== null && !ok) call('doc.close', { docId }).catch(() => {});
-      if (S.shell && !S.docs.size) { S.shell.clearImage(); showEmpty(); }
-      else if (S.activeId !== null) await showDoc(S.activeId);
-      endBusy();
-      S.loadAbort = null;
-      if (session) { try { session.release(); } catch (_) { /* idempotent */ } }
-      session = null;
+      if (job) endLoad(job, false);
+      await afterLoadFailure();
       await reportError(err);
       return false;
     } finally {
       if (session) { try { session.release(); } catch (_) { /* idempotent */ } }
-      S.loadAbort = null;
     }
-    endBusy();
     return ok;
   }
 
@@ -3484,8 +3569,9 @@ const IJApp = (() => {
       : tr('proj.nameSingle', { dataset: desc.datasetName, axis: String(desc.axis).toUpperCase(), a: lvDesc.indices[lo] });
 
     const ac = new AbortController();
-    S.loadAbort = ac;
-    beginBusy(tr('load.open'));
+    // the window exists from the first moment: its own bar says what is read (a placeholder picture stands in until the image is done)
+    const job = beginLoad({ ac, name, width: lvDesc.width, height: lvDesc.height, calibration: cal, label: tr('load.open'),
+      channels: channels.map((c) => ({ name: c.name, color: c.color })) });
     let session = null, docId = null, ok = false;
     try {
       session = await S.ctx.studio.source.open({ level: lvDesc.level, signal: ac.signal });
@@ -3495,15 +3581,6 @@ const IJApp = (() => {
         channels: channels.map((c) => ({ name: c.name, color: c.color })), calibration: cal, provenance, bandRows: session.bandRows });
       docId = begin.docId;
       const bandRows = Math.max(1, Math.min(session.bandRows, Number.isInteger(begin.bandRows) && begin.bandRows > 0 ? begin.bandRows : session.bandRows));
-      const prov = placeholderProvider({ width: session.width, height: session.height });
-      if (prov && S.shell) {
-        const fake = { docId: -1, name, width: session.width, height: session.height, bitDepth: 8, channels: channels.map((c) => ({ name: c.name, color: c.color, display: { min: 0, max: 255, lut: c.color } })), calibration: cal };
-        // the placeholder lives in the view of the document being built (its own tab)
-        fake.docId = docId;
-        S.shell.setImage(fake, {});
-        if (viewOf(docId)) viewOf(docId).setTileProvider(prov);
-        hideEmpty();
-      }
       // Progress counts the lossless voxels delivered, so its total is the voxels the read
       // delivers — not session.estimateBytes(), which counts the compressed bytes fetched and is
       // smaller. See projectionProgress.
@@ -3531,10 +3608,8 @@ const IJApp = (() => {
           inflight.catch(() => {});
           donePlanes += z1 - z0;
           const pg = projectionProgress({ width: session.width, height: session.height, depth, channels: channels.length, loaded: loadedBytes, donePlanes, totalPlanes, lang });
-          if (S.shell) {
-            S.shell.setProgress({ fraction: pg.fraction, cancellable: true, label: tr('load.status', { pct: pg.pct, band: bi + 1, bands,
-              z0: lvDesc.indices[z0], z1: lvDesc.indices[z1 - 1], mv: pg.mv, total: pg.total }) });
-          }
+          setLoad(job, pg.fraction, tr('load.status', { pct: pg.pct, band: bi + 1, bands,
+            z0: lvDesc.indices[z0], z1: lvDesc.indices[z1 - 1], mv: pg.mv, total: pg.total }));
         }
       }
       if (inflight) await inflight;
@@ -3543,25 +3618,18 @@ const IJApp = (() => {
       registerDoc(info, { clean: true, sessionKey, provenance });
       holdSessionLock(sessionKey);
       ok = true;
-      await showDoc(docId);
-      if (viewOf(docId)) viewOf(docId).fit();
+      endLoad(job, false);
+      await showLoaded(docId, job, opt);
       commitHook();
     } catch (err) {
       if (docId !== null && !ok) call('doc.close', { docId }).catch(() => {});
-      if (S.shell && docId !== null && !ok && S.shell.view(docId)) { S.placing = true; try { S.shell.removeImage(docId); } finally { S.placing = false; } }
-      if (S.shell && !S.docs.size) { S.shell.clearImage(); showEmpty(); }
-      else if (S.activeId !== null) await showDoc(S.activeId);
-      endBusy();
-      S.loadAbort = null;
-      if (session) { try { session.release(); } catch (_) { /* idempotent */ } }
-      session = null;
+      endLoad(job, false);
+      await afterLoadFailure();
       await reportError(err);
       return false;
     } finally {
       if (session) { try { session.release(); } catch (_) { /* idempotent */ } }
-      S.loadAbort = null;
     }
-    endBusy();
     return ok;
   }
 
@@ -9091,7 +9159,7 @@ const IJApp = (() => {
     REPEAT.run = null; REPEAT.next = null; REPEAT.nested = false;
     clearTimeout(S.persistTimer); clearTimeout(toolTimer); clearTimeout(S.previewTimer);
     watchStop();
-    if (S.loadAbort) S.loadAbort.abort();
+    abortLoads();
     const w = S.worker;
     // the session locks stay held until the last snapshot has landed, so no other tab resumes a session the old worker still writes
     const releases = Array.from(S.locks.values());
@@ -9124,7 +9192,7 @@ const IJApp = (() => {
     S.listeners.clear(); S.annot.clear(); S.annotDims.clear(); S.hidden.clear(); S.pending = null; S.lastCommand = null; S.extData = {}; S.luts.clear();
     S.sync = { cursor: true, imageCoords: true, scaling: false, docs: new Set() }; S.syncing = false; S.metaWarned = false; S.lastActiveEmitted = null; S.engineUsed = 0;
     S.thresholds.clear(); S.thrOverlays.clear(); S.macroTables.clear(); S.macroTableWins.clear(); S.ijIds.clear(); S.ijSeq = 0; S.resultsSeen = null; S.persistDue = false; S.lane = null; S.front = null; S.plots.clear(); S.resultsDec = null; S.resultsOrder = null; S.props.clear(); S.valueCal.clear();
-    S.leaving = null; S.busy = false; S.unprotected.clear(); S.held.clear(); S.warnBudget = ''; S.warnLow = false;
+    S.leaving = null; S.busy = false; S.loads.clear(); S.unprotected.clear(); S.held.clear(); S.warnBudget = ''; S.warnLow = false;
     S.installed = []; S.opActivate = null; S.lastFile = null; S.stackCapture = null;
     for (const k of INSTALLED_GROUPS) delete GROUP_META[k];
     INSTALLED_GROUPS.clear();

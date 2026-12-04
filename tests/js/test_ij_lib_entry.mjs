@@ -57,39 +57,12 @@ await test('without a library the dialog is the one of wave 2 (no Source), Avera
   await until(() => spec, 'the Z Project dialog');
   await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'first image');
   const ids = spec.fields.map((f) => f.id);
-  deepEq(ids, ['start', 'stop', 'method', 'separate', 'separateNote', 'level', 'note'], 'no source field: ZProjector.java:295-297 (Start slice, Stop slice, Projection type)');
+  deepEq(ids, ['start', 'stop', 'method', 'level', 'note'], 'no source field: ZProjector.java:295-297 (Start slice, Stop slice, Projection type)');
   const method = spec.fields.find((f) => f.id === 'method');
   assert.equal(method.value, 'avg');
   deepEq(method.options.map((o) => o.value), ['avg', 'max', 'min', 'sum', 'sd', 'median', 'stack']);   // the projections, then Stack (no projection)
   assert.equal(t.settings.get('lib.method'), 'max', 'the method answered is remembered');
   t.close();
-});
-
-await test('Process channels separately: off by default and remembered; ticked, the channels open as one image each next to the composite', async () => {
-  // first use: unticked, the composite alone
-  const a = await start({ noLibrary: true });
-  let spec = null;
-  a.t.script.dialogs.push((s) => { spec = s; return { method: 'max', start: 1, stop: D, level: 0, separate: false }; });
-  mountApp(a.t);
-  const sh = await until(() => a.t.shells[a.t.shells.length - 1], 'shell');
-  await until(() => spec, 'the Z Project dialog');
-  assert.equal(spec.fields.find((f) => f.id === 'separate').value, false, 'a first use keeps the channels together');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'first image');
-  assert.equal(a.t.settings.get('lib.separate'), false, 'the answer is remembered');
-  assert.equal(sh.images.filter((i) => i && i.docId !== -1 && /^C\d-/.test(i.name)).length, 0, 'no channel image');
-  a.t.close();
-  // ticked: the last answer is the next default and every channel is its own image
-  const b = await start({ noLibrary: true });
-  b.t.settings.set('lib.separate', true);
-  let spec2 = null;
-  b.t.script.dialogs.push((s) => { spec2 = s; return { method: 'max', start: 1, stop: D, level: 0, separate: true }; });
-  mountApp(b.t);
-  const sh2 = await until(() => b.t.shells[b.t.shells.length - 1], 'shell');
-  await until(() => spec2, 'the Z Project dialog');
-  assert.equal(spec2.fields.find((f) => f.id === 'separate').value, true, 'the last answer is the default');
-  await until(() => sh2.images.filter((i) => i && i.docId !== -1 && /^C\d-/.test(i.name)).length === 2, 'the two channel images');
-  assert.equal(b.t.settings.get('lib.separate'), true);
-  b.t.close();
 });
 
 await test('a library package that failed in the worker: the dialog offers no TIFF source (its worker command is gone), the processed volume is read', async () => {
@@ -101,7 +74,7 @@ await test('a library package that failed in the worker: the dialog offers no TI
   await until(() => spec, 'the Z Project dialog');
   await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'first image');
   assert.ok(t.failedPackages().has('lib'));
-  deepEq(spec.fields.map((f) => f.id), ['start', 'stop', 'method', 'separate', 'separateNote', 'level', 'note'], 'no Source field');
+  deepEq(spec.fields.map((f) => f.id), ['start', 'stop', 'method', 'level', 'note'], 'no Source field');
   t.close();
 });
 
@@ -122,7 +95,7 @@ await test('with the dataset\'s TIFF: a Source choice (TIFF by default, both siz
   t.script.dialogs.push((s) => { spec = s; return { source: 'processed', method: 'max', start: 1, stop: D, level: 0 }; });
   mountApp(t);
   await until(() => spec, 'the Z Project dialog');
-  deepEq(spec.fields.map((f) => f.id), ['start', 'stop', 'method', 'separate', 'separateNote', 'source', 'tiffNote', 'level', 'note']);
+  deepEq(spec.fields.map((f) => f.id), ['start', 'stop', 'method', 'source', 'tiffNote', 'level', 'note']);
   const src = spec.fields.find((f) => f.id === 'source');
   assert.equal(src.value, 'tiff');
   assert.match(src.options[0].label, /Original TIFF — raw, no background subtraction, 16-bit, 40 × 30 × 5, .* from \.ims resolution level 0/);

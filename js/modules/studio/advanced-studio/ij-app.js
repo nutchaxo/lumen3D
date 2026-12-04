@@ -1367,8 +1367,7 @@ const IJApp = (() => {
     else if (S.activeId !== null && S.docs.has(S.activeId)) await showDoc(S.activeId);
   }
   /** Shows the image a load made: it takes the focus unless the operator is working on another image meanwhile. */
-  async function showLoaded(docId, job, opt) {
-    if (opt && opt.made) opt.made.docId = docId;
+  async function showLoaded(docId, job) {
     const mine = S.activeId === null || !S.docs.has(S.activeId) || S.activeId === docId || (S.shell && S.shell.activeDocId() === job.id);
     if (mine) await showDoc(docId); else refreshView(docId);
     const v = viewOf(docId);
@@ -3258,11 +3257,6 @@ const IJApp = (() => {
     } else {
       fields.push({ type: 'message', id: 'single', label: tr('proj.single') });
     }
-    // One composite of every channel, or one image per channel: asked at every entry, the last answer is the default
-    if (nCh > 1) {
-      fields.push({ type: 'check', id: 'separate', label: tr('proj.separate'), value: settingGet('lib.separate') === true });
-      fields.push({ type: 'message', id: 'separateNote', label: tr('proj.separateNote') });
-    }
     let validate = null;
     if (tiff) {
       const f = tiff.facts;
@@ -3307,27 +3301,9 @@ const IJApp = (() => {
     const b = multi ? clamp(Math.round(Number(v.stop)), a, n0) : 1;
     if (multi && method !== 'stack') settingSet('lib', 'lib.method', method);
     if (tiff) settingSet('lib', 'lib.source', v.source === 'processed' ? 'processed' : 'tiff');
-    const separate = nCh > 1 && v.separate === true;
-    if (nCh > 1) settingSet('lib', 'lib.separate', separate);
-    // the load writes the id of the image it made into `made.docId`: several loads can run side by side
-    const made = {};
-    let loaded;
-    if (method === 'stack') loaded = await loadStack(desc, tiff && v.source !== 'processed' ? tiff : null, { level: Number(v.level), a, b, n0, made });
-    else if (tiff && v.source !== 'processed') loaded = await loadTiffProjection(desc, tiff, { method: multi ? method : 'avg', a, b, n0, made });
-    else loaded = await loadProjection(desc, { method, level: Number(v.level), a, b, n0, made });
-    // the composite stays open, as Image › Color › Split Channels leaves it: its channels join it in one grid
-    if (loaded && separate && made.docId !== undefined) await splitLoadedChannels(made.docId);
-    return loaded;
-  }
-
-  /** The channels of the image a load made, one image each (Image › Color › Split Channels on THAT image, whatever is active meanwhile). */
-  async function splitLoadedChannels(docId) {
-    const info = S.docs.get(docId);
-    if (!info || info.rgb || (info.channels || []).length < 2) return;
-    // an operator step started meanwhile holds the engine for a moment: wait for it rather than skipping the split
-    for (let i = 0; i < 100 && (S.busy || laneLocked()); i++) await new Promise((r) => setTimeout(r, 100));
-    try { await runExt('splitChannels', {}, { docId, noRoi: true, labelKey: 'op.splitChannels', placement: 'gridWithSource' }); }
-    catch (err) { await reportError(err); }
+    if (method === 'stack') return loadStack(desc, tiff && v.source !== 'processed' ? tiff : null, { level: Number(v.level), a, b, n0 });
+    if (tiff && v.source !== 'processed') return loadTiffProjection(desc, tiff, { method: multi ? method : 'avg', a, b, n0 });
+    return loadProjection(desc, { method, level: Number(v.level), a, b, n0 });
   }
 
   /** The original TIFF of the figure's dataset, indexed and judged (IJLibSource.tiffFacts), or null: no library, a figure that is not an
@@ -3404,7 +3380,7 @@ const IJApp = (() => {
       holdSessionLock(sessionKey);
       ok = true;
       endLoad(job, false);
-      await showLoaded(docId, job, opt);
+      await showLoaded(docId, job);
       commitHook();
     } catch (err) {
       if (docId !== null && !ok) call('doc.close', { docId }).catch(() => {});
@@ -3531,7 +3507,7 @@ const IJApp = (() => {
       holdSessionLock(sessionKey);
       ok = true;
       endLoad(job, false);
-      await showLoaded(docId, job, opt);
+      await showLoaded(docId, job);
       commitHook();
     } catch (err) {
       if (token) call('doc.stack.abort', { token }).catch(() => {});
@@ -3619,7 +3595,7 @@ const IJApp = (() => {
       holdSessionLock(sessionKey);
       ok = true;
       endLoad(job, false);
-      await showLoaded(docId, job, opt);
+      await showLoaded(docId, job);
       commitHook();
     } catch (err) {
       if (docId !== null && !ok) call('doc.close', { docId }).catch(() => {});

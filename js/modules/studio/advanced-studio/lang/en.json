@@ -2080,8 +2080,6 @@
     "stack": "Stack (no projection)",
     "start": "Start slice",
     "stop": "Stop slice",
-    "separate": "Process channels separately",
-    "separateNote": "Opens one image per channel (Image › Color › Split Channels) next to the composite. The choice is remembered.",
     "single": "The figure is a single plane: it opens as it is stored.",
     "level": "Resolution",
     "levelItem": "{w} × {h} px, {c} ch — {mb8} MB (8-bit) / {mb32} MB (32-bit)",

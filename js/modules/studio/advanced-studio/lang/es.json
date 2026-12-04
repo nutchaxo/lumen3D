@@ -2080,8 +2080,6 @@
     "stack": "Pila (sin proyección)",
     "start": "Primer corte",
     "stop": "Último corte",
-    "separate": "Procesar los canales por separado",
-    "separateNote": "Abre una imagen por canal (Imagen › Color › Dividir canales) junto al compuesto. La elección se recuerda.",
     "single": "La figura es un único plano: se abre tal como está almacenada.",
     "level": "Resolución",
     "levelItem": "{w} × {h} px, {c} c — {mb8} MB (8 bits) / {mb32} MB (32 bits)",

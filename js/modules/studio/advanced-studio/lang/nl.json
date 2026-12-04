@@ -2080,8 +2080,6 @@
     "stack": "Stapel (geen projectie)",
     "start": "Eerste plak",
     "stop": "Laatste plak",
-    "separate": "Kanalen afzonderlijk verwerken",
-    "separateNote": "Opent één afbeelding per kanaal (Afbeelding › Kleur › Kanalen splitsen) naast de samengestelde. De keuze wordt onthouden.",
     "single": "De figuur is één vlak: ze wordt geopend zoals ze is opgeslagen.",
     "level": "Resolutie",
     "levelItem": "{w} × {h} px, {c} kan. — {mb8} MB (8-bit) / {mb32} MB (32-bit)",

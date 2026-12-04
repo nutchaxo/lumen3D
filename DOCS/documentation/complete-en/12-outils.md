@@ -1,8 +1,8 @@
 # 12. The tools, one by one
 
 ::: chapter-intro
-- This chapter is the **user manual** for every button of the viewer, the Compare page, the timeline and the 2D page.
-- Each tool follows the same plan: **what it is for**, **how to use it**, **what it really does** (in plain words) and **its limits**.
+- This chapter is the **user manual** for every button of the viewer, the Compare page, the **Graphs** tool, the timeline and the 2D page.
+- Each tool follows the same plan: **what it is for**, **how to use it**, **what it really does** (in plain words) and **its limits**. The Studio's [Advanced]{.ui} view (ImageJ inside the Studio) has its own chapters, 13A and 13B.
 - Every screenshot shows the **demo dataset** (synthetic embryos generated for this documentation, not real laboratory data).
 :::
 
@@ -20,31 +20,32 @@ Hover over a button and a tooltip gives its name. The bar is arranged in **five 
 | 1 | [Navigate]{.ui} (<kbd>V</kbd> or <kbd>Esc</kbd>) |
 | 2 | [Slice through volume]{.ui} (<kbd>C</kbd>) |
 | 3 | [Measure distance]{.ui} (<kbd>M</kbd>) |
-| 4 | [Download Center]{.ui} |
-| 5 | "Sandboxed" capture (demonstration plugin) |
-| 6 | [Screenshot]{.ui} |
-| 7 | [Toggle Grid (None / Normal / Fine)]{.ui} |
-| 8 | [Toggle Axes]{.ui} |
-| 9 | [Toggle Orientation Axes]{.ui} |
-| 10 | [Hide / Show 3D Volume (keep projections)]{.ui} |
-| 11 | [Chunk debug (brick boundaries)]{.ui} |
+| 4 | [Graphs]{.ui} (§ 12.9) |
+| 5 | [Download Center]{.ui} |
+| 6 | "Sandboxed" capture (demonstration plugin) |
+| 7 | [Screenshot]{.ui} |
+| 8 | [Toggle Grid (None / Normal / Fine)]{.ui} |
+| 9 | [Toggle Axes]{.ui} |
+| 10 | [Toggle Orientation Axes]{.ui} |
+| 11 | [Hide / Show 3D Volume (keep projections)]{.ui} |
+| 12 | [Chunk debug (brick boundaries)]{.ui} |
 :::
 :::::
 ::::: col
 ::: legend
 | n | what it is |
 |---|---|
-| 12 | [Presentation mode]{.ui} |
-| 13 | [Decompose by channel]{.ui} |
-| 14 | [Z-Stack Browser]{.ui} |
-| 15 | [Help and methods]{.ui}: a link to the About page (presentation and methods) |
-| 16 | [Colorblind filters]{.ui} |
-| 17 | [Toggle theme]{.ui} (light / dark) |
-| 18 | [Center sample]{.ui} |
-| 19 | [Reset View]{.ui} |
-| 20 | [Export the 3D view as PNG]{.ui} |
-| 21 | [Reset the workspace (view, tools, measurements)]{.ui} |
-| 22 | The [Channels]{.ui} panel (see chapter 11) |
+| 13 | [Presentation mode]{.ui} |
+| 14 | [Decompose by channel]{.ui} |
+| 15 | [Z-Stack Browser]{.ui} |
+| 16 | [Help and methods]{.ui}: the About page |
+| 17 | [Colorblind filters]{.ui} |
+| 18 | [Toggle theme]{.ui} (light / dark) |
+| 19 | [Center sample]{.ui} |
+| 20 | [Reset View]{.ui} |
+| 21 | [Export the 3D view as PNG]{.ui} |
+| 22 | [Reset the workspace (view, tools, measurements)]{.ui} |
+| 23 | The [Channels]{.ui} panel (see chapter 11) |
 :::
 :::::
 ::::::
@@ -62,13 +63,15 @@ Hover over a button and a tooltip gives its name. The bar is arranged in **five 
 | Page through the planes one by one | [Z-Stack Browser]{.ui} | — |
 | Know where the front of the embryo is | [Toggle Orientation Axes]{.ui} | — |
 | An annotated figure for a paper | The Studio (§ 12.7) | — |
+| Analyse a slice like in Fiji | The Studio's [Advanced]{.ui} view (chapter 13A) | — |
+| Plot intensities or cell metrics | [Graphs]{.ui} (§ 12.9) | — |
 | A very large or transparent 3D image | [Export the 3D view as PNG]{.ui} | — |
 | A quick screen capture | [Screenshot]{.ui} | — |
 | One panel per channel | [Decompose by channel]{.ui} | — |
 | Get the original file | [Download Center]{.ui} | — |
 | Compare two embryos | The Compare page (§ 12.8) | — |
-| Follow cells over time | The five tracking tools (§ 12.9) | <kbd>I</kbd>, <kbd>D</kbd> |
-| Share what I am seeing | Copy the page address (§ 12.11) | — |
+| Follow cells over time | The five tracking tools (§ 12.10) | <kbd>I</kbd>, <kbd>D</kbd> |
+| Share what I am seeing | Copy the page address (§ 12.12) | — |
 
 ## 12.2 Measuring a distance
 
@@ -117,7 +120,7 @@ The normalised coordinates (0 to 1) are converted to micrometres with the physic
 `d = √( (Δx)² + (Δy)² + (Δz)² )`
 
 ::: note
-**On a format 6 dataset**, the point is found on the picture on screen, which is the WebP Q30 display copy by default. The **distance** itself is computed from the two picked positions. Its precision is that of the displayed level's voxel size: the compressed copy can move a picked point slightly, while the distance formula is unchanged. [Fast loading]{.ui} (chapter 10) switches the display to the lossless copy.
+**On a format 6 dataset**, the point is found on the picture on screen, which is the WebP Q30 display copy by default. The **distance** itself is computed from the two picked positions. Its precision is that of the displayed level's voxel size: the compressed copy can move a picked point slightly, while the distance formula is unchanged. Unticking [Fast loading]{.ui} (§ 10.2) switches the display to the lossless copy.
 :::
 
 ::: example
@@ -130,11 +133,11 @@ The points of the screenshot: A = (498.5, 163.4, 211.1) µm and B = (639.3, 311.
 The demo dataset has voxels of 1.2 × 1.2 × 3.0 µm. Counting voxels as if they were cubic would underestimate a diagonal distance here by 20%. The viewer always does the calculation in µm, never in voxels.
 :::
 
-**Where are the measurements kept?** Only **in the memory of the page**: closing the tab erases them. To keep them, copy the page address (they travel in the link, § 12.11) or download [Measurements CSV]{.ui} from the Download Center.
+**Where are the measurements kept?** Only **in the memory of the page**: closing the tab erases them. To keep them, copy the page address (they travel in the link, § 12.12) or download [Measurements CSV]{.ui} from the Download Center.
 
 ### The scale bar of the 3D view
 
-Switch the grid on (button 7): a scale bar appears at the bottom right, with a "round" length (the **1-2-5** rule: 1, 2, 5, 10, 20, 50, 100 µm…). It aims at about 20% of the width of the view, between 60 and 200 pixels.
+Switch the grid on (button 8): a scale bar appears at the bottom right, with a "round" length (the **1-2-5** rule: 1, 2, 5, 10, 20, 50, 100 µm…). It aims at about 20% of the width of the view, between 60 and 200 pixels.
 
 ![The grid and the scale bar (1): 100 µm. The grid button is number 2.](img-en/ch12/grille-echelle.png){.shot width=80%}
 
@@ -231,7 +234,7 @@ The XY/XZ/YZ presets follow the axes **of the file**, not those of the embryo, u
 :::
 
 ::: tech
-A single operation crops the volume in Z: `setClipRange_z` with the interval `[start / z ; (end+1) / z]`. The render calculation is confined to this box and corrects the emission ("thin-slab gain") so that a single slice is not black. Depth = index × voxel size in Z (3 µm here). From the keyboard, with the cursor selected: ↑ ↓ one slice, Page Up/Page Down 10% of the stack, Home = 3D notch, End = last slice, + / − thickness.
+A single operation crops the volume in Z: `setClipRange_z` with the interval `[start / z ; (end+1) / z]`. The render calculation is confined to this box and corrects the emission ("thin-slab gain") so that a single slice is not black. Depth = index × voxel size in Z (3 µm here). From the keyboard, with the cursor selected: ↑ ↓ one slice, Page Up/Page Down 10% of the stack, Home = 3D notch, End = last slice, + / − thickness, <kbd>Shift</kbd>+↑/↓ the upper trim, <kbd>Alt</kbd>+↑/↓ the lower trim; <kbd>Enter</kbd> or <kbd>Space</kbd> on the 3D notch shows every kept slice again.
 :::
 
 **An "upside-down" specimen.** Some Imaris files show the specimen seen from below. The administrator records this in the metadata (`upsideDown`): the "upper face" is then the −Z face, and the Z-stack, like the Studio figures, presents it the right way up. The orientation calibration does not depend on it.
@@ -262,9 +265,9 @@ The file has its rotation `Q_base` (file axes → anatomical axes). The compass 
 
 ### The grid, the axes, the volume
 
-- **Grid** (7): each click cycles through *None → Normal (10 divisions) → Fine (40) → None*. The three walls show a **projection** of the volume with the same render mode. An orange handle resizes a wall (double-click: back to normal).
-- **Axes** (8): a coloured XYZ marker, not to be confused with the compass. Drag its sphere to move it.
-- **Volume** (10): hides the ray-marched volume; the grid, the axes, the measurements and the tracking remain.
+- **Grid** (8): each click cycles through *None → Normal (10 divisions) → Fine (40) → None*. The three walls show a **projection** of the volume with the same render mode. An orange handle resizes a wall (double-click: back to normal).
+- **Axes** (9): a coloured XYZ marker, not to be confused with the compass. Drag its sphere to move it.
+- **Volume** (11): hides the ray-marched volume; the grid, the axes, the measurements and the tracking remain.
 
 ## 12.6 Capture, export, presentation, download, channels, chunks
 
@@ -275,13 +278,13 @@ The file has its rotation `Q_base` (file axes → anatomical axes). The compass 
 
 ### Screenshot and 3D view export
 
-The **screenshot** (button 6) saves what is on screen in one click, as a PNG (`<dataset>_screenshot.png`), at the screen's resolution.
+The **screenshot** (button 7) saves what is on screen in one click, as a PNG (`<dataset>_screenshot.png`), at the screen's resolution.
 
-The **3D view export** (button 20) redoes the render **at any size**.
+The **3D view export** (button 21) redoes the render **at any size**.
 
 :::::: cols
 ::::: col
-![The 3D view export window (button 20 of the toolbar), with the quality choice.](img-en/f5/export-vue.png){.shot width=90%}
+![The 3D view export window (button 21 of the toolbar), with the quality choice.](img-en/f5/export-vue.png){.shot width=90%}
 :::::
 ::::: col
 - [Size]{.ui}: [Screen]{.ui}, 2×, 4×, [Custom]{.ui} (width from 16 to 16,384 px).
@@ -297,9 +300,13 @@ The **3D view export** (button 20) redoes the render **at any size**.
 A graphics card cannot draw a giant image in one go. The viewer waits for loading to finish, then renders the view **in tiles** of at most 2,048 px (each is a window of the field of view, one tile per task so the page does not freeze) with the number of steps of a render at rest. The transparent background writes an opacity per pixel `a = max(opacity, max(channels))`; over black, it gives back the screen. If the display changes during the render, it starts again (3 attempts). Ceiling: 16,384 px per side, 268 megapixels.
 :::
 
+::: warning
+**A lossless export never falls back to the compressed picture.** If the lossless level cannot be put on screen (the reload was interrupted, or the graphics card settled on a coarser level), the export stops with [The lossless level could not be put on screen for the export. Try again once the volume has finished loading.]{.ui} A timelapse that is playing is paused first, so the export shows one frame.
+:::
+
 ### Presentation mode
 
-Button 12 hides the interface so that the volume fills the screen: useful for projecting or filming. Press the same button to go back.
+Button 13 hides the interface so that the volume fills the screen: useful for projecting or filming. The toolbar is hidden too, so you leave with <kbd>Esc</kbd> or with the floating [Exit presentation mode]{.ui} button on the canvas.
 
 ### Download Center
 
@@ -310,7 +317,13 @@ In the viewer it shows a **list of files**: the original Imaris file, the calibr
 The same centre also offers, for the open volume:
 
 - [Export .ome.zarr.zip]{.ui}: the **lossless** voxels of the chosen levels as one OME-Zarr store (for napari, Fiji or Python), built in your browser. A timelapse exports the frame on screen.
-- On a **format 6** dataset, [Download .q30.zip]{.ui}: the display bricks (WebP Q30) exactly as stored, for the chosen levels, with a README describing the format. It is much lighter than the lossless data, and it is read only by Lumen3D tools. Distance measurements follow the picture on screen; for the lossless voxels, use the OME-Zarr export.
+- On a **format 6** dataset, [Download .q30.zip]{.ui}: the display bricks (WebP Q30) exactly as stored, for the chosen levels, with a README describing the format. It is much lighter than the lossless data, and it is read only by Lumen3D tools. Distance measurements follow the picture on screen; for the lossless voxels, use the OME-Zarr export. This section appears as soon as a frame is on screen.
+
+While an export runs:
+
+- You can close the Download Center and reopen it: the running export is shown again, with its progress bar and [Cancel]{.ui}.
+- If it fails, the progress line says why: [Export failed: {error}]{.ui}, for example when the browser refuses to save the file or the disk is full.
+- Moving through a timelapse does not disturb either export: each reads the frame that was on screen when it started. Opening **another dataset** stops the OME-Zarr export: [Another dataset was opened during the export. Open this dataset again, then start the export again.]{.ui}
 
 ### Decompose by channel
 
@@ -369,16 +382,26 @@ The most instructive tool of chapter 7: it **draws the edges of every non-empty 
 | 7 | [Export PNG]{.ui} |
 | 8 | Rotation of the **view** (display only) |
 | 9 | Mini-map |
+| 10 | [Simple]{.ui} / [Advanced]{.ui}: the two views of the Studio |
 :::
 :::::
 ::::::
 
+::: {.avoid-break}
 ::: steps
 1. From the oblique slice or the Z-stack, click the button that opens the Studio.
-2. Annotate: each tool has a letter (table in § 12.11). A scale bar is placed on opening if the volume is calibrated.
+2. Annotate: each tool has a letter (table in § 12.12). A scale bar is placed on opening if the volume is calibrated.
 3. Recolour the channels if needed (right-hand column).
 4. [Export PNG]{.ui} for the image, [Save JSON]{.ui} to be able to resume later.
 :::
+:::
+
+### The Advanced view
+
+When the administrator has installed the **Advanced Studio** plugin, the Studio header shows a switch (10): [Simple]{.ui} and [Advanced]{.ui}. The Studio always opens in [Simple]{.ui}, the annotation view described in this section. [Advanced]{.ui} replaces it with an ImageJ-style workspace (menus, filters, threshold, measurements, macros) that works on a copy of the figure's slices in your browser; the dataset on the server is never changed. Chapter 13A explains it, chapter 13B its macros.
+
+- The first time you open the Studio on a page, the switch shows a greyed [Loading…]{.ui} entry while the view is fetched; [Advanced]{.ui} appears next. If it cannot be fetched, the Simple view stays usable and [The other Studio views could not be loaded.]{.ui} is shown; the next opening tries again.
+- [Advanced]{.ui} is greyed out, with a tooltip saying why, for an oblique plane (it needs an XY, XZ or YZ plane, or the Z-stack browser), without a volume on screen and for a plane of a stabilised timelapse. It is not offered on the 2D page, in the Compare page's Studio or inside a Compare panel.
 
 ### The layers
 
@@ -402,6 +425,16 @@ The preview (at most 2,048 px) comes from the graphics card. The native pass fet
 On the demo dataset (768 × 576 px), the native version is as small as the preview: the progress bar has almost nothing to load. It comes into its own on a volume of several gigabytes.
 :::
 
+### On a timelapse
+
+A figure belongs to **one frame**: the frame on screen when you opened the Studio.
+
+- Opening the Studio **pauses playback**. The native pass, and on a format 6 dataset the lossless pass of the PNG export, run on the figure's frame. If that frame is still loading, the bar reads [Waiting for frame {frame} to finish loading for its native picture…]{.ui}; if another frame is on screen, the figure's frame is loaded again first ([Loading frame {frame} again for its native picture…]{.ui}).
+- If the timelapse moves to another frame while the pass runs, the pass stops and the preview is kept: [The timelapse is no longer on frame {frame}, the frame of this figure: its native picture was not loaded and the preview is kept.]{.ui}
+- The Studio's letters (<kbd>V</kbd>, <kbd>D</kbd>…) and <kbd>Esc</kbd> act on the Studio only: they no longer change the viewer's tool underneath.
+
+A z-stack figure deeper than 1,024 slices covers the whole kept range: the slicer takes at most 1,024 samples, spread evenly across the depth.
+
 ### Exports and limits
 
 - **PNG**: native size, black background, with a **caption line always burned in** at the top left (dataset | plane | size | pixel). Refused beyond 16,384 px per side or 2²⁸ pixels.
@@ -418,62 +451,184 @@ On the demo dataset (768 × 576 px), the native version is as small as the previ
 - A single graphics memory is **shared** between the panels (automatic quality).
 :::
 
-![Three panels: two volumes and a photograph. (1) add, (2) common tools, (8) synchronisations.](img-en/ch12/comparer.png){.shot width=92%}
+![Three panels: two volumes and a photograph. (1) add, (2) common tools, (8) synchronisations, (11) Graphs.](img-en/ch12/comparer.png){.shot width=82%}
 
 :::::: cols
 ::::: col
 ::: legend
 | n | what it is |
 |---|---|
-| 1 | [Add Dataset]{.ui} (search, filter by type) |
-| 2 | Common tools: what the open pages offer |
-| 3 | [Studio]{.ui}: one figure with all the panels |
-| 4 | [Export]{.ui}: PNG / WebP figure of the grid |
+| 1 | [Add Dataset]{.ui} (search, type filter) |
+| 2 | Common tools of the open pages |
+| 3 | [Studio]{.ui}: one figure, all panels |
+| 4 | [Export]{.ui}: PNG / WebP of the grid |
 | 5 | [Save]{.ui} / [Restore]{.ui} the workspace |
+| 6 | [Auto layout]{.ui} |
 :::
 :::::
 ::::: col
 ::: legend
 | n | what it is |
 |---|---|
-| 6 | [Auto layout]{.ui}: Auto, columns, rows, grid (adjustable gutters) |
-| 7 | [Auto quality]{.ui}: auto, 512, 1024, native |
-| 8 | SYNC: [Z-Stack]{.ui}, [Time]{.ui}, [Camera / view]{.ui}, [Channels]{.ui} |
+| 7 | [Auto quality]{.ui} |
+| 8 | SYNC options (table below) |
 | 9 | The name of the panel's dataset |
-| 10 | The toggle buttons **described by the page** of this panel |
+| 10 | Toggle buttons **described by the page** |
+| 11 | [Graphs]{.ui} (§ 12.9) |
 :::
 :::::
 ::::::
+
+[Auto layout]{.ui} offers Auto, columns, rows and grid, with adjustable gutters; [Auto quality]{.ui} offers auto, 512, 1024 and native.
 
 ### What is synchronised
 
 | Option | What travels between panels |
 |---|---|
 | [Z-Stack]{.ui} | Z-stack slice, plane of the oblique slice |
-| [Time]{.ui} | position in the series, **as a fraction** (frame = fraction × (N − 1)): 100 frames and 10 frames stay aligned |
+| [Time]{.ui} | position **as a fraction** of the frames each panel shows (its visible time range, § 12.10): 100 frames and 10 frames stay aligned. Two series of the same length with no visible time range follow each other frame for frame |
 | [Camera / view]{.ui} | 3D viewing angle (corrected for each panel's calibration); for a photograph, the physical scale |
 | [Channels]{.ui} | state and exposure, **by channel name** |
+| [Display]{.ui} | grid, axes, hidden volume and render mode; photographs are left out |
 
-A panel added late is "caught up": it receives the latest camera, the latest time, and so on.
+Every option is ticked by default. A panel added late is "caught up": it receives the latest camera, the latest time, the display state, and so on.
 
 ### The shared memory
 
 ::: analogy
-**A buffet on a fixed budget.** Compare keeps a **fixed** shared budget of 1.5 GiB for all the panels (it is not a measurement of your graphics card). Each volume says what each quality costs. The viewer lowers the hungriest one while the total is too high, then raises the most modest one while it still fits, never going above 1024 in automatic mode. This setting only concerns **volumes**: a 2D photograph has no quality.
+**A buffet sized to the smallest guest.** Each volume panel says how much graphics memory it would allow itself if it were alone, and what each quality costs. Compare keeps **70 %** of the smallest of these budgets for all the panels together (at least 192 MiB, at most 6 GiB). The viewer lowers the hungriest panel while the total is too high, then raises the most modest one while it still fits, never going above 1024 in automatic mode. A 2D photograph has no quality.
 :::
 
-Panels start at 512; quality is raised **one panel at a time**; a panel that does not settle within 180 s is abandoned (message in the console) and the next one is handled. Choosing 512/1024/Native by hand forces the level.
+- Panels start at 512; quality is raised **one panel at a time**. A panel that does not settle within 180 s is abandoned (message in the console) and the next one is handled. While the Compare Studio is open, the panels are hidden and this deadline waits.
+- Choosing 512/1024/Native in the Compare toolbar forces the level. A resolution picked in a panel's **own sidebar** is kept too: Compare no longer changes it back.
+
+::: tech
+Each panel gets the memory its atlas needs × 1.15, plus an equal share of what is left, and never less than 128 MiB; a closed panel gives its share back. Only when no panel reports a budget (older pages) does Compare fall back to 1.5 GiB. The processor and the network are shared too: with N volume panels, each one gets about 1/N of the decode workers (at least 1, at most 8), of the parallel downloads and of the download caches.
+:::
+
+**On a phone.** Below 720 px of width, [Auto layout]{.ui} stacks the panels in one scrolling column, each at least 60 % of the screen height. [Columns]{.ui}, [Rows]{.ui} and [Grid]{.ui} are unchanged.
 
 ### Decompose, figure, workspace
 
 ![A three-channel volume, [Decompose]{.ui}: three panels, one channel each. The [Channels]{.ui} sync (1) was unticked automatically.](img-en/ch12/comparer-decomposer.png){.shot width=85%}
 
 - **Decompose** appears only when there is **one** multi-channel volume panel: it clones it into panels (4 at most), one channel each, keeping time and camera in sync.
-- **Studio**: one figure with all the panels, in [Visual Size]{.ui} or [Physical Scale]{.ui} (a single scale in µm/px for all, never upsampled).
+- **Studio**: one figure with all the panels, in [Visual Size]{.ui} or [Physical Scale]{.ui} (a single scale in µm/px for all, never upsampled). The composed figure is at most 8,192 px per side and 16.8 megapixels; a larger one is scaled down to fit.
 - **Export** composes the visible grid (4,096 px per side at most).
-- **Save** keeps the workspace in the browser; **Restore** reloads it. The page address also contains the state (`#state=…`).
+- **Save** keeps the workspace in the browser; **Restore** reloads it. The page address also contains the state (`#state=…`). Both keep the Graphs drawer too: open or closed, table, quick graph and axes.
 
-## 12.9 The timeline and cell tracking
+## 12.9 Graphs: plotting what is on screen {.page}
+
+::: tldr
+- **What it is for**: a live plot of the dataset you are looking at: an intensity profile, a histogram, a co-localisation, cell speeds over time…
+- You pick a **table** (what the rows are), then what goes on **X** and on **Y**, and how the values of each X interval are summarised.
+- It works on the 3D viewer, a timelapse, the 2D page, and in Compare, where every dataset gets its own colour on the same axes.
+:::
+
+![The [Graphs]{.ui} panel on the demo volume, quick graph "Intensity along the depth".](img-en/ch12/graphes-volume.png){.shot width=85%}
+
+:::::: cols
+::::: col
+::: legend
+| n | what it is |
+|---|---|
+| 1 | [Data]{.ui}: the table that is read |
+| 2 | [Quick graph]{.ui}: a ready-made question |
+| 3 | [X axis]{.ui} |
+| 4 | [Y variables (one curve each)]{.ui} |
+:::
+:::::
+::::: col
+::: legend
+| n | what it is |
+|---|---|
+| 5 | [Show]{.ui}: how Y is summarised |
+| 6 | [Signal voxels only (above the threshold)]{.ui}; ticking it (or choosing a count, a signal volume, a share or a density map) shows the [Signal threshold]{.ui} slider, 0 to 254 |
+| 7 | The plot |
+| 8 | [Download the plot (PNG)]{.ui}, [Download the data (CSV)]{.ui} |
+:::
+:::::
+::::::
+
+::: steps
+1. Click [Graphs]{.ui} (button 4 of the toolbar). A panel opens over the view.
+2. Under [Data]{.ui}, choose the table: on a volume it is [Volume (voxels)]{.ui}.
+3. Under [Quick graph]{.ui}, pick a question, for example [Intensity along the depth]{.ui}: every control is filled in for you.
+4. Adjust if you wish: another X, more Y variables, [One curve per]{.ui}, the threshold. Choose [Custom]{.ui} to start from scratch.
+:::
+
+### What you can plot, by dataset type
+
+| Dataset | Table ([Data]{.ui}) | One row is… | Examples of variables |
+|---|---|---|---|
+| Volume, timelapse | [Volume (voxels)]{.ui} | a voxel | X, Y, Z in µm or in % of the extent; the intensity of each channel, in its colour |
+| Volume, timelapse | [Intensity along a measurement line]{.ui} | a sample along a distance measurement | distance along the line, % of its length, channels |
+| Photograph (2D) | [Photograph (pixels)]{.ui} | a pixel | X, Y, red, green, blue, luminance, saturation, blue excess (B − R, the X-gal stain) |
+| Tracked timelapse | [Cells over time (cell × frame)]{.ui} | a cell at one frame | time, cell age, speed, distance from start, neighbours, region |
+| Tracked timelapse | [Cells (one row per cell)]{.ui} | a cell | lifetime, net displacement, straightness, mean and peak speed, division time |
+| Tracked timelapse | [Motility (mean squared displacement)]{.ui} | a time lag | mean squared displacement |
+| Timelapse with signal levels | [Timepoints (signal level)]{.ui} | a frame | signal level per channel, signal vs first frame (bleaching curve) |
+
+A table appears only when the dataset has what it needs: no tracking, no cell tables. A timelapse also offers its times as **% of the acquisition**, so that series of different lengths share one axis.
+
+### Summaries and scales
+
+[Show]{.ui} decides what is drawn for each interval of X:
+
+- [Mean]{.ui}, [Median]{.ui}, [Minimum]{.ui}, [Maximum]{.ui}, [Standard deviation]{.ui}, [95th percentile]{.ui}, [Sum]{.ui}, [Count]{.ui};
+- [Signal volume / area]{.ui} (the voxels or pixels above the threshold, in µm³, or in µm² on a calibrated photograph) and [Share above the threshold (%)]{.ui};
+- for two numeric variables, [Every point (scatter)]{.ui} or [Density map (2 variables)]{.ui}.
+
+Next to it: [Scale]{.ui} ([Raw values]{.ui}, [Relative to the maximum]{.ui}, [Share of the total]{.ui}, [Relative to the first value]{.ui}), [Bins]{.ui} (2 to 400; on *auto*, one bin per plane, frame or intensity level when there are at most 400 of them, otherwise 64, or 50 for a % variable), [X scale]{.ui} / [Y scale]{.ui} linear or log, [Signal voxels only (above the threshold)]{.ui} and [Show the spread (± SD)]{.ui} for a mean.
+
+::: note
+At most **24 curves** are drawn ([Only the first 24 curves are drawn.]{.ui}), and a scatter shows at most **20,000 points**: beyond that one row in *n* is drawn, and the plot says so. The CSV holds the computed values of the plot.
+:::
+
+### Co-localisation
+
+![[Co-localisation (channel 1 vs 2)]{.ui}: a density map (1) and its coefficients (2).](img-en/ch12/graphes-coloc.png){.shot width=80%}
+
+The density map counts, in each small square, the voxels with that pair of values. Above it, Pearson's *r* and Manders' **M1 / M2**:
+
+- **Pearson** is computed over the voxels where **either** channel is above the threshold: the shared black background would otherwise dominate it.
+- **Manders M1** = sum of channel 1 over the voxels where channel 2 is above the threshold ÷ sum of channel 1 over **all** voxels; M2 the other way round (the textbook denominators).
+
+::: example
+Threshold 20, four voxels (channel 1, channel 2): (100, 80), (60, 10), (0, 50), (5, 5). M1 = (100 + 0) ÷ (100 + 60 + 0 + 5) = 100 ÷ 165 ≈ **0.61**. M2 = (80 + 10) ÷ (80 + 10 + 50 + 5) = 90 ÷ 145 ≈ **0.62**. Pearson uses the first three voxels only: the fourth is below the threshold on both channels.
+:::
+
+### Intensity along a measurement line
+
+![Two distance measurements (1), their profiles (2), one colour per channel, solid for Measure 1 and dashed for Measure 2, and the info line (3).](img-en/ch12/graphes-ligne.png){.shot width=88%}
+
+Draw one or more distances with [Measure distance]{.ui} (§ 12.2): the table [Intensity along a measurement line]{.ui} appears. Its two quick graphs are [Intensity along the measurement lines]{.ui} (X in µm) and [Intensity along the lines, as % of their length]{.ui}. Each line gives one curve per channel: the channel sets the colour and the line sets the dash (solid, dashed…). With a single Y variable, each line is drawn in the colour of its measurement. The plot follows the measurements you add, hide or delete.
+
+- At most 12 visible lines are read; not on the 2D page.
+- A line is sampled every *smallest voxel size* (coarser only to keep 400 samples per line), on the lossless voxels of the frame on screen.
+
+### In Compare
+
+![Compare with two volumes: the [Graphs]{.ui} button (1), the drawer (2), one colour per dataset (3), "2 datasets compared" (4).](img-en/ch12/graphes-comparer.png){.shot width=92%}
+
+On the Compare page, [Graphs]{.ui} opens a **drawer under the panels**. Every panel answers the same question from its own dataset, and the curves are overlaid:
+
+- **one colour per dataset**; the dash and the marker tell the series of one dataset apart. [Colour by]{.ui} swaps the two. Density maps are drawn side by side.
+- Channels are matched **by name**. Use the **%** variables (for example [Depth (% of the stack)]{.ui}) to line up datasets of different sizes.
+- A dataset that lacks a variable, or does not answer within 180 s, is named under the plot: [Not drawn for: {names} (it lacks a variable of this graph, or did not answer).]{.ui}
+- While the drawer is open, it asks the panels once a second whether their data changed and redraws when a timelapse moves on.
+
+::: warning
+- **What is read**: the volume is read **losslessly** at the finest level that holds at most 6 million voxels and 18 million voxel × channels (a photograph: at most 2 million pixels). The info line under the plot says which size.
+- **A timelapse**: the table follows the frame **on screen**. During playback, the panel waits until the frame stays put before reading it. The visible time range (§ 12.10) does not apply here: Graphs reads the series directly.
+- **Memory**: closing the panel frees the table, which can exceed 100 MB on a large volume; reopening reads it again.
+:::
+
+::: tech
+The calculations run in a worker of the plugin, so dragging the threshold does not freeze the 3D view, and a newer question replaces one still waiting. The plotting library is loaded once per page and shared with the tracking charts. How the tables are built and the Compare messages: § 13.11.
+:::
+
+## 12.10 The timeline and cell tracking
 
 ::: tldr
 - A **time series** (*Live* type) adds a timeline at the bottom of the screen to play it.
@@ -481,25 +636,38 @@ Panels start at 512; quality is raised **one panel at a time**; a panel that doe
 - Example: the 4-frame demo dataset with tracking (50 cells).
 :::
 
-![The timeline: play (1), speed (2), counter (3), track (4); and the [Tracking points]{.ui} layer (5).](img-en/ch12/timeline-c.png){.shot width=100%}
+![The timeline: play (1), speed (2), counter (3), track (4), the [Tracking points]{.ui} layer (5) and the buffer label (6).](img-en/ch12/timeline-c.png){.shot width=100%}
 
 ::: legend
 | n | what it is |
 |---|---|
 | 1 | Play / pause |
 | 2 | Speed: each click cycles through 0.5 → 1 → 2 → 5 → 10 → 20 fps |
-| 3 | Counter: current frame / last frame (000 / 003 = 4 frames) |
+| 3 | Counter: current frame / last visible frame, in the acquisition's numbering (000 / 003 = 4 frames) |
 | 4 | Track: drag to go to a frame; the band shows the frames already loaded |
 | 5 | Tracking points layer: size, opacity, mitoses, fusions, legend per region |
+| 6 | Buffer label: how many frames are held in memory |
 :::
 
 - Playback skips frames rather than piling them up; the clock **waits** for a frame that has not arrived (up to 15 s).
-- The following frames are preloaded. [Buffer 4/4 · 512×512]{.ui} shows what fits in memory.
+- The following frames are preloaded. [Buffer 4/4 · 512x512 · Q30]{.ui} shows what fits in memory.
 - There is no clock in minutes on the timeline: the display is a frame number.
+- Only the **left** mouse button plays, pauses or drags the track.
+- **From the keyboard**, once the track is selected: ← / ↓ previous frame, → / ↑ next, <kbd>Page Down</kbd> / <kbd>Page Up</kbd> 10 frames, <kbd>Home</kbd> / <kbd>End</kbd> the first / last visible frame.
+
+### The visible time range
+
+The administrator can limit what the timeline offers to a **window** of the acquisition, for example to leave out frames at the start or the end. You then see only those frames; nothing is deleted.
+
+![A visible time range: the timeline offers frames 40 to 80, the data keeps every frame.](img-en/ch12/plage-temporelle.svg){width=90%}
+
+- The track, the keys, the playback loop and the buffer stay inside the window, and the series opens on its first visible frame.
+- The numbers stay those of the acquisition: at the start of a window 40 to 80, the counter reads **040 / 080**. A link or a saved view pointing outside the window lands on the nearest visible frame.
+- The bricks on the server, the original Imaris file offered for download, the Graphs tool and the tracking charts keep the whole series.
 
 ::::::: cols
 :::::: col
-![On this series the bar is folded: the ☰ menu groups the tracking tools.](img-en/ch12/suivi-menu.png){.shot width=100%}
+![On this series the bar is folded: the ☰ menu groups the tracking tools (captured before the [Graphs]{.ui} button was added to the Tools group).](img-en/ch12/suivi-menu.png){.shot width=100%}
 ::::::
 :::::: col
 ::: legend
@@ -561,10 +729,10 @@ Export buttons: [Track CSV]{.ui}, [Neighbours CSV]{.ui}, [Lineage JSON]{.ui}.
 :::::
 ::::::
 
-- **Cell distance** (<kbd>D</kbd>): click two tracked cells. [Snapshot]{.ui} mode (positions kept) or [Follow cells]{.ui} (re-read at each frame; "Out of frame" if one disappears). Formula: √(Δx² + Δy² + Δz²) in µm.
+- **Cell distance** (<kbd>D</kbd>): click two tracked cells. [Snapshot]{.ui} mode (positions kept) or [Follow cells]{.ui} (re-read at each frame; "Out of frame" if one disappears). Formula: √(Δx² + Δy² + Δz²) in µm. On a stabilised series, switching between stabilised and raw frames redraws the snapshots on their cells; the distance does not change. The **JSON** export records which frame of reference its positions are in (`coordinateSpace`: `stabilized` or `raw`, the one on screen when you export); the CSV has fixed columns and does not.
 - **Tracking charts**: [Population]{.ui}, [Velocity]{.ui}, [Neighbours]{.ui}, [Mitoses]{.ui}, [Linear]{.ui} or [Log]{.ui} scale, one curve per region.
 
-## 12.10 The 2D page: photographs
+## 12.11 The 2D page: photographs
 
 ::: tldr
 - **What it is for**: displaying a calibrated photograph (stereomicroscope, here X-gal), measuring it and comparing it.
@@ -649,7 +817,7 @@ The split view exchanges a **physical** view (µm per screen pixel + position) b
 
 The panel assembles several photographs into one PNG: **same physical scale** (one common bar; each image is brought to the coarsest pixel, never enlarged) or **same image size** (one bar per panel). Limits: 6,000 px wide, 120 megapixels. It also opens in the Studio.
 
-## 12.11 Keyboard shortcuts and sharing a view
+## 12.12 Keyboard shortcuts and sharing a view
 
 ::: tldr
 - Shortcuts are ignored while you are typing in a field.
@@ -699,7 +867,7 @@ The panel assembles several photographs into one PNG: **same physical scale** (o
 Every second the page writes its state into the address (`#state=…`, compressed): camera, channels, active tool, cutting plane, **measurements**, frame of the series, quality, tool settings. Simply copy the address.
 
 - Whoever opens the link sees: [This link carries a saved view]{.ui} with [Open the saved view]{.ui} or [Open the dataset as new]{.ui}.
-- [Reset the workspace]{.ui} (button 21) puts view, tools, channels and measurements back to how the dataset opened; the **quality** is not changed.
+- [Reset the workspace]{.ui} (button 22) puts view, tools, channels and measurements back to how the dataset opened; the **quality** is not changed.
 - The viewer has no "Save" button: the address is the save. The Compare page, however, has [Save]{.ui} / [Restore]{.ui} (§ 12.8).
 
 ::: remember
@@ -707,5 +875,6 @@ Every second the page writes its state into the address (`#state=…`, compresse
 - The oblique slice and the Z-stack exclude each other.
 - The Studio exports at native resolution; its JSON never contains pixels.
 - Compare = the real pages in frames, with a shared memory budget.
+- Graphs plots what is on screen, from the lossless voxels; in Compare, one colour per dataset.
 - "Isolate the staining" is a visual aid, not a measurement.
 :::

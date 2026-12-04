@@ -16,7 +16,7 @@ Chapter 12 explains **how to use** each tool, chapter 13 what is **under the bon
 
 A plugin is a **folder** stored in `js/modules/<placement>/<id>/`. It contains three kinds of file.
 
-![One folder, three kinds of file, three possible destinations.](img-en/ch15/anatomie.svg){width=100%}
+![One folder, three kinds of file, four possible destinations.](img-en/ch15/anatomie.svg){width=100%}
 
 | File | Role | Analogy |
 |---|---|---|
@@ -28,11 +28,12 @@ The **parent folder** decides what the plugin becomes. This is its **placement**
 
 | Placement | What the visitor sees | Number in the catalogue |
 |---|---|---|
-| `tools` | A toolbar button (or an exclusive tool) | 23 |
+| `tools` | A toolbar button (or an exclusive tool) | 24 |
 | `channels` | A setting under each fluorescence channel | 2 |
 | `shaders` | An entry in the [Render mode]{.ui} menu | 3 |
+| `studio` | A view of the Studio, chosen with the switch at the top of the Studio (the [Advanced]{.ui} view) | 1 |
 
-Total: **28 plugins**, exactly the 28 entries of the signed catalogue (§15.17).
+Total: **30 plugins**, exactly the 30 entries of the signed catalogue (§15.17).
 
 ::: note
 **Automatic discovery.** There is no list to edit: drop a folder in and it appears; remove it and it disappears. The list is rebuilt every time a page loads (§15.3).
@@ -62,10 +63,10 @@ The loader only **requires** the `id` (and that it equals the folder name). Ever
 | `id` | Unique identity | **Equal to the folder name** (`[A-Za-z0-9_][A-Za-z0-9._-]*`), otherwise quarantine |
 | `name`, `creator`, `description` | Display text (catalogue card, Plugins tab) | Free |
 | `version` | **The plugin's** version (SemVer) | The catalogue compares it to offer an update |
-| `placement` | Where it goes | `tools`, `channels` or `shaders`; must **equal the parent folder** |
+| `placement` | Where it goes | `tools`, `channels`, `shaders` or `studio`; must **equal the parent folder** |
 | `platformCompat` | Accepted platform versions | Range or list (§15.15); absent = compatible |
 | `dataTypes` | Data types covered | `3d`, `2d`, `live`; **absent** = old volume-viewer plugin |
-| `contexts` | Where it can live | `page` (full page) and/or `panel` (embedded page); **absent** = `page` only |
+| `contexts` | Where it can live | `page` (full page), `panel` (embedded page), `compare` (the Compare page itself); **absent** = `page` only |
 | `requires` | Sources it needs | `bricks`, `webstack`, `tracking`; the button stays **hidden** while they are missing |
 | `group` | Toolbar cluster | `tools`, `export`, `visuals`, `layouts` |
 | `subtype` | Kind of button | `tool`, `toggle`, `action` (channels: `per-channel`) |
@@ -78,6 +79,8 @@ The loader only **requires** the `id` (and that it equals the folder name). Ever
 | `i18nLanguages` | Languages shipped | The server **recomputes** it from the `lang/` folder |
 | `renderModeValue`, `default` | Render modes only | Ray-marcher mode number (0, 1, 2); `default: true` = mode chosen at opening |
 | `sandbox`, `sandboxCapabilities` | Plugin written for the sandbox | §15.14 |
+| `compareSync` | A toggle shared by the Compare panels | `"display"`: its state, read by `getState()`, is copied to the other panels |
+| `scripts`, `styles` | Extra files run on demand | Paths inside the folder; checked before anything runs, run by `ctx.plugin.execScripts()` |
 
 ::: warning
 **A `trust` field in `plugin.json` is ignored.** The plugin is written by a third party: if it could declare its own trust level, the check would be pointless. The registry **deletes** this field and reads the verdict only from the server's answer.
@@ -94,6 +97,14 @@ The page asks `PluginRegistry.discover()` for the list. There are three sources;
 3. **The list built into the code**: 17 paths of the historical core. It is a safety net: even if everything else fails, the viewer starts.
 
 The server **filters** before answering: it removes plugins disabled by the administrator, **incompatible** plugins and **untrusted** plugins. An untrusted plugin is therefore not even a candidate for loading.
+
+::: note
+**The Studio views wait for the Studio.** Plugins of the `studio` placement are not fetched, checked or run when the page starts.
+
+- They load the first time the Studio opens: meanwhile the view switch at the top of the Studio shows [Simple]{.ui} and a greyed [Loading…]{.ui}, then [Advanced]{.ui} appears.
+- If loading fails, the Simple view stays fully usable, a message says "The other Studio views could not be loaded.", and the next opening tries again.
+- Advanced Studio alone has more than fifty files: a page whose Studio is never opened requests none of them.
+:::
 
 ::: why
 **Why wait for everything before drawing anything?** If the toolbar were drawn before the plugins had finished loading, it would appear empty. This rule was broken once (version 0.12.45) and the result was a viewer with no tools. Since then, `discover` and `loadModules` are **always finished** before any interface is built.
@@ -115,7 +126,7 @@ There are two kinds of failure, not to be confused:
 - **Quarantined**: something is wrong. The reason is recorded in a register (`PluginRegistry.getQuarantined()`) and a warning appears in the browser console.
 
 ::: tech
-**Quarantine reasons** (`reason` field): `meta-unreachable` (plugin.json not found), `invalid-meta` (unreadable JSON, id missing or different from the folder, inconsistent placement, plugin.json modified during verification), `incompatible`, `untrusted`, `trust-unavailable` (the trust module is not loaded: as a precaution nothing is run), `sandbox-unsupported-placement`, `sandbox-unavailable`, `sandbox-boot-failed`, `script-failed` (index.js does not load), `no-impl` (index.js never called `implement`), `init-failed` (init threw an exception), `revoked` (approval withdrawn on the fly), `load-error` (other exception).
+**Quarantine reasons** (`reason` field): `meta-unreachable` (plugin.json not found), `invalid-meta` (unreadable JSON, id missing or different from the folder, inconsistent placement, plugin.json modified during verification), `incompatible`, `untrusted`, `trust-unavailable` (the trust module is not loaded: as a precaution nothing is run), `sandbox-unsupported-placement`, `sandbox-unavailable`, `sandbox-boot-failed`, `script-failed` (index.js does not load), `no-impl` (index.js never called `implement`), `init-failed` (init threw an exception, or did not finish within **15 s**: the plugins after it no longer wait), `duplicate-id` (another plugin, in another placement, already uses this id), `revoked` (approval withdrawn on the fly), `load-error` (other exception).
 :::
 
 ::: remember
@@ -138,22 +149,26 @@ Two `plugin.json` fields decide whether the plugin is taken on a given page.
 
 - `page`: full page, with its toolbar.
 - `panel`: **embedded** page without a toolbar (Compare panel, split-view pane, admin preview).
+- `compare`: the **Compare page itself**, which shows no volume of its own; the plugin gets a host context (§15.7).
 - If absent: `page` only (**default refusal** in an embedded page).
 :::
 ::::
 
-![Actual result for the 28 plugins, computed from their plugin.json files.](img-en/ch15/matrice.svg){width=100%}
-
 | Page | Plugins loaded |
 |---|---|
-| 3D volume, full page | **18** |
-| 3D volume, in a panel | **12** |
-| Timelapse (live), full page | **23** |
-| Timelapse (live), in a panel | **15** |
-| 2D photograph, full page | **9** |
-| 2D photograph, in a panel | **4** |
+| 3D volume, full page | **20** |
+| 3D volume, in a panel | **13** |
+| Timelapse (live), full page | **25** |
+| Timelapse (live), in a panel | **16** |
+| 2D photograph, full page | **10** |
+| 2D photograph, in a panel | **5** |
+| Compare page (host) | **1** (Graphs) |
 
-**Ten plugins are "page only"**: Chunk Debug, Decompose by Channel, Download Center, Figure Panel Builder, Presentation Mode, Screenshot, Screenshot (sandboxed), Split View, Tracking Charts, Cell Distance. A 300-pixel panel cannot host a full screen, a modal menu or a split view inside a split view. **This is not a fault**: the administrator sees it too in the preview of the Datasets tab.
+The full-page counts of 3D and live include Advanced Studio, which waits for the first Studio opening (§15.3). **Graphs** is the only plugin that goes everywhere: every data type, full page, panel, and the Compare page itself.
+
+![Actual result for the 30 plugins, computed from their plugin.json files.](img-en/ch15/matrice.svg){width=100%}
+
+**Eleven plugins are "page only"**: Advanced Studio, Chunk Debug, Decompose by Channel, Download Center, Figure Panel Builder, Presentation Mode, Screenshot, Screenshot (sandboxed), Split View, Tracking Charts, Cell Distance. A 300-pixel panel cannot host a full screen, a modal menu or a split view inside a split view. **This is not a fault**: the administrator sees it too in the preview of the Datasets tab.
 
 ::: example
 On the 2D page, the viewer asks for `dataType = 2d`. `measure-distance` declares `["3d","live","2d"]`: taken. `zstack-browser` declares nothing: an old volume-viewer plugin, so **refused** by the 2D page (which does not accept plugins without `dataTypes`). `calibrated-grid` declares `["2d"]`: taken on 2D, absent from the 3D volume.
@@ -213,7 +228,7 @@ PluginRegistry.implement('toggle-grid', {
 
 At `init`, the page hands each plugin a **context**: a façade that gives access to what it needs, nothing more.
 
-![The twelve sections of a plugin's context.](img-en/ch15/contexte.svg){width=100%}
+![The sections of a plugin's context.](img-en/ch15/contexte.svg){width=100%}
 
 | Section | What it offers |
 |---|---|
@@ -229,9 +244,15 @@ At `init`, the page hands each plugin a **context**: a façade that gives access
 | `ctx.i18n` | `t('key')`: looks up `plugins.<id>.key`, automatic fallback to English |
 | `ctx.slicer` | The oblique slice plane |
 | `ctx.iframe` | Whether the page is embedded; `postMessage` to the host |
+| `ctx.studio` | For the Studio views: `registerMode` (add a view to the switch), `source` (the lossless voxels of the figure on screen), `library` (read any dataset of the site without opening it) |
+| `ctx.plugin` | The plugin's own files: `execScripts()` runs its `scripts` and `styles`, `fileUrl()` gives a checked file (for a worker), `assetUrl()` its plain address |
 | Miscellaneous | `getCanvasBlob`, `getCustomExports`, `getGraph` |
 
-Each plugin receives **its own copy** of the context: only the `i18n` section differs, because it is tied to the plugin's identifier.
+Each plugin receives **its own copy** of the context: only the `i18n` and `plugin` sections differ, because they are tied to the plugin's identifier.
+
+::: tech
+**The Compare page's context** is small: a plugin that declares `compare` receives `ctx.panels` (`list`, `request` to ask a panel a question, `onChange`) and `ctx.ui.addDrawer` (a button in the Compare toolbar that opens a drawer under the panels). This is how Graphs overlays the answers of every panel (chapter 12).
+:::
 
 ::: tech
 **The 2D page's context** has the same shape, with the functions of a photograph: `viewer.getView/setView`, `addOverlay`, `setOrientation`, `setAdjustments`, `getPhysicalView`, `getNativeCanvas`, and `ui.openStudioWith`. A plugin aimed at both pages therefore reads its functions with care (`ctx.viewer.renderNow?.()`).
@@ -264,6 +285,7 @@ Since platform 1.64, a plugin that **computes** something (intensity profile, hi
 | `locate(voxel, channel)` | Which file, and which bytes, hold this lossless voxel |
 | `readRegion(box, channels, { level })` | The exact voxels of a box (decoded in a worker; refused above 512 MiB) |
 | `valueAt(voxel)` | The exact value of each channel at a voxel |
+| `levels()`, `displayedTree()` | The levels of the tree (dimensions, voxel size), and the tree on screen (for a timelapse, the frame shown) |
 
 ::: example
 A plugin that shows "intensity at the clicked point" calls `ctx.data.screenToVoxel(x, y)`, then `ctx.data.valueAt(voxel)`. Even if the visitor is looking at the WebP Q30 picture, the value returned is the native voxel's, exact. Works on formats 2 to 6.
@@ -277,7 +299,7 @@ A plugin brings its translations in `lang/<code>.json`. They are grafted into th
 
 The file `viewer.html` contains **no plugin button at all**. It contains four empty **clusters**: [Tools]{.ui}, [Export]{.ui}, [Visuals]{.ui}, [Layouts]{.ui}, plus one static "Navigation" button. `buildToolbarButtons` then creates one button per tool plugin, from its `plugin.json`.
 
-![The 23 tool plugins, arranged by their group field and sorted by order.](img-en/ch15/barre-outils.svg){width=100%}
+![The 24 tool plugins, Graphs included, arranged by their group field and sorted by order.](img-en/ch15/barre-outils.svg){width=100%}
 
 For each plugin, the builder:
 
@@ -317,7 +339,7 @@ Each plugin's `getState()` is gathered into the **same object** as the camera an
 
 An embedded page has no visible toolbar. It therefore **describes** what it offers: `describeToolbar()` lists the exclusive tools and the toggles (with their current state) of only those plugins that accept the `panel` context. The host (the Compare page) **draws its own buttons** from this description, then sends `PLUGIN_ACTIVATE` or `SET_TOOL`; the state comes back through `syncToolbarButton`. The protocol is detailed in chapter 13.
 
-## 15.10 The 28 plugins of the catalogue
+## 15.10 The 30 plugins of the catalogue
 
 **Render modes** (placement `shaders`, loaded everywhere).
 
@@ -350,6 +372,7 @@ An embedded page has no visible toolbar. It therefore **describes** what it offe
 
 | Plugin | Context | In one line |
 |---|---|---|
+| Graphs | page + panel + compare | Live plots of the dataset on screen (intensities, co-localisation, cell metrics); in Compare, one curve per dataset |
 | Download Center | page | Files of the dataset's `download/` folder, and above them the analysis exports of the page and its plugins (measurements, tracking tables, the chart on screen) |
 | Screenshot | page | PNG capture of the view |
 | Screenshot (sandboxed) | page | The same, **in a sandbox** (reference plugin) |
@@ -374,6 +397,12 @@ An embedded page has no visible toolbar. It therefore **describes** what it offe
 | Cell Inspector | page + panel | Metrics, lineage, neighbours, velocity field |
 | Tracking Charts | page | Population, speed and mitosis charts |
 | Cell Distance | page | Distance between two cells |
+
+**Studio views** (placement `studio`, `3d` and `live`, platform 1.88.0 or later).
+
+| Plugin | Context | In one line |
+|---|---|---|
+| Advanced Studio | page | An ImageJ-style editor of the Studio figure, with stacks, macros and Fiji commands (chapters 13A and 13B) |
 
 ## 15.11 Writing a plugin
 
@@ -468,13 +497,16 @@ The **translations** (`lang/*.json`) count: changing one sentence changes the fi
 
 Lumen3D closes the gap as follows:
 
-1. The browser downloads the bytes of each file **only once**, with no cache for anything that can run.
-2. It recomputes the fingerprint on **those** bytes and compares it with the server's verdict. If different: `untrusted`, the plugin is not run.
-3. It runs **those same bytes**, through a temporary `Blob` address, never by asking for the file again by its URL.
-4. The `plugin.json` that shaped the toolbar and the barriers must be the document that was hashed, otherwise quarantine.
+1. The browser asks for each file under an address stamped with the plugin's fingerprint (`?v=` + its first 16 characters). The bytes may come from the browser's cache, where they are kept 7 days: a plugin that changes gets new addresses, so an old copy is never reused.
+2. It recomputes the fingerprint on **those** bytes and compares it with the server's verdict.
+3. If different, it reads the files **once more, past the cache**: a stale cache cannot quarantine a good plugin. Still different: `untrusted`, the plugin is not run.
+4. It runs **those same bytes**, through a temporary `Blob` address, never by asking for the file again by its URL.
+5. The `plugin.json` that shaped the toolbar and the barriers must be the document that was hashed, otherwise quarantine.
 
 ::: tech
-Three special cases, for honesty. (1) On an **insecure** address (HTTP on a local-network IP), the browser does not provide `crypto.subtle`: it cannot recompute the fingerprint and relies on the server's verdict, with a console warning. (2) On a **static** host with no trust authority, only `bundled` plugins are recognised, by comparison with `version.json`. (3) With no trust module loaded, nothing is run (fail closed).
+At most **6** plugin files are requested at the same time, all plugins together: a first visit never opens a hundred connections at once, which some hosts take for an attack (chapter 18).
+
+Three special cases, for honesty. (1) On an **insecure** address (HTTP on a local-network IP), the browser does not provide `crypto.subtle`: it cannot recompute the fingerprint and relies on the server's verdict, with a console warning; the files then carry no stamp and are revalidated at every load. (2) On a **static** host with no trust authority, only `bundled` plugins are recognised, by comparison with `version.json`. (3) With no trust module loaded, nothing is run (fail closed).
 :::
 
 ## 15.14 Operator approval, and the sandbox
@@ -549,7 +581,7 @@ The plugin declares in `sandboxCapabilities` what it needs; the operator grants 
 | Download | one per activation, within 1.5 s of a real click, 32 MiB at most, PNG / JPEG / JSON / CSV / text types, extension imposed by the type |
 
 ::: warning
-**Only "action" and "toggle" tools can be locked in.** A render mode compiles GLSL code on the graphics card at every frame: there is no asynchronous boundary behind which a booth could stand. A channel plugin receives a piece of the page's DOM directly, exactly the privilege the sandbox removes. These two placements therefore stay in **full trust** (reserved for official plugins), and approving one of them in sandbox mode puts it in quarantine.
+**Only "action" and "toggle" tools can be locked in.** A render mode compiles GLSL code on the graphics card at every frame: there is no asynchronous boundary behind which a booth could stand. A channel plugin receives a piece of the page's DOM directly, exactly the privilege the sandbox removes. A Studio view (`studio`) works inside the Studio's own windows and canvas, in the page. These three placements therefore stay in **full trust** (reserved for official plugins), and approving one of them in sandbox mode puts it in quarantine.
 :::
 
 ::: note
@@ -603,9 +635,29 @@ Official plugins do **not travel** with the platform: a fresh install starts wit
 
 The **catalogue** is the list of plugins the platform offers to install, from the [Catalog]{.ui} tab or from the first-install wizard (the "recommended" plugins are pre-ticked there). It is **curated**: only the platform's publisher publishes to it.
 
-![The administration Plugins tab: three cards (tools, channels, render modes), a switch and a trust level for each plugin ("dev" on this demonstration machine).](img-en/ch15/admin-plugins.png){.shot width=66%}
+![The administration Plugins tab: four cards (tools, channels, render modes, Studio views), a switch and a trust level for each plugin ("dev" on this demonstration machine).](img-en/ch15/admin-plugins.png){.shot width=45%}
 
-![The Catalog tab: "signature verified" at the top, one card per plugin with its mode ("full trust" or "sandbox").](img-en/ch15/admin-catalogue.png){.shot width=66%}
+::: legend
+| n | what it is |
+|---|---|
+| 1 | The four cards: [Tools (toolbar)]{.ui}, [Channels (per-channel)]{.ui}, [Render modes (shaders)]{.ui}, [Studio views]{.ui} |
+| 2 | Plugins enabled out of the card's total (24/24) |
+| 3 | One row per plugin (here Download Center) |
+| 4 | Its name and its trust level (dev on this machine) |
+| 5 | The on/off switch |
+| 6 | [Revoke]{.ui}: withdraw an approval |
+:::
+
+![The Catalog tab: one card per plugin, with its placement, version and mode ("full trust" or "sandbox"), and an [Uninstall]{.ui} button once installed.](img-en/ch15/admin-catalogue.png){.shot width=66%}
+
+::: legend
+| n | what it is |
+|---|---|
+| 1 | The Advanced Studio card: IRIBHM · studio · v1.8.2 |
+| 2 | The Graphs card: IRIBHM · tools · v1.1.1 |
+| 3 | Its mode: [full trust]{.ui} |
+| 4 | [Uninstall]{.ui} (the same button on the Graphs card) |
+:::
 
 ### What the catalogue contains
 
@@ -641,12 +693,10 @@ A stale but still **validly signed** catalogue could be used to reinstall a vers
 The administrator then sees "Catalogue refused: it is older…": there is nothing to do on their side.
 
 ::: example
-At the time of writing, the repository's catalogue is at `serial` 2. A server that has accepted 2 will refuse a catalogue with serial 1, even if its signature is perfectly valid.
+At the time of writing, the repository's catalogue is at `serial` 42. A server that has accepted 42 will refuse a catalogue with serial 41, even if its signature is perfectly valid.
 :::
 
 ## 15.18 Installing, updating, uninstalling
-
-![Ten checks; at the slightest error, everything is put back as it was.](img-en/ch15/installation.svg){width=100%}
 
 Installation is started **by the operator** (password re-entered), never automatically. The steps, in the order of the code:
 
@@ -661,9 +711,21 @@ Installation is started **by the operator** (password re-entered), never automat
 9. the folder is installed; in the case of an **update**, the old copy is **set aside**, not deleted;
 10. the server **recomputes the folder's fingerprint** and **approves** the plugin: `sandbox` if it declares `sandbox: true` (or if it is a tool with capabilities), otherwise `in-page`.
 
+![Ten checks; at the slightest error, everything is put back as it was.](img-en/ch15/installation.svg){width=85%}
+
 If **any** step fails, the `js/modules/` folder is put back **exactly** in its initial state, including the old version in the case of an update.
 
 **Uninstalling** deletes the folder **and** the approval. The operation is idempotent, and refuses to remove the **last active render mode**.
+
+Some refusals come before the steps above, or report a failure the operator must know about:
+
+| Code | When | What the operator sees |
+|---|---|---|
+| `plugin_busy` | Another plugin operation is running (one at a time) | "A plugin operation is already in progress." |
+| `stale_server_code` | The server runs older code than its files (chapter 18): checked first | Both versions, and "Restart it, or ask the host to clear opcache, before installing plugins." |
+| `unsupported_placement` | The catalogue entry targets a placement this platform does not host | The placement is named; its [Install]{.ui} button is disabled |
+| `trust_write_failed` | The approval could not be written to `api/plugin-trust.json` (on PHP during an uninstall: `uninstall_failed`, the folder is put back) | "The plugin approval could not be saved…" |
+| `uninstall_incomplete` | The plugin folder could not be moved out of the served tree (file locked, permissions): nothing was removed | "Uninstall failed."; the plugin stays installed and approved |
 
 ::: warning
 A "full trust" plugin installed from the catalogue **runs in the page**. It is approved because **the publisher signed it and the server verified the signature**, not because it would be harmless. This is also why the catalogue is never opened to third parties.
@@ -708,9 +770,10 @@ On the server side: `dev_server.py` (`_list_plugins`, `_classify_plugin`, `_appr
 1. Open the browser **console**: every quarantine writes `[PluginRegistry] Quarantined "tools/…" (reason): detail` there.
 2. Reason `untrusted`: [Plugins]{.ui} tab, approve it (or it has changed since its approval).
 3. Reason `incompatible`: compare its `platformCompat` with your version (§15.15).
-4. No quarantine message, just "left out": it does not target this page (`dataTypes`, `contexts`, §15.5).
-5. Button missing but plugin loaded: an unsatisfied `requires` (no tracking, no bricks), or a `group` with no cluster.
-6. Missing from the Plugins tab: the folder is badly named, or its `plugin.json` is unreadable or contradicts the parent folder.
+4. No quarantine message, or the button is missing: the plugin does not target this page (`dataTypes`, `contexts`, §15.5), or a `requires` is unsatisfied (no tracking, no bricks), or its `group` has no cluster.
+5. Missing from the Plugins tab: the folder is badly named, or its `plugin.json` is unreadable or contradicts the parent folder.
+6. Reason `init-failed` with "did not settle within 15 s": its `init()` never finished; the other plugins were loaded without waiting for it.
+7. No [Advanced]{.ui} entry in the Studio: Advanced Studio is not installed or not enabled, the platform is older than 1.88.0, or the page is not a 3D or live viewer in full page (it is absent from the 2D page, from Compare and from embedded panels). Wait for [Loading…]{.ui} to end the first time.
 :::
 
 ::: remember
@@ -718,6 +781,6 @@ On the server side: `dev_server.py` (`_list_plugins`, `_classify_plugin`, `_appr
 - The page **discovers, filters, verifies, then initialises**, always in this order; a broken plugin never costs you the viewer.
 - **Default refusal**: a plugin is run only if it is `bundled`, approved, or developer mode is on.
 - Approval is **tied to the exact content** (fingerprint) and to the capabilities; what is checked is what is run.
-- The **sandbox** locks in action and toggle tools; channels and render modes stay in full trust.
+- The **sandbox** locks in action and toggle tools; channels, render modes and Studio views stay in full trust.
 - The **catalogue** is signed by **its own key**, protected against rollback (serial), and installed **all or nothing**.
 :::

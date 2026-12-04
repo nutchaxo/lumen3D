@@ -60,7 +60,7 @@ This is the only place where the facts about a dataset are written; the site's c
 | `volumeSources` | where the viewer finds the bricks |
 
 ::: note
-For a time series (`live`), the file also contains `timeline` (number of images, interval, timestamps) and `intensityNormalization` (the normalisation window shared by the whole series, and one signal level per image to measure photobleaching; the viewer does not use it yet, see chapter 5).
+For a time series (`live`), the file also contains `timeline` (number of images, interval, timestamps) and `intensityNormalization` (the normalisation window shared by the whole series, and one signal level per image to measure photobleaching; the viewer does not correct with it, the Graphs tool plots it, see chapter 5).
 :::
 
 ::: note
@@ -69,7 +69,7 @@ The pipeline writes **all** the channels of the original file; the viewer **disp
 
 ### Stage and embryo, read from the file name
 
-The `.ims` file name is **interpreted**. The stage is an `E…` token surrounded by hyphens, underscores or spaces; the embryo is an `Em<n>` token or, failing that, the number that directly follows a whole-number stage.
+The `.ims` file name is **interpreted**. The stage is an `E…` token surrounded by hyphens, underscores or spaces; the embryo is an `Em<n>` token or, failing that, the number that directly follows the **whole stage token**, whatever its spelling.
 
 | name (excerpt) | stage | embryo | note |
 |---|---|---|---|
@@ -80,6 +80,7 @@ The `.ims` file name is **interpreted**. The stage is an `E…` token surrounded
 | `…-E95-Em2-…` | E9.5 | Em2 | explicit embryo |
 | `…-E8-1-DAPI-…` | E8 | Em1 | `-1` is **not** a fraction: after a hyphen, only .25, .5 and .75 count as one |
 | `…-E95-1-…` | E9.5 | Em1 | the number after the stage |
+| `…-E8-5-2-…`, `…-E8.5-2-…`, `…-E85-2-…` | E8.5 | Em2 | the same embryo whatever the stage spelling |
 | `Embryo-Pecam1` | unknown | — | no `E…` token |
 
 ::: warning
@@ -139,6 +140,16 @@ The tracking is stabilised, but **the images are not**. Since the motion is rigi
 **Rigidity test.** The pipeline checks that the transform really is rigid: the largest residual must stay **≤ 0.05 µm**. Here it is 7.6 × 10⁻¹⁴ µm (zero, to within rounding error), so the stabilisation is applied to the images. If the test failed, a warning would say so and it would not be applied.
 :::
 
+The stabilised display box (`registration.imageBoxUnionUm`) is the union of the boxes of the bricks each image **actually stores**, read from the brick index: the stabilised cube hugs the specimen. Datasets attached before pipeline 0.23.1 fell back to the whole acquisition box; re-attach their tracking (menu `[4]`) to get the tight box.
+
+::: note
+**Re-attaching a tracking.** If a new analysis declares no transforms and has no raw coordinates, the `registration` block is emptied: the viewer then shows the series without stabilisation, instead of keeping the previous analysis's transforms under tracks they no longer match.
+:::
+
+::: warning
+Pipeline packs older than **0.23.3** silently skipped the tracking of a time series processed through menu `[1]`. Re-run the dataset with a current pack, or attach the tracking with menu `[4]`.
+:::
+
 ## 8.5 Publishing "all or nothing"
 
 A run sometimes lasts hours. Meanwhile, **the dataset already online keeps working**: everything is built in a private working folder, on the same disk location as `DATA_WEB`, and is installed only at the end.
@@ -151,12 +162,24 @@ A run sometimes lasts hours. Meanwhile, **the dataset already online keeps worki
 
 A **new** dataset arrives in a single folder rename. For an **existing** one, only the pipeline's own items are replaced (`bricks/`, `planes/`, `mips/`, the thumbnail, and `tracks.json`, `tracks.json.gz`, `model.glb` if a new tracking exists). Everything else in the folder, such as `download/` or `gallery/`, is never touched.
 
+### When the dataset is busy
+
+On Windows a folder cannot be renamed while the web server has one of its files open. The pipeline then **waits up to 2 minutes**, retrying with growing pauses; meanwhile the published folder stays whole, so a viewer never finds `bricks/` missing.
+
+- Still busy after 2 minutes: the dataset online is left unchanged, and the finished preparation is kept in `DATA_WEB/.unpublished_<type>__<folder>`.
+- The run prints the command that finishes the job without processing again: `run_preprocess.py --publish-staged "<that folder>"`.
+- The next successful run of that dataset deletes the `.unpublished_` folder.
+
+::: warning
+If the published `metadata.json` cannot be read (a file locked by another program), the publication stops and the preparation is kept: the curation you entered is never replaced by default values. A file that is damaged beyond reading as JSON holds no curation: the run warns and publishes without it.
+:::
+
 ## 8.6 What the pipeline keeps when you reprocess a dataset
 
 Did you correct a name, orient the embryo, add captions in the administration? A new pipeline run **does not overwrite it**: just before installation, it merges the fields entered by hand into the new `metadata.json`.
 
 - **Identity**: `name`, `description`, `stage`, `stageNumeric`, `embryo`, `line`, `staining`, `reporter`, `tags`, `notes`, `created`;
-- **Display**: `hidden`, `orientation`, `orientationAxes`, `upsideDown`, `defaultView`, `exposure`;
+- **Display**: `hidden`, `orientation`, `orientationAxes`, `upsideDown`, `defaultView`, `exposure`, `timeRange` (the visible time range of a series);
 - **Links and images**: `gallery`, `linkedTrackingId`, `relatedIds`, and any field the new run does not produce (for example `tracking`).
 
 Channel colours and settings are also kept, as long as the **number of channels** has not changed. Conversely, `formatVersion` is **never** carried over: it always reflects the structure actually written on disk.
@@ -180,12 +203,18 @@ download/
 ```
 
 - **The original `.ims`** is a **hard link**: it appears in `download/` without taking any extra space; it is never modified.
-- **The `.tif`** is an ImageJ/Fiji composite in the **native format** (8 or 16 bits, raw values), calibrated in µm, with each channel's colour and display range. It is taken from the Imaris resolution level closest to 2048 pixels.
+- **The `.tif`** is an ImageJ/Fiji composite in the **native format** (8 or 16 bits, raw values), calibrated in µm (the Imaris extent is converted from its declared unit), with each channel's colour and display range. It is taken from the Imaris resolution level closest to 2048 pixels. If the `.ims` gives no usable extent or unit, the TIFF is written **uncalibrated** (pixel units) and the README says so.
 - **The PNG MIPs** give a per-channel preview (normalised between the 1st and 99.9th percentiles).
 - **The `_web.zip`** archives the served folder, without recompression (WebP and PNG already are).
 - **The `README.txt`** recalls dimensions, voxel sizes, channels and how to cite the dataset.
 
-For a time series, the `.tif` and the MIPs show only **one image** (the first); the `.ims` contains them all.
+For a time series, the `.tif` and the MIPs show only **one image**: the first **visible** frame (frame 0 when the series has no visible time range). The `.ims` and the `_web.zip` contain them all.
+
+When you reprocess a dataset with `--with-downloads`, the `_web.zip` and the `README.txt` are rebuilt from the dataset just published; the `.ims` link, the TIFF and the MIPs are rebuilt only when the source `.ims` has changed.
+
+::: note
+The TIFF of `download/` is also read by the **Advanced Studio** (chapter 13A): [Open from Library…]{.ui} and the Z Project of a figure can work on the original raw intensities, at the TIFF's own bit depth, downloading only the planes they need.
+:::
 
 ## 8.8 2D photographs, in half a page
 
@@ -233,8 +262,9 @@ python run_preprocess.py --input input --output DATA_WEB --only "*E95*" --with-d
 | `--with-downloads` | also prepares the `download/` folder (slower) |
 | `--tracking` | `auto` (default), `off`, or the path of a tracking file |
 | `--format` | `6` (default, the current format), `5` or `4`: the older layouts, which the Data updates tab can convert later (chapter 7) |
+| `--publish-staged` | publishes a finished preparation that a busy dataset kept back (section 8.5), without processing again; `--input` and `--output` are then not needed |
 
-The type is decided automatically: more than one image in the file means `live`, otherwise `3d`. `Ctrl+C` asks for confirmation before stopping, and cleans up the temporary files.
+The type is decided automatically: more than one image in the file means `live`, otherwise `3d`. `Ctrl+C` asks for confirmation before stopping, and removes only the temporary folder of the dataset it interrupted: another run writing to the same `DATA_WEB` is left alone.
 
 ### How the result reaches the server
 

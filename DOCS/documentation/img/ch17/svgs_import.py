@@ -350,7 +350,7 @@ def publication():
         ("blue", "1", tr("Valider", "Validate"), [tr("validate_dataset", "validate_dataset"), tr("sinon 409", "else 409"), "validation_failed"]),
         ("violet", "2", tr("Clés curées", "Curated keys"), [tr("si le dossier existe déjà", "if the folder already exists"), tr("et overwrite = true", "and overwrite = true"), tr("(clés absentes du nouveau)", "(keys the new one lacks)")]),
         ("amber", "3", tr("Échanger les dossiers", "Swap the folders"), [tr("ancien → .replaced-<jeu>-<date>", "old → .replaced-<set>-<date>"), tr("nouveau → DATA_WEB/<type>/", "new → DATA_WEB/<type>/"), tr("(deux renommages)", "(two renames)")]),
-        ("green", "4", tr("Conclure", "Conclude"), [tr("galerie de l'ancien reprise", "old gallery carried over"), tr(".replaced supprimé", ".replaced deleted"), tr("journal supprimé", "journal deleted")]),
+        ("green", "4", tr("Conclure", "Conclude"), [tr("galerie de l'ancien reprise", "old gallery carried over"), tr(".discard-… supprimé", ".discard-… deleted"), tr("journal supprimé", "journal deleted")]),
     ]
     w = 178
     for i, (col, n, hd, ls) in enumerate(steps):
@@ -372,7 +372,7 @@ def publication():
         tr("On reglisse le dossier du pipeline (qui contient son propre nom) puis : Publier → 409 already_exists.", "The pipeline folder (which carries its own name) is dropped again, then: Publish → 409 already_exists."),
         tr("Remplacer → carriedKeys = [" + ", ".join(carried) + "], carriedGallery = true,", "Replace → carriedKeys = [" + ", ".join(carried) + "], carriedGallery = true,"),
         tr("mais le nom revient à celui du pipeline : le nouveau fichier l'énonce, il gagne.", "but the name goes back to the pipeline's: the new file states it, so it wins."),
-        tr("formatVersion vaut 4 (celui du nouveau), jamais l'ancien chiffre.", "formatVersion is 4 (the new one), never the old figure."),
+        tr("formatVersion est celui du nouveau, jamais l'ancien chiffre.", "formatVersion is the new one's, never the old figure."),
     ]
     for i, s in enumerate(lines):
         b.append(T(44, 262 + i * 17, s, 11.4, 400 if i != 2 else 700, INK, maxw=715, mono=False))

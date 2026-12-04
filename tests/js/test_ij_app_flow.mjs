@@ -210,9 +210,12 @@ const J = (x) => JSON.parse(JSON.stringify(x));
   assert.ok(/FLOW/.test(img.name), 'the name carries the dataset');
   assert.ok(t.log.blocks >= Math.ceil(H / 16) * Math.ceil(D / 2), 'every band × z-chunk was read');
   assert.ok(t.log.session.released >= 1, 'the read session is released');
-  assert.ok(sh.progress.some((p) => p && Number.isFinite(p.fraction) && p.cancellable), 'progress with a fraction and Cancel');
-  assert.ok(sh.progress.some((p) => p && /Loading \d+ %/.test(p.label || '')), 'honest loading label');
-  assert.equal(sh.progress[sh.progress.length - 1], null, 'progress is cleared');
+  // the bar of a load is in the window of its own image (a loading card with its own Cancel), not in the status bar
+  assert.ok(sh.loadingLog.some((p) => p && Number.isFinite(p.fraction) && p.cancellable && typeof p.onCancel === 'function'), 'progress with a fraction and Cancel, inside the image');
+  assert.ok(sh.loadingLog.some((p) => p && /Loading \d+ %/.test(p.label || '')), 'honest loading label');
+  assert.equal(sh.loadingLog[sh.loadingLog.length - 1].cleared, true, 'the loading card is taken away');
+  assert.equal(sh.loading.size, 0, 'no card is left');
+  assert.ok(!sh.progress.some((p) => p && Number.isFinite(p.fraction)), 'the status bar shows no load progress');
 
   // The projected values equal the reference sum, per channel.
   for (const [x, y] of [[0, 0], [7, 3], [39, 29], [20, 15]]) {
@@ -307,7 +310,7 @@ const J = (x) => JSON.parse(JSON.stringify(x));
   t.desc.levels[0].indices = [2];
   t.IJApp.mount(t.root, { ctx: t.ctx, api: t.api });
   const sh = await until(() => t.shells[0], 'shell');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'single plane loaded');
+  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'single plane loaded');
   const img = sh.images.filter(Boolean).pop();
   assert.equal(img.bitDepth, 8, 'a single plane opens as 8-bit');
   assert.ok(t.log.dialogSpecs[0].fields.some((f) => f.id === 'single'), 'no method question for one plane');
@@ -326,7 +329,7 @@ const J = (x) => JSON.parse(JSON.stringify(x));
   const sh = await until(() => t.shells[0], 'shell');
   await until(() => t.log.blocks >= 1, 'first block read');
   sh.opts.onCancel();
-  await until(() => sh.progress.length && sh.progress[sh.progress.length - 1] === null && t.log.session.released >= 1, 'cancel settles');
+  await until(() => sh.loadingLog.length && sh.loading.size === 0 && t.log.session.released >= 1, 'cancel settles');
   assert.equal(cmdOf(sh, 'fileSaveTiff').enabled(sh.opts.getState()), false, 'nothing loaded after a cancel');
   assert.ok(sh.status.some((s) => /Cancelled/.test(s)), 'the status says it was cancelled');
   t.IJApp.unmount();
@@ -360,7 +363,7 @@ const J = (x) => JSON.parse(JSON.stringify(x));
   t.script.dialogs.push({ method: 'max', start: 1, stop: D, level: 0 });
   t.IJApp.mount(t.root, { ctx: t.ctx, api: t.api });
   const sh = await until(() => t.shells[0], 'shell');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'loaded');
+  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'loaded');
   const askCount = t.script.asks.length;
   t.script.nextAsk = 'later';
   t.workers[0].crash();
@@ -375,7 +378,7 @@ const loadIn = async (t, dlg) => {
   t.script.dialogs.push(dlg || { method: 'max', start: 1, stop: D, level: 0 });
   t.IJApp.mount(t.root, { ctx: t.ctx, api: t.api });
   const sh = await until(() => t.shells[0], 'shell');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'loaded');
+  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'loaded');
   return sh;
 };
 const errAsks = (t) => t.script.asks.filter((a) => a.title === 'Advanced view');
@@ -470,7 +473,7 @@ const listed = async (t, key) => (await engineCall(t.workers[0], 'session.list')
   t.script.dialogs.push({ method: 'max', start: 1, stop: D, level: 0 });
   t.IJApp.mount(t.root, { ctx: t.ctx, api: t.api });
   const sh = await until(() => t.shells[0], 'shell');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'the fresh projection loads after an empty restore');
+  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'the fresh projection loads after an empty restore');
   assert.ok(t.log.msgs.some((m) => m.cmd === 'session.discard'), 'the empty session is discarded');
   assert.ok(t.script.asks.some((a) => /stored copy is missing/.test(a.message || '')), 'the missing baseline is reported');
   t.IJApp.unmount();

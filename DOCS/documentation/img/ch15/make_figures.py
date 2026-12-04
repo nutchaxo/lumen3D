@@ -86,7 +86,10 @@ def plugins():
 
 
 def f_anatomie():
-    s = Svg(400, L("Un plugin : un dossier, trois sortes de fichiers", "A plugin: one folder, three kinds of files"))
+    n = {}
+    for p in plugins():
+        n[p["placement"]] = n.get(p["placement"], 0) + 1
+    s = Svg(512, L("Un plugin : un dossier, trois sortes de fichiers", "A plugin: one folder, three kinds of files"))
     s.rect(24, 60, 300, 300, "#fff")
     s.t(40, 86, "js/modules/tools/measure-distance/", 11.2, 700, INK, mono=True)
     rows = [("plugin.json", "blue", L("la carte d'identité", "the identity card")),
@@ -101,9 +104,13 @@ def f_anatomie():
     s.t(44, 284, L("+ éventuellement : .css, .html,", "+ optionally: .css, .html,"), 12, 400, INK2)
     s.t(44, 301, L("images, workers…", "images, workers…"), 12, 400, INK2)
     s.t(44, 336, L("Le nom du dossier = l'id du plugin.", "Folder name = plugin id."), 12.5, 700, INK)
-    outs = [("tools", "blue", L("Un bouton de la barre d'outils", "A toolbar button"), L("23 plugins · mesure, capture…", "23 plugins · measure, capture…")),
-            ("channels", "green", L("Un réglage sous chaque canal", "A control under each channel"), L("2 plugins · histogramme, flou", "2 plugins · histogram, blur")),
-            ("shaders", "violet", L("Une entrée du menu de rendu", "An entry of the render-mode menu"), L("3 plugins · fluorescence…", "3 plugins · fluorescence…"))]
+    def cnt(pl):
+        k = n.get(pl, 0)
+        return f"{k} plugin" + ("s" if k > 1 else "")
+    outs = [("tools", "blue", L("Un bouton de la barre d'outils", "A toolbar button"), cnt("tools") + L(" · mesure, graphiques…", " · measure, graphs…")),
+            ("channels", "green", L("Un réglage sous chaque canal", "A control under each channel"), cnt("channels") + L(" · histogramme, flou", " · histogram, blur")),
+            ("shaders", "violet", L("Une entrée du menu de rendu", "An entry of the render-mode menu"), cnt("shaders") + L(" · fluorescence…", " · fluorescence…")),
+            ("studio", "teal", L("Une vue du Studio", "A view of the Studio"), cnt("studio") + L(" · Advanced Studio (ImageJ)", " · Advanced Studio (ImageJ)"))]
     y = 62
     for pl, col, head, sub in outs:
         st, soft = C[col]
@@ -114,7 +121,7 @@ def f_anatomie():
         s.t(552, y + 62, sub, 12, 400, INK2)
         s.arrow(332, 210, 436, y + 46, st)
         y += 104
-    s.t(400, 388, L("Le dossier parent décide de ce que devient le plugin (son placement).", "The parent folder decides what the plugin becomes (its placement)."), 12.5, 600, INK2, "middle")
+    s.t(400, 496, L("Le dossier parent décide de ce que devient le plugin (son placement).", "The parent folder decides what the plugin becomes (its placement)."), 12.5, 600, INK2, "middle")
     s.save("anatomie.svg")
 
 
@@ -132,7 +139,7 @@ def f_decouverte():
         y += 72
     s.rect(430, 100, 346, 72, C["blue"][1], C["blue"][0])
     s.t(603, 128, "PluginRegistry.discover()", 14, 800, C["blue"][0], "middle", mono=True)
-    s.t(603, 150, L("renvoie les chemins  tools/…  channels/…  shaders/…", "returns the paths  tools/…  channels/…  shaders/…"), 11, 400, INK2, "middle")
+    s.t(603, 150, L("renvoie les chemins  tools/…  channels/…  shaders/…  studio/…", "returns the paths  tools/…  channels/…  shaders/…  studio/…"), 11, 400, INK2, "middle")
     for yy in (87, 159, 231):
         s.path(f"M388,{yy} C410,{yy} 410,136 426,136", INK2, 1.8)
     steps = [("loadModules", "blue", L("barrières + exécution", "gates + execution")),
@@ -161,10 +168,10 @@ def f_barrieres():
     gates = [(L("plugin.json lisible, id = nom du dossier, placement = dossier", "plugin.json readable, id = folder name, placement = folder"), "red", L("quarantaine · invalid-meta", "quarantine · invalid-meta")),
              (L("platformCompat accepte la version de la plateforme", "platformCompat accepts the platform version"), "red", L("quarantaine · incompatible", "quarantine · incompatible")),
              (L("dataTypes couvre le type de la page (3d · 2d · live)", "dataTypes covers the page type (3d · 2d · live)"), "grey", L("laissé de côté (pas une faute)", "left out (not a fault)")),
-             (L("contexts couvre le contexte (page ou panel)", "contexts covers the context (page or panel)"), "grey", L("laissé de côté (pas une faute)", "left out (not a fault)")),
+             (L("contexts couvre le contexte (page, panel ou compare)", "contexts covers the context (page, panel or compare)"), "grey", L("laissé de côté (pas une faute)", "left out (not a fault)")),
              (L("confiance : empreinte relue = verdict du serveur", "trust: re-read hash = server verdict"), "red", L("quarantaine · untrusted", "quarantine · untrusted")),
              (L("voie d'exécution : iframe (sandboxed) ou page (Blob)", "execution lane: iframe (sandboxed) or page (Blob)"), "amber", L("quarantaine · sandbox-* / script-failed", "quarantine · sandbox-* / script-failed")),
-             (L("implement() appelé, puis init(ctx) sans exception", "implement() called, then init(ctx) without exception"), "amber", L("quarantaine · no-impl / init-failed", "quarantine · no-impl / init-failed"))]
+             (L("implement() appelé, puis init(ctx) réussit en 15 s", "implement() called, then init(ctx) succeeds within 15 s"), "amber", L("quarantaine · no-impl / init-failed", "quarantine · no-impl / init-failed"))]
     y = 52
     for i, (g, col, out) in enumerate(gates):
         st, soft = C["blue"]
@@ -185,18 +192,19 @@ def f_barrieres():
 
 def f_matrice():
     ps = plugins()
-    order = {"tools": 0, "channels": 1, "shaders": 2}
+    order = {"tools": 0, "channels": 1, "shaders": 2, "studio": 3}
     ps.sort(key=lambda p: (order[p["placement"]], p["id"]))
     rh = 17.5
-    H = int(100 + len(ps) * rh + 30)
-    s = Svg(H, L("Qui se charge où ? (28 plugins × type × contexte)", "What loads where? (28 plugins × type × context)"))
-    cols = [("3d", "page"), ("3d", "panel"), ("live", "page"), ("live", "panel"), ("2d", "page"), ("2d", "panel")]
-    x0, cw = 330, 74
+    H = int(100 + len(ps) * rh + 50)
+    s = Svg(H, L(f"Qui se charge où ? ({len(ps)} plugins × type × contexte)", f"What loads where? ({len(ps)} plugins × type × context)"))
+    cols = [("3d", "page"), ("3d", "panel"), ("live", "page"), ("live", "panel"), ("2d", "page"), ("2d", "panel"), ("Compare", L("hôte", "host"))]
+    x0, cw = 300, 68
     for i, (t, c) in enumerate(cols):
         x = x0 + i * cw
-        col = {"3d": "blue", "live": "green", "2d": "amber"}[t]
+        col = {"3d": "blue", "live": "green", "2d": "amber", "Compare": "violet"}[t]
         s.rect(x + 2, 50, cw - 4, 22, C[col][1], C[col][0], 6, 1)
-        s.t(x + cw / 2, 65, t, 12, 800, C[col][0], "middle")
+        tl = L("Comparer", "Compare") if t == "Compare" else t
+        s.t(x + cw / 2, 65, tl, 12 if len(tl) < 5 else 10.5, 800, C[col][0], "middle")
         s.t(x + cw / 2, 88, c, 11, 600, INK2, "middle")
     y = 108
     for k, p in enumerate(ps):
@@ -204,14 +212,18 @@ def f_matrice():
         if k % 2 == 0:
             s.rect(24, y - 13, 752, rh, "#eef0f7", "none", 0, 0)
         s.t(32, y, p["id"], 11.3, 600, INK, mono=True)
-        s.t(236, y, p["placement"], 10.5, 400, INK2)
+        s.t(206, y, p["placement"], 10.5, 400, INK2)
         for i, (t, c) in enumerate(cols):
-            ok_t = (t in dt) if isinstance(dt, list) else (t != "2d")
-            ok_c = ((not isinstance(cx, list)) or ("page" in cx)) if c == "page" else (isinstance(cx, list) and "panel" in cx)
-            ok = ok_t and ok_c
+            if t == "Compare":
+                ok = isinstance(cx, list) and "compare" in cx
+            else:
+                ok_t = (t in dt) if isinstance(dt, list) else (t != "2d")
+                ok_c = ((not isinstance(cx, list)) or ("page" in cx)) if c == "page" else (isinstance(cx, list) and "panel" in cx)
+                ok = ok_t and ok_c
             s.t(x0 + i * cw + cw / 2, y, "●" if ok else "·", 12, 700, C["green"][0] if ok else "#aab1c2", "middle")
         y += rh
-    s.t(400, H - 10, L("● = chargé    · = laissé de côté   (calculé d'après les plugin.json réels)", "● = loaded    · = left out   (computed from the real plugin.json files)"), 11.5, 600, INK2, "middle")
+    s.t(400, H - 30, L("● = chargé    · = laissé de côté   (calculé d'après les plugin.json réels)", "● = loaded    · = left out   (computed from the real plugin.json files)"), 11.5, 600, INK2, "middle")
+    s.t(400, H - 12, L("Comparer (hôte) = la page Comparer elle-même · studio : chargé à la première ouverture du Studio", "Compare host = the Compare page itself · studio: loaded when the Studio first opens"), 11, 500, INK2, "middle")
     s.save("matrice.svg")
 
 
@@ -235,7 +247,7 @@ def f_cycle():
     st, soft = C["red"]
     s.rect(24, 236, 752, 50, soft, st)
     s.t(400, 258, "quarantined", 13, 800, st, "middle", mono=True)
-    s.t(400, 277, L("implement() jamais appelé · init() qui lève une exception · retiré à chaud (révocation)", "implement() never called · init() throws · removed live (revocation)"), 11.5, 500, INK2, "middle")
+    s.t(400, 277, L("implement() jamais appelé · init() qui échoue ou dépasse 15 s · retiré à chaud (révocation)", "implement() never called · init() throws or exceeds 15 s · removed live (revocation)"), 11.5, 500, INK2, "middle")
     s.t(24, 316, L("Crochets facultatifs, appelés quand la page en a besoin :", "Optional hooks, called when the page needs them:"), 13, 700, INK)
     hooks = [("getState / setState", L("enregistrer / rétablir l'espace de travail", "save / restore the workspace")),
              ("reset", L("retour à l'état « dataset neuf »", "back to a fresh-dataset state")),
@@ -252,29 +264,34 @@ def f_cycle():
 
 
 def f_contexte():
-    s = Svg(470, L("Ce que reçoit un plugin : l'objet ctx", "What a plugin receives: the ctx object"))
-    cards = [("ctx.viewer", "blue", L("rendu : modes, coupe, vue,", "render: modes, clipping, view,"), "renderNow(), setView()…"),
+    s = Svg(512, L("Ce que reçoit un plugin : l'objet ctx", "What a plugin receives: the ctx object"))
+    cards = [("ctx.viewer", "blue", L("modes, coupe, vues,", "modes, clipping, views,"), "renderNow()…"),
              ("ctx.dataset", "green", "getMeta() · getId()", "getBasePath()"),
              ("ctx.channels", "amber", "getState() · setState()", L("couleur, fenêtre, gamma", "colour, window, gamma")),
-             ("ctx.measurements", "violet", "list · add · update", "remove · clear · setAll"),
+             ("ctx.measurements", "violet", "list · add · update", "remove · clear"),
              ("ctx.ui", "teal", "toast · addSidebarSection", "addCanvasPanel · getCanvas"),
              ("ctx.tools", "blue", "current() · activate()", "onChange(cb)"),
-             ("ctx.tracking", "green", "positionUm · cellsAt · pick", "select · on('frame'…)"),
-             ("ctx.workspace", "amber", "getState() · applyState()", L("(espace de travail)", "(workspace)")),
-             ("ctx.i18n", "violet", L("t('clé') → plugins.<id>.clé", "t('key') → plugins.<id>.key"), L("repli automatique sur l'anglais", "automatic English fallback")),
-             ("ctx.slicer", "teal", L("coupe oblique : plan,", "oblique slice: plane,"), L("canvas d'aperçu", "preview canvas")),
+             ("ctx.tracking", "green", "positionUm · cellsAt", "pick · select · on()"),
+             ("ctx.data", "amber", L("voxels exacts : readRegion", "exact voxels: readRegion"), "valueAt · levels()"),
+             ("ctx.workspace", "violet", "getState() · applyState()", L("(espace de travail)", "(workspace)")),
+             ("ctx.i18n", "teal", "t('key')", L("repli sur l'anglais", "English fallback")),
+             ("ctx.slicer", "blue", L("coupe oblique : plan,", "oblique slice: plane,"), L("canvas d'aperçu", "preview canvas")),
              ("ctx.iframe", "grey", "isIframe() · panelIndex()", L("postMessage vers l'hôte", "postMessage to the host")),
-             ("getCanvasBlob…", "red", "getCustomExports()", "getGraph() · _state")]
+             ("ctx.studio", "teal", "registerMode()", "source · library"),
+             ("ctx.plugin", "red", "execScripts()", "fileUrl() · assetUrl()"),
+             ("ctx.panels", "violet", L("page Comparer (hôte) :", "Compare page (host):"), "list · request · addDrawer"),
+             (L("divers", "misc."), "grey", "getCanvasBlob()", "getCustomExports · getGraph")]
     for i, (n, col, a, b) in enumerate(cards):
-        x = 24 + (i % 3) * 252
-        y = 56 + (i // 3) * 98
+        x = 24 + (i % 4) * 190
+        y = 56 + (i // 4) * 98
         st, soft = C[col]
-        s.rect(x, y, 244, 88, "#fff")
-        s.rect(x, y, 244, 28, soft, LINE)
-        s.t(x + 122, y + 19, n, 12.5, 800, st, "middle", mono=True)
-        s.t(x + 122, y + 52, a, 11, 400, INK2, "middle")
-        s.t(x + 122, y + 72, b, 11, 400, INK2, "middle")
-    s.t(400, 456, L("Chaque plugin reçoit sa propre copie : seul ctx.i18n change (lié à l'id du plugin).", "Each plugin gets its own copy: only ctx.i18n differs (bound to the plugin id)."), 11.8, 600, INK2, "middle")
+        s.rect(x, y, 182, 88, "#fff")
+        s.rect(x, y, 182, 28, soft, LINE)
+        s.t(x + 91, y + 19, n, 12, 800, st, "middle", mono=True)
+        s.t(x + 91, y + 52, a, 10.5, 400, INK2, "middle")
+        s.t(x + 91, y + 72, b, 10.5, 400, INK2, "middle")
+    s.t(400, 470, L("Chaque plugin reçoit sa propre copie : seuls ctx.i18n et ctx.plugin changent (liés au plugin).", "Each plugin gets its own copy: only ctx.i18n and ctx.plugin differ (bound to the plugin)."), 11.8, 600, INK2, "middle")
+    s.t(400, 492, L("ctx.panels et addDrawer n'existent que sur la page Comparer ; ctx.studio sert les plugins du Studio.", "ctx.panels and addDrawer exist only on the Compare page; ctx.studio serves the Studio plugins."), 11, 500, INK2, "middle")
     s.save("contexte.svg")
 
 
@@ -282,11 +299,11 @@ def f_barre():
     ps = [p for p in plugins() if p["placement"] == "tools"]
     groups = [("tools", L("Outils", "Tools")), ("export", L("Exporter", "Export")), ("visuals", L("Visuels", "Visuals")), ("layouts", L("Dispositions", "Layouts"))]
     sub_col = {"tool": "blue", "toggle": "green", "action": "amber"}
-    s = Svg(448, L("Les 23 plugins d'outils rangés dans les 4 grappes de la barre", "The 23 tool plugins placed in the toolbar's 4 clusters"))
+    s = Svg(470, L(f"Les {len(ps)} plugins d'outils rangés dans les 4 grappes de la barre", f"The {len(ps)} tool plugins placed in the toolbar's 4 clusters"))
     for gi, (g, lab) in enumerate(groups):
         x = 24 + (gi % 2) * 380
-        y = 52 if gi < 2 else 182
-        hh = 120 if gi < 2 else 190
+        y = 52 if gi < 2 else 200
+        hh = 136 if gi < 2 else 190
         items = sorted([p for p in ps if p.get("group") == g], key=lambda p: p["order"])
         s.rect(x, y, 372, hh, "#fff")
         s.rect(x, y, 372, 28, C["grey"][1], LINE)
@@ -300,13 +317,13 @@ def f_barre():
             dts = p.get("dataTypes")
             if dts:
                 s.t(x + 360, yy, "/".join(dts), 10, 500, INK2, "end")
-    ly = 396
+    ly = 410
     for i, (col, lab) in enumerate([("blue", L("tool : outil exclusif (chip)", "tool: exclusive tool (chip)")), ("green", L("toggle : bascule", "toggle: on/off switch")), ("amber", L("action : un clic, une fonction", "action: one click, one function"))]):
         x = 30 + i * 250
         st, soft = C[col]
         s.rect(x, ly, 12, 12, soft, st, 3, 1.4)
         s.t(x + 20, ly + 11, lab, 11.5, 600, INK2)
-    s.t(400, 436, L("n° = champ order · à droite : dataTypes si déclaré · le bouton « Navigation » est statique", "no. = order field · right: dataTypes if declared · the “Navigate” button is static"), 10.8, 500, INK2, "middle")
+    s.t(400, 452, L("n° = champ order · à droite : dataTypes si déclaré · le bouton « Navigation » est statique", "no. = order field · right: dataTypes if declared · the “Navigate” button is static"), 10.8, 500, INK2, "middle")
     s.save("barre-outils.svg")
 
 
@@ -474,7 +491,7 @@ def f_installation():
     s.rect(24, 434, 752, 70, "#fff", LINE)
     s.t(36, 456, L("Mode choisi à l'étape 10 :", "Mode chosen at step 10:"), 12, 800, INK)
     s.t(36, 476, L("« bac à sable » si plugin.json dit sandbox: true (ou outil avec capacités déclarées) ;", "“sandbox” if plugin.json says sandbox: true (or a tool with declared capabilities);"), 11, 500, INK2)
-    s.t(36, 493, L("sinon « in-page » (obligatoire pour les canaux et les modes de rendu).", "otherwise “in-page” (mandatory for channels and render modes)."), 11, 500, INK2)
+    s.t(36, 493, L("sinon « in-page » (obligatoire pour les canaux, les modes de rendu et les vues du Studio).", "otherwise “in-page” (mandatory for channels, render modes and Studio views)."), 11, 500, INK2)
     s.save("installation.svg")
 
 

@@ -48,6 +48,7 @@ During an operation the platform builds **next to** the dataset, then swaps. The
 | `.planes-old/`, `.mips-old/`, `bricks.v2-old/` | a migration (previous state set aside) | the version is raised |
 | `.incoming-<dataset>-<date>/` | the import (copy between two disks) | the final rename, or the next start-up |
 | `.replaced-<dataset>-<date>/` | the import (old dataset being replaced) | publication is finished |
+| `.discard-<dataset>-<date>/` | the import (the replaced copy, renamed once the swap is complete) | it is deleted at once, or at the next start-up |
 | `.swap-in-progress` | the pipeline (installing a new run) | the installation is finished |
 | `.lumen-tmp-*` | any "all or nothing" file write | the final rename |
 
@@ -59,7 +60,7 @@ A file is never written "in place": a neighbouring temporary file is written, th
 
 A single `metadata.json` is touched by three authors. So that each respects the others' work, **every field has an owner**.
 
-![The pipeline measures, the operator tunes, the platform stamps; two merge rules.](img-en/ch17/qui-ecrit.svg){width=100%}
+![The pipeline measures, the operator tunes, the platform stamps; two merge rules.](img-en/ch17/qui-ecrit.svg){width=86%}
 
 ### The pipeline measures
 
@@ -69,14 +70,22 @@ The pipeline writes everything that can be **measured** in the acquisition: dime
 
 The administration editor (chapter 14, section 14.4) sends the fields it modifies. The server **merges** them into the existing file, under a lock, then imposes `id`, `type`, `folderName`, `configured` and `lastModified` itself. The gallery is **reconciled** with the `gallery/` folder: the submission decides the order and the captions, the folder decides which files exist.
 
-### The twenty "curated" keys
+A save is refused rather than written in the wrong place:
 
-When a dataset is **rebuilt** or **replaced**, a fixed list of twenty keys is protected, both in the pipeline and in the import (`CURATED_KEYS`):
+| Code | When |
+|---|---|
+| `409 id_mismatch` | the body names **another** dataset (a save sent while the editor was still switching datasets) |
+| `404 dataset_not_found` | the folder or its `metadata.json` is gone (deleted from another tab); the folder is never re-created |
+| `409 metadata_unreadable` | the existing `metadata.json` cannot be read (damaged, or still arriving by SFTP); it is left untouched, and the list shows the dataset with a "⚠ Metadata unreadable" badge |
+
+### The twenty-one "curated" keys
+
+When a dataset is **rebuilt** or **replaced**, a fixed list of twenty-one keys is protected, both in the pipeline and in the import (`CURATED_KEYS`):
 
 | Family | Keys |
 |---|---|
 | Identity | `name`, `description`, `stage`, `stageNumeric`, `embryo`, `line`, `staining`, `reporter`, `tags`, `notes`, `created` |
-| Display | `hidden`, `orientation`, `orientationAxes`, `upsideDown`, `defaultView`, `exposure` |
+| Display | `hidden`, `orientation`, `orientationAxes`, `upsideDown`, `defaultView`, `exposure`, `timeRange` |
 | Links and images | `gallery`, `linkedTrackingId`, `relatedIds` |
 
 ### Two merge directions
@@ -85,7 +94,7 @@ The protection does not work the same way in the two cases, and the difference m
 
 | Situation | Who wins | Consequence |
 |---|---|---|
-| The **pipeline rebuilds** a published dataset | the **old** file, for the 20 curated keys | your corrected name, your orientation and your gallery survive |
+| The **pipeline rebuilds** a published dataset | the **old** file, for the 21 curated keys | your corrected name, your orientation and your gallery survive |
 | The **import replaces** a published dataset | the **new** file; a curated key is carried over **only if the new file does not contain it** | `orientation` and `gallery` survive; a `name` that the new file states **wins** |
 
 ::: example
@@ -115,7 +124,7 @@ The tables below give, for each field, **what it means** (with the real value fr
 | `description` | starting sentence, for example "Confocal imaging stack: E9.5 fixed embryo, 112 slices, 3 channels." | pipeline; operator |
 | `created`, `lastModified` | ISO dates; `created` is protected; `lastModified` is refreshed at every save | pipeline; platform |
 | `configured` | `true`; decides whether the dataset enters the catalogue (section 17.5) | pipeline; imposed |
-| `formatVersion` | `6` for a current dataset (pipeline 0.23.0 writes it); absent = 1 | pipeline, or the end of a migration |
+| `formatVersion` | `6` for a current dataset (the pipeline writes it since version 0.23.0); absent = 1 | pipeline, or the end of a migration |
 | `hidden` | `true` = invisible to the public, visible in the administration panel | operator; **the import always publishes hidden** |
 
 ### Geometry and calibration
@@ -130,7 +139,9 @@ The tables below give, for each field, **what it means** (with the real value fr
 | `calibrationStatus`, `calibrationNote` | `exact` or `metadata-missing`, with a one-sentence explanation | pipeline |
 
 ::: tech
-**Why declare `sliceThickness` equal to the Z step?** The viewer models depth as (D − 1) steps plus one section thickness. Without an explicit value it guesses `min(Z step, voxel X)`, which underestimates the depth of an anisotropic stack (329.50 µm instead of the 333.87 µm Imaris declares). Yet everything recorded in Imaris's coordinates (the tracked cells) must land on the right voxels.
+**Depth = number of planes × Z step.** The viewer gives a stack of *n* planes a depth of exactly *n* × Z step (here 112 × 3.0 = 336 µm): plane *k* covers [*k*, *k* + 1) steps, the same extent the manifests' `voxelSize` and the lossless reads assume, so everything recorded in Imaris's coordinates (the tracked cells) lands on the right voxels. The section thickness is **reported**, never added to the extent; only a single-plane image takes it as its depth.
+
+**Why declare it anyway?** Because the viewer calls its calibration `exact` only when a thickness is present. Without one it guesses `min(Z step, voxel X)` for the report and the calibration reads `estimated`.
 :::
 
 The **calibration status** has two vocabularies: the pipeline writes only `exact` or `metadata-missing`; the viewer recomputes its own status from what it receives (`exact` only if a section thickness is present, otherwise `estimated` or `metadata-missing`, chapter 9).
@@ -156,6 +167,7 @@ Channel settings are kept when a dataset is rebuilt **as long as the number of c
 | `gallery[]` | `[{file, added, thumb, title, caption}]` | operator; the platform creates the thumbnail |
 | `relatedIds`, `linkedTrackingId` | links between datasets, entered by hand; the vocabulary conversion (section 17.5) rewrites them | operator |
 | `line`, `staining`, `reporter`, `tags`, `notes` | free information; `line` and `staining` are set by the photograph importer | 2D importer, operator |
+| `timeRange` | (`live` only, optional) `{start:1, end:2}`: the **visible time range**, first and last frame visitors can reach, 0-based, both included, counted in the frames of the whole acquisition. Missing, malformed or out of range = the whole series. It narrows the timeline and nothing else: bricks, `dimensions.t`, `download/` and exports keep every frame | operator ([Visible time range]{.ui}); never the pipeline |
 
 ### What a `live` series adds
 
@@ -338,6 +350,10 @@ This folder is filled by the pipeline (option `--with-downloads`, chapter 8). Th
 - **everything** in it is served **as an attachment**: an HTML or XML report dropped there never displays as a page of your site;
 - it is **excluded** from platform updates and data migrations: it is never touched;
 - the import accepts only **data** extensions there: `ims tif tiff png jpg jpeg webp gif zip txt md csv json pdf gz h5 hdf5`.
+
+::: note
+**The TIFF is also read in place.** The Advanced Studio (chapter 13A) opens the calibrated TIFF at the top of `download/` (the ImageJ/Fiji composite of the download bundle) without downloading it whole. It first asks the public endpoint `api/tiff-index` for the file's table of contents: page sizes, codec, the byte position of every strip and ImageJ's own description. That endpoint reads **only the headers**, refuses a file of more than 100,000 pages or 1,000,000 strips, and answers "not found" for a hidden dataset. The browser then fetches only the strips of the planes it needs, by byte ranges, which are never counted as downloads (chapter 16).
+:::
 
 ### `gallery/`: attached images
 
@@ -624,7 +640,7 @@ All of them require the administration session; those that modify something also
 | `unit_put` | receives the result of a unit done by the browser |
 | `unit_run` | does units on the server side, in a bounded time |
 | `finalize` | assembles, swaps, raises the version (can be called again) |
-| `cancel` | deletes journal and store |
+| `cancel` | deletes journal and store (refused once the final swap has run) |
 | `bench` | measures the server on a few units (tool) |
 | `speedtest`, `speedtest_put`, `speedtest_sample` | the three pieces of the speed test |
 | `read_ranges` | returns up to 1,024 byte ranges (32 MiB) of packs, in one answer |
@@ -646,6 +662,12 @@ Two ideas make it robust.
 :::
 
 **The version change is the commit point.** Throughout assembly, and even after the swap, the old number stays in place. If the server stops between the swap and the version change, the dataset has its **new files** and the **old number**: the tab offers it again, and `finalize` — idempotent — finishes the job.
+
+**Past the swap, only finishing is allowed.** Once the new structure is live (for m006, once the format-6 manifest is written), cancelling the job is refused with `409 finalize_in_progress`: deleting the journal then would leave a converted tree with nothing to finish it. [Retry]{.ui} completes the conversion. If the second rename of a swap fails, the old folder is renamed back, so a dataset is never left without its `bricks/`, `planes/` or `mips/`.
+
+::: warning
+**A known limit: a power cut in the middle of a conversion.** Journals, manifests, indexes and `metadata.json` are flushed to the disk before they count. The result files of each unit are not (that would slow every unit down): after a power cut, a unit may be ticked with an empty file. If that happens, cancel that conversion and start it again.
+:::
 
 ### The moves specific to each migration
 
@@ -719,6 +741,11 @@ A job that fails (a worker out of memory, a unit that keeps failing, a lost link
 | `insufficient_disk` | not enough disk space on the server (needed / free) |
 | `no_executor` | neither this browser nor the server can run this update |
 | `unit_timeout` | the server cannot convert one unit within its time limit |
+| `lock_unavailable` | the server cannot lock this update's journal file; check the permissions of the uploads/migrations folder (503: the step is refused rather than run without a lock, also when a folder sits where the lock file should be) |
+| `unit_over_memory` | a converted unit is larger than this server's memory allows; raise memory_limit in the PHP settings (PHP, refused on its first piece) |
+| `body_too_large` | a converted unit is larger than the server accepts in one request ({limit}); raise post_max_size in the PHP settings |
+| `no_job` | (no sentence of its own) a unit computed for a job that was cancelled or replaced meanwhile: it is refused, never credited to the new job |
+| `finalize_in_progress` | (no sentence of its own) cancel or discard asked after the final swap: refused, see section 17.11 |
 
 ::: remember
 - A migration = **units** ticked in a **journal**; two executors, a browser or a server, write into it.
@@ -826,6 +853,8 @@ The dataset moves to the **editable** state when **all** the tier 0 and 1 files 
 
 As soon as you **save** an edit on a dataset being uploaded, the server writes your `metadata.json` and sets a lock (`metaLocked`). The transfer **no longer rewrites it**: receiving a new block of `metadata.json`, or a new planning pass, skips the file. Without this, the end of the transfer would silently have **erased your work** by sending the original file back.
 
+A **thumbnail you captured** for a dataset being uploaded (Datasets › [📸 Reset the preview]{.ui}) is locked the same way: dropping the folder again no longer replaces it with the pipeline's `thumbnail.webp`. Both servers read, merge and check these edits under the dataset's lock.
+
 ## 17.16 Blocks and the import journal
 
 ### A block
@@ -842,7 +871,9 @@ Each file is cut into **8 MiB blocks** by default. The server may impose a small
 | PHP host | 80 % of `post_max_size`, and at most a quarter of `memory_limit` |
 | blocks in parallel | 4 |
 
-If a host refuses the chosen size (`body_truncated`), the interface **reduces** the size, re-plans and says "Block size reduced to … — drop the folder again to resume". Blocks already received remain valid: they are counted from the size **recorded** for each file.
+If a host refuses the chosen size (`body_truncated`, or a `413` from a proxy in front of the server, such as nginx's default 1 MiB limit or a firewall), the interface **reduces** the size, re-plans and says "Block size reduced to {n} — drop the folder again to resume".
+
+The new size is the host's limit when it says one smaller than the refused size, otherwise half the refused size, never below 256 KiB. It is kept for as long as the tab is open, a reload included. Blocks already received remain valid: both servers re-plan an unfinished file at the smaller size and keep every byte already stored.
 
 ::: example
 **The example's figure.** A 22 GiB original represents 2,816 blocks of 8 MiB; the list of what has been received fits in 2,816 bits, i.e. **352 bytes**. Blocks may arrive **out of order and in parallel**: each is written at its exact offset (`index × block size`).
@@ -861,6 +892,11 @@ If a host refuses the chosen size (`body_truncated`), the interface **reduces** 
 :::
 
 When the upload fails, two families of failures are handled differently: a **server** failure (5xx error, saturation, wrong fingerprint) uses up one of the **6 attempts**, with a growing wait of 1 to 30 seconds (± 25 %); a **network** failure (no answer) uses up **nothing**: the whole transfer goes on hold until the connection returns. An outage of several minutes costs time, never files.
+
+Two cases that used to block a file for good:
+
+- a file **dropped again with a smaller size** (re-exported meanwhile) is re-planned and finishes: when it is closed, both servers trim the longer staged copy to the new size, and send the file again only if that trim fails;
+- a file refused for its **content** (`invalid_content`, for example a pack that is not WebP) starts again from zero under a new number; until a correct file arrives it stays incomplete, with its reason, and the dataset cannot be published.
 
 ### The journal: three files, one shared format
 
@@ -927,7 +963,7 @@ The validation action re-reads the **entire** dataset and checks that it forms a
 | `metadata_no_dimensions`, `metadata_bad_dimensions`, `metadata_no_channels` | invalid dimensions or channels |
 | `metadata_no_image`, `metadata_bad_image` | (2D) `image` block absent or file names not conforming |
 | `missing_manifest`, `manifest_not_json` | no `bricks/manifest.json`, or unreadable |
-| `manifest_no_levels`, `manifest_level_N_…`, `manifest_bad_brick_size`, `manifest_bad_encoding`… | inconsistent manifest (levels, 64 voxels, encoding) |
+| `manifest_no_levels`, `manifest_level_N_…`, `manifest_bad_brick_size`, `manifest_bad_encoding`… | inconsistent manifest (levels, 64 voxels, encoding); in formats 5 and 6, `manifest_level_N_bad_voxelSize` = a voxel size that is zero, negative, text or infinite |
 | `missing_index:…`, `index_hash_mismatch:…` | `index.bin` absent, or different from the manifest's fingerprint |
 | `index_bad_magic`, `index_bad_length`, `index_shape_mismatch:…`, `index_grid_mismatch:…` | the index has the wrong shape or does not describe the manifest's levels |
 | `missing_pack:<path>` | a pack that the index cites has not arrived |
@@ -946,13 +982,14 @@ A truncated pack passes its own block fingerprints if the client simply never se
 
 ### Publish
 
-![Validate, carry over the operator's work, swap the folders, conclude.](img-en/ch17/publication.svg){width=100%}
-
 Publication moves the validated dataset from the landing area to `DATA_WEB/<type>/<folder>/`.
 
 - it is **hidden by default**: the operator decides when the public sees the dataset;
 - it is a **rename** (almost atomic) when the landing area and `DATA_WEB/` are on the same disk; otherwise, a copy into a neighbouring `.incoming-…` folder followed by a rename, so that a half-copied dataset is never visible under its real name;
-- before moving, temporary write files are swept away: they never travel to the site.
+- before moving, temporary write files are swept away: they never travel to the site;
+- **one publication at a time**: a second publish of the same import (a double click, two tabs) is refused with `409 not_staged` or `already_exists`, instead of replacing the dataset that was just published with a near-empty folder. A second publish of the same dataset waits for the first one, then finds nothing left to publish. On PHP a host-wide lock file (`uploads/state/.publish.lock`) covers every publication, and the clean-up of interrupted publications skips its pass while a publication holds it. The Python server does that clean-up only at start-up.
+
+![Validate, carry over the operator's work, swap the folders, conclude.](img-en/ch17/publication.svg){width=88%}
 
 ### Replacing an already published dataset
 
@@ -962,7 +999,9 @@ If the destination folder exists, publication answers `409 already_exists`, and 
 2. the old folder is renamed `.replaced-<dataset>-<date>`;
 3. the new one is renamed into its place;
 4. the **gallery** of the old folder (images and thumbnails) is moved into the new one, then the `gallery` list keeps only the files actually present;
-5. the old folder is deleted, together with the import journal.
+5. the old folder is renamed `.discard-<dataset>-<date>` (or marked as such when it cannot be renamed), then deleted, together with the import journal. Once marked this way, the old copy can never be mistaken for the live dataset by the start-up recovery.
+
+The lock of `metadata.json` is held from the reading of the old file to the end of the swap and of the gallery move: an edit saved meanwhile in the Datasets tab is not lost.
 
 If the server stops **between the two renames**, at the next start-up `recover_publish_leftovers()` puts the old dataset back in place; a `.replaced-…` whose dataset exists is deleted, and an `.incoming-…` (partial copy) always is.
 

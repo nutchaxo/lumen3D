@@ -3,7 +3,7 @@
 ::: chapter-intro
 - Lumen3D protège le panneau d'administration, le code exécuté dans les pages et les fichiers déposés. Chaque protection a une **raison simple**.
 - Aucune donnée d'étude n'est envoyée à un tiers et la plateforme fonctionne **hors ligne**.
-- La fiabilité repose sur des publications **tout ou rien** et sur une suite de **239 fichiers de tests** qui bloque toute version défectueuse.
+- La fiabilité repose sur des publications **tout ou rien** et sur une suite de **683 fichiers de tests** qui bloque toute version défectueuse.
 - Un tableau unique, « **Que se passe-t-il si… ?** » (sections 19.8 à 19.12), liste chaque panne prévue et le repli qui l'attend.
 :::
 
@@ -19,7 +19,7 @@ Il n'existe **aucun mot de passe par défaut** : le premier visiteur du panneau 
 
 - L'empreinte est calculée par **PBKDF2-HMAC-SHA256**, avec un sel propre au compte. Le nombre de tours est fixé par le serveur et écrit dans chaque empreinte, ce qui permet de vérifier le même mot de passe sur l'un ou l'autre serveur. Ce calcul est volontairement lent pour décourager les essais en masse.
 - Après **10 échecs** en 15 minutes depuis une même adresse, l'accès est bloqué 15 minutes. Les échecs sont comptés **avant** la vérification, et un mauvais identifiant coûte le même temps qu'un mauvais mot de passe.
-- Une session dure **8 heures**. Changer le mot de passe ferme toutes les autres sessions.
+- Une session dure **8 heures**. Changer le mot de passe ferme toutes les autres sessions. Sur le serveur Python, un mot de passe changé en dehors du panneau (`--set-password`, ou le fichier de mot de passe réécrit ou supprimé à la main) ferme **toutes** les sessions, la vôtre comprise.
 - Toute modification passe aussi par un jeton anti-falsification (CSRF).
 
 ## 19.2 La politique de sécurité du contenu (CSP)
@@ -67,6 +67,7 @@ Un plugin est du code. Le laisser entrer sans contrôle serait comme donner un d
 
 - **Aucune donnée d'étude** n'est envoyée à un tiers.
 - **Hors ligne** : tout le code est hébergé sur le serveur. Seules les polices Google Fonts sont chargées à distance. GitHub n'est contacté que par l'administrateur, pour vérifier les mises à jour.
+- Les **macros** du Studio avancé (chapitre 13B) ne font **aucune requête réseau** et ne peuvent ouvrir ni les jeux de données du site ni les fichiers du serveur. Elles ne lisent et n'écrivent que dans les dossiers de **votre** ordinateur que vous leur accordez, un par un ; vos fichiers ne le quittent jamais.
 - Les statistiques sont de simples compteurs (visites, vues, téléchargements). Ce qui est **conservé** : un total global, un total par jour et un total par jeu de données (avec la date de dernière vue), dans `api/stats.json`. Rien n'y est lié à une personne.
 - L'adresse du visiteur ne sert qu'**en mémoire**, pour limiter le débit : elle est réduite à l'un de 4 096 emplacements d'une table de « jetons » (60 comptages en rafale par adresse, puis 1 par seconde ; 600 en rafale pour tout le site, puis 20 par seconde). Elle n'est écrite nulle part.
 
@@ -79,7 +80,7 @@ Un plugin est du code. Le laisser entrer sans contrôle serait comme donner un d
 | Une publication s'interrompt | **tout ou rien** : le pipeline construit tout à l'écart et publie par un renommage ; une interruption est rattrapée au lancement suivant |
 | Une coupure réseau pendant un import | reprise au bloc près |
 | Une brique corrompue | signalée et ignorée, jamais envoyée à la carte graphique |
-| Une régression dans le code | les **239 fichiers de tests** doivent passer avant chaque version |
+| Une régression dans le code | les **683 fichiers de tests** doivent passer avant chaque version |
 
 ::: remember
 Chaque version est **testée en entier** avant d'être signée et publiée. Une version qui échoue aux tests ne peut tout simplement pas sortir.
@@ -129,21 +130,45 @@ Une brique traverse trois étapes (réseau, décodage, carte graphique). Chacune
 | Un **autre jeu est ouvert** pendant un chargement | Le lot de téléchargement en cours est annulé (raison `dataset-switch`), sans erreur | Rien : l'ancien jeu cesse simplement d'être chargé |
 | Le jeu change de dossier de briques en cours de route | Les tâches planifiées sur l'ancien dossier sont refusées (`BRICKS_MOUNT_CHANGED`) plutôt que mélangées | Rien : le chargement est replanifié |
 | La carte graphique n'offre **pas les textures 3D** (WebGL2 absent) | Refus **avec un message** ; l'onglet ne plante pas | Utilisez un navigateur ou un ordinateur récent |
-| Le fichier de **métadonnées est mal formé** | Il est **rejeté en entier**, jamais monté en partie : racine qui n'est pas un objet, dimensions x/y/z invalides, nombre de canaux incohérent, tailles de voxel invalides… | Un message donne la raison ; l'administrateur corrige le jeu |
+| Le fichier de **métadonnées est mal formé** | Il est **rejeté en entier**, jamais monté en partie : racine qui n'est pas un objet, dimensions x/y/z invalides, nombre de canaux incohérent, tailles de voxel invalides… | Le visiteur lit [La description de ce jeu de données n’est pas valide.]{.ui} ; la raison est dans la console du navigateur, et sur la deuxième ligne de la carte dans l'aperçu de l'administrateur |
+| L'adresse désigne un **jeu inconnu**, ou aucun | La carte *Erreur de chargement* **reste** affichée (plus de retour automatique à l'Explorateur) | [Retour à l’explorateur]{.ui}, ou corrigez le lien |
+| Le **catalogue ne peut pas être chargé** (réseau, serveur) | Le viewer ouvre le jeu directement depuis son propre `metadata.json` (contrôlé comme d'habitude) ; l'Explorateur, la page d'accueil et le sélecteur de Comparer disent que le catalogue est injoignable au lieu de « aucun jeu » | Un bouton [Réessayer]{.ui} sur ces pages |
+| Un jeu a une **source de volume `null`** | Cette seule entrée est écartée, avec un avertissement dans la console ; le catalogue de tous les autres jeux se charge | Rien |
+| La page **n'a pas fini de démarrer au bout de 20 s** (un script ou les informations du jeu n'ont jamais répondu) | La carte *Chargement du jeu de données…* sans fin est remplacée ; le minuteur s'arrête avant le début du flux des briques, donc un long téléchargement ne le déclenche jamais | [Cette page met trop de temps à se charger]{.ui}, avec [Recharger]{.ui} |
+| **Le dessin d'une image échoue** | L'erreur est écrite dans la console (la première fois, puis une fois sur 100) et la boucle de dessin **continue** | La vue continue de bouger |
 | Un **bloc facultatif** est mal formé (stabilisation, suivi cellulaire, galerie…) | Ce bloc seul est **écarté avec un avertissement** ; le jeu se monte sans cette fonction | Le volume s'affiche, sans la couche concernée |
 | Le jeu a **plus de 4 canaux** | Le pipeline les a tous écrits ; le viewer en dessine **quatre** (texture RGBA) et le dit au montage | Les quatre premiers canaux sont visibles |
 | La **calibration est absente** | Pas de barre d'échelle 3D ; une mesure de distance 3D est **refusée** ; dans le Studio, les mesures se font en pixels. Aucune échelle n'est inventée (chapitres 9 et 12) | L'échelle n'apparaît pas |
 | Vous cliquez **à côté du spécimen** pour mesurer | Le point tombe sur la boîte englobante, rien de visible dessous : il est **refusé** avec une notice | Cliquez sur la structure elle-même |
 | Un **panneau de Comparer** n'arrive pas à s'ouvrir | Son erreur (`PANEL_ERROR`) est affichée sur lui seul, avec un bouton **Réessayer** ; l'enregistrement et le lien n'attendent pas ce panneau | Les autres panneaux continuent |
 | Un **plugin** est non reconnu, modifié ou incompatible | Il n'est **pas chargé** (mis en quarantaine) ; les autres plugins ne sont pas touchés | Le bouton n'apparaît pas (chapitres 15 et 19.4) |
-| Un **lien `#state=`** est trop gros ou altéré | Il n'est pas appliqué (au-delà de 2 Mio de texte, ou 16 Mio une fois décompressé, il est refusé) ; la page s'ouvre sur sa vue normale | Le lien ne restaure rien ; la page fonctionne |
+| Un **lien `#state=`** ou un espace de travail enregistré est trop gros, mal formé ou altéré | Il n'est pas appliqué (au-delà de 2 Mio de texte, ou 16 Mio une fois décompressé, il est refusé) ; le jeu s'ouvre tel qu'il était | Un message : [Cette vue enregistrée n’a pas pu être appliquée : le jeu de données est affiché tel qu’il a été ouvert.]{.ui} |
+| Un lien ou une carte porte des **valeurs hors limites** (min, max, gamma, opacité du canal, distance de la caméra…) | Chaque valeur est ramenée dans les limites de son curseur, ou à sa valeur par défaut | La vue s'ouvre normalement |
 | Le **stockage du navigateur est bloqué** (navigation privée) | Toute lecture ou écriture est protégée : la page fonctionne, simplement sans mémoire | Thème, langue, réglages ne sont pas retenus |
 
 ::: tech
 Le plafond de **2 Mio** de texte et de **16 Mio** décompressés, comme celui de **64 Kio** écrits dans l'adresse, protègent contre une « bombe de décompression » : un petit lien qui s'étendrait en gigaoctets. Voir l'annexe B pour toutes les mémoires du navigateur.
 :::
 
-## 19.10 La carte graphique : mémoire pleine et contexte perdu
+### Quand un jeu ne peut pas s'ouvrir
+
+Quelle qu'en soit la cause, le visiteur voit **une seule phrase traduite**, jamais un message technique brut (`HTTP 404 for https://…`, `Failed to fetch`…). Le détail technique va dans la console du navigateur.
+
+![La même adresse inconnue vue par un visiteur (à gauche) et dans l'aperçu de l'administrateur (à droite), qui ouvre le jeu par son chemin : la phrase y est celle des fichiers manquants.](img/ch19/erreur-chargement.png){.shot width=74%}
+
+::: legend
+| n | ce que c'est |
+|---|---|
+| 1 | le titre [Erreur de chargement]{.ui} (vue de gauche) |
+| 2 | la phrase propre à ce type d'échec (ici [Jeu de données introuvable dans le catalogue.]{.ui}) (vue de gauche) |
+| 3 | [Retour à l’explorateur]{.ui} (absent quand la page est intégrée : un panneau de Comparer, l'aperçu de l'administrateur) |
+| 4 | aperçu de l'administrateur seulement (à droite) : la cause technique (ici `METADATA_HTTP: metadata.json unavailable (HTTP 404)`), sur une seconde ligne plus petite sous la phrase |
+:::
+
+- Une phrase par famille : serveur injoignable, fichiers manquants, accès refusé, problème du serveur, fichiers abîmés, description invalide, mémoire GPU insuffisante, carte graphique perdue…
+- Si un volume est déjà affiché et qu'un **nouveau** chargement échoue (autre qualité, autre image), le volume **reste** et la ligne d'état indique [Échec du chargement : {message}. Le volume affiché est conservé.]{.ui}
+
+## 19.10 La carte graphique : mémoire pleine et contexte perdu {.page}
 
 La mémoire de la carte graphique est le seul vrai plafond dur. Lumen3D la **planifie avant** de s'en servir (chapitre 10), mais une carte peut quand même refuser, ou se réinitialiser en pleine image.
 
@@ -157,8 +182,9 @@ La mémoire de la carte graphique est le seul vrai plafond dur. Lumen3D la **pla
 | Le **contexte WebGL est perdu** (pilote, veille, trop de mémoire) | Textures libérées, flux arrêtés ; le budget est **divisé par deux** (plancher 256 Mio), mémorisé une semaine | Un message d'état : le contexte graphique est perdu, en attente de son retour |
 | Le contexte est **rendu** | Le dernier affichage est rechargé avec le budget réduit | Un message d'état : contexte restauré, rechargement avec un budget plus bas |
 | **3 pertes en moins de 120 s** | Le rechargement automatique **s'arrête** (sinon la boucle bloquerait le GPU) | Choisissez une qualité plus basse ou rechargez la page |
+| La carte ne sait pas construire les programmes du **cache des maxima du mode Fluorescence**, ou ne sait pas écrire en flottant 16 bits (chapitre 9) | Le cache est abandonné pour la session, un avertissement va à la console, et chaque image est dessinée en un seul passage classique | La même image, un peu plus lente |
 | Une image au repos est **trop longue** (plus de 200 ms) | Le plafond d'échantillons par rayon est réduit (chapitre 9) ; une perte de contexte le divise par deux | L'image est un peu moins fine, la vue reste fluide |
-| Vous voulez **régler le budget** de mémoire à la main | Ce n'est plus possible : le réglage *Mémoire GPU* a disparu, et la valeur qu'une version antérieure avait enregistrée (`lumen3d.vramBudgetMB`) est effacée au chargement (v1.73.2). Le budget est **détecté** d'après la carte (60 % de sa mémoire dédiée, 2 Gio laissés au système) | Rien à régler ; le budget réduit après une perte de contexte reste automatique |
+| Vous voulez **régler le budget** de mémoire à la main | Ce n'est plus possible : le réglage *Mémoire GPU* a disparu, et la valeur qu'une version antérieure avait enregistrée (`lumen3d.vramBudgetMB`) est effacée au chargement (v1.73.2). Le budget est **détecté** : pour une carte dont le modèle est reconnu, 60 % de sa mémoire (2 Gio laissés au système) ; sinon d'après la classe de la carte (logicielle, intégrée, dédiée, inconnue) | Rien à régler ; le budget réduit après une perte de contexte reste automatique |
 
 ::: why
 **Pourquoi diviser le budget ?** Une perte de contexte vient souvent d'un pilote qui coupe une image trop longue ou d'une mémoire saturée. Recharger avec la même demande referait la même erreur : on demande donc **moins** la fois suivante.
@@ -192,6 +218,12 @@ Un import de plusieurs gigaoctets dure des heures : la coupure est la règle, pa
 | Le serveur **ne sait pas décoder le WebP** ou le navigateur ne sait pas l'encoder sans perte | Une sonde de capacité le détecte ; l'autre exécutant est proposé | Un message dans l'onglet |
 | Le **pipeline est interrompu** en pleine publication | Le marqueur `.swap-in-progress` permet au lancement suivant de **terminer ou d'annuler** l'échange | Relancez le pipeline |
 | Un jeu est **republié** par-dessus un jeu existant | Les réglages du laboratoire (masqué, orientation, galerie, stade corrigé…) sont **conservés** | Rien à refaire |
+| [Publier]{.ui} est cliqué **deux fois**, ou dans deux onglets | La seconde publication est refusée (`not_staged` ou `already_exists`) au lieu de remplacer le jeu tout frais par un dossier presque vide | [Publication refusée : {reason}]{.ui}, ou la question « remplacer ? » |
+| Un jeu est **supprimé dans un autre onglet** pendant que vous le modifiez | L'enregistrement est refusé (`dataset_not_found`) ; le dossier n'est jamais recréé | [Ce jeu de données n'existe plus. La liste a été actualisée.]{.ui} |
+| La corbeille et `DATA_WEB` sont sur **des disques différents** | Supprimer ou restaurer copie dans un dossier caché, puis le renomme à sa place : à aucun moment les deux copies ne sont incomplètes | En cas d'échec : [Restauration impossible : {reason}]{.ui} |
+| Une étape de conversion **ne peut pas verrouiller son journal** | L'étape est refusée (`lock_unavailable`) plutôt que lancée sans verrou | Un message demande de vérifier les permissions du dossier `uploads/migrations` |
+| [Annuler]{.ui} est demandé **après le point de validation** d'une conversion (le nouveau manifeste est déjà en service) | Refusé (`finalize_in_progress`) : annuler effacerait les données converties ; [Réessayer]{.ui} la termine | Cliquez sur [Réessayer]{.ui} |
+| Le **courant est coupé** pendant une conversion | Les journaux, manifestes, index et `metadata.json` sont écrits sur le disque avant de compter ; les petits fichiers de résultat par unité ne le sont pas, de sorte qu'une unité peut être comptée avec un fichier vide | Annulez cette conversion et relancez-la |
 
 ::: example
 **Une coupure de 20 minutes.** Vous importez un embryon de 8 Go. À 60 %, le Wi-Fi tombe. Le transfert passe en « hors ligne », sonde toutes les 2 à 15 s, puis reprend seul au retour du réseau : **aucun fichier n'est perdu** et aucun essai n'est compté. Si vous aviez fermé l'ordinateur, il suffirait de reglisser le dossier.
@@ -208,11 +240,16 @@ Un import de plusieurs gigaoctets dure des heures : la coupure est la règle, pa
 | Le **téléchargement est tronqué** | La taille annoncée est vérifiée, la somme SHA-256 aussi : erreur et abandon | Relancez |
 | La **place manque** pour mettre à jour | Le contrôle préalable (même volume, espace disque, dossier de sauvegardes) refuse avant de toucher à rien | Libérez de la place |
 | La version **n'est pas signée**, ou la signature est fausse | Elle est **refusée** ; seule l'archive nommée d'après la version et listée dans la liste signée est appliquée | Un refus (`unverifiable_release`) dont la raison est affichée dans l'onglet Mises à jour |
+| L'archive contient **une autre version** que celle annoncée (hébergement PHP) | Refusée avant de toucher le moindre fichier (`version_mismatch`) | Ne forcez rien ; prévenez l'éditeur |
+| Un fichier neuf **ne peut pas remplacer** l'ancien (hébergement PHP) | L'ancien est remis en place, le neuf attend en `.lumen-new` et se termine à une requête ultérieure : jamais de fichier manquant | Rien |
+| Après une mise à jour, le serveur **exécute encore l'ancien code** (opcache, ou fichier non écrit) | Détecté en comparant la version inscrite dans le code avec les fichiers ; un hôte PHP tente d'abord de se réparer ; les installations de plugins sont refusées entre-temps (`stale_server_code`) | Une carte d'avertissement en haut de l'onglet Mises à jour, avec le remède et, sur PHP, [Essayer de corriger automatiquement]{.ui} (chapitre 18) |
+| Une **opération sur les plugins** est lancée dans l'onglet Catalogue pendant qu'une autre tourne dans l'onglet Plugins | La seconde est refusée | [Une opération sur les plugins est déjà en cours.]{.ui} |
 | Le **catalogue de plugins est plus ancien** que le dernier vu | Refusé (numéro de série décroissant : `catalog_rollback`) | Aucun plugin n'est installé depuis ce catalogue |
 | Un **plugin devient incompatible** après une mise à jour | Il est mis de côté et réactivé quand une version compatible existe | Voir l'onglet Plugins |
 | Vous tapez **dix mauvais mots de passe** | Blocage de 15 minutes pour cette adresse ; les échecs sont comptés avant la vérification | Attendez, ou utilisez le bon mot de passe |
 | Votre **session d'administration expire** (8 h) | Les modifications non enregistrées du formulaire sont **conservées** à l'écran | Reconnectez-vous, puis enregistrez |
 | Un compteur de visite est **inondé** de requêtes | Deux seaux de jetons (par adresse et global) ignorent l'excédent ; un GET ne compte pas | Rien |
+| Un fichier de `download/` est **téléchargé en boucle** | Le compteur de téléchargements a ses propres seaux (mêmes chiffres) : l'excédent n'est pas compté, le fichier est toujours servi | Rien |
 | L'hébergement **limite le temps ou la mémoire** de PHP | Chaque étape de conversion règle son délai ; les grosses unités sont coupées en 8 octants ; les corps de requête sont plafonnés (32 Mio par unité) | Une conversion plus lente, jamais corrompue |
 | **Pas d'Internet** | Tout fonctionne : les bibliothèques sont locales ; seules les polices (repli sur celles du système) et les contrôles GitHub de l'administrateur en ont besoin | Mises à jour et catalogue indisponibles |
 

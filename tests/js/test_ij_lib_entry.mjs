@@ -55,7 +55,7 @@ await test('without a library the dialog is the one of wave 2 (no Source), Avera
   mountApp(t);
   const sh = await until(() => t.shells[t.shells.length - 1], 'shell');
   await until(() => spec, 'the Z Project dialog');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'first image');
+  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'first image');
   const ids = spec.fields.map((f) => f.id);
   deepEq(ids, ['start', 'stop', 'method', 'separate', 'separateNote', 'level', 'note'], 'no source field: ZProjector.java:295-297 (Start slice, Stop slice, Projection type)');
   const method = spec.fields.find((f) => f.id === 'method');
@@ -74,7 +74,7 @@ await test('Process channels separately: off by default and remembered; ticked, 
   const sh = await until(() => a.t.shells[a.t.shells.length - 1], 'shell');
   await until(() => spec, 'the Z Project dialog');
   assert.equal(spec.fields.find((f) => f.id === 'separate').value, false, 'a first use keeps the channels together');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'first image');
+  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'first image');
   assert.equal(a.t.settings.get('lib.separate'), false, 'the answer is remembered');
   assert.equal(sh.images.filter((i) => i && i.docId !== -1 && /^C\d-/.test(i.name)).length, 0, 'no channel image');
   a.t.close();
@@ -99,7 +99,7 @@ await test('a library package that failed in the worker: the dialog offers no TI
   mountApp(t);
   const sh = await until(() => t.shells[t.shells.length - 1], 'shell');
   await until(() => spec, 'the Z Project dialog');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'first image');
+  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'first image');
   assert.ok(t.failedPackages().has('lib'));
   deepEq(spec.fields.map((f) => f.id), ['start', 'stop', 'method', 'separate', 'separateNote', 'level', 'note'], 'no Source field');
   t.close();
@@ -133,7 +133,7 @@ await test('with the dataset\'s TIFF: a Source choice (TIFF by default, both siz
   assert.equal(spec.fields.find((f) => f.id === 'tiffNote').visibleIf({ source: 'processed' }), false);
   assert.equal(spec.validate({ source: 'tiff', method: 'max' }), null, 'a small TIFF fits');
   assert.equal(lib.log.calls.filter((c) => c[0] === 'tiffIndex').length, 1);
-  await until(() => t.shells.length && t.shell.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'image');
+  await until(() => t.shells.length && t.shell.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'image');
   assert.equal(t.settings.get('lib.source'), 'processed', 'the answer is remembered');
   t.close();
 });
@@ -184,7 +184,7 @@ await test('a TIFF that cannot serve the figure is not offered: unreadable, anot
     mountApp(t);
     await until(() => spec, what + ': the dialog');
     assert.equal(spec.fields.some((f) => f.id === 'source'), false, what + ': no Source choice');
-    await until(() => t.shells.length && t.shell.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), what + ': image');
+    await until(() => t.shells.length && t.shell.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), what + ': image');
     t.close();
   }
   // describe throws: the dialog is still the classic one
@@ -228,7 +228,7 @@ await test('too large for the device: the TIFF choice is refused by the dialog\'
   assert.equal(spec.validate({ source: 'tiff', method: 'max' }), null, 'Max of 16 bits: 12000 × 9000 × 2 channels × 2 bytes plus an undo step fits 1 GiB');
   deepEq(spec.validate({ source: 'tiff', method: 'sum' }), { source: 'proj.tooLarge' });
   assert.equal(spec.validate({ source: 'processed', method: 'sum' }), null, 'the processed volume has its own per-level check');
-  await until(() => t.shells.length && t.shell.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'image');
+  await until(() => t.shells.length && t.shell.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'image');
   t.close();
 });
 
@@ -253,7 +253,7 @@ await test('resume: one stored session of the processed volume asks the plain qu
   assert.match(ask.options[1].label, /^Resume the work from the (original TIFF|processed volume) \(/);
   assert.notEqual(ask.options[0].label.replace(/\(.*$/, ''), ask.options[1].label.replace(/\(.*$/, ''), 'each row names its source');
   assert.match(ask.message, /more than one source/);
-  await until(() => t2.shells.length && t2.shell.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'restored');
+  await until(() => t2.shells.length && t2.shell.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'restored');
   const back = await t2.docs();
   assert.equal(back.length, 1, 'only the chosen session came back');
   t2.close();
@@ -270,7 +270,7 @@ await test('resume with one source only keeps the wave-2 question and button', a
   const ask = t2.script.asks.find((a) => a.title === 'Resume your work?');
   deepEq(ask.options.map((o) => [o.id, o.label]), [['resume', 'Resume the saved work'], ['fresh', 'Start again from the data'], ['cancel', 'Cancel']]);
   assert.match(ask.message, /saved in this browser on/);
-  await until(() => t2.shells.length && t2.shell.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'restored');
+  await until(() => t2.shells.length && t2.shell.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'restored');
   t2.close();
 });
 
@@ -351,10 +351,34 @@ await test('cancel while the TIFF is read: Cancel of the status bar stops the wo
   await until(() => spec, 'dialog');
   await until(() => routes.get(slow.index.url).log.requests >= 1, 'the read started');
   t.shell.opts.onCancel();
-  await until(() => t.shell.progress.length && t.shell.progress.at(-1) === null, 'the busy state ended');
+  await until(() => t.shell.loadingLog.length && t.shell.loading.size === 0, 'the load ended');
   await new Promise((r) => setTimeout(r, 100));
   assert.equal((await t.docs()).length, 0, 'no image');
   assert.equal(t.errors.length, 0, 'a cancel is not an error');
+  t.close();
+});
+
+await test('two images load side by side: each has its own loading card, the second opens while the first still reads', async () => {
+  const slow = TIFF({ pages: 2 * 60, imagej: imagej({ channels: 2, slices: 60, spacing: 2, info: 'Source: Imaris .ims ResolutionLevel 0, native uint16' }), w: 40, h: 30, rowsPerStrip: 30, compression: 'none', predictor: 1 });
+  const { t, routes } = await start({ tiff: slow, delay: 300, depth: 60 });
+  t.vol.desc.levels[0].indices = Array.from({ length: 60 }, (_, i) => i);
+  t.vol.desc.levels[0].dims.z = 60;
+  let first = true;
+  t.script.dialogs.push((s) => { if (first) { first = false; return { source: 'tiff', method: 'max', start: 1, stop: 60 }; } return { source: 'processed', method: 'max', start: 1, stop: 60, level: 0 }; });
+  mountApp(t);
+  const sh = await until(() => t.shells[t.shells.length - 1], 'shell');
+  await until(() => routes.get(slow.index.url).log.requests >= 1, 'the first read started');
+  assert.equal(sh.loading.size, 1, 'the first load has its card');
+  assert.equal((await t.docs()).length, 0, 'it is not an image yet');
+  // another image is opened meanwhile: nothing holds the commands back
+  const second = t.runCommand('stackProject', { source: 'processed', method: 'max', start: 1, stop: 60, level: 0 });
+  await until(() => sh.loadingLog.filter((x) => x && !x.cleared).map((x) => x.docId).filter((v, i, a) => a.indexOf(v) === i).length >= 2, 'a second card');
+  await second;
+  await until(() => sh.loading.size === 0, 'both loads over', 20000);
+  let live = new Set(), most = 0;
+  for (const x of sh.loadingLog) { if (x.cleared) live.delete(x.docId); else live.add(x.docId); most = Math.max(most, live.size); }
+  assert.ok(most >= 2, 'two loading cards at the same time (' + most + ')');
+  assert.equal((await t.docs()).length, 2, 'both images arrived');
   t.close();
 });
 

@@ -2,8 +2,8 @@
 title: "Administrator's guide"
 subtitle: "The Lumen3D admin panel, tab by tab"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Web platform 1.76.0"
-date: "November 2026"
+version: "Web platform 1.96.1"
+date: "December 2026"
 abstract: "Everything you can do from the site's admin panel: manage and import datasets, bring them to the current format, customise the public site, install features, update the platform. Written for someone who has never seen this panel and cannot code."
 lang: en
 toc-class: compact
@@ -27,13 +27,13 @@ It is written for someone who has **never seen this panel** and who **cannot cod
 
 ## The panel in four groups
 
-The left-hand menu arranges the 17 tabs into **four groups**, according to what you are doing. This guide follows the same order.
+The left-hand menu arranges the 18 tabs into **four groups**, according to what you are doing. This guide follows the same order.
 
 | Group | Tabs | Chapters |
 |---|---|---|
 | **Getting started** | Signing in, tour of the panel | 1 – 2 |
 | **Data** | Datasets · Import · Data updates · Data integrity · Data types · Statistics · Storage | 3 – 7 |
-| **Public site** | Identity · Appearance · Pages · Legal | 8 – 11 |
+| **Public site** | Identity · Appearance · Pages · Page import / export · Legal | 8 – 11 |
 | **Extensions** | Plugins · Catalog | 12 – 13 |
 | **System** | Updates (and the *Release notes* page) · Pipeline · Security · Documentation | 14 – 17 |
 | **Appendices** | First-time setup · When something goes wrong · Glossary | A – C |
@@ -108,7 +108,17 @@ In the PDF version of this guide, you can print this page and write by hand, or 
 
 This is a real form: your browser's password manager (Chrome, Firefox…) can remember and fill in **both the user name and the password**.
 
-If the credentials are wrong, the message "Incorrect credentials." appears above the fields.
+If sign-in fails, a message appears above the fields. It tells you **why**:
+
+| Message | What it means |
+|---|---|
+| "Incorrect credentials." | The user name or the password is wrong. |
+| "Too many attempts. Try again in N min." or "Too many attempts. Try again later." | Too many recent failures: wait (§1.4). |
+| "Cannot reach the server. Check the connection and try again." | The server did not answer: the network is down, or the server is stopped. |
+| "The server could not process the sign-in (HTTP {status}). Try again, or check the server logs." | A server fault, not a wrong password. The HTTP number helps the host. |
+| "Sign-in is unavailable: the server cannot record attempts. Check the permissions of the api/ folder." | The server cannot write its attempt counter: a permissions problem (chapter 16). |
+
+So a correct password is no use until the message is "Incorrect credentials.": fix the network or server problem first.
 
 ## 1.4. Repeated attempts and session length
 
@@ -118,6 +128,7 @@ If the credentials are wrong, the message "Incorrect credentials." appears above
 
 - A wrong user name costs **the same time** as a wrong password: nobody can guess which accounts exist.
 - The session lasts **8 hours**, then you must sign in again. It also ends whenever the password is changed.
+- On a Python server, **every** session also ends when the password file is replaced or deleted on the server, or when the host runs `python dev_server.py --set-password`. A change made in the Security tab keeps your session and closes the others.
 - The session token is **not** readable by the site's pages; it disappears when you sign out.
 
 ::: tech
@@ -146,7 +157,7 @@ Once you are signed in, the screen is split into three areas that never change: 
 | n | what it is |
 |-|----------------------|
 | 1 | **Data** group: Datasets, Import, Data updates, Data integrity, Data types, Statistics, Storage. |
-| 2 | **Public site** group: Identity, Appearance, Pages, Legal. |
+| 2 | **Public site** group: Identity, Appearance, Pages, Page import / export, Legal. |
 | 3 | **Extensions** group: Plugins, Catalog. |
 | 4 | **System** group: Updates, Pipeline, Security, Documentation. |
 | 5 | **Breadcrumb**: the open "group › tab". |
@@ -160,6 +171,10 @@ Once you are signed in, the screen is split into three areas that never change: 
 The [Collapse]{.ui} button folds the menu into icons only. A **small coloured dot** appears next to [Updates]{.ui} when a new version of the platform exists. Another appears next to [Import]{.ui} while a transfer is running.
 
 On a phone, the menu becomes a drawer ([Menu]{.ui} button). The panel is still designed for a **wide screen**: the dataset editor in particular.
+
+::: note
+**Narrow window (860 px wide or less).** The Datasets tab hides its preview. Without a preview, [🧭 Define orientation]{.ui} and the default view are disabled, with this reminder: "Widen the window to show the preview: the reference frame and the default view are set by looking at the volume.". The sample side and the axis names stay editable. Widening the window brings the preview back.
+:::
 
 ## 2.2. The top bar
 
@@ -181,14 +196,21 @@ On a phone, the menu becomes a drawer ([Menu]{.ui} button). The panel is still d
 As soon as you change something without saving it, the orange badge appears. It is a **reminder**, not an error: as long as it is there, your changes are visible only to you.
 
 - It is computed **tab by tab** (Datasets, Data types, Identity, Appearance, Legal, Pages). It no longer lights up just because you **opened** a dataset.
-- If you switch tab with changes pending: "Unsaved changes. Continue without saving?". Answering yes **really discards** the changes.
+- If you switch tab with changes pending: "Unsaved changes. Continue without saving?". Answering yes **really discards** the changes. Answering no **keeps you on the tab**, with your changes intact.
 - <kbd>Ctrl</kbd> + <kbd>S</kbd> (<kbd>Cmd</kbd> + <kbd>S</kbd> on Mac) **saves the visible tab**: Datasets, Data types, Identity, Appearance, Legal.
 
 ::: note
 **Session expired while you were working?** The panel brings back the sign-in screen with the message "Session expired, your unsaved changes are kept. Sign in again to continue.". The tabs stay in place behind it: after signing in again, your work is still there.
 :::
 
+::: note
+**Panel open in two browser tabs?** If you sign in again in one, the other keeps an outdated token. A save refused for that reason is **retried once automatically** with a fresh token. If that is not enough: "Your session changed in another tab. Reload this page and try again.". Reload, then make the change again.
+:::
+
 While an **import is running**, signing out and links that leave the panel ask for confirmation (chapter 4). Tabs load the first time you open them: a first visit may take a fraction of a second.
+
+- A tab that cannot load shows, at the top, "Could not load this tab. Reload the page." and a [Retry]{.ui} button, which reloads the tab from the start.
+- **Messages** (at the bottom of the screen) stay for 3 to 8 seconds depending on their length, and do not disappear while the mouse is over them. An **error message stays** until you close it (the ✕ cross). At most five messages are visible at once.
 
 ## 2.4. The tabs at a glance
 
@@ -204,6 +226,7 @@ While an **import is running**, signing out and links that leave the panel ask f
 | **Identity** | Site name, vocabulary, footer, menu | Rare |
 | **Appearance** | Colours, font and rounded corners of the public site | Rare |
 | **Pages** | Edit the content of pages (home, about…) | Frequent |
+| **Page import / export** | Move pages between sites, keep several versions of each page | Occasional |
 | **Legal** | Legal text | Rare |
 | **Plugins** | Enable, disable, approve the viewer's features | Rare |
 | **Catalog** | Install, update, uninstall features | Rare |
@@ -284,6 +307,10 @@ A dataset **published by the Import** arrives **hidden** from the public explore
 The eye changes visibility **right away** (toast "Dataset hidden from the explorer." or "Dataset visible in the explorer."). It is the only change to a dataset that does not go through [Save]{.ui}.
 :::
 
+::: warning
+**"⚠ Metadata unreadable" badge.** This dataset's description file (`metadata.json`) is damaged, or still being copied. The dataset stays in the list, under its folder name, but a click does not open it: a message says "The dataset description file is damaged or being uploaded. Nothing was changed; try again in a moment.". If the badge stays, the file must be repaired or copied again onto the server (for example by importing the folder again).
+:::
+
 An empty list shows "No dataset found.". If the list cannot load: "Unable to load the datasets. Check that PHP is running." and a [Retry]{.ui} button.
 
 ## 3.3. The middle column: the preview
@@ -310,8 +337,10 @@ Only plugins that agree to be **embedded** ("panel" context) load in the preview
 :::
 
 ::: tip
-**Reset the preview**: orient the volume the way you want it to appear in the explorer, then click. The button goes through "Capturing…" then "Saving…"; a toast confirms "Preview updated ✓".
+**Reset the preview**: orient the volume the way you want it to appear in the explorer, then click. The button goes through "Capturing…" then "Saving…"; a toast confirms "Preview updated ✓". The button also works for a **2D photograph**: frame it, then click.
 :::
+
+If the preview has not finished loading, or does not answer within **8 seconds**, the button is released with "The preview did not answer. Wait until it has finished loading, then try again.". If the capture fails: "The preview could not be captured. Try again; if it keeps failing, reload the preview.".
 
 ### What the preview saves, and what it forgets
 
@@ -379,6 +408,11 @@ Column header: the dataset's name and, below it, "type · identifier" (for examp
 
 ::: tech
 [Save]{.ui} **merges** the form into `metadata.json` (atomic write, under a lock). A dataset's **type** and **identifier** are never changed from the panel. Result: toast "Dataset saved ✓" or "Error while saving.".
+
+Two refusals protect your data:
+
+- you have just clicked another dataset and it has not finished loading: "The dataset is still loading, save again in a moment." (saving, deleting and thumbnail capture wait; the server also refuses a form that does not target the right dataset);
+- the dataset was deleted in the meantime (from another tab, for example): "This dataset no longer exists. The list has been refreshed.". Its folder is **not** recreated.
 :::
 
 A malformed dataset is **refused** rather than mounted wrongly: toast "Malformed dataset, mount refused (reason)", with one of these reasons: empty response, missing identifier, invalid type, missing or invalid dimensions, missing channels, missing or invalid image block.
@@ -406,6 +440,7 @@ A gallery lets you attach **annotated captures, diagrams and figures** to a data
 
 - **40 images at most** per dataset ("Maximum 40 images per dataset.").
 - The **bytes are sent immediately** when you add them. The **order** and the **captions** are saved by [Save]{.ui}.
+- While several images are uploading, **opening another dataset stops the remaining uploads**: "Another dataset was opened: {count} image(s) not sent.". Go back to the dataset and add them again.
 - The format is recognised from the file's **real content**, never from its name. The 8 MB ceiling follows the server's limit if that is lower.
 - Thumbnails (320 px) are made by the server so the list stays light.
 - A dataset **re-imported as a replacement keeps its gallery** (chapter 4).
@@ -413,7 +448,7 @@ A gallery lets you attach **annotated captures, diagrams and figures** to a data
 
 Possible errors: "“X”: unsupported format (PNG, JPEG, WebP, GIF).", "“X” exceeds 8 MB.", "Could not upload “X”: …", "Could not delete the image.".
 
-## 3.6. Physical calibration and display
+## 3.6. Physical calibration, display and visible time range
 
 :::::: cols-wide-right
 ::::: col
@@ -434,7 +469,7 @@ Possible errors: "“X”: unsupported format (PNG, JPEG, WebP, GIF).", "“X”
 **Physical calibration — the most important field.** The three values `Voxel X / Y / Z` (step of 0.001) give the real size of a point of the image, in micrometres. **All the visitors' measurements depend on them**: the distance tool, the scale bar, the dimensions shown.
 
 ::: warning
-These values are read from the microscope file and are normally correct. **Change them only if you have a specific reason to believe they are wrong**: a wrong value skews every published measurement, without any warning. An empty value or 0 is ignored (the previous one is kept).
+These values are read from the microscope file and are normally correct. **Change them only if you have a specific reason to believe they are wrong**: a wrong value skews every published measurement, without any warning. An **empty** field keeps the previous value. A zero, negative or non-numeric value is **refused**: the field turns red, nothing is saved and a message says "Voxel size must be a positive number.".
 :::
 
 `Voxel Z` is often much larger than X and Y (for example `0.52 / 0.52 / 3.40`): this is normal, the gap between two slices exceeds the in-plane resolution.
@@ -442,6 +477,48 @@ These values are read from the microscope file and are normally correct. **Chang
 **Display settings** — the **Visibility (Exposure)** slider (from 0.20× to 5.00×) sets the brightness on opening; it follows the one in the preview. If a dataset looks too dark, raise it: visitors can still adjust it.
 
 These two sections are **hidden for a 2D photograph** (§3.9).
+
+### Visible time range (Live series)
+
+On a **Live** dataset (a time series), a [Visible time range]{.ui} section appears between [Display settings]{.ui} and [3D orientation]{.ui}. It chooses **the first and the last timepoint a visitor can reach**: the viewer's timeline then runs only between the two. Useful for hiding the still-blurry start of an acquisition, or an uninteresting end.
+
+![The "Visible time range" section of a Live series, with the range reduced to frames 1 → 2.](img-en/datasets-time-range.png){.shot width=95%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | The **track**: the whole acquisition; the lit band is the visible range. |
+| 2 | The **start handle** (the end handle is the second bar on the track). |
+| 3 | The [First visible frame]{.ui} field; beside it, [Last visible frame]{.ui}. |
+| 4 | The **summary line**: "Frames {start} → {end} · {count} of {total} timepoints visible". |
+| 5 | [Show the whole series]{.ui}: clears the range (shown only when a range is set). |
+| 6 | The **preview**, which shows the frame of the handle being moved. |
+:::
+
+**How to do it:**
+
+::: steps
+1. Open the Live series in the list.
+2. Drag a handle. Or click the bare track: the nearest handle jumps there. From the keyboard, on a handle: arrows ±1 frame, <kbd>Page Up</kbd> / <kbd>Page Down</kbd> ±10, <kbd>Home</kbd> = first frame, <kbd>End</kbd> = last frame. You can also type the numbers in the two fields.
+3. Watch the preview: it **jumps to the frame** of the handle you are moving.
+4. Click [Save]{.ui}.
+:::
+
+- The handles do not cross: a range of **a single frame** is allowed, a reversed range is not.
+- A range that covers the whole series is not stored: the summary line then says "The whole series is visible ({total} timepoints)".
+
+::: warning
+**Frame numbers start at 0**: a 4-frame series runs from 0 to 3. These are the numbers the viewer's counter shows.
+:::
+
+**What the range changes, and what it never changes.**
+
+- It changes **only the viewer's timeline**: a visitor cannot play, scrub or open by link a frame outside the range (a shared link lands on the nearest visible frame).
+- It cuts **nothing**: the bricks, the downloads (`.ims`, `_web.zip` archive) and the exports keep the whole series.
+- The panel's own preview always shows the whole series.
+
+- The range **survives reprocessing** by the pipeline and a **new import** of the same dataset: it is one of the fields you filled in yourself.
+- The TIFF file and the MIP images in a series' download folder show the **first visible frame** (frame 0 with no range). A TIFF already built on a frame that is now hidden is rebuilt the next time the download files are built (chapter 15).
 
 ## 3.7. Configuring the channels
 
@@ -521,11 +598,17 @@ The axes **impose no nomenclature**: in the **Displayed axes** list, untick an a
 
 [❌ Cancel orientation]{.ui} leaves without changing anything. With no orientation: "(No orientation defined)".
 
+::: note
+At step 3, the panel first asks the preview for the orientation. If the preview does not answer in time (volume not yet displayed), **nothing is saved**, the axes stay in place and a message says "The preview did not return the orientation. Wait until the volume is shown, then save again.".
+:::
+
 ### Default view
 
 The **Default view** list chooses how the dataset **opens**: "None — volume's raw orientation", or one of the six "facing the camera, up" presets that use **your axis names** (for example "Red 1 facing the camera, Green 1 up"), or "Custom (captured view)".
 
 The [📌 Use the current view]{.ui} button captures the pose set in the preview (toast "Default view set — save to apply it."). With a default view, the dataset opens **directly in that pose, without showing the axes**.
+
+Choosing a default view **while** you are defining the orientation is refused: "Finish defining the orientation first (Save), then choose the default view.". Once the orientation is saved, the preview uses it at once: a view captured afterwards rests on the new frame.
 
 ::: note
 The orientation settings depend on the **Orientation Axes** plugin (chapter 12): if it is missing, the panel says so ("The “Orientation Axes” plugin is not responding — install it to define a default view."). The view is stored as an *anatomical* pose: refining the frame later does not make it obsolete.
@@ -581,6 +664,8 @@ A dataset being sent appears **in this list** (the [Import]{.ui} filter), with a
 
 The banner and the form **update by themselves** when the state changes. The [Edit]{.ui} button in the Import tab opens the right dataset, here. Once a dataset is **editable**, its preview loads in this tab (fixed in platform 1.72.1).
 
+If you **publish** the import open here (from the Import tab or the dock), the editor reopens it at once as a published dataset. If you **delete** it, the editor closes. In both cases unsaved changes do not carry over: the dock first asks "Unsaved changes. Continue without saving?". Save before publishing.
+
 ## 3.11. When no dataset is selected
 
 ![Datasets, nothing selected.](img-en/tab-datasets-empty.png){.shot width=80%}
@@ -597,6 +682,18 @@ Deleting a published dataset **does not erase it at once**. The trash icon on it
 - [Restore]{.ui}: puts it back. If a dataset with the same name exists, the panel asks for another name.
 - [Delete permanently]{.ui}: erases it at once, after confirmation ("This cannot be undone.").
 - [Empty the trash]{.ui}: erases every entry, after confirmation.
+:::
+
+If a restore fails, the dataset stays in the trash and a message gives the reason:
+
+| Message | What to do |
+|---|---|
+| "Could not restore: not enough disk space" | Free some space on the server, then try again. |
+| "Could not restore: the folder is in use by another process (conversion running?)" | Wait for the conversion to finish (chapter 5), then try again. |
+| "Could not restore: this trash entry is damaged" | The entry cannot be put back: ask the host. |
+
+::: tech
+When the trash and the data are on **two different disks**, a deletion or a restore first **copies** the folder into a hidden folder, then puts it in place in one step once the copy is complete. At no point are both copies incomplete at the same time. An interrupted copy is cleaned up only after 24 hours without a write.
 :::
 
 ::: tip
@@ -650,8 +747,10 @@ A folder dropped **beside** the zone is ignored: the browser does not leave the 
 :::
 
 - [Stop]{.ui} asks for confirmation: "Files already uploaded are kept, and the transfer resumes if you drop the folder again.".
-- [Retry]{.ui} appears if some files are still failing.
+- [Stop]{.ui} also works while the panel is **reading and preparing** the folder: the transfer then does not start. A [Pause]{.ui} requested at that moment is kept, and [Resume]{.ui} is offered.
+- [Retry]{.ui} appears if some files are still failing. It does not send again a dataset you deleted in the meantime.
 - If the network drops: "Connection lost. The transfer resumes by itself when the network returns.".
+- A file you **modified** (even if it became smaller) and dropped again is sent anew and finishes normally. A file refused for its content starts again from zero: correct it, drop the folder again, and it will be sent again.
 - The "already published" mention appears if a published dataset has the same name.
 
 ## 4.3. The five states of an import
@@ -669,7 +768,7 @@ An **interrupted** import is not kept forever: the card shows "purged in {d}", a
 :::
 
 ::: why
-**Why "editable" so early?** The files go in **tiers**: first `metadata.json`, the manifest and the thumbnail, then the coarsest level of each channel, the intermediate levels, the native level, and finally `planes/`, `mips/` and `download/`. After the first two tiers, a dataset can be opened and edited, **minutes** after the start of a transfer that may last hours. The `metadata.json` you edit is then **locked**: the rest of the transfer does not overwrite it.
+**Why "editable" so early?** The files go in **tiers**: first `metadata.json`, the manifest and the thumbnail, then the coarsest level of each channel, the intermediate levels, the native level, and finally `planes/`, `mips/` and `download/`. After the first two tiers, a dataset can be opened and edited, **minutes** after the start of a transfer that may last hours. The `metadata.json` you edit is then **locked**: the rest of the transfer does not overwrite it. A thumbnail you captured ([📸 Reset the preview]{.ui}) is locked in the same way: dropping the folder again does not replace it with the pipeline's.
 :::
 
 ## 4.4. When the transfer is finished
@@ -691,11 +790,13 @@ An **interrupted** import is not kept forever: the card shows "purged in {d}", a
 
 **[Publish]{.ui}**: toast "Dataset published ✓ (hidden from the explorer — enable it in the Datasets tab)".
 
+A **second** click on [Publish]{.ui} (a double-click, or two browser tabs on the panel) is refused by the server: the freshly published dataset is never replaced by a half-empty folder. A refusal shows "Publication refused: {reason}". If the reason is that a published dataset already has this name, the panel asks the replacement question below.
+
 ::: warning
 **Publishing does not make the dataset public.** It arrives **hidden**. Go to Datasets, open it, switch on [Visibility]{.ui}.
 :::
 
-**Replacing an already published dataset**: if the name already exists, the panel asks "A published dataset already has this name. Replace it? Its image gallery and the fields you filled in (name, orientation, captions…) are kept when the new import does not provide them.". After the replacement, a toast lists what was kept (the gallery, etc.). Note: a `metadata.json` produced by the pipeline always contains a name, so **the new name** is the one displayed. The orientation and the gallery are carried over from the old version.
+**Replacing an already published dataset**: if the name already exists, the panel asks "A published dataset already has this name. Replace it? Its image gallery and the fields you filled in (name, orientation, captions…) are kept when the new import does not provide them.". After the replacement, a toast lists what was kept (the gallery, etc.). Note: a `metadata.json` produced by the pipeline always contains a name, so **the new name** is the one displayed. The orientation, the gallery and the visible time range (§3.6) are carried over from the old version. A change saved in Datasets during the replacement is not lost.
 
 **[Delete]{.ui}**: "Permanently delete the files already uploaded for this dataset?", then "Import deleted.". Available in every state except **Published**.
 
@@ -767,7 +868,8 @@ This message appears when you click **sign out** or a link that leaves the panel
 ## 4.8. Under the hood
 
 ::: tech
-- The transfer runs in a **Web Worker**: the interface stays smooth. Raw blocks of **8 MiB** (reduced on a PHP host with strict limits: "Block size reduced to {n} — drop the folder again to resume."), **4 blocks in parallel**.
+- The transfer runs in a **Web Worker**: the interface stays smooth. Raw blocks of **8 MiB**, **4 blocks in parallel**.
+- If the server refuses a block that is too large (a PHP host with strict limits, or a "proxy" server in front, such as nginx with its 1 MiB default limit), the block size is reduced for the **whole browser session**, never below **256 KiB**: "Block size reduced to {n} — drop the folder again to resume.". Bytes already stored are kept; [Retry]{.ui} resumes.
 - Each block carries a **SHA-256 fingerprint** checked **before** writing. A **server journal** remembers the blocks received: dropping the same folder again resumes **to the nearest block**; a file already complete is not sent again.
 - The journal is the same under both servers (Python or PHP): an import started under one can resume under the other.
 - Accepted formats: **formats 2 to 6** (`planes/`, `mips/`, v3 bricks and `index.bin`, the format-5 matrix with its per-compression indexes and its cut copies `xy/`, `xz/`, `yz/`, `cuts/`, sent last, and the format-6 tree, which holds only the `ll` and `q30` columns). A compression column the platform does not know is refused.
@@ -784,7 +886,8 @@ This message appears when you click **sign out** or a link that leaves the panel
 | Imports require a secure connection (HTTPS, or localhost)… | Open the panel over `https://`: the SHA-256 fingerprints require it. |
 | Not enough disk space on the server (… needed, … free) | Free up some space. The check is made **before** sending. |
 | "X" is larger than the server accepts for one file. | A server limit, to discuss with the host. |
-| Session expired — sign in again, then drop the folder once more. | Sign in again, drop the folder again. |
+| Session expired — sign in again, then drop the folder once more. | Sign in again, drop the folder again. The message only appears after about 30 seconds of renewal attempts (5 tries): a brief outage does not show it. |
+| Publication refused: {reason} | The server refused the publication (for example a second click on [Publish]{.ui}). Refresh the list; see §4.4. |
 | Failure on {path} / {n} file(s) could not be sent. | [Retry]{.ui}, or drop the folder again. |
 | The server is not responding… / The transfer engine failed to start. | Check the connection, reload the page, drop the folder again. |
 | Everything is already uploaded — nothing to transfer. | Information: the dataset is already complete. |
@@ -805,7 +908,7 @@ This message appears when you click **sign out** or a link that leaves the panel
 
 ## 5.1. Why, and for whom
 
-Each volume dataset (`3d`, `live`) carries a **data format** (`formatVersion`, absent = format 1). A dataset that came out of pipeline **0.23.0** arrives in **format 6**, the pipeline's default, and nothing is left to do. A format-5 dataset needs only the **5 → 6** step; a format-4 dataset needs the **4 → 5** and **5 → 6** steps. **2D photographs** are never concerned.
+Each volume dataset (`3d`, `live`) carries a **data format** (`formatVersion`, absent = format 1). A dataset that came out of pipeline **0.23.0 or a newer one** arrives in **format 6**, the pipeline's default, and nothing is left to do. A format-5 dataset needs only the **5 → 6** step; a format-4 dataset needs the **4 → 5** and **5 → 6** steps. **2D photographs** are never concerned.
 
 ::: note
 **Data updates are not needed for the site to work.** The viewer always reads formats 1 to 6; the Studio falls back to the bricks if `planes/` is missing. They **speed up** some Studio operations and **improve** display quality.
@@ -940,12 +1043,12 @@ States shown: **Waiting for its turn** ("next on the server"), **Running**, **Pa
 ::: legend
 | n | what it is |
 |-|----------------------|
-| 1 | **Data formats**: the most recent format (6) and the list of the five updates ("1 → 2"…). |
+| 1 | **Data formats**: the most recent format and the list of updates ("1 → 2"…). The screenshot dates from format 5 and shows four; today the section announces format **6** and five updates. |
 | 2 | **History**: the last 20 operations, remembered in this browser. |
 | 3 | [Clear]{.ui}: empties the history. |
 :::
 
-A history row reads "format {v} · {n} units · {duration} · {executor}", or shows the **reason for the failure**. The **Up to date (n)** section lists the datasets already in the right format.
+A history row reads "format {v} · {n} units · {duration} · {executor}", or shows the **reason for the failure**. The **Up to date (n)** section lists the datasets already in the right format. The three sections keep their open or closed state while the tab refreshes.
 
 The **Previous versions kept (n)** section lists the datasets whose replaced bricks are still on disk (see the *Keep the previous version* box in § 5.2), with their size and two buttons: [Open the previous version]{.ui} and [Delete]{.ui}. Deleting asks for confirmation and leaves the dataset as it is.
 
@@ -954,7 +1057,10 @@ The **Previous versions kept (n)** section lists the datasets whose replaced bri
 - **Disk**: the panel refuses to start if the result will not fit ("not enough disk space on the server (needed / free)").
 - **Original data**: never modified before the final switch; the final step is **resumable** and runs under the same lock as the dataset editor.
 - **Dataset re-processed in the meantime**: "the dataset was re-processed since the update started" → [Retry]{.ui} starts again from zero. A deleted dataset is **never re-created**.
-- **Server too slow for one unit** (shared hosting): the step switches **to the browser** by itself after two dead requests.
+- **Server too slow for one unit** (shared hosting): the step switches **to the browser** by itself after two dead requests. Only requests the host cut off (time or memory limit) count; an ordinary error that the server handled does not.
+- **Size of uploads (PHP host)**: a request never exceeds the smaller of **32 MiB** and `post_max_size` − 64 KiB (at least 1 MiB). A larger result is sent **in pieces** and put back together by the server; an assembled unit can weigh up to **256 MiB**. This also holds for the 1 → 2 and 3 → 4 steps done in the browser: a format-1 or format-3 dataset converts even with a small `post_max_size`.
+- **Lock**: each update works under a lock file in `uploads/migrations/`. If the server cannot take it (no write permission, or a **folder** sitting where the file should be), the step is refused instead of running unlocked.
+- **Interrupted after the final switch**: once the new format is in place, [Retry]{.ui} finishes the job, and the cross (cancel) is refused ("Could not discard the job.") so that the converted tree is never erased. Click [Retry]{.ui}.
 
 | Message | What to do |
 |---|---|
@@ -963,6 +1069,10 @@ The **Previous versions kept (n)** section lists the datasets whose replaced bri
 | Neither executor can run every step of: … | Try [This browser]{.ui}, or re-process with the pipeline. |
 | Update of {name} stopped: the server cannot convert a unit in time. | Run it again in this browser. |
 | Could not read the update status. | [Refresh]{.ui}. |
+| … The server cannot lock this update's journal file. Check the permissions of the uploads/migrations folder. | Remove any **folder** at `uploads/migrations/<…>.lock`, or run **Security › Repair permissions** (§ 16.3), then [Retry]{.ui}. |
+| … a converted unit is larger than this server's memory allows; raise memory_limit in the PHP settings | Ask the host to raise `memory_limit`, or convert in this browser. |
+| … a converted unit is larger than the server accepts in one request ({limit}); raise post_max_size in the PHP settings | Ask the host to raise `post_max_size`. |
+| Could not discard the job. | Most often the update has passed its final switch: click [Retry]{.ui} to finish it. Otherwise check the connection and try again. |
 | A dataset row shows `status_failed (<class>: <message>)` | The server could not read the status of this one dataset (a PHP error). The other datasets are not affected. | Read the message and the PHP error log. Raise `memory_limit` or `max_execution_time` if it names memory or time, then [Refresh]{.ui}. |
 | "The file list of "{folder}" exceeds the server's request size limit (post_max_size)." | Import: the file list of one folder is larger than the server accepts in one request. | Ask the person who manages the host to raise `post_max_size`. |
 
@@ -1040,7 +1150,10 @@ The page variables `{type3d}`, `{type2d}` and `{typeLive}` (chapter 10) pick up 
 - **Dataset views** — times a dataset (volume or 2D photograph) was opened, once per tab: the most telling indicator.
 - **Downloads** — complete downloads of a file from a dataset's `download/` folder (the Download Center), counted the same way on a Python or a PHP host; a partial resume is not counted again. Under each figure, a line of the tab recalls its definition.
 
-The "By dataset" table gives views, downloads and last visit. With no data: "No usage data yet.". Renaming a type does not change these figures.
+The "By dataset" table gives views, downloads and last visit. With no data: "No usage data yet.". Renaming a type does not change these figures. A hidden dataset that received views is listed under its displayed name, on a PHP host as on Python.
+
+- **First load impossible**: the tab shows "Could not load the statistics." and a [Retry]{.ui} button.
+- **Refresh impossible** while figures are on screen: they stay, and an error message repeats the same sentence.
 
 ::: note
 **No personal data is collected.** These are simple counters: no tracking cookie, no IP address stored, no external service. Nothing leaves the server. The server also rate-limits the statistics beacons.
@@ -1051,54 +1164,50 @@ The "By dataset" table gives views, downloads and last visit. With no data: "No 
 ::: chapter-intro
 - A report of **how much disk space** the platform uses, and what for.
 - A bar shows the whole disk: published data, imports and trash, the platform's own files, other files, and free space.
-- The figures are kept for **10 minutes**; [Recalculate]{.ui} counts again.
-- The texts of this tab currently appear in French in every language: its labels have no translation keys yet.
+- The figures are kept for **10 minutes**; [Recompute]{.ui} counts again.
 :::
 
 ::: analogy
 **The inventory of a storage unit.** The bar is the unit seen from the door. The cards and the table say which box takes how much room, and the largest folders of each dataset come first.
 :::
 
-::: note
-**The labels of this tab are still in French in this version**: no English translation exists yet. The names below are the English meanings; the French names are given in brackets so that you can match them with the screen.
-:::
-
-![The Storage tab: the volume bar, the cards and the table per dataset.](img-en/tab-storage.png){.shot width=74%}
+![The Storage tab: the volume bar, the cards and the table per dataset.](img-en/tab-storage.png){.shot width=75%}
 
 ::: legend
 | n | what it is |
 |-|----------------------|
-| 1 | [Recalculer]{.ui} button (French label) |
-| 2 | Capacity bar of the volume |
-| 3 | **Total capacity** card (French label) |
-| 4 | **Published data** card (French label) |
-| 5 | **Per dataset** table (header and first rows) |
+| 1 | [Recompute]{.ui} button |
+| 2 | The **Volume breakdown** bar |
+| 3 | **Total capacity** card |
+| 4 | **Published data** card |
+| 5 | **By dataset** table (header and first rows) |
 :::
 
 ### The bar: five parts
 
 | Part | What it counts |
 |---|---|
-| **Published data** (*Données publiées*) | The datasets published in `DATA_WEB`: volumes, photographs and timelapses. |
-| **Imports and trash** (*Imports & corbeille*) | Imports still arriving or waiting for publication, the datasets in the trash (kept for 60 days), and the work files of data updates. |
-| **Platform and code** (*Plateforme & code*) | The platform's own files: programs, scripts and translations. |
-| **Other files on the volume** (*Autres sur le volume*) | Files on the same disk that do not belong to the platform, for example another site on a shared host. |
-| **Free** (*Disponible*) | The free space of the disk, read at each request. |
+| **Published data** | The datasets published in `DATA_WEB`: volumes, photographs and timelapses. |
+| **Imports & trash** | Imports still arriving or waiting for publication, the datasets in the trash (kept for 60 days), and the work files of data updates. |
+| **Platform & code** | The platform's own files: programs, scripts and translations. |
+| **Other on the volume** | Files on the same disk that do not belong to the platform, for example another site on a shared host. |
+| **Available** | The free space of the disk, read at each request. |
 
 ::: note
-**Free space is the disk's, not a quota.** On a shared host, the host may impose a quota stricter than the disk. The tab shows the disk's real free space; the quota does not appear there. A file linked into two places is counted once.
+**Free space is the disk's, not a quota.** The volume is the one hosting the installation; if it is shared with other services, they are grouped under "Other on the volume". On a shared host, the host may impose a quota stricter than the disk. The tab shows the disk's real free space; the quota does not appear there. A file linked into two places is counted once.
 :::
 
 ### The cards and the table
 
-- One **card** per group of the bar lists its parts with their sizes: *Published data*, *Imports & trash* (with the 60-day trash), *Platform & code* (scripts, translations).
-- The **by-dataset table** (*Par dataset*) gives, for each dataset: its name, its type, its size, its number of files, its share, and its breakdown by folder (*Détail par dossier*).
-- The breakdown lists the **four largest folders** of the dataset, largest first, for example `bricks`, `planes`, `mips` or `download`. Files directly in the dataset folder appear as "(root)" (*racine*). A fifth folder is not shown.
+- One **card** per group of the bar lists its parts with their sizes: **Platform volume** (total capacity, used, available), *Published data*, *Imports & trash* (with the 60-day trash), *Platform & code* (scripts, translations).
+- The **By dataset** table gives, for each dataset: its name, its type, its size, its number of files, its share, and its **Breakdown by folder**.
+- The breakdown lists the **four largest folders** of the dataset, largest first, for example `bricks`, `planes`, `mips` or `download`. Files directly in the dataset folder appear as "(root)". A fifth folder is not shown.
 
-### Recalculate and the cache
+### Recompute and the cache
 
 - Counting the whole platform takes a few seconds, so the server keeps the result for **10 minutes** (600 seconds). Reopening the tab within that time shows the same figures at once.
-- [Recalculate]{.ui} forces a new count, for example after an import or a deletion.
+- [Recompute]{.ui} forces a new count, for example after an import or a deletion. While it runs the tab says "Measuring storage…".
+- If the measurement fails, the tab shows "Could not measure the storage." and a [Retry]{.ui} button.
 - The free space is read again at every request, even within the 10 minutes.
 
 ::: tech
@@ -1151,7 +1260,7 @@ The count is kept in memory by the Python server, and in a `storage-scan.json` f
 | [Recheck]{.ui} | On a row with a warning or an error: checks that one dataset again and updates only its row. |
 
 ::: note
-If the list of datasets itself cannot load, the table stays empty and no message appears. Press [Run again]{.ui}; if it stays empty, see § 7.3.
+If the list of datasets itself cannot load, a red alert says so under the buttons: check the server log, then run the check-up again.
 :::
 
 ### The statuses
@@ -1189,12 +1298,12 @@ Once you have fixed a finding, press [Recheck]{.ui} on its row. Only that datase
 
 | Message on the row | Real cause | What to do |
 |---|---|---|
-| `HTTP 401: session expired, sign in again` | Your session ended. | Sign in again, then run the check-up. |
-| `HTTP <code>:` followed by the start of the answer | The server refused or failed the request. | Note the code. On a PHP host, read the server's error log. |
-| `… with an empty answer (a gateway or PHP timeout, or PHP ran out of memory)` | The host cut the request, usually for time or memory. | Press [Recheck]{.ui} on this dataset alone. If it persists, ask for a higher `memory_limit` or `max_execution_time`. |
-| `network error: …` | The connection was lost. | Check the connection, then press [Run again]{.ui}. |
-| `PHP stopped: …` | PHP stopped with an error during the check. | Read the message. Report it if it persists. |
-| `check_failed` (an error finding) | The server could not finish this dataset's check; the detail names the exception. | Follow the fix text of the finding, or [Recheck]{.ui} alone. |
+| `Your session expired: sign in again, then press Recheck.` (HTTP 401) | Your session ended. | Sign in again, then run the check-up. |
+| `HTTP <code>:` followed by the start of the answer | The server refused or failed the request; the excerpt is the server's own words. | Note the code. On a PHP host, read the server's error log. |
+| `HTTP {status}: empty answer from the server (a gateway or PHP timeout, or PHP ran out of memory).` | The host cut the request, usually for time or memory. | Press [Recheck]{.ui} on this dataset alone. If it persists, ask for a higher `memory_limit` or `max_execution_time`. |
+| `Network error: the server could not be reached.` | The connection was lost. | Check the connection, then press [Run again]{.ui}. |
+| `PHP stopped:` followed by `memory_limit=…`, `max_execution_time=…s` or `fatal_error` | PHP stopped during the check; the text names the limit that was reached (memory, duration, or another cause). | Ask the host to raise that limit. The full error text is in the server's PHP log, not on screen. |
+| `check_failed` (an error finding) | The server could not finish this dataset's check; the detail gives only the **name of the error** (for example `OSError`), the rest stays in the server log. | Follow the fix text of the finding, or [Recheck]{.ui} alone. |
 
 ::: tech
 - Two datasets are checked at a time. The Python server writes nothing during the check.
@@ -1258,7 +1367,7 @@ This word is then used **automatically** throughout the public interface: titles
 | n | what it is |
 |-|----------------------|
 | 1 | **Footer** card: the copyright notice (per language). |
-| 2 | A footer **link**: [Label]{.ui} + address (`http(s)://`, `mailto:` or relative), shown before "Legal"; the cross removes it. |
+| 2 | A footer **link**: [Label]{.ui} + address (`http://`, `https://`, `mailto:` or a relative address of this site), shown before "Legal"; the cross removes it. |
 | 3 | [Add a link]{.ui}. |
 | 4 | **Navigation** card. |
 | 5 | The checkboxes that decide the public menu's entries. |
@@ -1275,6 +1384,14 @@ This word is then used **automatically** throughout the public interface: titles
 
 ::: note
 **Custom pages** created in the Pages tab are added to the menu **by themselves** on their first publication (chapter 10): there is nothing to tick here for them any more.
+:::
+
+::: note
+**A footer link that does not appear.** An address that starts with any other prefix (`javascript:`, `data:`…) or with `//` is never shown on the public site, even if an invisible character hides it. Correct the address.
+:::
+
+::: tech
+**The browser-tab icon** (favicon) has no field in this tab. To replace the supplied icon, write `brand.favicon` in `config/instance.json`: a path inside the installation, or an `http(s)://` address.
 :::
 
 Resetting asks "Reset identity to defaults? Business content will be removed.". Toasts: "Identity saved." / "Identity reset.". Saving rewrites **only this tab's keys**: a change made in the meantime in Data types or Pages is not overwritten. <kbd>Ctrl</kbd> + <kbd>S</kbd> saves; a warning appears if you leave with changes.
@@ -1325,16 +1442,18 @@ Keep Success / Error / Warning **close to green / red / orange**: they are unive
 
 Nothing is applied to the public site before [Save]{.ui} ("Theme saved." / "Failed to save the theme."). <kbd>Ctrl</kbd> + <kbd>S</kbd> works; the tab warns you if you leave it with changes.
 
+If the server saves the theme but cannot rewrite its stylesheet, the message says so: "The theme was saved, but the stylesheet could not be updated. Public pages keep the previous look until it is saved again." Check the write permissions of the `config/` folder (§ 16.3). A value that contains `/*` or a lone quote no longer breaks the stylesheet.
+
 ::: warning
 **Check the contrast.** A very light primary colour on a light background becomes unreadable. After saving, open the public site and check that everything reads well, in light **and** dark themes.
 :::
 
-# 10. Pages — the visual editor
+# 10. Pages — the visual editor, versions and import / export
 
 ::: chapter-intro
-- Edit the content of the site's pages **as in page-layout software**.
+- Edit the content of the site's pages **as in page-layout software**: 27 elements, sections, columns, translation, variables, without writing a line of code.
 - The draft is saved by itself; **nothing is public before [Publish]{.ui}**.
-- 27 elements, sections, columns, translation, variables: without writing a line of code.
+- Keep up to **50 versions** of each page, and move pages from one site to another (§ 10.9 to § 10.12).
 :::
 
 This is the panel's richest feature.
@@ -1351,6 +1470,8 @@ This is the panel's richest feature.
 | 3 | The **language** you are editing. |
 | 4 | [Edit with the editor]{.ui}: opens the full-screen editor. |
 | 5 | [Delete]{.ui}: erases a page you created. |
+| 6 | [Export]{.ui}: opens the **Page import / export** tab (§ 10.11). |
+| 7 | [Import]{.ui}: opens the same tab (§ 10.12). |
 :::
 
 Two pages exist from the start: **`home`** (the home page) and **`about`** (About). The *(built-in)* mention means they still use the supplied template: from your first publication, your version takes over. They **cannot** be deleted ("reset them" from the editor).
@@ -1403,11 +1524,14 @@ The editor **automatically saves the draft**, never the published version. A bad
 | ● Unsaved | Changes are waiting. |
 | ✓ Saved hh:mm | The draft is up to date. |
 | ⚠ Autosave failed, click to retry | New automatic attempt, and when the network returns. |
-| 🔒 Open in another tab, click to take over | Lock between two editing tabs of the **same page**. |
-| ⚠ Page unreadable, reload before editing | The content could not be read. |
+| 🔒 Open in another tab, click to take over | Lock between two editing tabs of the **same page**, in this browser. |
+| ⚠ Modified elsewhere - click to choose | The page was saved elsewhere (another browser, another computer) since you opened it. |
+| ⚠ Page unreadable, reload before editing | The content could not be read: the editor refuses to save, so as not to replace the page with an empty one. Reload. |
 
 - Taking back control of a page open elsewhere asks "This page is open in another tab. Saving here will overwrite its changes. Continue?".
-- A save coming from a **stale** tab is **refused** rather than overwriting a newer version.
+- A save coming from a **stale** tab never overwrites a newer version: the badge changes to "⚠ Modified elsewhere - click to choose". A click offers two choices, one after the other:
+  - **overwrite** ("This page was modified elsewhere. Saving here will overwrite those changes (a copy is kept in the history). Continue?"): the server's version is first stored among the page's versions, under the name "Before overwrite" (§ 10.10), then your draft is saved;
+  - otherwise, **reload** the server's version ("Reload the server version? Changes made in this tab will be lost.").
 - Switching page saves the old one first; if that fails: "The last changes to this page could not be saved. Switch page anyway?". Exiting: "Unsaved changes. Exit without publishing?".
 
 ## 10.3. Adding an element
@@ -1514,6 +1638,10 @@ The **HTML** element is cleaned by an **allow-list**: links, video/audio and tab
 :::
 ::::
 
+::: note
+**Media library images.** In the **Content** tab, [Choose an image]{.ui} opens the site's media library; "Click or drop an image to upload" adds one. PNG, JPG, WebP, GIF and AVIF formats, **8 MB** at most. On a PHP host left at its defaults (`post_max_size` of 8 MB), the practical limit is about **6 MB**, because the image travels encoded inside the request. Beyond that: "Empty or too large file (8 MB at most).". Two images with the same name do not overwrite each other.
+:::
+
 ::: tip
 To edit a text faster, **double-click** it in the page and type. <kbd>Enter</kbd> confirms, <kbd>Esc</kbd> cancels.
 :::
@@ -1579,7 +1707,14 @@ Some variables already exist: `{brand}` (site name), `{specimen}` (your object o
 
 Toast: "Page created. It will appear in the menu after publication.". The page is added to the menu **hidden**; it becomes **visible on first publication**: **nothing to tick in Identity**. It is then at the address `https://<your-site>/page.html?slug=protocols` (for the identifier `protocols`).
 
-Errors: "Invalid identifier.", "This page already exists.". Deleting asks "Delete this page?" and really erases the configuration file.
+Errors:
+
+- "Invalid identifier.": the identifier does not follow the rules.
+- "This page already exists.": a page of that name exists, even if it was created or imported from another tab. Nothing is overwritten.
+- "Save failed.": the server refused the creation; no page is created and the editor does not open.
+- "Page saved, but the menu could not be updated.": the page exists; add it to the menu from **Identity › Navigation**.
+
+Deleting asks "Delete this page?" and really erases the configuration file. **The page's versions are kept, though**: a page that had at least one saved version can be restored from the **Page import / export** tab (§ 10.12). A page that was never versioned is lost: before deleting, click [Save the current state as a version]{.ui} (§ 10.10) if you want to be able to go back.
 
 ## 10.8. Recommended workflow
 
@@ -1590,6 +1725,153 @@ Errors: "Invalid identifier.", "This page already exists.". Deleting asks "Delet
 4. Complete the **Translate** tab.
 5. **Publish**, then **Open** to check the result online.
 :::
+
+## 10.9. The Page import / export tab {.page}
+
+This tab of the **Public site** group keeps the **history** of each page and moves pages from one site to another. The [Export]{.ui} and [Import]{.ui} buttons of the Pages tab lead here too.
+
+![The Page import / export tab: one card per page, with its state.](img-en/tab-pages-io.png){.shot width=88%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | The **Page import / export** entry of the menu, between Pages and Legal. |
+| 2 | [Refresh]{.ui}: reads the pages and their versions again. |
+| 3 | [Import a file…]{.ui} (§ 10.12). |
+| 4 | [Export…]{.ui} (§ 10.11). |
+| 5 | The version of this site: "This site: v1.96.1". |
+| 6 | The **drop zone**: drop a page file, or click to choose one. |
+| 7 | A card "In sync with “…”": the live page is identical to this version. |
+| 8 | A card "Modified since “…”": the page has changed since this version. |
+| 9 | A card "Deleted page — restorable". |
+:::
+
+One card per page: **Home** and **About**, every custom page of the menu, and the deleted pages whose history was kept. Each card gives the page name, its number of versions ("No version", "1 version", "{n} versions") and a status chip:
+
+| Chip | What it means |
+|---|---|
+| In sync with “{name}” | What visitors see is exactly this version. |
+| Modified since “{name}” | The page was changed after this version: consider saving its state. |
+| Not versioned | The page has content, but no version is kept. |
+| Default page — nothing stored | Home or About still on the supplied template. |
+| Deleted page — restorable | The page no longer exists, its history does (§ 10.12). |
+| Cannot be read | The content of the page could not be read. |
+
+::: note
+**A server that is too old.** If the tab shows "This server does not know page versions yet: update the platform (Updates tab), then reload this page.", the server's code predates 1.87.0: update it (chapter 14).
+:::
+
+## 10.10. A page's versions
+
+A **version** is a complete copy of a page (published text, draft, title), with a name and a note. Click a card's name to unfold its versions.
+
+![An open card: three versions and the More actions menu.](img-en/pages-io-versions.png){.shot width=88%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | The version's **name** and its **origin**: *automatic*, *imported*, *saved* or *copy*. |
+| 2 | The *active* badges (the last version activated) and *on the site* (identical to the live page). |
+| 3 | ✓ [Activate]{.ui}: puts this version online. The row buttons are icons; their name appears on hover. |
+| 4 | [Edit in the page editor]{.ui}. |
+| 5 | The pencil: [Rename]{.ui}. |
+| 6 | The arrow: [Export this version]{.ui}. |
+| 7 | The "…" menu [More actions]{.ui}: [Activate as a draft]{.ui}, [Edit the note]{.ui}, [Update from the live page]{.ui}, [Duplicate]{.ui}, [Delete]{.ui}. |
+| 8 | The card's actions: [Save the current state as a version]{.ui}, [Open in the editor]{.ui}, [Export the page]{.ui}, [Export with all versions]{.ui}, [Delete the history]{.ui}. |
+:::
+
+**Keeping the current state.** [Save the current state as a version]{.ui} asks "Name of this version:" (by default "Saved {date}"). Do it before a big change: it is your way back.
+
+**Activate, or activate as a draft.**
+
+- [Activate]{.ui} puts the version **online**: visitors see it at once ("“{name}” is now live.").
+- [Activate as a draft]{.ui} only places it in the page's **draft**: visitors see nothing change; you publish it afterwards from the editor.
+- Before changing the page, the server stores the live page as an **automatic** version named "Before activation", unless it is already identical to a stored version. The message then adds "The previous state was kept as a version.".
+
+**Editing an old version.** [Edit in the page editor]{.ui} places the version in the draft (the previous state is kept the same way) and opens the editor **in a new tab**. If the browser blocks that new tab, allow pop-ups for this site. The new tab saves normally; an older editor tab open on the same page yields to it without saving anything.
+
+::: warning
+**50 versions at most per page.** Beyond that: "This page already keeps the maximum number of versions. Delete some first.". An activation that has to keep a "Before activation" copy is refused the same way when the history is full. The active version cannot be deleted: activate another one first.
+:::
+
+- A version **name** is 120 characters at most, a **note** 2,000. <kbd>Enter</kbd> confirms a name, <kbd>Esc</kbd> cancels.
+- A version created by a **newer** platform than this site carries a ⚠ before its version number; activating it first asks for confirmation.
+- [Delete the history]{.ui} erases all the page's versions; the page itself stays as it is.
+
+## 10.11. Exporting pages
+
+::: steps
+1. Click [Export…]{.ui}: the "Export pages" window opens.
+2. Tick the pages to take along.
+3. Tick [Include all the versions of each page]{.ui} for a full backup; otherwise only the current state goes.
+4. Leave [Include the media library images these pages use]{.ui} ticked, then click [Download]{.ui}.
+:::
+
+A single page can also be exported from its card ([Export the page]{.ui}, [Export with all versions]{.ui}) or from a version ([Export this version]{.ui}).
+
+The file name says where it comes from: `<site>_<pages>_<ddMMyyHHmm>.json`, in local time. Example: `bemine.be_about_1911261445.json` is the `about` page of the `bemine.be` site, exported on 19 November 2026 at 2:45 pm. Several pages are written `home+about`, or `5-pages` when the list would be too long.
+
+- The media library images used by the pages travel **inside the file**. An image that is missing or larger than **8 MB** is left out, with a message that names it.
+- A file without multiple versions is in the `lumen-pages/1` format, readable by an older site; with all the versions, it is `lumen-pages/2`. This site reads both.
+
+## 10.12. Importing pages
+
+Drop the file on the drop zone, or click [Import a file…]{.ui}. A file larger than **128 MB** is refused. The file is **verified** first: nothing is written until you click the import button.
+
+**The verification.** Each line has a level: **OK** (✓), **Warning** (⚠) or **Error**. It checks the file's structure, its format, the version of the platform that made it, the elements used, the size limits, the images (8 MB each at most), the variables and the pages that already exist. The brand variables (`{brand}`, `{brandShort}`, `{org}`, `{specimen}`) are never flagged.
+
+**The verdict.**
+
+- **The whole file is refused** ("This file cannot be imported. Nothing was written.") if it comes from a **newer** platform than this site, if it has a newer format, or if it is unreadable. Update this site first.
+- **A single page is blocked** if it uses an element this site does not have, or a newer page format: "{n} version(s) cannot be imported on this site; the others can.".
+- Otherwise: "The file can be imported. {n} point(s) to check." or "All checks passed: the file is compatible with this site.".
+
+![A verified file: one warning, the verdict, then what will be imported.](img-en/pages-io-import.png){.shot width=60%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | The **Verification** list: one check per line. |
+| 2 | A **Warning** line (here, images that are not in the file). |
+| 3 | The **verdict**, at the top of the panel. |
+| 4 | The "Import “…”" box of a version. |
+| 5 | The **Target page** field: import under another name. |
+| 6 | The **Action** choice (by default "Add as a version only"). |
+| 7 | Make it live now, or only put it in the draft. |
+| 8 | [Import {n} version(s)]{.ui}. |
+:::
+
+**Choosing, version by version.** Under **What will be imported**, each version has its box, its **Target page** and its **Action**:
+
+| Target page | Possible actions |
+|---|---|
+| A page that exists | "Add as a version only (the live page is not touched)", **the default**; or "Replace the live page (the current state is kept)" |
+| A new page | "Create the page and make this version live"; or "Add as a version only (the live page is not touched)" |
+
+At the bottom, choose [Make the imported version live now]{.ui} or [Put it in the draft only (visitors keep seeing the current version)]{.ui}. With the draft, the labels become "Create the page with this version as its draft" and "Replace the draft (the live page stays; the current state is kept)".
+
+::: steps
+1. Read the verification and the verdict.
+2. Untick what you do not want, change the target or the action if needed.
+3. Click [Import {n} version(s)]{.ui}. If a page is to be replaced, a confirmation reminds you that what it shows is kept in its history.
+4. Read the **Result of the import**: one line per version, then a summary message.
+:::
+
+::: remember
+**An import destroys nothing.** A replaced page keeps what it showed as an automatic "Before import" version, which you can reactivate at any time (§ 10.10).
+:::
+
+- A **new page** is added to the menu; it only appears there once published. If the menu cannot be updated, the result says so: add it from **Identity › Navigation**.
+- A variable already defined on this site keeps **this site's value**; an unknown variable will be displayed as written.
+- An image already present in identical form is reused, not copied a second time.
+
+### Restoring a deleted page
+
+A page deleted in the Pages tab keeps its history. Its card carries the chip "Deleted page — restorable" and the sentence "This page no longer exists on the site; its history was kept. Activate a version to bring it back.".
+
+- Click [Restore the page]{.ui}: the active version (failing that, the first of the list) comes back online, and the page returns to its place in the menu.
+- Or activate another of its versions (§ 10.10).
+- [Delete the history]{.ui} of a deleted page makes it disappear **for good**: the confirmation says so.
 
 # 11. Legal
 
@@ -1604,7 +1886,7 @@ Errors: "Invalid identifier.", "This page already exists.". Deleting asks "Delet
 | 4 | [Reset]{.ui}. |
 :::
 
-A simple editor, with a fixed layout, for the legal text. Sections are displayed in the order you create them; each has a "Section title", a "Text…" and a [Delete]{.ui} button. With no section: "No sections. Add one.". Result: "Legal notice saved.". <kbd>Ctrl</kbd> + <kbd>S</kbd> saves.
+A simple editor, with a fixed layout, for the legal text. Sections are displayed in the order you create them; each has a "Section title", a "Text…" and a [Delete]{.ui} button. With no section: "No sections. Add one.". Result: "Legal notice saved.". <kbd>Ctrl</kbd> + <kbd>S</kbd> saves. [Save]{.ui} becomes active as soon as a section is added, edited or deleted, and stays active until you save, even if you switch the editing language.
 
 **Usual sections:** site publisher, host, intellectual property, personal data, contact.
 
@@ -1630,22 +1912,23 @@ This is the most technical chapter, but also the one that gives the most control
 **A workbench and its tools.** The viewer is a minimal workbench. Measuring a distance, taking a capture, adjusting a histogram, choosing a render mode: each feature is **a tool stored on the workbench**. You decide which ones are put on it.
 :::
 
-Each plugin occupies one of **three slots**:
+Each plugin occupies one of **four slots**:
 
 | Slot | Where it appears for the visitor | Examples |
 |---|---|---|
-| **Tools** (toolbar) | The buttons at the top of the viewer | Distance measurement, screenshot, presentation mode |
+| **Tools** (toolbar) | The buttons at the top of the viewer | Distance measurement, screenshot, presentation mode, graphs |
 | **Channels** (per channel) | The settings under each fluorescence channel | Histogram, Gaussian blur |
 | **Render modes** (shaders) | The drop-down menu that chooses how the volume is drawn | Fluorescence (Imaris-like), Natural fluorescence (depth), Structure (DVR) |
+| **Studio views** | One more view in the figure Studio, next to the Simple view | Advanced Studio (the [Advanced]{.ui} view) |
 
 ## 12.2. The screen
 
-![The Plugins tab: 28 plugins installed, all "dev" on this development machine.](img-en/tab-plugins.png){.shot width=88%}
+![The Plugins tab: 30 plugins installed, all "dev" on this demonstration machine.](img-en/tab-plugins.png){.shot width=46%}
 
 ::: legend
 | n | what it is |
 |-|----------------------|
-| 1 | One **card per slot** (Tools, Channels, Render modes). |
+| 1 | One **card per slot**, four in all: "Tools (toolbar)", "Channels (per-channel)", "Render modes (shaders)", "Studio views". |
 | 2 | The card's `active / total` counter. |
 | 3 | One **row per plugin**. |
 | 4 | The **name** and the **trust level**. |
@@ -1678,6 +1961,8 @@ Flip the switch. The change is saved immediately and takes effect **the next tim
 ::: note
 **One safeguard only**: there must always be **at least one active render mode**. If you try to disable the last one: "At least one render mode must stay active.".
 :::
+
+**One operation at a time.** While a plugin installation, update or uninstall is running (in Plugins, Catalog or Updates), a second one is refused: "A plugin operation is already in progress.". Wait for the first to finish.
 
 ## 12.4. Trust levels — why they exist
 
@@ -1722,10 +2007,12 @@ You will meet this case if someone drops a plugin on the server (by FTP) instead
 :::
 
 ::: warning
-**"In-page" rather than "sandboxed"?** Almost never, unless you have read the code or it comes from someone you trust. **Channel** and **render mode** plugins technically cannot be sandboxed: they talk directly to the graphics card.
+**"In-page" rather than "sandboxed"?** Almost never, unless you have read the code or it comes from someone you trust. **Channel** and **render mode** plugins technically cannot be sandboxed: they talk directly to the graphics card. Neither can **Studio views** (Advanced Studio): they always run in the page.
 :::
 
 Messages: "Incorrect password.", "The plugin content changed — reload the list and re-check." (the fingerprint moved in the meantime), "Approval revoked ✓" after [Revoke]{.ui}.
+
+If the server cannot write its register of authorisations: "The plugin approval could not be saved. Check that the server can write to its data folder, then try again.". Nothing is approved; try **Security › [Repair permissions]{.ui}** (§16.3), then start again.
 
 ## 12.6. Updating a plugin
 
@@ -1741,19 +2028,23 @@ Messages: "Incorrect password.", "The plugin content changed — reload the list
 
 The button appears only if **a newer version exists AND it declares itself compatible** with your platform. Otherwise the reason is shown: update the platform first (chapter 14).
 
-The copy that works is **set aside, not deleted**: if anything fails afterwards, it is put back. The same action exists in the **Catalog** and in **Updates**: the three tabs read the same source.
+The copy that works is **set aside, not deleted**: if anything fails afterwards, it is put back. This is also the case when the approval of the new version cannot be saved: the old version comes back and the update is reported as failed. The same action exists in the **Catalog** and in **Updates**: the three tabs read the same source.
+
+An [Update all]{.ui} batch stops with a clear sentence after a wrong password, a block for repeated attempts or a refused catalog (§13.1).
 
 ## 12.7. In a panel, a split view, the preview
 
 A plugin must declare that it knows how to **be driven from outside** in order to load when the page is **embedded**: the Datasets tab's preview, the panels of the *Compare* page, the panes of the split view. Otherwise it is loaded only on the full page.
 
-The **"page only"** plugins — Presentation Mode, Download Center, Decompose by Channel, Screenshot, Chunk Debug, Split View, Figure Panel Builder, Tracking Charts, Cell Distance — therefore do not appear in the preview. **This is not a bug.**
+The eleven **"page only"** plugins — Presentation Mode, Download Center, Decompose by Channel, Screenshot, Screenshot (sandboxed), Chunk Debug, Split View, Figure Panel Builder, Tracking Charts, Cell Distance, Advanced Studio — therefore do not appear in the preview. **This is not a bug.**
 
-A plugin can also be **limited to data types**: the five 2D plugins load only on a photograph; the five tracking plugins only on a Live dataset that has tracking.
+**Graphs** does the opposite: it loads on the full page, in the preview, in each *Compare* panel **and on the Compare page itself**, where it opens a drawer under the panels that overlays the data of all the datasets shown.
 
-## 12.8. The 28 plugins of the catalog
+A plugin can also be **limited to data types**: the five 2D plugins load only on a photograph; the five tracking plugins only on a Live dataset that has tracking; Advanced Studio only on a 3D or Live volume.
 
-These plugins are **not** shipped with the site: they are installed on demand (first-time setup wizard, step 5, or the Catalog tab). A fresh installation where everything was unticked would have none.
+## 12.8. The 30 plugins of the catalog
+
+The catalog has **30**: 24 tools, 2 channel settings, 3 render modes and 1 Studio view. A fresh installation has **none**: they are installed on demand, by the wizard (step 5) or from the Catalog tab. The wizard ticks the **23** plugins marked "recommended" for you; the **7** others (Calibrated Grid, Chunk Debug, Display Adjustments, Figure Panel Builder, Orientation 2D, Screenshot (sandboxed), Split View) are ticked by hand.
 
 **Render modes**
 
@@ -1786,6 +2077,12 @@ These plugins are **not** shipped with the site: they are installed on demand (f
 | **Toggle Grid**, **Toggle Axes**, **Hide / Show 3D Volume** | Show or hide the grid, the axes, the volume |
 | **Chunk Debug** | Technical diagnostics. **Can safely be disabled** in production |
 
+**Tool shared by volumes, series and photographs**
+
+| Plugin | What it does |
+|---|---|
+| **Graphs** ([Graphs]{.ui} button for the visitor) | Live graphs of the data on screen: intensity profiles, histograms, colocalisation, cell-tracking measurements. PNG and CSV export. Also works in *Compare*, one colour per dataset |
+
 **2D photograph tools**
 
 | Plugin | What it does |
@@ -1806,8 +2103,18 @@ These plugins are **not** shipped with the site: they are installed on demand (f
 | **Tracking Charts** | Population, speed and mitosis charts |
 | **Cell Distance** | Distances between cells |
 
+**Studio views**
+
+| Plugin | What it does |
+|---|---|
+| **Advanced Studio** | An ImageJ / Fiji-style editor for the Studio figure (the [Advanced]{.ui} view): stacks, measurements, filters, macros. Requires platform **1.88.0 or later**; only on a 3D or Live volume, on the full page |
+
 ::: note
 **Slice through Volume** and **Z-Stack Browser** are **mutually exclusive**: opening one closes the other.
+:::
+
+::: note
+**Advanced Studio costs nothing when the page loads.** Its files are requested only the first time a visitor opens the Studio. It works on a **copy** in the visitor's browser: the server's data is never modified. It reads a dataset's **original TIFF** when its `download/` folder holds one (§15.3). Its usage guide is in the full documentation, chapters 13A and 13B.
 :::
 
 # 13. Catalog — installing new plugins
@@ -1818,19 +2125,18 @@ These plugins are **not** shipped with the site: they are installed on demand (f
 - An installation is **cancelled** at the slightest difference from what the catalog announces.
 :::
 
-![The Catalog tab (28 plugins installed).](img-en/tab-marketplace.png){.shot width=88%}
+![The Catalog tab (30 plugins installed), on the Advanced Studio and Graphs cards.](img-en/tab-marketplace.png){.shot width=54%}
 
 ::: legend
 | n | what it is |
 |-|----------------------|
-| 1 | **Signature verified**: the catalog is authenticated. |
-| 2 | [Refresh]{.ui}. |
-| 3 | A **plugin card** (name, slot, version, description). |
-| 4 | The **capabilities** requested. |
-| 5 | [Uninstall]{.ui}. |
+| 1 | The **Advanced Studio card**: author, `studio` slot, version 1.8.2, description. |
+| 2 | The **Graphs card**: `tools` slot (toolbar), version 1.1.1. |
+| 3 | The `full trust` **trust label** of Advanced Studio; Graphs has `sandbox` (§13.3). |
+| 4 | [Uninstall]{.ui} (next to it, [Update]{.ui} when a newer version exists). |
 :::
 
-Plugins are split into sections: **To update** (first, if there are any), **Installed**, **Available**, possibly **Incompatible**.
+At the top of the page, the **signature verified** label and the [Refresh]{.ui} button. Plugins are split into sections: **To update** (first, if there are any), **Installed**, **Available**, possibly **Incompatible**. During the first read: "Loading the catalog…"; if it fails: "The catalog could not be loaded. Try again." and [Refresh]{.ui}.
 
 ## 13.1. Installing a plugin
 
@@ -1842,6 +2148,13 @@ Plugins are split into sections: **To update** (first, if there are any), **Inst
 :::
 
 The server checks that the file matches **bit for bit** what the catalog announces. At the slightest difference, the installation is **cancelled** ("Install failed (verification failed)."). Other messages: "Wrong password.", "Already installed.".
+
+| Refusal | What it means |
+|---|---|
+| "The server still runs the code of version … while its files are version …. Restart it, or ask the host to clear opcache, before installing plugins." | The server is running older code than its files: nothing is installed until this is sorted out. See §14.6. |
+| "This plugin targets the placement \"…\", which this platform does not support." | The plugin aims at a slot your version does not know: its [Install]{.ui} button is greyed out. Update the platform (chapter 14). |
+| "The plugin approval could not be saved…" | The plugin could not be approved: see §12.5. |
+| "A plugin operation is already in progress." | Another installation or update is running (here or in the Plugins tab): wait for it to finish. |
 
 At the top of the page, **"signature verified"** (catalog authenticated) or **"unsigned"** (no key configured: only the sha256 fingerprint is checked).
 
@@ -1855,12 +2168,14 @@ An installed plugin for which a newer **and** compatible version exists moves to
 
 [🗑 Uninstall]{.ui} asks "Uninstall this plugin?" then "Plugin uninstalled."; the files are removed from the server and you can reinstall afterwards. **One refusal only**: the **last render mode** ("Cannot: last render mode.").
 
+If the server cannot remove the plugin's whole folder (access rights, for example), it does not pretend it succeeded: "Uninstall failed.". The plugin then keeps its approval. Run **Security › [Repair permissions]{.ui}** (§16.3), then try again.
+
 ## 13.3. The card labels
 
 | Label | Meaning |
 |---|---|
-| **`sandbox`** | "Runs isolated (sandbox)": the case of toolbar plugins. |
-| **`full trust`** | "Full in-page trust (shaders/channels)": unavoidable for render modes and channel settings, which drive the graphics card. |
+| **`sandbox`** | "Runs isolated (sandbox)": the case of toolbar plugins, Graphs included. |
+| **`full trust`** | The plugin runs in the page, with all its rights: unavoidable for render modes and channel settings, which drive the graphics card, and for Studio views (Advanced Studio), which take over the whole Studio. |
 | **`update available`** | A newer, compatible version exists. |
 | **`incompatible`** | Appears only on a plugin that is **not installed**: it requires another version of the platform. The install button is greyed out: update the platform (chapter 14). |
 
@@ -1931,7 +2246,9 @@ If your site has **skipped several versions**, each has its badge ("4 new versio
 | 3 | [Cancel]{.ui}. |
 :::
 
-The report tells you, **before** anything is installed: how many plugins will remain compatible; which ones will be **quarantined** because they do not work with the new version yet (they are not deleted and **re-enable themselves** as soon as an update makes them compatible); whether something blocks.
+The report tells you, **before** anything is installed: how many plugins will remain compatible; which ones will be **quarantined** because they do not work with the new version yet (they are not deleted and **re-enable themselves** as soon as an update makes them compatible); whether something blocks. If the check itself fails, no report is shown: an error message ("Failed to start the update." followed by the reason) and the [Update now]{.ui} button becomes clickable again.
+
+While the installation runs, the progress card stays displayed even if you change the panel's language or click [Check]{.ui}: it is simply redrawn in the new language, and a second update cannot be started. The buttons come back only on failure or refusal.
 
 The steps that scroll by: **Checks → Backup → Download → Integrity → Staging → Boot check → Swap plan → Switching over → Server restart**. The server restarts: **sign in again**. Success is announced only when the **new version really answers**.
 
@@ -1957,6 +2274,21 @@ The **first** update to a version ≥ 1.57 is verified by checksum only (the sig
 | Update completed successfully. The server restarted — please sign in again. | Success; [Got it]{.ui} closes the "Last update" card. |
 | The new version failed to start — automatic rollback done. The previous version is running. | The site is back on the old version; there is nothing to repair. |
 | The server is not answering. Check logs/update-pivot-*.log and reload the page. | Reload; report it if it persists. |
+| Failed to start the update. (reason) | The update did not start, or stopped; the reason in brackets is translated (the technical detail stays in the server log). See the common reasons below. |
+| The server runs older code than its files | A banner at the top of the tab: see §14.6. |
+
+### The most common reasons behind "Failed to start the update." {.page}
+
+| Reason shown | What to do |
+|---|---|
+| pre-update checks failed | Run [Check]{.ui} again, then retry. |
+| the download failed · GitHub could not be reached · the release archive could not be downloaded | A network problem on the server side: retry later. |
+| the downloaded release could not be verified · the release signature is missing or invalid · the downloaded archive does not match its checksum | The archive is refused for safety: nothing was installed. Retry later; if it persists, report it. |
+| not enough free disk space | Free some space on the server, then run it again. |
+| a file could not be written: check the permissions of the site folder (the update can be run again) | Run **Security › [Repair permissions]{.ui}** (§16.3), then run it again. |
+| another update is already running | Wait for the first one to finish. |
+| the new version failed its start-up check | Nothing to repair: the version in place keeps serving the site. Report the message. |
+| unexpected error: see the server log | Pass the log to the person who manages the server. |
 
 ## 14.3. The "Release notes" page
 
@@ -1977,7 +2309,7 @@ If you are up to date: "Nothing to install: you are up to date.". Each version, 
 
 ## 14.4. Updating plugins
 
-A **Plugin updates** card answers the same question for modules: "{n} plugin(s) to update", with [Update all]{.ui} (a single password). A plugin whose new version requires a newer platform appears in a second list, **"Updates waiting on the platform"**, with the reason: it is not hidden away.
+A **Plugin updates** card answers the same question for modules: "{n} plugin(s) to update", with [Update all]{.ui} (a single password). A plugin whose new version requires a newer platform appears in a second list, **"Updates waiting on the platform"**, with the reason: it is not hidden away. This is the case for **Advanced Studio** on a site older than 1.88.0: update the platform first, then the plugin.
 
 ![Plugin updates.](img-en/updates-plugins.png){.shot width=88%}
 
@@ -1991,9 +2323,57 @@ A **Plugin updates** card answers the same question for modules: "{n} plugin(s) 
 
 ## 14.5. The processing pack
 
-The **Processing pack** card compares the Pipeline pack **installed here** with the one attached to the **latest GitHub release**. States: "The processing pack is up to date. (v0.23.0)" or "New processing pack: vX (here: vY)" with [Download the pack]{.ui}.
+The **Processing pack** card compares the Pipeline pack **installed here** with the one attached to the **latest GitHub release**. States: "The processing pack is up to date. (v0.23.3)" or "New processing pack: vX (here: vY)" with [Download the pack]{.ui}.
 
 It installs **on the processing workstation, not on this server**: download it and replace the folder used there. **The platform does not need updating** to get a newer pack. If GitHub is unreachable: "Could not reach GitHub to check the processing pack.".
+
+## 14.6. When the server runs older code than its files
+
+After an update or a file upload by SFTP, the server sometimes keeps **the old code in memory**: the files on disk are new, but they are not the ones answering. The panel detects it and shows a yellow banner at the top of the **Updates** tab.
+
+::: analogy
+**A book already learnt by heart.** PHP keeps a "compiled" copy of every file (the *opcache*) to go faster. If you replace the book on the shelf without it noticing, it goes on reciting the old edition.
+:::
+
+![The "older code than its files" banner (Python server).](img-en/updates-stale-code.png){.shot width=88%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | The title: "The server runs older code than its files". |
+| 2 | The **two versions**: that of the code answering, that of the files. |
+| 3 | The **remedy** suited to your server (here: restart `dev_server.py`). |
+| 4 | [Re-check]{.ui}. |
+:::
+
+The banner says, for example: "The server still runs the code of version 1.95.0 while its files are version 1.96.1. Plugin installs are refused until this is fixed.". On a PHP host, a line "Details for your host: …" adds the raw facts to pass on to it. The banner disappears during an update and is recomputed at every [Check]{.ui}.
+
+### What to do, depending on the server {.page}
+
+| Situation | What the panel does | What you do |
+|---|---|---|
+| **Python server** (`dev_server.py`) | It only reports: it never restarts by itself. | Stop and restart `dev_server.py`, then [Re-check]{.ui}. |
+| **PHP host**, usual case | The server repairs itself: it puts in place the files left waiting and empties its in-memory copy. The tab re-checks by itself, up to 4 times at 1.5 s intervals. The [Try to fix automatically]{.ui} button is offered. | Nothing, if the banner goes away; otherwise click the button (below). |
+| PHP, other processes keep the old code | "… If the warning stays, ask your host to restart PHP." | Wait a little; otherwise, ask the host to restart PHP. |
+| PHP cannot change some files (they belong to another account) | It lists them, with "PHP runs as …". | Upload them again by SFTP, or ask the host to give the PHP user write access. |
+| An update stopped half-way (code newer than the files) | "Run the update again (Verify, then update)…" | [Check]{.ui}, then [Update now]{.ui}. |
+
+### The "Try to fix automatically" button
+
+::: steps
+1. Click [Try to fix automatically]{.ui} (PHP hosts only). The button shows "Fixing…".
+2. The server puts the waiting files in place, empties the opcache where the host allows it, refreshes the date of the correct files and, if a file could not be written, repairs the permissions and **reinstalls the version on disk** (downloaded and verified like an update).
+3. The card lists what was done, one line per action (for example "Opcache: cleared 12 files"), then re-checks. If PHP must re-read its files after a delay, the card announces it ("Automatic re-check at 14:32.") and the tab re-checks by itself.
+4. Success: "The server now runs the new code.". Otherwise: "Nothing could be fixed from here."; move on to the remedy shown.
+:::
+
+::: warning
+**Uploading by SFTP: turn off "preserve timestamps".** PHP re-reads a file only if its **date** has changed. A file uploaded with its old date is never re-read: the old code stays in service. In your SFTP client, turn off the option that keeps file dates (or open and re-save the file in the host's file manager).
+:::
+
+::: note
+**A site left on a version older than 1.84.1 cannot detect this by itself**: the check did not exist yet. If such a site seems to ignore an update, upload the new version's `api/` folder **once** by hand (dates not preserved), or ask the host to clear the opcache. After that, every update is one click.
+:::
 
 # 15. Pipeline — preparing new data
 
@@ -2029,10 +2409,12 @@ It installs **on the processing workstation, not on this server**: download it a
 The pack contains **two pipelines** (volumes with tracking, tracking analysis), the **2D photograph import**, sample inputs (usable right away to get a feel for it), and a launcher that **checks its own integrity** (SHA-256).
 
 ::: note
-**Two numbers, and that is normal.** The header shows `pipeline v0.23.0`: the version **of the pack**, not of the site. Pipeline 0.23.0 writes **format 6** by default (`--format 6`), **keeps the curation** done in the panel when a dataset is re-processed (hidden, name, orientation…) and **publishes all or nothing**.
+**Two numbers, and that is normal.** The tab's badge shows `pipeline v0.23.3` and the launcher `pack v0.23.3`: the version **of the pack**, not of the site. Since 0.23.0, the pipeline writes **format 6** by default (the `--format 4` and `--format 5` options remain available), **keeps the curation** done in the panel when a dataset is re-processed (hidden, name, orientation…) and **publishes all or nothing**.
 :::
 
 When a newer version of the pack is published, a **banner** appears at the top: "New pack version: v… — This server offers v…. Download the new one below — the platform does not need updating for this." with [Download v…]{.ui}; for the light edition, [Installed version]{.ui} keeps the server's pack accessible.
+
+While the tab reads the state of the packs, the download button shows "Checking…". If that read fails: "Could not read the state of the processing packs." with a [Retry]{.ui} button. The editions are not missing: only the read failed.
 
 ## 15.2. Which edition to choose
 
@@ -2073,6 +2455,18 @@ The complete edition is attached to the version published on GitHub, not to the 
 :::
 
 The launcher's menu offers: **[1]** Imaris volume preprocessing (`.ims` → `output\`, tracking included); **[2]** Imaris tracking analysis (Excel → `tracking\OUTPUT\`); **[3]** 2D photograph import (`.tif` → `output\2d\`); **[4]** Attach tracking to an already processed dataset; **[5]** Check the environment only; **[0]** Quit.
+
+::: warning
+**A pack older than 0.23.3 skipped the tracking of Live series.** With an old pack, option **[1]** produced time series **without their cell tracking**, with no message. Download the current pack, then process the series again, or attach its tracking with option **[4]**.
+:::
+
+::: tip
+**So that biologists can analyse the raw intensities.** At option **[1]**, the launcher asks "Generer aussi les archives de telechargement (plus long) ?" (in French: also generate the download archives, which takes longer). Answer `o` (for *oui*, yes): the dataset's `download/` folder then receives, among other things, an **original TIFF** (raw intensities, no background subtraction). Besides the Download Center, the Studio's Advanced view (the Advanced Studio plugin) reads this TIFF: its cards carry the **TIFF** label in "Open from Library…", and only the slices needed are downloaded. Without this TIFF, it works on the processed volume (background subtracted, 8-bit).
+:::
+
+::: note
+**A dataset that is busy at publication time.** If the server keeps files of the dataset open when the pipeline publishes, it waits up to **2 minutes**. After that, the published dataset stays intact and the finished preparation is kept in `DATA_WEB\.unpublished_<type>__<folder>`; the console prints the command that publishes it without processing everything again: `run_preprocess.py --publish-staged "<this folder>"`.
+:::
 
 ::: see
 The detail of what each step does (noise cleaning, pyramid, bricks, tracking) is in the **full documentation**, chapters 4 to 8.
@@ -2121,7 +2515,7 @@ Aim for **12 characters or more**. A phrase that is easy to remember beats a com
 
 Useful on some shared hosts, where the site runs under a different system account from the one used for FTP: files created by the site become unreadable or not modifiable. **Symptom:** a save fails for no apparent reason.
 
-The status line says, for example, "PHP (www-data) ≠ site owner (…)" or "PHP runs as the site owner (…)". In the first case, click [Repair permissions]{.ui}: the operation is harmless and reapplies the correct rights (toast "{n} entries fixed ({failed} failures)."). On a Windows server: "Windows host: POSIX permissions do not apply.": nothing to do.
+The status line says, for example, "PHP (www-data) ≠ site owner (…)" or "PHP runs as the site owner (…)". In the first case, click [Repair permissions]{.ui}: the operation is harmless and reapplies the correct rights (toast "{n} entries fixed ({failed} failures)."). If failures remain, the message names up to **three** of the paths concerned (followed by "…" if there are more): pass them on to the host. The server's private stores (sessions, attempt counters, locks, secrets) get rights reserved to the owner alone (`0700` for folders, `0600` for files): this is intended. On a Windows server: "Windows host: POSIX permissions do not apply.": nothing to do.
 
 # 17. Documentation — the platform's guides
 
@@ -2147,7 +2541,7 @@ The status line says, for example, "PHP (www-data) ≠ site owner (…)" or "PHP
 
 Not from this installation: they are published in the repository and fetched when displayed. If the server cannot reach GitHub, the list is not shown and a banner tells you why ("Could not reach GitHub to read the document list."); this is not a failure of the site, only of this list. Other messages: "GitHub API rate limit reached…", "The DOCS/ folder does not exist in the repository yet.".
 
-The list is cached for **ten minutes**: a document published just now may take a moment to appear. [Refresh]{.ui} forces a re-read.
+The list is cached for **ten minutes**: a document published just now may take a moment to appear. [Refresh]{.ui} forces a re-read. After an error from GitHub, the server tries again after **one minute** (**five minutes** if GitHub's limit has been reached) and, meanwhile, keeps showing the last list it read correctly, if it has one.
 
 ## 17.2. Choosing the language and reading
 
@@ -2230,9 +2624,20 @@ The **tagline** and the **footer line**. Editable afterwards in **Identity**.
 
 ## Step 5 — Plugins
 
-![Wizard, step 5.](img-en/wizard-5-plugins.png){.shot width=75%}
+![Wizard, step 5 (every plugin is ticked here because all were already installed on the demonstration copy; on a new site only the recommended ones are).](img-en/wizard-5-plugins.png){.shot width=42%}
 
-The list, grouped **Rendering / Channels / Tools**, comes from the signed catalog ("Loading the catalog…"). Recommended plugins are **already ticked**; untick what you do not need. An incompatible plugin is greyed out "(incompatible)". If the catalog is unreachable: "Catalog unavailable — you can install plugins later from the Catalog tab.".
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | The **Rendering** group (the render modes). |
+| 2 | The **Channels** group. |
+| 3 | The **Tools** group. |
+| 4 | The **Studio** group (Advanced Studio). |
+| 5 | A recommended plugin, **already ticked**. |
+| 6 | [Finish]{.ui}. |
+:::
+
+The list, grouped **Rendering / Channels / Tools / Studio**, comes from the signed catalog ("Loading the catalog…"). Recommended plugins are **already ticked**; untick what you do not need. An incompatible plugin is greyed out "(incompatible)". If the catalog is unreachable: "Catalog unavailable — you can install plugins later from the Catalog tab.".
 
 [Finish]{.ui} installs the selection ("Installing plugins… (i/n)", "{n} plugin(s) installed.") and opens the panel. **The step 1 password authorises these installations**: nothing is asked twice.
 
@@ -2287,6 +2692,10 @@ After 10 failures in 15 minutes, access is blocked for 15 minutes; the message g
 
 On a PHP host, if the tab is entirely empty, the list's answer could not be read: ask the person who manages the server to check `api/datasets.php?action=list`.
 
+### "⚠ Metadata unreadable" on a Datasets row
+
+**Cause:** this dataset's `metadata.json` file is damaged, or still being copied. A click does not open it, and nothing is changed. **Solution:** wait for a copy in progress to finish, then reload. If the badge stays, copy the folder to the server again or import it again (§3.2).
+
 ### "My import stopped" / "Connection lost"
 
 - **Connection lost**: nothing to do, the transfer resumes by itself when the network returns.
@@ -2302,9 +2711,25 @@ The host cannot decode (or encode) lossless WebP, lacks NumPy or zlib, or limits
 
 Keep **a single tab** open, do not restart in a loop, wait: the network governor slows down by itself (6 requests in flight at most) and resumes. If the block persists, contact the host.
 
+### "My address was blocked when I opened the viewer"
+
+**Cause:** platform version **1.87.0** sent a burst of requests when the viewer opened (247 for a 3D volume), which a host that blocks spikes takes for an attack. **Solution:** update the platform to **1.87.1 or later** (chapter 14): plugin files are then kept for a week by the browser, requested six at a time at most, and the Studio's only the first time it is opened. A second visit requests no plugin file at all. If your address is still blocked, ask the host to unblock it.
+
+### "The server runs older code than its files"
+
+**Cause:** after an update or an SFTP upload, the server keeps the old code in memory. Plugin installations are refused as long as this lasts. **Solution:** follow the remedy shown by the banner of the Updates tab (§14.6).
+
 ### "A feature has disappeared from the viewer"
 
 Look at the **Plugins** tab: the plugin is probably disabled, or went to **untrusted** after its files were modified (§12.5). In the Datasets preview, "page only" plugins are absent: this is normal (§12.7).
+
+### "The Advanced view does not appear in the Studio"
+
+**Possible causes:** the **Advanced Studio** plugin is not installed or is disabled (Catalog and Plugins tabs); the platform is older than **1.88.0** (the Catalog marks it `incompatible`); the Studio is open on a **2D photograph**, in a *Compare* panel or in the Datasets preview, where this plugin does not load (§12.7). **[Advanced]{.ui} button present but greyed out:** the figure is not an axis-aligned slice (oblique plane), it is a *Compare* figure, or it is a slice of a stabilised series; a tooltip gives the reason. **Solution:** install or enable the plugin, update the platform, or open the figure from the viewer on the full page, with an XY, XZ or YZ slice or the Z-stack browser.
+
+### "This file cannot be imported. Nothing was written." (Page import / export)
+
+**Cause:** the pages file comes from a platform **newer** than this site, uses a newer file format, or is unreadable. The check list says which ("… update this site first."). **Solution:** update this site (chapter 14), then import again (§10.12). If only some pages are blocked, the others can be imported.
 
 ### "A save fails without a clear message"
 
@@ -2326,6 +2751,10 @@ The panel says "Shown at {n}: the GPU does not hold {n}." The graphics card cann
 
 Another tab of the same browser is updating that dataset, so this tab leaves it alone. Follow the update there. If that tab is stuck, close it, then press [Resume]{.ui} here: the server's journal lets the work continue.
 
+### "The server cannot lock this update's journal file"
+
+Or "The server could not lock this update job, so it was not started…". **Cause:** the server cannot create the data update's lock in `uploads/migrations/`, for lack of write access, or because a **folder** sits where the `<…>.lock` file should be. The update does not start without a lock, for safety. **Solution:** remove that folder if it exists, or run **Security › [Repair permissions]{.ui}** (§16.3), then [Retry]{.ui} (§5.9).
+
 ### "The Data integrity check reports an error"
 
 See § 7.3: the message on the row gives the cause (session, timeout, network) and what to do.
@@ -2334,7 +2763,13 @@ See § 7.3: the message on the row gives the cause (session, timeout, network) a
 
 Do a **hard reload**: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> (Windows) or <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> (Mac). The browser sometimes keeps old files in memory.
 
-A tab that does not load shows "Could not load this tab. Reload the page.".
+### "Could not load this tab. Reload the page."
+
+**Cause:** the tab's code could not load or stopped on opening (for example after a network cut). **Solution:** click [Retry]{.ui} at the top of the tab; if the message comes back, do a hard reload (previous entry).
+
+### "Your session changed in another tab. Reload this page and try again."
+
+**Cause:** you signed in again in another tab of the browser; this one holds an outdated security token, and the automatic second attempt was not enough (§2.3). **Solution:** reload the page, then make the change again.
 
 # Appendix C — Small glossary
 
@@ -2366,6 +2801,7 @@ A tab that does not load shows "Could not load this tab. Reload the page.".
 | **Data integrity** | The tab that checks every dataset for missing or extra files and for its format (section 7.3). |
 | **Sample side** | A setting that says whether the file shows the sample from above ("right side up") or from below ("upside down"). |
 | **Default view** | The pose in which a dataset opens, saved from the preview. |
+| **Visible time range** | For a Live series, the first and last time points the visitor can reach on the viewer's timeline. It never cuts the data: downloads and exports keep the whole series (§3.6). |
 
 ### Transfers and data updates
 
@@ -2383,12 +2819,19 @@ A tab that does not load shows "Could not load this tab. Reload the page.".
 |---|---|
 | **Plugin** | A module that adds a feature to the viewer (§12.1). |
 | **Sandbox** | An isolated way of running: the plugin works, but cannot reach the rest of the page. |
+| **Studio view** (`studio` slot) | The fourth plugin slot: one more view in the figure Studio. For now just one, the Advanced view of Advanced Studio (§12.8). |
+| **Advanced view** | The Studio's ImageJ / Fiji-style view, provided by Advanced Studio. It works on a copy in the visitor's browser. |
+| **Graphs** (Graphs plugin) | The tool that plots the data on screen live (intensities, colocalisation, tracking), also in *Compare* (§12.8). |
+| **Stale code** (banner) | The server still runs the old code while its files are newer. Reported at the top of the Updates tab (§14.6). |
+| **Opcache** | The compiled copy that PHP keeps of every file to go faster; it can delay an update from taking effect (§14.6). |
 | **Fingerprint** | A signature of a file's exact content: if the file changes by one character, the fingerprint changes. |
 | **Slug** | A page's short address (`protocols` in `page.html?slug=protocols`). |
 | **Section / Column / Element** | The three building levels of a page (§10.5). |
 | **Draft** | A version that is saved but **not yet visible** to the public. |
+| **Page version** | A saved copy of a page, kept in its history (50 at most per page). It can be reactivated; a safety copy "Before activation" is taken first (§10.10). |
+| **Page import / export** | The tab that saves pages to a file and imports them again, on this site or another, after a check (§10.9). |
 | **SEO** | The texts that search engines and social networks display. |
 
 ---
 
-*Document written for version **1.76.0** of the platform (pipeline 0.23.0, data format 6). Screenshots show a demonstration dataset (synthetic embryos); colours may differ if the theme has been modified.*
+*Document written for version **1.96.1** of the platform (pipeline 0.23.3, data format 6). Screenshots show a demonstration dataset (synthetic embryos); colours may differ if the theme has been modified.*

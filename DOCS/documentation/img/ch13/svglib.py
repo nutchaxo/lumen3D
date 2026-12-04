@@ -17,10 +17,14 @@ P = {"blue": ("#3b5bdb", "#e8edff"), "green": ("#2b8a3e", "#ebfbee"), "amber": (
      "violet": ("#7048e8", "#f3f0ff"), "teal": ("#0c8599", "#e3fafc"), "red": ("#c92a2a", "#fff0f0"),
      "grey": ("#4a5468", "#f1f3f5")}
 
-_FONT_DIR = Path("/usr/share/fonts/opentype/inter")
+_FONT_DIR = Path(os.environ.get("INTER_DIR", "/usr/share/fonts/opentype/inter"))
 _FONTS = {}
 _WEIGHT_FILE = {400: "Inter-Regular.otf", 500: "Inter-Medium.otf", 600: "Inter-SemiBold.otf",
                 700: "Inter-Bold.otf", 800: "Inter-ExtraBold.otf"}
+# Sans Inter (poste Windows) : Arial, élargie de 12 % pour ne jamais sous-estimer une largeur Inter.
+_FALLBACK = (_FONT_DIR / "Inter-Regular.otf").exists() is False
+_FALLBACK_DIR = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+_FALLBACK_SCALE = 1.12
 
 
 def tr(fr, en):
@@ -30,14 +34,18 @@ def tr(fr, en):
 def _font(size, weight):
     key = (round(size * 4), weight)
     if key not in _FONTS:
-        f = _WEIGHT_FILE.get(weight, "Inter-Regular.otf")
-        _FONTS[key] = ImageFont.truetype(str(_FONT_DIR / f), int(round(size * 4)))
+        if _FALLBACK:
+            f = _FALLBACK_DIR / ("arialbd.ttf" if weight >= 600 else "arial.ttf")
+        else:
+            f = _FONT_DIR / _WEIGHT_FILE.get(weight, "Inter-Regular.otf")
+        _FONTS[key] = ImageFont.truetype(str(f), int(round(size * 4)))
     return _FONTS[key]
 
 
 def measure(s, size=13, weight=400):
-    """Largeur en px d'une chaîne (police Inter réelle)."""
-    return _font(size, weight).getlength(s) / 4.0
+    """Largeur en px d'une chaîne (police Inter réelle, ou Arial élargie à défaut)."""
+    w = _font(size, weight).getlength(s) / 4.0
+    return w * _FALLBACK_SCALE if _FALLBACK else w
 
 
 def wrap(s, size, weight, maxw):

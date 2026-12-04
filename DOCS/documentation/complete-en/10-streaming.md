@@ -139,7 +139,8 @@ There is no setting: the viewer tests the card when a page loads, and **refuses 
 | no WebGL2, or no RGTC support | the card cannot read these textures |
 | a software renderer (SwiftShader, llvmpipe) | it emulates the textures and loses the context |
 | a phone or tablet GPU (Adreno, Mali, PowerVR, Xclipse, Immortalis, Vivante, VideoCore), or any Android browser | the RGTC emulation broke a real atlas on an Adreno 740 tablet |
-| the context was lost while a compressed atlas was on the card | this device is not given compression again in this browser |
+| the graphics context was lost within 15 seconds of a compressed allocation, or for the second time in a week with a compressed atlas on the card | such a driver breaks on every load; the refusal is remembered in this browser for **one week** |
+| the card refuses a compressed page | that level reloads at once, uncompressed |
 
 Without compression, the atlas takes the uncompressed sizes of the previous section. This is why a phone's budget is a smaller number (section 10.4).
 
@@ -151,11 +152,15 @@ No browser tells you how much graphics memory is left. The viewer **estimates** 
 |---|---|
 | a known model (NVIDIA, Radeon, Intel Arc) | 60 % of its memory, at most 2 GiB less than the card, between 1 and 16 GiB |
 | software rendering | **256 MiB** |
-| integrated, phones and tablets | 2 GiB with 8 GB or more of device memory, 1 GiB from 4 GB, otherwise 512 MiB |
+| integrated, phones and tablets | 2 GiB with 8 GB or more of device memory, 1 GiB from 4 GB (or when the device does not say), otherwise 512 MiB |
 | dedicated, model not known | **4 GiB** (3 GiB if the device reports less than 8 GB) |
 | unknown | 2 GiB with 8 GB or more, otherwise 1 GiB |
 
 Each **graphics context loss** in the last seven days halves the budget, up to four halvings and never below 256 MiB. A refused allocation lowers it below the size that failed, for the rest of the session. The formula and an example are in chapter 2 (section 2.8).
+
+::: note
+**The Advanced Studio shares this budget.** Its display tiles (chapter 13A) take at most **256 MiB** of graphics memory, and no more than what the budget leaves once the viewer's volume is paid for, never less than **32 MiB**. A context loss that halves the budget therefore also shrinks the Studio's share.
+:::
 
 ### When it does not fit
 
@@ -189,7 +194,8 @@ Bricks are stored in **packs** (`.bin` files). Downloading a whole pack is far m
 
 - **Pack by pack**: the viewer starts from the central brick and moves on pack after pack. Each pack is downloaded **once** and released as soon as its bricks are cut out.
 - **At most 4 pack downloads at the same time**, because a browser opens 6 connections per server: the page's own calls must not wait behind big files.
-- **Precise cuts**: for a slice or a Studio image, only the useful **byte ranges** are requested.
+- **Precise cuts**: for a slice or a Studio image, only the useful **byte ranges** are requested. On a host that refuses several ranges in one answer, close runs leave as **one merged range**, and a pack that is mostly needed is fetched whole.
+- **No silent wait**: a request whose server sends no answer within **30 seconds** is cancelled and tried again on a fresh request; if it still fails, that brick is counted as failed instead of keeping the page waiting.
 
 | Cache (compressed bytes) | Size |
 |---|---|
@@ -201,19 +207,35 @@ Bricks are stored in **packs** (`.bin` files). Downloading a whole pack is far m
 **Decoded** bricks are never kept on the page side: the GPU atlas is their only home. Each pack address carries a `?v=` stamp, a fingerprint of the manifest's packs, and the server answers "keep for one year". If the dataset changes, the fingerprint changes and the browser downloads again.
 :::
 
+::: why
+**Why so careful with requests?** Some hosts ban an address that sends bursts of requests: they take it for an attack. So the viewer also paces the other reads: the slice stacks of datasets without bricks leave at most 8 at once, then 20 per second (and stop after 8 failures in a row); whole-plane reads stay at most 6 in flight; on a host without byte ranges, at most 4 whole cut packs are kept in memory.
+:::
+
 ## 10.7 Time series
 
 A **live** dataset (time series) contains **one brick tree per timepoint**. Each timepoint is loaded as a small volume in its own right.
 
 ![Each timepoint has its own tree; the buffer shows the frames already in memory.](img-en/ch10/serie-temporelle.svg){width=100%}
 
-![The timeline of the Demo-Lumen3D-E85-Em1-30min-2ch-4tp demo dataset: playback, speed, time slider and buffer bar.](img-en/ch10/live-page.png){.shot width=95%}
+![The timeline of the Demo-Lumen3D-E85-Em1-30min-2ch-4tp demo dataset, paused on frame 1.](img-en/ch12/timeline-c.png){.shot width=95%}
+
+::: legend
+| n | what it is |
+|--|----------------------|
+| 1 | Play / pause. |
+| 2 | The playback speed, in frames per second. |
+| 3 | The counter: current frame / last frame. |
+| 4 | The time slider; the light band shows the frames already in memory. |
+| 5 | The [Tracking points]{.ui} layer of the channels panel. |
+| 6 | The buffer text: frames in memory / frames offered, and the quality. |
+:::
 
 - **Playback**: speeds of **0.5 – 1 – 2 – 5 – 10 – 20 frames per second**. The default is 10, and your choice is remembered in this browser.
 - **One request at a time**: if you move the slider quickly, only the **last** request is served.
 - **Playback waits for the frame**: the clock stops while a frame loads, so playback runs at the real speed of arrival.
-- **Buffer**: the viewer keeps neighbouring frames in memory, up to `min(768 MiB, max(128 MiB, 40 % of the graphics budget))`. The timeline bar shows those **actually present** at the current quality. If the series does not fit entirely, a text says so: "Buffer n/total · quality — the whole series does not fit in memory".
-- **Prefetch**: during playback, the packs of the following frames (t+1, t+2…) are loaded in spare time.
+- **Buffer**: the viewer keeps neighbouring frames in memory, up to `min(768 MiB, max(128 MiB, 40 % of the graphics budget))`. The timeline bar shows those **actually present** at the current quality. If the series does not fit entirely, a text says so: "Buffer n/total · quality — the whole series does not fit in memory (cap frames max)".
+- **Prefetch**: in spare time, the viewer loads the following frames one after the other, round the series; around the frame on screen it first warms up the packs of t+1, then t−1, then t+2. A frame that fails is skipped; a refusal of the whole dataset, or an answer "too many requests" (429) or a server error (5xx), stops the cycle, so a throttled host never receives one request per frame.
+- **Visible time range**: when the administrator shows only part of the series, the buffer, the prefetch and the `total` of the buffer text all count the visible frames only (chapter 12).
 
 ::: note
 The **native** level is not kept in the cache, because its atlas is too large for it. Its frames are therefore not prefetched; the other levels are.

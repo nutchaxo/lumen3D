@@ -192,7 +192,7 @@ const loadIn = async (t, dlg) => {
   t.script.dialogs.push(dlg || { method: 'max', start: 1, stop: D, level: 0 });
   t.IJApp.mount(t.root, { ctx: t.ctx, api: t.api });
   const sh = await until(() => t.shells[0], 'shell');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'loaded');
+  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'loaded');
   return sh;
 };
 
@@ -436,7 +436,7 @@ for (const bd of [8, 16, 32]) {
   t.script.dialogs.push({ method: 'max', start: 1, stop: D, level: 0 });
   t.IJApp.mount(t.root, { ctx: t.ctx, api: t.api });
   const sh = await until(() => t.shells[0], 'shell');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'the fresh projection follows');
+  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'the fresh projection follows');
   assert.ok(!t.log.msgs.some((m) => m.cmd === 'session.discard'), 'a session with an unrestorable image is not discarded');
   assert.ok(t.script.asks.some((a) => /recover\.failed|could not be restored/.test(a.message || '')), 'the failure is told: ' + JSON.stringify(t.script.asks.map((a) => a.message)));
   t.IJApp.unmount();
@@ -455,7 +455,7 @@ for (const bd of [8, 16, 32]) {
   t.script.dialogs.push({ method: 'max', start: 1, stop: D, level: 0 });
   t.IJApp.mount(t.root, { ctx: t.ctx, api: t.api });
   const sh = await until(() => t.shells[0], 'shell');
-  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'the fresh projection follows');
+  await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'the fresh projection follows');
   assert.ok(t.log.msgs.some((m) => m.cmd === 'session.discard'), 'a session without any restorable image is dropped');
   t.IJApp.unmount();
 }

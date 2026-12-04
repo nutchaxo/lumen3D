@@ -56,11 +56,11 @@ def sequence():
     steps = [
         ("h", tr("iframe.src = viewer.html?id=…&hideHeader=true&panelIndex=i&quality=512x512", "iframe.src = viewer.html?id=…&hideHeader=true&panelIndex=i&quality=512x512"), None),
         ("h", "APPLY_WORKSPACE_STATE", tr("(restauration seulement : avant le premier cadrage)", "(restore only: before the first framing)")),
-        ("p", "PANEL_READY", tr("barre d'outils décrite · fonctions · coût de chaque qualité", "toolbar described · features · cost of each quality")),
+        ("p", "PANEL_READY", tr("barre d'outils décrite · fonctions · coût de chaque qualité · budget graphique", "toolbar described · features · cost of each quality · graphics budget")),
         ("h", "SET_TOOL", tr("l'outil commun du moment", "the current shared tool")),
         ("h", "TOGGLE_ZSTACK · SET_CHANNEL_ACTIVE", tr("si une restauration ou « Décomposer » l'a réservé", "if a restore or “Decompose” reserved it")),
         ("h", "SYNC_CAMERA · SYNC_TIME · SYNC_CHANNELS …", tr("rattrapage : la dernière vue des autres (_replayLastSync)", "catch-up: the others' last view (_replayLastSync)")),
-        ("h", "SET_QUALITY", tr("un panneau à la fois, selon le plan de budget", "one panel at a time, according to the budget plan")),
+        ("h", "PANEL_RESOURCES · SET_QUALITY", tr("la part du budget, puis un panneau à la fois selon le plan", "share of the budget, then one panel at a time by the plan")),
         ("p", "QUALITY_STATUS", tr("ready · error (la qualité demandée ou celle obtenue)", "ready · error (the quality asked for or obtained)")),
         ("h", "REQUEST_CAPTURE | REQUEST_STUDIO_SLICE | …", tr("plus tard : demande + requestId (délai 10 s ou 90 s)", "later: request + requestId (10 s or 90 s timeout)")),
         ("p", "CAPTURE | STUDIO_SLICE | …", tr("réponse avec le même requestId (image transférée, pas copiée)", "answer with the same requestId (image transferred, not copied)")),
@@ -82,84 +82,130 @@ def sequence():
 
 
 def qualite():
-    s = Svg("compare-qualite.svg", 512)
-    s.title(tr("Le budget commun de 1,5 Gio : un exemple en trois temps", "The shared 1.5 GiB budget: an example in three steps"))
-    s.text(400, 56, tr("Trois volumes de coûts différents (valeurs d'exemple, en Mio) ; budget fixe = 1 536 Mio ; plafond automatique = 1024", "Three volumes with different costs (example values, in MiB); fixed budget = 1,536 MiB; automatic ceiling = 1024"),
+    s = Svg("compare-qualite.svg", 672)
+    s.title(tr("Partager le budget graphique de la machine entre les panneaux", "Sharing the machine's graphics budget between the panels"))
+    s.text(400, 56, tr("Valeurs d'exemple, en Mio. Les règles et les constantes sont celles de panel-resources.js et compare-policy.js.",
+                       "Example values, in MiB. The rules and constants are those of panel-resources.js and compare-policy.js."),
            12, 600, INK2, "middle")
-    A = {"512": 180, "1024": 620}
-    B = {"512": 240, "1024": 900}
-    C = {"512": 90, "1024": 330}
-    scale = 0.27  # px / Mio
-    x0 = 190
-    rows = [
-        (tr("① départ : tous à 1024", "① start: all at 1024"), [("A", 620, "blue"), ("B", 900, "amber"), ("C", 330, "green")], tr("1 850 > 1 536 : trop", "1,850 > 1,536: too much"), "red"),
-        (tr("② on abaisse le plus gros", "② lower the biggest"), [("A", 620, "blue"), ("B", 240, "amber"), ("C", 330, "green")], tr("B passe à 512 : 1 190", "B drops to 512: 1,190"), "green"),
-        (tr("③ on tente de remonter", "③ try to raise"), [("A", 620, "blue"), ("B", 240, "amber"), ("C", 330, "green")], tr("B → 1024 coûterait +660 : refusé", "B → 1024 would cost +660: refused"), "green"),
+    # ── la chaîne du budget ──
+    chain = [
+        ("blue", tr("① Chaque panneau annonce", "① Each panel reports"),
+         tr("le budget qu'il prendrait seul : 2 560 · 3 072 · 4 096", "the budget it would take alone: 2,560 · 3,072 · 4,096")),
+        ("violet", tr("② Total = 70 % du plus petit", "② Total = 70 % of the smallest"),
+         tr("2 560 × 0,7 = 1 792 ; borné 192 Mio – 6 Gio ; plan fixé à 1,5 Gio (non divisé) si aucune annonce", "2,560 × 0.7 = 1,792; kept 192 MiB – 6 GiB; plan fixed at 1.5 GiB (not divided) if none reports")),
+        ("green", tr("③ Budget du plan = total / 1,15", "③ Plan budget = total / 1.15"),
+         tr("1 792 / 1,15 = 1 558 : la marge de chaque page reste hors du plan", "1,792 / 1.15 = 1,558: each page's margin stays out of the plan")),
     ]
-    y = 96
+    x = 20
+    for i, (c, head, body) in enumerate(chain):
+        s.card(x, 72, 236, 92, c, head, body, body_size=11.5, head_size=12.5, pad=12)
+        if i < 2:
+            s.arrow(x + 238, 118, x + 258, 118, INK2, 2)
+        x += 262
+    # ── le plan en trois temps ──
+    s.text(20, 192, tr("④ Le plan des qualités (CompareQuality.plan)", "④ The quality plan (CompareQuality.plan)"), 13.5, 800, INK)
+    scale = 0.22  # px / Mio
+    x0 = 200
+    rows = [
+        (tr("départ : tous à 1024", "start: all at 1024"), [("A", 620, "blue"), ("B", 900, "amber"), ("C", 330, "green")], tr("1 850 > 1 558 : trop", "1,850 > 1,558: too much"), "red"),
+        (tr("on abaisse le plus gros", "lower the biggest"), [("A", 620, "blue"), ("B", 240, "amber"), ("C", 330, "green")], tr("B passe à 512 : 1 190", "B drops to 512: 1,190"), "green"),
+        (tr("on tente de remonter", "try to raise"), [("A", 620, "blue"), ("B", 240, "amber"), ("C", 330, "green")], tr("B → 1024 : +660, refusé", "B → 1024: +660, refused"), "green"),
+    ]
+    y = 212
     for head, segs, note, nc in rows:
-        s.text(20, y + 24, head, 12.5, 800, INK)
+        s.text(20, y + 26, head, 12.5, 700, INK)
         x = x0
         for name, v, c in segs:
             st, so = P[c]
             w = v * scale
-            s.rect(x, y + 4, w, 36, so, st, 4, 1.6)
+            s.rect(x, y + 6, w, 32, so, st, 4, 1.6)
             s.text(x + w / 2, y + 27, f"{name} · {v}", 12, 800, st, "middle")
             x += w
-        s.text(x0, y + 56, note, 12, 700, P[nc][0])
-        y += 74
-    # ligne du budget
-    bx = x0 + 1536 * scale
-    s.line(bx, 84, bx, 308, P["red"][0], 2, "6 4")
-    s.text(bx + 4, 80, tr("1 536", "1,536"), 12, 800, P["red"][0], "middle")
-    # règle
-    s.rect(20, 322, 760, 172, P["grey"][1], LINE, 12, 1)
-    s.text(36, 346, tr("Les deux boucles de CompareQuality.plan()", "The two loops of CompareQuality.plan()"), 13, 800, INK)
+        s.text(max(x, x0 + 1558 * scale) + 10, y + 27, note, 12, 700, P[nc][0])
+        y += 48
+    bx = x0 + 1558 * scale
+    s.line(bx, 206, bx, 360, P["red"][0], 2, "6 4")
+    s.text(bx, 374, tr("budget du plan 1 558", "plan budget 1,558"), 12, 800, P["red"][0], "middle")
+    # ── les parts de chaque panneau ──
+    s.text(20, 406, tr("⑤ La part de chaque panneau (PANEL_RESOURCES) : atlas × 1,15 + une part égale du reste, ≥ 128 Mio",
+                       "⑤ Each panel's share (PANEL_RESOURCES): atlas × 1.15 + an equal part of the rest, ≥ 128 MiB"), 13, 800, INK)
+    shares = [("A", 620, "blue"), ("B", 240, "amber"), ("C", 330, "green")]
+    total = 1792
+    need = sum(v * 1.15 for _, v, _ in shares)
+    extra = (total - need) / len(shares)
+    y = 420
+    sc2 = 0.22
+    for name, v, c in shares:
+        st, so = P[c]
+        own = v * 1.15
+        s.text(20, y + 22, tr(f"panneau {name} (atlas {v})", f"panel {name} (atlas {v})"), 12, 700, INK)
+        s.rect(x0, y + 4, own * sc2, 26, so, st, 4, 1.4)
+        s.rect(x0 + own * sc2, y + 4, extra * sc2, 26, "#fff", st, 4, 1.4, 'stroke-dasharray="4 3"')
+        lab = f"{int(own + extra)}"
+        s.text(x0 + (own + extra) * sc2 + 8, y + 22, tr(f"{lab} Mio", f"{lab} MiB"), 12, 800, st)
+        y += 36
+    s.text(x0, y + 12, tr(f"plein : atlas × 1,15 · pointillé : part égale du reste ({int(extra)} chacun) · somme = 1 792",
+                          f"solid: atlas × 1.15 · dashed: equal part of the rest ({int(extra)} each) · sum = 1,792"), 11.5, 600, INK2)
+    # ── processeur et réseau ──
+    s.rect(20, 562, 760, 96, P["grey"][1], LINE, 12, 1)
+    s.text(36, 586, tr("Processeur et réseau : divisés par N, le nombre de panneaux volume", "Processor and network: divided by N, the number of volume panels"), 13, 800, INK)
     items = [
-        tr("Départ : chaque panneau au niveau où il est (512 à l'ouverture). Un panneau qui n'a pas encore chiffré ses niveaux compte pour 256 Mio.", "Start: each panel at the level it is on (512 at opening). A panel that has not yet priced its levels counts for 256 MiB."),
-        tr("Tant que le total dépasse le budget : abaisser d'un cran le panneau qui occupe le plus.", "While the total exceeds the budget: lower by one notch the panel that holds the most."),
-        tr("Puis, tant qu'un panneau peut monter d'un cran sans dépasser : monter celui qui est le plus bas (à égalité, la marche la moins chère), jamais au-dessus du plafond.", "Then, while some panel can go up one notch without exceeding: raise the lowest one (on a tie, the cheapest step), never above the ceiling."),
-        tr("Plafond automatique : 1024 (les photographies n'ont pas de qualité). « Natif » n'est atteint qu'à la main.", "Automatic ceiling: 1024 (photographs have no quality). “Native” is only reached by hand."),
+        tr("workers de décodage (processeurs − 1) / N (1 à 8) · chargements simultanés 24 / N (au moins 6)", "decoding workers (processors − 1) / N (1 to 8) · simultaneous loads 24 / N (at least 6)"),
+        tr("téléchargements de paquets 4 / N (au moins 1) · caches compressés 192 / N Mio (au moins 48) · arrondis vers le bas", "pack downloads 4 / N (at least 1) · compressed caches 192 / N MiB (at least 48) · all rounded down"),
     ]
-    y = 370
+    yy = 612
     for it in items:
-        s.circle(40, y - 4, 3.5, P["blue"][0], P["blue"][0], 1)
-        y = s.para(52, y, it, 712, 12, 400, INK) + 17
+        s.circle(40, yy - 4, 3.5, P["blue"][0], P["blue"][0], 1)
+        yy = s.para(52, yy, it, 712, 12, 400, INK) + 18
     s.save()
 
 
 def temps():
-    s = Svg("compare-temps.svg", 500)
-    s.title(tr("Aligner deux séries de longueurs différentes : la fraction, pas le numéro", "Aligning two series of different lengths: the fraction, not the number"))
-    # barres 100 et 10 images
-    s.text(24, 78, tr("Série A : 100 images", "Series A: 100 frames"), 13, 800, P["blue"][0])
-    s.text(24, 150, tr("Série B : 10 images", "Series B: 10 frames"), 13, 800, P["green"][0])
-    s.rect(200, 62, 560, 22, "#fff", P["blue"][0], 6, 1.4)
-    s.rect(200, 134, 560, 22, "#fff", P["green"][0], 6, 1.4)
-    for k in range(10):
-        x = 200 + k * 560 / 9
-        s.line(x, 134, x, 162, P["green"][0], 1.2)
-        s.text(x, 176, str(k), 10.5, 600, P["green"][0], "middle")
-    frac = 50 / 99
-    xf = 200 + frac * 560
-    s.line(xf, 56, xf, 140, P["red"][0], 2, "5 3")
-    s.circle(xf, 73, 6, P["red"][0], "#fff", 1.4)
-    s.text(xf + 10, 52, tr("A choisit l'image 50 → fraction 50/99 = 0,505", "A picks frame 50 → fraction 50/99 = 0.505"), 12, 800, P["red"][0])
-    bf = round(frac * 9)
-    xb = 200 + bf * 560 / 9
-    s.circle(xb, 145, 6, P["red"][0], "#fff", 1.4)
-    s.text(xb, 200, tr("B tombe sur round(0,505 × 9) = image 5", "B lands on round(0.505 × 9) = frame 5"), 12, 800, P["red"][0], "middle")
-    s.text(24, 232, tr("Le piège : l'écho", "The trap: the echo"), 14, 800, INK)
-    s.card(24, 244, 360, 134, "red", tr("Sans protection", "Without protection"),
-           tr("Si B signalait l'image 5 qu'on vient de lui demander, l'hôte la relaierait à A : 5 → fraction 5/9 = 0,556 → A sauterait à l'image 55, le signalerait à son tour : 50 → 5 → 55 …",
-              "If B reported frame 5, which it was just asked to show, the host would relay it to A: 5 → fraction 5/9 = 0.556 → A would jump to frame 55 and report it in turn: 50 → 5 → 55 …"), body_size=12)
-    s.card(416, 244, 360, 134, "green", tr("Avec CompareTimeSync", "With CompareTimeSync"),
-           tr("Les pages actuelles ne signalent pas une image chargée sur ordre ; l'hôte double la garde : il note « j'ai demandé l'image 5 à B » (6 s, 16 ordres au plus) et ne relaie pas la réponse. Un geste de l'opérateur sur B, lui, est relayé.",
-              "Current pages do not report a frame loaded on order; the host adds a second guard: it notes “I asked B for frame 5” (6 s, at most 16 orders) and does not relay the answer. An operator gesture on B is relayed."), body_size=12)
-    s.rect(24, 392, 752, 92, P["grey"][1], LINE, 12, 1)
-    s.text(40, 416, tr("La règle (viewer.js et compare-policy.js, identique des deux côtés) :", "The rule (viewer.js and compare-policy.js, identical on both sides):"), 12.5, 800, INK)
-    s.text(40, 440, tr("si les longueurs diffèrent :  image = round( fraction × (N − 1) )   sinon : le même numéro", "if the lengths differ:  frame = round( fraction × (N − 1) )   otherwise: the same number"), 12.5, 700, P["violet"][0], "start", 'font-family="JetBrains Mono, monospace"')
-    s.text(40, 464, tr("fraction = image / (N − 1), envoyée avec le numéro et la longueur totale de la série qui parle.", "fraction = frame / (N − 1), sent with the number and the total length of the series that speaks."), 12, 400, INK2)
+    s = Svg("compare-temps.svg", 522)
+    s.title(tr("Aligner deux séries : la fraction de chaque fenêtre visible", "Aligning two series: the fraction of each visible window"))
+    X0, X1 = 210, 760
+    # série A : 100 images, fenêtre 20 → 79
+    nA, a0, a1 = 100, 20, 79
+    xa = lambda f: X0 + (f + 0.5) * (X1 - X0) / nA
+    s.text(20, 82, tr("Série A : 100 images", "Series A: 100 frames"), 13, 800, P["blue"][0])
+    s.text(20, 100, tr("fenêtre 20 → 79 (60 images)", "window 20 → 79 (60 frames)"), 11.5, 600, INK2)
+    s.rect(X0, 70, X1 - X0, 22, "#fff", LINE, 6, 1.2)
+    s.rect(xa(a0) - 2.75, 70, xa(a1) - xa(a0) + 5.5, 22, P["blue"][1], P["blue"][0], 4, 1.4)
+    for f in (0, a0, a1, 99):
+        s.text(xa(f), 108, str(f), 10.5, 600, P["blue"][0] if f in (a0, a1) else INK2, "middle")
+    fa = 50
+    frac = (fa - a0) / (a1 - a0)
+    s.line(xa(fa), 62, xa(fa), 96, P["red"][0], 2, "5 3")
+    s.circle(xa(fa), 81, 6, P["red"][0], "#fff", 1.4)
+    s.text(xa(fa) + 10, 58, tr("A montre l'image 50 → fraction (50 − 20) / 59 = 0,508", "A shows frame 50 → fraction (50 − 20) / 59 = 0.508"), 12, 800, P["red"][0], "middle")
+    # série B : 10 images, fenêtre 2 → 7
+    nB, b0, b1 = 10, 2, 7
+    xb = lambda f: X0 + (f + 0.5) * (X1 - X0) / nB
+    s.text(20, 160, tr("Série B : 10 images", "Series B: 10 frames"), 13, 800, P["green"][0])
+    s.text(20, 178, tr("fenêtre 2 → 7 (6 images)", "window 2 → 7 (6 frames)"), 11.5, 600, INK2)
+    s.rect(X0, 148, X1 - X0, 22, "#fff", LINE, 6, 1.2)
+    s.rect(xb(b0) - 22, 148, xb(b1) - xb(b0) + 44, 22, P["green"][1], P["green"][0], 4, 1.4)
+    for k in range(nB):
+        s.line(xb(k), 170, xb(k), 178, P["green"][0] if b0 <= k <= b1 else LINE, 1.2)
+        s.text(xb(k), 192, str(k), 10.5, 600, P["green"][0] if b0 <= k <= b1 else INK2, "middle")
+    fb = b0 + round(frac * (b1 - b0))
+    s.arrow(xa(fa), 98, xb(fb), 150, P["red"][0], 1.6, "4 3")
+    s.circle(xb(fb), 159, 6, P["red"][0], "#fff", 1.4)
+    s.text(400, 218, tr("B tombe sur 2 + arrondi(0,508 × 5) = 2 + 3 = image 5", "B lands on 2 + round(0.508 × 5) = 2 + 3 = frame 5"), 12.5, 800, P["red"][0], "middle")
+    # la règle
+    s.rect(20, 236, 760, 104, P["grey"][1], LINE, 12, 1)
+    s.text(36, 260, tr("La règle (viewer.js à la réception, CompareTimeSync.frameFor dans l'hôte) :", "The rule (viewer.js on receipt, CompareTimeSync.frameFor in the host):"), 12.5, 800, INK)
+    s.text(36, 284, tr("par fraction si les nombres d'images diffèrent ou si l'un des deux a une fenêtre :", "by fraction if the frame counts differ or either side has a window:"), 12, 400, INK)
+    s.text(60, 304, tr("image = start + arrondi( fraction × (effectif − 1) )", "frame = start + round( fraction × (count − 1) )"), 12.5, 700, P["violet"][0], "start", 'font-family="JetBrains Mono, monospace"')
+    s.text(36, 326, tr("sinon (même longueur, pas de fenêtre) : image pour image, ramenée dans la fenêtre.", "otherwise (same length, no window): frame for frame, kept inside the window."), 12, 400, INK)
+    # l'écho
+    s.text(20, 368, tr("Le piège : l'écho", "The trap: the echo"), 14, 800, INK)
+    s.card(20, 380, 370, 126, "red", tr("Sans protection", "Without protection"),
+           tr("Si B signalait l'image 5 qu'on vient de lui demander, l'hôte la relaierait à A, qui sauterait à une autre image et la signalerait à son tour : les deux séries se renverraient la balle.",
+              "If B reported frame 5, which it was just asked to show, the host would relay it to A, which would jump to another frame and report it in turn: the two series would bounce it back and forth."), body_size=12)
+    s.card(410, 380, 370, 126, "green", tr("Avec CompareTimeSync", "With CompareTimeSync"),
+           tr("Une page ne signale pas une image chargée sur ordre, et l'hôte note « image 5 demandée à B » (6 s, 16 ordres au plus) : cette réponse n'est pas relayée. Toute autre image signalée est un geste de l'opérateur : relayée aussitôt.",
+              "A page does not report a frame loaded on order, and the host notes “I asked B for frame 5” (6 s, at most 16 orders): that answer is not relayed. Any other frame reported is an operator gesture: relayed at once."), body_size=12)
     s.save()
 
 

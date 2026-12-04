@@ -1,8 +1,8 @@
 # 12. Les outils, un par un
 
 ::: chapter-intro
-- Ce chapitre est le **mode d'emploi** de chaque bouton du viewer, de la page Comparer, de la frise temporelle et de la page 2D.
-- Chaque outil suit le même plan : **à quoi il sert**, **comment l'utiliser**, **ce qu'il fait vraiment** (en mots simples) et **ses limites**.
+- Ce chapitre est le **mode d'emploi** de chaque bouton du viewer, de la page Comparer, de l'outil **Graphiques**, de la frise temporelle et de la page 2D.
+- Chaque outil suit le même plan : **à quoi il sert**, **comment l'utiliser**, **ce qu'il fait vraiment** (en mots simples) et **ses limites**. La vue [Avancé]{.ui} du Studio (ImageJ dans le Studio) a ses propres chapitres, 13A et 13B.
 - Toutes les captures montrent le **jeu de démonstration** (embryons synthétiques générés pour cette documentation, pas des données réelles du laboratoire).
 :::
 
@@ -10,7 +10,7 @@
 
 Survolez un bouton : une info-bulle donne son nom. La barre est rangée en **cinq groupes** (Outils, Exporter, Visuels, Dispositions, Aide). Quand la fenêtre est étroite ou le titre très long, elle se replie derrière le bouton ☰.
 
-![La barre d'outils du viewer, numérotée (jeu de démonstration).](img/ch12/barre-outils.png){.shot width=92%}
+![La barre d'outils du viewer, numérotée (jeu de démonstration).](img/ch12/barre-outils.png){.shot width=64%}
 
 :::::: cols
 ::::: col
@@ -20,31 +20,32 @@ Survolez un bouton : une info-bulle donne son nom. La barre est rangée en **cin
 | 1 | [Naviguer]{.ui} (<kbd>V</kbd> ou <kbd>Échap</kbd>) |
 | 2 | [Couper à travers le volume]{.ui} (<kbd>C</kbd>) |
 | 3 | [Mesurer la distance]{.ui} (<kbd>M</kbd>) |
-| 4 | [Centre de téléchargement]{.ui} |
-| 5 | Capture en « bac à sable » (plugin de démonstration) |
-| 6 | [Capture d'écran]{.ui} |
-| 7 | [Basculer la Grille (Aucune / Normale / Fine)]{.ui} |
-| 8 | [Basculer les Axes]{.ui} |
-| 9 | [Basculer les axes d'orientation]{.ui} |
-| 10 | [Masquer / Afficher le Volume 3D (conserver les projections)]{.ui} |
-| 11 | [Débogage des chunks (arêtes des bricks)]{.ui} |
+| 4 | [Graphiques]{.ui} (§ 12.9) |
+| 5 | [Centre de téléchargement]{.ui} |
+| 6 | Capture en « bac à sable » (plugin de démonstration) |
+| 7 | [Capture d'écran]{.ui} |
+| 8 | [Basculer la Grille (Aucune / Normale / Fine)]{.ui} |
+| 9 | [Basculer les Axes]{.ui} |
+| 10 | [Basculer les axes d'orientation]{.ui} |
+| 11 | [Masquer / Afficher le Volume 3D (conserver les projections)]{.ui} |
+| 12 | [Débogage des chunks (arêtes des bricks)]{.ui} |
 :::
 :::::
 ::::: col
 ::: legend
 | n | ce que c'est |
 |---|---|
-| 12 | [Mode présentation]{.ui} |
-| 13 | [Décomposer par canal]{.ui} |
-| 14 | [Explorateur Z-Stack]{.ui} |
-| 15 | [Aide et méthodes]{.ui} : un lien vers la page À propos (présentation et méthodes) |
-| 16 | [Filtres daltonisme]{.ui} |
-| 17 | [Changer le thème]{.ui} (clair / sombre) |
-| 18 | [Centrer l'échantillon]{.ui} |
-| 19 | [Réinitialiser la vue]{.ui} |
-| 20 | [Exporter la vue 3D en PNG]{.ui} |
-| 21 | [Réinitialiser l'espace de travail (vue, outils, mesures)]{.ui} |
-| 22 | Le panneau [Canaux]{.ui} (voir le chapitre 11) |
+| 13 | [Mode présentation]{.ui} |
+| 14 | [Décomposer par canal]{.ui} |
+| 15 | [Explorateur Z-Stack]{.ui} |
+| 16 | [Aide et méthodes]{.ui} : la page À propos |
+| 17 | [Filtres daltonisme]{.ui} |
+| 18 | [Changer le thème]{.ui} (clair / sombre) |
+| 19 | [Centrer l'échantillon]{.ui} |
+| 20 | [Réinitialiser la vue]{.ui} |
+| 21 | [Exporter la vue 3D en PNG]{.ui} |
+| 22 | [Réinitialiser l'espace de travail (vue, outils, mesures)]{.ui} |
+| 23 | Le panneau [Canaux]{.ui} (voir le chapitre 11) |
 :::
 :::::
 ::::::
@@ -62,13 +63,15 @@ Survolez un bouton : une info-bulle donne son nom. La barre est rangée en **cin
 | Feuilleter les plans un par un | [Explorateur Z-Stack]{.ui} | — |
 | Savoir où est l'avant de l'embryon | [Basculer les axes d'orientation]{.ui} | — |
 | Une figure annotée pour un article | Le Studio (§ 12.7) | — |
+| Analyser une coupe comme dans Fiji | La vue [Avancé]{.ui} du Studio (chapitre 13A) | — |
+| Tracer des intensités ou des mesures de cellules | [Graphiques]{.ui} (§ 12.9) | — |
 | Une image 3D très grande ou transparente | [Exporter la vue 3D en PNG]{.ui} | — |
 | Une capture rapide de l'écran | [Capture d'écran]{.ui} | — |
 | Un panneau par canal | [Décomposer par canal]{.ui} | — |
 | Récupérer le fichier d'origine | [Centre de téléchargement]{.ui} | — |
 | Comparer deux embryons | La page Comparer (§ 12.8) | — |
-| Suivre des cellules dans le temps | Les cinq outils de suivi (§ 12.9) | <kbd>I</kbd>, <kbd>D</kbd> |
-| Partager ce que je vois | Copier l'adresse de la page (§ 12.11) | — |
+| Suivre des cellules dans le temps | Les cinq outils de suivi (§ 12.10) | <kbd>I</kbd>, <kbd>D</kbd> |
+| Partager ce que je vois | Copier l'adresse de la page (§ 12.12) | — |
 
 ## 12.2 Mesurer une distance
 
@@ -126,15 +129,15 @@ Les points de la capture : A = (498,5 ; 163,4 ; 211,1) µm et B = (639,3 ; 311,9
 Le jeu de démonstration a des voxels de 1,2 × 1,2 × 3,0 µm. Compter les voxels comme s'ils étaient cubiques sous-estime ici de 20 % une distance en biais. Le viewer fait toujours le calcul en µm, jamais en voxels.
 :::
 
-**Où sont gardées les mesures ?** Uniquement **en mémoire de la page** : fermer l'onglet les efface. Pour les conserver, copiez l'adresse de la page (elles voyagent dans le lien, § 12.11) ou téléchargez [Mesures CSV]{.ui} dans le Centre de téléchargement.
+**Où sont gardées les mesures ?** Uniquement **en mémoire de la page** : fermer l'onglet les efface. Pour les conserver, copiez l'adresse de la page (elles voyagent dans le lien, § 12.12) ou téléchargez [Mesures CSV]{.ui} dans le Centre de téléchargement.
 
 ::: note
-**Sur un jeu au format 6**, le point est trouvé dans l'image **affichée**, donc dans les briques WebP Q30 par défaut. Pour mesurer sur les données sans perte, décochez [Chargement rapide]{.ui} (chapitre 11, § 11.9) avant de poser vos points.
+**Sur un jeu au format 6**, le point est trouvé dans l'image **affichée**, donc dans les briques WebP Q30 par défaut. Pour mesurer sur les données sans perte, décochez [Chargement rapide]{.ui} (chapitre 10, § 10.2) avant de poser vos points.
 :::
 
 ### La barre d'échelle de la vue 3D
 
-Allumez la grille (bouton 7) : une barre d'échelle apparaît en bas à droite, avec une longueur « ronde » (règle **1-2-5** : 1, 2, 5, 10, 20, 50, 100 µm…). Elle vise environ 20 % de la largeur de la vue, entre 60 et 200 pixels.
+Allumez la grille (bouton 8) : une barre d'échelle apparaît en bas à droite, avec une longueur « ronde » (règle **1-2-5** : 1, 2, 5, 10, 20, 50, 100 µm…). Elle vise environ 20 % de la largeur de la vue, entre 60 et 200 pixels.
 
 ![La grille et la barre d'échelle (1) : 100 µm. Le bouton de la grille est le 2.](img/ch12/grille-echelle.png){.shot width=80%}
 
@@ -231,7 +234,7 @@ Les préréglages XY/XZ/YZ suivent les axes **du fichier**, pas ceux de l'embryo
 :::
 
 ::: tech
-Une seule opération rogne le volume en Z : `setClipRange_z` avec l'intervalle `[début / z ; (fin+1) / z]`. Le calcul de rendu se confine à cette boîte et corrige l'émission (« gain de tranche mince ») pour qu'une coupe unique ne soit pas noire. Profondeur = indice × taille de voxel Z (3 µm ici). Au clavier, curseur sélectionné : ↑ ↓ une coupe, PageHaut/PageBas 10 % de la pile, Début = cran 3D, Fin = dernière coupe, + / − épaisseur.
+Une seule opération rogne le volume en Z : `setClipRange_z` avec l'intervalle `[début / z ; (fin+1) / z]`. Le calcul de rendu se confine à cette boîte et corrige l'émission (« gain de tranche mince ») pour qu'une coupe unique ne soit pas noire. Profondeur = indice × taille de voxel Z (3 µm ici). Au clavier, curseur sélectionné : ↑ ↓ une coupe, PageHaut/PageBas 10 % de la pile, Début = cran 3D, Fin = dernière coupe, + / − épaisseur, <kbd>Maj</kbd>+↑/↓ le rognage du haut, <kbd>Alt</kbd>+↑/↓ celui du bas ; <kbd>Entrée</kbd> ou <kbd>Espace</kbd> sur le cran 3D montre de nouveau toutes les coupes conservées.
 :::
 
 **Échantillon « à l'envers ».** Certains fichiers Imaris montrent l'échantillon vu de dessous. L'administrateur l'indique dans les métadonnées (`upsideDown`) : la « face supérieure » est alors la face −Z, et le Z-stack, ainsi que les figures du Studio, la présentent du bon côté. La calibration d'orientation n'en dépend pas.
@@ -262,9 +265,9 @@ Le fichier a sa rotation `Q_base` (axes du fichier → axes anatomiques). La bou
 
 ### La grille, les axes, le volume
 
-- **Grille** (7) : un clic fait défiler *Aucune → Normale (10 divisions) → Fine (40) → Aucune*. Les trois murs montrent une **projection** du volume avec le même mode de rendu. Une poignée orange redimensionne un mur (double-clic : retour).
-- **Axes** (8) : un repère XYZ coloré, à ne pas confondre avec la boussole. Glissez sa sphère pour le déplacer.
-- **Volume** (10) : cache le volume ray-marché ; la grille, les axes, les mesures et le suivi restent.
+- **Grille** (8) : un clic fait défiler *Aucune → Normale (10 divisions) → Fine (40) → Aucune*. Les trois murs montrent une **projection** du volume avec le même mode de rendu. Une poignée orange redimensionne un mur (double-clic : retour).
+- **Axes** (9) : un repère XYZ coloré, à ne pas confondre avec la boussole. Glissez sa sphère pour le déplacer.
+- **Volume** (11) : cache le volume ray-marché ; la grille, les axes, les mesures et le suivi restent.
 
 ## 12.6 Capture, export, présentation, téléchargement, canaux, chunks
 
@@ -275,13 +278,13 @@ Le fichier a sa rotation `Q_base` (axes du fichier → axes anatomiques). La bou
 
 ### Capture d'écran et export de la vue 3D
 
-La **capture** (bouton 6) enregistre en un clic ce qui est à l'écran, au format PNG (`<jeu>_screenshot.png`), à la résolution de l'écran.
+La **capture** (bouton 7) enregistre en un clic ce qui est à l'écran, au format PNG (`<jeu>_screenshot.png`), à la résolution de l'écran.
 
-L'**export de la vue 3D** (bouton 20) refait le rendu **à n'importe quelle taille**.
+L'**export de la vue 3D** (bouton 21) refait le rendu **à n'importe quelle taille**.
 
 :::::: cols
 ::::: col
-![La fenêtre d'export de la vue 3D (bouton 20 de la barre), avec le choix de qualité.](img/f5/export-vue.png){.shot width=90%}
+![La fenêtre d'export de la vue 3D (bouton 21 de la barre), avec le choix de qualité.](img/f5/export-vue.png){.shot width=90%}
 :::::
 ::::: col
 - [Taille]{.ui} : [Écran]{.ui}, 2×, 4×, [Personnalisé]{.ui} (largeur de 16 à 16 384 px).
@@ -297,9 +300,13 @@ L'**export de la vue 3D** (bouton 20) refait le rendu **à n'importe quelle tail
 Une carte graphique ne sait pas dessiner d'un coup une image géante. Le viewer attend la fin du chargement, puis rend la vue **par tuiles** d'au plus 2048 px (chacune est une fenêtre du champ de vision, une tuile par tâche pour ne pas figer la page) avec le nombre de pas d'un rendu au repos. Le fond transparent écrit une opacité par pixel `a = max(opacité, max(canaux))` ; sur noir, il redonne l'écran. Si l'affichage change pendant le rendu, il recommence (3 essais). Plafond : 16 384 px de côté, 268 mégapixels.
 :::
 
+::: warning
+**Un export sans perte ne retombe jamais sur l'image compressée.** Si le niveau sans perte ne peut pas être affiché (le rechargement a été interrompu, ou la carte graphique s'est arrêtée sur un niveau plus grossier), l'export s'arrête avec [Le niveau sans perte n’a pas pu être affiché pour l’export. Réessayez une fois le chargement du volume terminé.]{.ui} Une série temporelle en lecture est d'abord mise en pause : l'export montre une seule image.
+:::
+
 ### Mode présentation
 
-Le bouton 12 masque l'interface pour que le volume remplisse l'écran : utile pour projeter ou filmer. Même bouton pour revenir.
+Le bouton 13 masque l'interface pour que le volume remplisse l'écran : utile pour projeter ou filmer. La barre d'outils est masquée aussi : on quitte avec <kbd>Échap</kbd> ou avec le bouton flottant [Quitter le mode présentation]{.ui} sur le canevas.
 
 ### Centre de téléchargement
 
@@ -310,9 +317,15 @@ Dans le viewer, il affiche une **liste de fichiers** : le fichier Imaris d'origi
 Deux exports s'ajoutent sous la liste, **dans le viewer seulement** (pas sur la page Comparer) :
 
 - **Export OME-Zarr** (« Export OME-Zarr (napari, Fiji, Python) ») : les voxels **sans perte** des niveaux que vous cochez, dans un seul fichier `.ome.zarr.zip` calibré en µm. Bouton [Exporter .ome.zarr.zip]{.ui}. Il se construit dans votre navigateur.
-- **Briques d'affichage (WebP Q30)** : seulement sur un jeu au **format 6**. Ce sont les briques affichées, telles quelles, pour les niveaux cochés (le niveau natif est coché par défaut), dans un `.q30.zip`. Ce format se lit avec les outils Lumen3D seulement. Bouton [Télécharger le .q30.zip]{.ui}.
+- **Briques d'affichage (WebP Q30)** : seulement sur un jeu au **format 6**. Ce sont les briques affichées, telles quelles, pour les niveaux cochés (le niveau natif est coché par défaut), dans un `.q30.zip`. Ce format se lit avec les outils Lumen3D seulement. Bouton [Télécharger le .q30.zip]{.ui}. Cette section apparaît dès qu'une image est affichée.
 
 Sur une série temporelle, ces deux exports portent sur l'instant affiché.
+
+Pendant qu'un export tourne :
+
+- Vous pouvez fermer le Centre de téléchargement et le rouvrir : l'export en cours est montré de nouveau, avec sa barre de progression et [Annuler]{.ui}.
+- S'il échoue, la ligne de progression dit pourquoi : [Échec de l’export : {error}]{.ui}, par exemple quand le navigateur refuse d'enregistrer le fichier ou que le disque est plein.
+- Parcourir une série temporelle ne dérange aucun des deux exports : chacun lit l'image qui était affichée à son départ. Ouvrir **un autre jeu de données** arrête l'export OME-Zarr : [Un autre jeu de données a été ouvert pendant l’export. Rouvrez ce jeu de données, puis relancez l’export.]{.ui}
 
 ### Décomposer par canal
 
@@ -368,16 +381,24 @@ L'outil le plus pédagogique du chapitre 7 : il **dessine les arêtes de chaque 
 | 7 | [Exporter PNG]{.ui} |
 | 8 | Rotation de la **vue** (affichage seulement) |
 | 9 | Mini-carte |
+| 10 | [Simple]{.ui} / [Avancé]{.ui} : les deux vues du Studio |
 :::
 :::::
 ::::::
 
 ::: steps
 1. Dans la coupe oblique ou le Z-stack, cliquez le bouton d'ouverture du Studio.
-2. Annotez : chaque outil a une lettre (tableau § 12.11). Une barre d'échelle est posée à l'ouverture si le volume est calibré.
+2. Annotez : chaque outil a une lettre (tableau § 12.12). Une barre d'échelle est posée à l'ouverture si le volume est calibré.
 3. Recolorez les canaux si besoin (colonne de droite).
 4. [Exporter PNG]{.ui} pour l'image, [Sauvegarder JSON]{.ui} pour pouvoir reprendre plus tard.
 :::
+
+### La vue Avancée
+
+Quand l'administrateur a installé le plugin **Advanced Studio**, l'en-tête du Studio montre un sélecteur (10) : [Simple]{.ui} et [Avancé]{.ui}. Le Studio s'ouvre toujours en [Simple]{.ui}, la vue d'annotation décrite dans cette section. [Avancé]{.ui} la remplace par un espace de travail dans le style d'ImageJ (menus, filtres, seuillage, mesures, macros) qui travaille sur une copie des coupes de la figure dans votre navigateur ; le jeu de données sur le serveur n'est jamais modifié. Le chapitre 13A l'explique, le chapitre 13B ses macros.
+
+- La première fois que vous ouvrez le Studio sur une page, le sélecteur montre une entrée grisée [Chargement…]{.ui} pendant que la vue est récupérée ; [Avancé]{.ui} apparaît ensuite. Si elle ne peut pas l'être, la vue Simple reste utilisable et [Les autres vues du Studio n’ont pas pu être chargées.]{.ui} s'affiche ; l'ouverture suivante réessaie.
+- [Avancé]{.ui} est grisé, avec une info-bulle qui dit pourquoi, pour un plan oblique (il faut un plan XY, XZ ou YZ, ou l'explorateur Z-Stack), sans volume à l'écran et pour un plan d'une série temporelle stabilisée. Il n'est pas proposé sur la page 2D, dans le Studio de la page Comparer ni dans un panneau Comparer.
 
 ### Les calques
 
@@ -403,6 +424,16 @@ Sur le **format 6**, la passe native se fait au **niveau affiché** et seulement
 Sur le jeu de démonstration (768 × 576 px), le natif est aussi petit que l'aperçu : la barre de progression n'a presque rien à charger. Elle prend tout son sens sur un volume de plusieurs gigaoctets.
 :::
 
+### Sur une série temporelle
+
+Une figure appartient à **une seule image** : celle qui était affichée à l'ouverture du Studio.
+
+- Ouvrir le Studio **met la lecture en pause**. La passe native, et sur le format 6 la passe sans perte de l'export PNG, portent sur l'image de la figure. Si cette image est encore en chargement, la barre indique [Attente de la fin du chargement de l’image {frame} de la série pour sa version native…]{.ui} ; si une autre image est affichée, l'image de la figure est d'abord rechargée ([Rechargement de l’image {frame} de la série pour sa version native…]{.ui}).
+- Si la série passe à une autre image pendant la passe, celle-ci s'arrête et l'aperçu est conservé : [La série n’est plus sur l’image {frame}, celle de cette figure : sa version native n’a pas été chargée et l’aperçu est conservé.]{.ui}
+- Les lettres du Studio (<kbd>V</kbd>, <kbd>D</kbd>…) et <kbd>Échap</kbd> n'agissent que sur le Studio : elles ne changent plus l'outil du viewer en dessous.
+
+Une figure de pile Z de plus de 1 024 coupes couvre toute la plage conservée : le plan de coupe prend au plus 1 024 échantillons, répartis régulièrement sur la profondeur.
+
 ### Exports et limites
 
 - **PNG** : taille native, fond noir, avec une **ligne de légende toujours incrustée** en haut à gauche (jeu | plan | taille | pixel µm). Une figure qui réunit plusieurs images n'écrit que le jeu et la taille. Refusé au-delà de 16 384 px de côté ou 2²⁸ pixels.
@@ -419,7 +450,7 @@ Sur le jeu de démonstration (768 × 576 px), le natif est aussi petit que l'ape
 - Une mémoire graphique unique est **partagée** entre les panneaux (qualité automatique).
 :::
 
-![Trois panneaux : deux volumes et une photographie. (1) ajouter, (2) outils communs, (8) synchronisations.](img/ch12/comparer.png){.shot width=92%}
+![Trois panneaux : deux volumes et une photographie. (1) ajouter, (2) outils communs, (8) synchronisations, (11) Graphiques.](img/ch12/comparer.png){.shot width=82%}
 
 :::::: cols
 ::::: col
@@ -431,50 +462,172 @@ Sur le jeu de démonstration (768 × 576 px), le natif est aussi petit que l'ape
 | 3 | [Studio]{.ui} : une figure avec tous les panneaux |
 | 4 | [Exporter]{.ui} : figure PNG / WebP de la grille |
 | 5 | [Sauvegarder]{.ui} / [Restaurer]{.ui} l'espace de travail |
+| 6 | [Disposition Auto]{.ui} |
 :::
 :::::
 ::::: col
 ::: legend
 | n | ce que c'est |
 |---|---|
-| 6 | Disposition : Auto, colonnes, lignes, grille (gouttières réglables) |
-| 7 | Qualité : auto, 512, 1024, natif |
-| 8 | SYNC : [Plan Z]{.ui}, [Temps]{.ui}, [Caméra / vue]{.ui}, [Canaux]{.ui} |
+| 7 | [Qualité auto]{.ui} |
+| 8 | Options SYNC (tableau ci-dessous) |
 | 9 | Le nom du jeu de données du panneau |
 | 10 | Les boutons à bascule **décrits par la page** de ce panneau |
+| 11 | [Graphiques]{.ui} (§ 12.9) |
 :::
 :::::
 ::::::
+
+[Disposition Auto]{.ui} propose Auto, colonnes, lignes et grille, avec des gouttières réglables ; [Qualité auto]{.ui} propose auto, 512, 1024 et natif.
 
 ### Ce qui est synchronisé
 
 | Option | Ce qui voyage entre panneaux |
 |---|---|
 | [Plan Z]{.ui} | coupe du Z-stack, plan de la coupe oblique |
-| [Temps]{.ui} | position dans la série, **en fraction** (frame = fraction × (N − 1)) : 100 images et 10 images restent alignées |
+| [Temps]{.ui} | position **en fraction** des images que montre chaque panneau (sa plage temporelle visible, § 12.10) : 100 images et 10 images restent alignées. Deux séries de même longueur sans plage temporelle visible se suivent image pour image |
 | [Caméra / vue]{.ui} | angle de vue 3D (corrigé de la calibration de chacun) ; pour une photographie, l'échelle physique |
 | [Canaux]{.ui} | état et exposition, **par nom de canal** |
+| [Affichage]{.ui} | grille, axes, volume masqué et mode de rendu ; les photographies sont laissées de côté |
 
-Un panneau ajouté tard est « rattrapé » : il reçoit la dernière caméra, le dernier temps, etc.
+Chaque option est cochée par défaut. Un panneau ajouté tard est « rattrapé » : il reçoit la dernière caméra, le dernier temps, l'état d'affichage, etc.
 
 ### La mémoire partagée
 
 ::: analogy
-**Un buffet à budget fixe.** Comparer retient un budget commun **fixe** de 1,5 Gio pour l'ensemble des panneaux (ce n'est pas une mesure de votre carte graphique). Chaque volume dit ce que coûte chaque qualité. Le viewer rabaisse le plus gourmand tant que le total dépasse, puis remonte le plus modeste tant que ça rentre, sans dépasser 1024 en automatique. Ce réglage ne concerne que les **volumes** : une photographie 2D n'a pas de qualité.
+**Un buffet dimensionné pour le plus petit convive.** Chaque panneau volumique dit combien de mémoire graphique il s'accorderait s'il était seul, et ce que coûte chaque qualité. Comparer garde **70 %** du plus petit de ces budgets pour l'ensemble des panneaux (au moins 192 Mio, au plus 6 Gio). Le viewer rabaisse le panneau le plus gourmand tant que le total est trop haut, puis remonte le plus modeste tant que ça rentre, sans dépasser 1024 en automatique. Une photographie 2D n'a pas de qualité.
 :::
 
-Les panneaux démarrent en 512 ; la montée de qualité se fait **un panneau à la fois** ; un panneau qui ne se stabilise pas en 180 s est abandonné (message dans la console) et le suivant est traité. Choisir 512/1024/Natif à la main force le niveau.
+- Les panneaux démarrent en 512 ; la montée de qualité se fait **un panneau à la fois**. Un panneau qui ne se stabilise pas en 180 s est abandonné (message dans la console) et le suivant est traité. Tant que le Studio de Comparer est ouvert, les panneaux sont masqués et ce délai attend.
+- Choisir 512/1024/Natif dans la barre de Comparer force le niveau. Une résolution choisie dans la **barre latérale propre** d'un panneau est conservée aussi : Comparer ne la change plus.
+
+::: tech
+Chaque panneau reçoit la mémoire dont son atlas a besoin × 1,15, plus une part égale de ce qui reste, et jamais moins de 128 Mio ; un panneau fermé rend sa part. Seulement quand aucun panneau n'annonce de budget (pages plus anciennes), Comparer retombe sur 1,5 Gio. Le processeur et le réseau sont partagés aussi : avec N panneaux volumiques, chacun reçoit environ 1/N des processus de décodage (au moins 1, au plus 8), des téléchargements parallèles et des caches de téléchargement.
+:::
+
+**Sur un téléphone.** Sous 720 px de large, [Disposition Auto]{.ui} empile les panneaux dans une colonne qui défile, chacun d'au moins 60 % de la hauteur de l'écran. [Colonnes]{.ui}, [Lignes]{.ui} et [Grille]{.ui} ne changent pas.
 
 ### Décomposer, figure, espace de travail
 
-![Un volume à trois canaux, [Décomposer]{.ui} : trois panneaux, un canal chacun. La synchro [Canaux]{.ui} (1) a été décochée automatiquement.](img/ch12/comparer-decomposer.png){.shot width=85%}
+![Un volume à trois canaux, [Décomposer]{.ui} : trois panneaux, un canal chacun. La synchro [Canaux]{.ui} (1) a été décochée automatiquement.](img/ch12/comparer-decomposer.png){.shot width=55%}
 
 - **Décomposer** n'apparaît que s'il y a **un seul** panneau volumique de plusieurs canaux : il le clone en panneaux (4 au plus), un canal chacun, en gardant temps et caméra synchrones.
-- **Studio** : une figure avec tous les panneaux, en [Taille Visuelle]{.ui} ou en [Échelle Physique]{.ui} (une seule échelle en µm/px pour tous, jamais sur-échantillonnée).
+- **Studio** : une figure avec tous les panneaux, en [Taille Visuelle]{.ui} ou en [Échelle Physique]{.ui} (une seule échelle en µm/px pour tous, jamais sur-échantillonnée). La figure composée fait au plus 8 192 px de côté et 16,8 mégapixels ; une figure plus grande est réduite pour y tenir.
 - **Exporter** compose la grille visible (4096 px de côté au plus). Ce sont les images **affichées** : sur un jeu au format 6, elles sont en WebP Q30, pas sans perte.
-- **Sauvegarder** garde l'espace de travail dans le navigateur ; **Restaurer** le recharge. L'adresse de la page contient aussi l'état (`#state=…`).
+- **Sauvegarder** garde l'espace de travail dans le navigateur ; **Restaurer** le recharge. L'adresse de la page contient aussi l'état (`#state=…`). Les deux gardent aussi le tiroir Graphiques : ouvert ou fermé, table, graphique rapide et axes.
 
-## 12.9 La frise temporelle et le suivi cellulaire
+## 12.9 Graphiques : tracer ce qui est à l'écran {.page}
+
+::: tldr
+- **À quoi ça sert** : un tracé en direct du jeu de données que vous regardez : un profil d'intensité, un histogramme, une co-localisation, la vitesse des cellules dans le temps…
+- Vous choisissez une **table** (ce que sont les lignes), puis ce qui va en **X** et en **Y**, et comment les valeurs de chaque intervalle de X sont résumées.
+- Il fonctionne sur le viewer 3D, une série temporelle, la page 2D, et dans Comparer, où chaque jeu de données a sa propre couleur sur les mêmes axes.
+:::
+
+![Le panneau [Graphiques]{.ui} sur le volume de démonstration, graphique rapide « Intensité selon la profondeur ».](img/ch12/graphes-volume.png){.shot width=92%}
+
+:::::: cols
+::::: col
+::: legend
+| n | ce que c'est |
+|---|---|
+| 1 | [Données]{.ui} : la table qui est lue |
+| 2 | [Graphique rapide]{.ui} : une question toute prête |
+| 3 | [Axe X]{.ui} |
+| 4 | [Variables Y (une courbe chacune)]{.ui} |
+:::
+:::::
+::::: col
+::: legend
+| n | ce que c'est |
+|---|---|
+| 5 | [Afficher]{.ui} : comment Y est résumé |
+| 6 | [Seulement le signal (au-dessus du seuil)]{.ui} : ne garder que les voxels au-dessus du seuil ; la cocher (ou choisir un comptage, un volume de signal, une part ou une carte de densité) fait apparaître le curseur [Seuil de signal]{.ui}, de 0 à 254 |
+| 7 | Le tracé |
+| 8 | [Télécharger le graphique (PNG)]{.ui}, [Télécharger les données (CSV)]{.ui} |
+:::
+:::::
+::::::
+
+::: steps
+1. Cliquez [Graphiques]{.ui} (bouton 4 de la barre). Un panneau s'ouvre sur la vue.
+2. Sous [Données]{.ui}, choisissez la table : sur un volume, c'est [Volume (voxels)]{.ui}.
+3. Sous [Graphique rapide]{.ui}, choisissez une question, par exemple [Intensité selon la profondeur]{.ui} : chaque réglage est rempli pour vous.
+4. Ajustez si vous le souhaitez : un autre X, plus de variables Y, [Une courbe par]{.ui}, le seuil. Choisissez [Personnalisé]{.ui} pour partir de zéro.
+:::
+
+### Ce que l'on peut tracer, selon le type de jeu de données
+
+| Jeu de données | Table ([Données]{.ui}) | Une ligne est… | Exemples de variables |
+|---|---|---|---|
+| Volume, série temporelle | [Volume (voxels)]{.ui} | un voxel | X, Y, Z en µm ou en % de l'étendue ; l'intensité de chaque canal, dans sa couleur |
+| Volume, série temporelle | [Intensité le long d'une mesure]{.ui} | un échantillon le long d'une mesure de distance | distance le long de la ligne, % de sa longueur, canaux |
+| Photographie (2D) | [Photographie (pixels)]{.ui} | un pixel | X, Y, rouge, vert, bleu, luminance, saturation, excès de bleu (B − R, le marquage X-gal) |
+| Série temporelle suivie | [Cellules dans le temps (cellule × image)]{.ui} | une cellule à une image | temps, âge de la cellule, vitesse, distance depuis le départ, voisins, région |
+| Série temporelle suivie | [Cellules (une ligne par cellule)]{.ui} | une cellule | durée de vie, déplacement net, rectitude, vitesse moyenne et maximale, moment de division |
+| Série temporelle suivie | [Motilité (déplacement quadratique moyen)]{.ui} | un décalage temporel | déplacement quadratique moyen |
+| Série temporelle avec niveaux de signal | [Points temporels (niveau de signal)]{.ui} | une image | niveau de signal par canal, signal par rapport à la première image (courbe de blanchiment) |
+
+Une table n'apparaît que si le jeu de données a ce qu'il lui faut : sans suivi, pas de tables de cellules. Une série temporelle propose aussi ses temps en **% de l'acquisition**, pour que des séries de longueurs différentes partagent un même axe.
+
+### Résumés et échelles
+
+[Afficher]{.ui} décide de ce qui est tracé pour chaque intervalle de X :
+
+- [Moyenne]{.ui}, [Médiane]{.ui}, [Minimum]{.ui}, [Maximum]{.ui}, [Écart-type]{.ui}, [95e centile]{.ui}, [Somme]{.ui}, [Nombre]{.ui} ;
+- [Volume / surface de signal]{.ui} (les voxels ou pixels au-dessus du seuil, en µm³, ou en µm² sur une photographie calibrée) et [Part au-dessus du seuil (%)]{.ui} ;
+- pour deux variables numériques, [Chaque point (nuage)]{.ui} ou [Carte de densité (2 variables)]{.ui}.
+
+À côté : [Échelle]{.ui} ([Valeurs brutes]{.ui}, [Relatif au maximum]{.ui}, [Part du total]{.ui}, [Relatif à la première valeur]{.ui}), [Classes]{.ui} (2 à 400 ; en *auto*, une classe par coupe, image ou niveau d'intensité quand il y en a 400 au plus, sinon 64, ou 50 pour une variable en %), [Échelle X]{.ui} / [Échelle Y]{.ui} linéaire ou log, [Seulement le signal (au-dessus du seuil)]{.ui} et [Montrer la dispersion (± écart-type)]{.ui} pour une moyenne.
+
+::: note
+Au plus **24 courbes** sont tracées ([Seules les 24 premières courbes sont tracées.]{.ui}), et un nuage de points montre au plus **20 000 points** : au-delà, une ligne sur *n* est tracée, et le graphique le dit. Le CSV contient les valeurs calculées du tracé.
+:::
+
+### Co-localisation
+
+![[Co-localisation (canal 1 vs 2)]{.ui} : une carte de densité (1) et ses coefficients (2).](img/ch12/graphes-coloc.png){.shot width=80%}
+
+La carte de densité compte, dans chaque petit carré, les voxels qui ont cette paire de valeurs. Au-dessus, le *r* de Pearson et les coefficients de Manders **M1 / M2** :
+
+- **Pearson** est calculé sur les voxels où **l'un ou l'autre** des canaux dépasse le seuil : le fond noir commun le dominerait sinon.
+- **Manders M1** = somme du canal 1 sur les voxels où le canal 2 dépasse le seuil ÷ somme du canal 1 sur **tous** les voxels ; M2 dans l'autre sens (les dénominateurs classiques).
+
+::: example
+Seuil 20, quatre voxels (canal 1, canal 2) : (100, 80), (60, 10), (0, 50), (5, 5). M1 = (100 + 0) ÷ (100 + 60 + 0 + 5) = 100 ÷ 165 ≈ **0,61**. M2 = (80 + 10) ÷ (80 + 10 + 50 + 5) = 90 ÷ 145 ≈ **0,62**. Pearson n'utilise que les trois premiers voxels : le quatrième est sous le seuil sur les deux canaux.
+:::
+
+### Intensité le long d'une ligne de mesure
+
+![Deux mesures de distance (1) et leurs profils, une courbe par canal et par mesure (2), avec la ligne d'information (3).](img/ch12/graphes-ligne.png){.shot width=88%}
+
+Tracez une ou plusieurs distances avec [Mesurer la distance]{.ui} (§ 12.2) : la table [Intensité le long d'une mesure]{.ui} apparaît. Ses deux graphiques rapides sont [Intensité le long des lignes de mesure]{.ui} (X en µm) et [Intensité le long des lignes, en % de leur longueur]{.ui}. Avec plusieurs canaux, chaque courbe garde la couleur de son canal et le tiret distingue les mesures (trait plein pour Mesure 1, tirets pour Mesure 2) ; avec une seule variable Y, chaque ligne a sa propre couleur. Le tracé suit les mesures que vous ajoutez, masquez ou supprimez.
+
+- Au plus 12 lignes visibles sont lues ; pas sur la page 2D.
+- Le pas d'échantillonnage d'une ligne est le plus petit côté du voxel (plus grossier seulement pour s'en tenir à 400 échantillons par ligne), sur les voxels sans perte de l'image affichée.
+
+### Dans Comparer
+
+![Comparer avec deux volumes : le bouton [Graphiques]{.ui} (1), le tiroir (2), une couleur par jeu de données (3), « 2 jeux de données comparés » (4).](img/ch12/graphes-comparer.png){.shot width=70%}
+
+Sur la page Comparer, [Graphiques]{.ui} ouvre un **tiroir sous les panneaux**. Chaque panneau répond à la même question à partir de son propre jeu de données, et les courbes sont superposées :
+
+- **une couleur par jeu de données** ; le tiret et le marqueur distinguent les séries d'un même jeu. [Couleur par]{.ui} échange les deux. Les cartes de densité sont dessinées côte à côte.
+- Les canaux sont appariés **par nom**. Utilisez les variables en **%** (par exemple [Profondeur (% de la pile)]{.ui}) pour aligner des jeux de tailles différentes.
+- Un jeu de données auquel il manque une variable, ou qui ne répond pas en 180 s, est nommé sous le tracé : [Non tracé pour : {names} (il lui manque une variable de ce graphique, ou il n'a pas répondu).]{.ui}
+- Tant que le tiroir est ouvert, il demande une fois par seconde aux panneaux si leurs données ont changé et se redessine quand une série temporelle avance.
+
+::: warning
+- **Ce qui est lu** : le volume est lu **sans perte** au niveau le plus fin qui compte au plus 6 millions de voxels et 18 millions de voxels × canaux (une photographie : au plus 2 millions de pixels). La ligne d'information sous le tracé indique quelle taille.
+- **Une série temporelle** : la table suit l'image **affichée à l'écran**. Pendant la lecture, le panneau attend que l'image reste en place avant de la lire. La plage temporelle visible (§ 12.10) ne s'applique pas ici : Graphiques lit directement la série.
+- **Mémoire** : fermer le panneau libère la table, qui peut dépasser 100 Mo sur un gros volume ; la rouvrir la relit.
+:::
+
+::: tech
+Les calculs tournent dans un worker du plugin : faire glisser le seuil ne fige donc pas la vue 3D, et une question plus récente remplace celle qui attend encore. La bibliothèque de tracé est chargée une fois par page et partagée avec les graphiques de suivi. La construction des tables et les messages de Comparer : § 13.11.
+:::
+
+## 12.10 La frise temporelle et le suivi cellulaire
 
 ::: tldr
 - Une **série temporelle** (type *Live*) ajoute une frise en bas de l'écran pour la lire.
@@ -482,25 +635,38 @@ Les panneaux démarrent en 512 ; la montée de qualité se fait **un panneau à 
 - Exemple : le jeu de démonstration de 4 images avec suivi (50 cellules).
 :::
 
-![La frise : lecture (1), vitesse (2), compteur (3), piste (4) ; et la couche [Points de suivi]{.ui} (5).](img/ch12/timeline-c.png){.shot width=100%}
+![La frise : lecture (1), vitesse (2), compteur (3), piste (4), la couche [Points de suivi]{.ui} (5) et le libellé du tampon (6).](img/ch12/timeline-c.png){.shot width=100%}
 
 ::: legend
 | n | ce que c'est |
 |---|---|
 | 1 | Lecture / pause |
 | 2 | Vitesse : un clic fait défiler 0,5 → 1 → 2 → 5 → 10 → 20 img/s |
-| 3 | Compteur : image en cours / dernière image (000 / 003 = 4 images) |
+| 3 | Compteur : image en cours / dernière image visible, dans la numérotation de l'acquisition (000 / 003 = 4 images) |
 | 4 | Piste : glisser pour aller à une image ; la bande indique les images déjà chargées |
 | 5 | Couche de points de suivi : taille, opacité, mitoses, fusions, légende par région |
+| 6 | Libellé du tampon : combien d'images sont gardées en mémoire |
 :::
 
 - La lecture saute des images plutôt que de les empiler ; l'horloge **attend** l'image si elle n'est pas arrivée (jusqu'à 15 s).
-- Les images suivantes sont préchargées. [Tampon 4/4 · 512×512]{.ui} indique ce qui tient en mémoire.
+- Les images suivantes sont préchargées. [Tampon 4/4 · 512x512 · Q30]{.ui} indique ce qui tient en mémoire.
 - Il n'y a pas d'horloge en minutes sur la frise : l'affichage est en numéro d'image.
+- Seul le bouton **gauche** de la souris lit, met en pause ou fait glisser la piste.
+- **Au clavier**, piste sélectionnée : ← / ↓ image précédente, → / ↑ suivante, <kbd>PageBas</kbd> / <kbd>PageHaut</kbd> 10 images, <kbd>Début</kbd> / <kbd>Fin</kbd> la première / dernière image visible.
+
+### La plage temporelle visible
+
+L'administrateur peut limiter ce que propose la frise à une **fenêtre** de l'acquisition, par exemple pour écarter des images du début ou de la fin. Vous ne voyez alors que ces images ; rien n'est supprimé.
+
+![Une plage temporelle visible : la frise propose les images 40 à 80, les données gardent toutes les images.](img/ch12/plage-temporelle.svg){width=90%}
+
+- La piste, les touches, la boucle de lecture et le tampon restent dans la fenêtre, et la série s'ouvre sur sa première image visible.
+- Les numéros restent ceux de l'acquisition : au début d'une fenêtre 40 à 80, le compteur affiche **040 / 080**. Un lien ou une vue enregistrée qui pointe hors de la fenêtre atterrit sur l'image visible la plus proche.
+- Les briques sur le serveur, le fichier Imaris d'origine proposé au téléchargement, l'outil Graphiques et les graphiques de suivi gardent toute la série.
 
 ::::::: cols
 :::::: col
-![Sur cette série, la barre est repliée : le menu ☰ regroupe les outils de suivi.](img/ch12/suivi-menu.png){.shot width=100%}
+![Sur cette série, la barre est repliée : le menu ☰ regroupe les outils de suivi (capture faite avant l'ajout du bouton [Graphiques]{.ui} au groupe Outils).](img/ch12/suivi-menu.png){.shot width=100%}
 ::::::
 :::::: col
 ::: legend
@@ -562,10 +728,10 @@ Boutons d'export : [CSV de la piste]{.ui}, [CSV des voisines]{.ui}, [JSON du lig
 :::::
 ::::::
 
-- **Distance entre cellules** (<kbd>D</kbd>) : cliquez deux cellules suivies. Mode [Instantané]{.ui} (positions gardées) ou [Suivre les cellules]{.ui} (relue à chaque image ; « Hors image » si l'une disparaît). Formule : √(Δx² + Δy² + Δz²) en µm.
+- **Distance entre cellules** (<kbd>D</kbd>) : cliquez deux cellules suivies. Mode [Instantané]{.ui} (positions gardées) ou [Suivre les cellules]{.ui} (relue à chaque image ; « Hors image » si l'une disparaît). Formule : √(Δx² + Δy² + Δz²) en µm. Sur une série stabilisée, passer des images stabilisées aux images brutes redessine les instantanés sur leurs cellules ; la distance ne change pas. L'export **JSON** note, pour chaque mesure, le repère de ses positions (`coordinateSpace` : `stabilized` ou `raw`, celui affiché au moment de l'export) ; le CSV a des colonnes fixes et ne le note pas.
 - **Graphiques de suivi** : [Population]{.ui}, [Vitesse]{.ui}, [Voisines]{.ui}, [Mitoses]{.ui}, échelle [Linéaire]{.ui} ou [Log]{.ui}, une courbe par région.
 
-## 12.10 La page 2D : les photographies
+## 12.11 La page 2D : les photographies
 
 ::: tldr
 - **À quoi ça sert** : afficher une photographie calibrée (stéréomicroscope, ici X-gal), la mesurer et la comparer.
@@ -650,7 +816,7 @@ La vue divisée échange une vue **physique** (µm par pixel d'écran + position
 
 La planche assemble plusieurs photographies en un PNG : **même échelle physique** (une barre commune, chaque image est ramenée au pixel le plus grossier, jamais agrandie) ou **même taille d'image** (une barre par panneau). Limites : 6000 px de large, 120 mégapixels. Elle s'ouvre aussi dans le Studio.
 
-## 12.11 Raccourcis clavier et partage d'une vue
+## 12.12 Raccourcis clavier et partage d'une vue
 
 ::: tldr
 - Les raccourcis sont ignorés quand vous tapez dans un champ.
@@ -700,7 +866,7 @@ La planche assemble plusieurs photographies en un PNG : **même échelle physiqu
 La page écrit toutes les secondes son état dans l'adresse (`#state=…`, compressé) : caméra, canaux, outil actif, plan de coupe, **mesures**, image de la série, qualité, réglages des outils. Copiez simplement l'adresse.
 
 - Celui qui ouvre le lien voit : [Ce lien contient une vue enregistrée]{.ui} avec [Ouvrir la vue enregistrée]{.ui} ou [Ouvrir le jeu de données à neuf]{.ui}.
-- [Réinitialiser l'espace de travail]{.ui} (bouton 21) remet la vue, les outils, les canaux, les mesures, le mode de rendu, l'exposition et le fond à leur état d'ouverture ; la **qualité** n'est pas modifiée.
+- [Réinitialiser l'espace de travail]{.ui} (bouton 22) remet la vue, les outils, les canaux, les mesures, le mode de rendu, l'exposition et le fond à leur état d'ouverture ; la **qualité** n'est pas modifiée.
 - Le viewer n'a pas de bouton « Sauvegarder » : c'est l'adresse qui sert de sauvegarde. La page Comparer, elle, a [Sauvegarder]{.ui} / [Restaurer]{.ui} (§ 12.8).
 
 ::: remember
@@ -709,5 +875,6 @@ La page écrit toutes les secondes son état dans l'adresse (`#state=…`, compr
 - Le Studio exporte sans perte (au niveau affiché sur le format 6) ; son JSON ne contient jamais de pixels.
 - Sur le format 6, l'affichage est en WebP Q30. Les **exports** sont sans perte ; les **mesures** suivent l'affichage (case [Chargement rapide]{.ui}).
 - Comparer = les vraies pages dans des cadres, avec un budget mémoire partagé.
+- Graphiques trace ce qui est à l'écran, à partir des voxels sans perte ; dans Comparer, une couleur par jeu de données.
 - « Isoler le marquage » est une aide visuelle, pas une mesure.
 :::

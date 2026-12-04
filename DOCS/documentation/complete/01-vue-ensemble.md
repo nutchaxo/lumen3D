@@ -10,14 +10,16 @@
 
 **Lumen3D** (*Light-based Unified Microscopy Exploration in 3D*) est né à l'IRIBHM (ULB) pour regarder des embryons de souris. Il est ensuite devenu une plateforme « marque blanche » : nom, couleurs, pages et vocabulaire se changent depuis le panneau d'administration, sans écrire une ligne de code.
 
+Au-delà de la simple observation, le biologiste peut désormais **analyser** dans le navigateur : segmenter et mesurer une coupe ou une pile avec des outils de type ImageJ (le Studio avancé, chapitres 13A et 13B) et tracer des intensités ou des mesures de cellules (l'outil Graphiques, chapitre 12).
+
 Quatre personnes l'utilisent, chacune avec une part différente de ce document :
 
 :::: {.cards .four}
 ::: card
 #### Le biologiste
-Ouvre un embryon, règle les couleurs, mesure, coupe, compare, fabrique une figure.
+Ouvre un embryon, règle les couleurs, mesure, coupe, compare, fabrique une figure, trace des graphiques et analyse.
 
-[chapitres 3, 11, 12]{.pill .green}
+[chapitres 3, 11, 12, 13A, 13B]{.pill .green}
 :::
 ::: card
 #### Le technicien
@@ -132,34 +134,34 @@ canaux affichés au maximum
 langues : anglais, français, espagnol, néerlandais
 :::
 ::: keynum
-**28**
+**30**
 plugins au catalogue signé
 :::
 ::: keynum
-**≈ 77 000**
-lignes de JavaScript, hors bibliothèques et tests
+**≈ 92 000**
+lignes de JavaScript, hors bibliothèques et tests ; + ≈ 93 000 dans le Studio avancé
 :::
 ::: keynum
 **512 · 1024 · natif**
 les repères de résolution du menu
 :::
 ::: keynum
-**239**
+**683**
 fichiers de tests automatiques
 :::
 ::::
 
 Quelques repères de version, valables à la date de ce document :
 
-- plateforme web **1.76.0** ; pipeline de préparation **0.23.0** ;
+- plateforme web **1.96.1** ; pipeline de préparation **0.23.3** ;
 - format de données courant : [format 6]{.pill .green} (les formats 1 à 5 sont convertis en place, voir chapitre 17) ;
 - chaque version est vérifiée par les tests automatiques avant d'être publiée.
 
 ## 1.6 Carte de la documentation
 
-Ce document compte **21 chapitres**, organisés comme le trajet de la donnée : du microscope à l'écran, puis l'administration, la fiabilité et les annexes. Retrouvez votre question ci-dessous.
+Ce document compte **21 chapitres**, plus les chapitres **13A et 13B** sur le Studio avancé, organisés comme le trajet de la donnée : du microscope à l'écran, puis l'administration, la fiabilité et les annexes. Retrouvez votre question ci-dessous.
 
-![Quelle question, quel chapitre ?](img/ch01/carte.svg){width=78%}
+![Quelle question, quel chapitre ?](img/ch01/carte.svg){width=58%}
 
 | Chapitre | Titre | Pour qui |
 |---|---|---|
@@ -167,6 +169,7 @@ Ce document compte **21 chapitres**, organisés comme le trajet de la donnée : 
 | 4 – 8 | De l'Imaris au dossier web : fond, réduction, briques, métadonnées et suivi | technicien |
 | 9 – 11 | Le rendu 3D, le streaming, les canaux et les histogrammes | biologiste, curieux |
 | 12 – 13 | Les outils un par un, puis sous le capot | biologiste |
+| 13A – 13B | Le Studio avancé : outils de type ImageJ, piles, macros | biologiste |
 | 14 | Le panneau d'administration en bref | administrateur |
 | 15 | Les plugins, la confiance et le catalogue signé | administrateur |
 | 16 | Personnaliser et traduire | administrateur |

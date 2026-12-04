@@ -16,7 +16,7 @@ Le chapitre 12 explique **comment utiliser** chaque outil, le chapitre 13 ce qu'
 
 Un plugin est un **dossier** rangé dans `js/modules/<placement>/<id>/`. Il contient trois sortes de fichiers.
 
-![Un dossier, trois sortes de fichiers, trois destinations possibles.](img/ch15/anatomie.svg){width=100%}
+![Un dossier, trois sortes de fichiers, quatre destinations possibles.](img/ch15/anatomie.svg){width=80%}
 
 | Fichier | Rôle | Analogie |
 |---|---|---|
@@ -28,11 +28,12 @@ Le **dossier parent** décide de ce que devient le plugin. C'est son **placement
 
 | Placement | Ce que le visiteur voit | Nombre au catalogue |
 |---|---|---|
-| `tools` | Un bouton de la barre d'outils (ou un outil exclusif) | 23 |
+| `tools` | Un bouton de la barre d'outils (ou un outil exclusif) | 24 |
 | `channels` | Un réglage sous chaque canal de fluorescence | 2 |
 | `shaders` | Une entrée du menu [Mode de rendu]{.ui} | 3 |
+| `studio` | Une vue du Studio, choisie avec le sélecteur en haut du Studio (la vue [Avancé]{.ui}) | 1 |
 
-Total : **28 plugins**, exactement les 28 entrées du catalogue signé (§15.17).
+Total : **30 plugins**, exactement les 30 entrées du catalogue signé (§15.17).
 
 ::: note
 **Découverte automatique.** Pas de liste à modifier : on dépose un dossier, il apparaît ; on le retire, il disparaît. La liste est reconstruite à chaque chargement de page (§15.3).
@@ -62,10 +63,10 @@ Le chargeur n'**exige** que l'`id` (et qu'il soit égal au nom du dossier). Tout
 | `id` | Identité unique | **Égal au nom du dossier** (`[A-Za-z0-9_][A-Za-z0-9._-]*`), sinon quarantaine |
 | `name`, `creator`, `description` | Texte d'affichage (carte du catalogue, onglet Plugins) | Libre |
 | `version` | Version **du plugin** (SemVer) | Le catalogue la compare pour proposer une mise à jour |
-| `placement` | Où il se place | `tools`, `channels` ou `shaders` ; doit **égaler le dossier parent** |
+| `placement` | Où il se place | `tools`, `channels`, `shaders` ou `studio` ; doit **égaler le dossier parent** |
 | `platformCompat` | Versions de la plateforme acceptées | Intervalle ou liste (§15.15) ; absent = compatible |
 | `dataTypes` | Types de données couverts | `3d`, `2d`, `live` ; **absent** = ancien plugin du viewer de volumes |
-| `contexts` | Où il sait vivre | `page` (page complète) et/ou `panel` (page embarquée) ; **absent** = `page` seulement |
+| `contexts` | Où il sait vivre | `page` (page complète), `panel` (page embarquée), `compare` (la page Comparer elle-même) ; **absent** = `page` seulement |
 | `requires` | Sources dont il a besoin | `bricks`, `webstack`, `tracking` ; le bouton reste **caché** tant qu'elles manquent |
 | `group` | Grappe de la barre d'outils | `tools`, `export`, `visuals`, `layouts` |
 | `subtype` | Sorte de bouton | `tool`, `toggle`, `action` (canaux : `per-channel`) |
@@ -78,6 +79,8 @@ Le chargeur n'**exige** que l'`id` (et qu'il soit égal au nom du dossier). Tout
 | `i18nLanguages` | Langues livrées | Le serveur la **recalcule** d'après le dossier `lang/` |
 | `renderModeValue`, `default` | Modes de rendu seulement | Numéro de mode du lancer de rayons (0, 1, 2) ; `default: true` = mode choisi à l'ouverture |
 | `sandbox`, `sandboxCapabilities` | Plugin écrit pour le bac à sable | §15.14 |
+| `compareSync` | Une bascule partagée par les panneaux de Comparer | `"display"` : son état, lu par `getState()`, est recopié sur les autres panneaux |
+| `scripts`, `styles` | Fichiers supplémentaires, lancés à la demande | Chemins à l'intérieur du dossier ; vérifiés avant toute exécution, lancés par `ctx.plugin.execScripts()` |
 
 ::: warning
 **Un champ `trust` dans `plugin.json` est ignoré.** Le plugin est écrit par un tiers : s'il pouvait déclarer lui-même son niveau de confiance, la vérification n'aurait plus de sens. Le registre **supprime** ce champ et ne lit le verdict que de la réponse du serveur.
@@ -94,6 +97,10 @@ La page demande la liste à `PluginRegistry.discover()`. Trois sources, la premi
 3. **La liste embarquée** dans le code : 17 chemins du noyau historique. C'est un filet : même si tout le reste échoue, le viewer démarre.
 
 Le serveur **filtre** avant de répondre : il retire les plugins désactivés par l'administrateur, les plugins **incompatibles** et les plugins **non fiables**. Un plugin non fiable n'est donc même pas candidat au chargement.
+
+::: note
+**Les vues du Studio attendent le Studio.** Les plugins du placement `studio` ne sont ni demandés, ni vérifiés, ni exécutés au démarrage de la page. Ils se chargent à la première ouverture du Studio : en attendant, le sélecteur de vue en haut du Studio montre [Simple]{.ui} et un [Chargement…]{.ui} grisé, puis [Avancé]{.ui} apparaît. Si le chargement échoue, la vue Simple reste pleinement utilisable, un message dit « Les autres vues du Studio n’ont pas pu être chargées. » et l'ouverture suivante réessaie. Advanced Studio compte à lui seul plus de cinquante fichiers : une page dont le Studio n'est jamais ouvert n'en demande aucun.
+:::
 
 ::: why
 **Pourquoi tout attendre avant de dessiner ?** Si la barre d'outils était dessinée avant la fin du chargement des plugins, elle apparaîtrait vide. Cette règle a été violée une fois (version 0.12.45) : le résultat était un viewer sans outils. Depuis, `discover` et `loadModules` sont **toujours terminés** avant la construction de la moindre interface.
@@ -115,7 +122,7 @@ Deux sortes d'échec, à ne pas confondre :
 - **Mis en quarantaine** : quelque chose ne va pas. La raison est notée dans un registre (`PluginRegistry.getQuarantined()`) et un avertissement apparaît dans la console du navigateur.
 
 ::: tech
-**Raisons de quarantaine** (champ `reason`) : `meta-unreachable` (plugin.json introuvable), `invalid-meta` (JSON illisible, id absent ou différent du dossier, placement incohérent, plugin.json modifié pendant la vérification), `incompatible`, `untrusted`, `trust-unavailable` (le module de confiance n'est pas chargé : par prudence rien n'est exécuté), `sandbox-unsupported-placement`, `sandbox-unavailable`, `sandbox-boot-failed`, `script-failed` (index.js ne se charge pas), `no-impl` (index.js n'a jamais appelé `implement`), `init-failed` (init a levé une exception), `revoked` (approbation retirée à chaud), `load-error` (autre exception).
+**Raisons de quarantaine** (champ `reason`) : `meta-unreachable` (plugin.json introuvable), `invalid-meta` (JSON illisible, id absent ou différent du dossier, placement incohérent, plugin.json modifié pendant la vérification), `incompatible`, `untrusted`, `trust-unavailable` (le module de confiance n'est pas chargé : par prudence rien n'est exécuté), `sandbox-unsupported-placement`, `sandbox-unavailable`, `sandbox-boot-failed`, `script-failed` (index.js ne se charge pas), `no-impl` (index.js n'a jamais appelé `implement`), `init-failed` (init a levé une exception, ou n'a pas fini en **15 s** : les plugins suivants n'attendent plus), `duplicate-id` (un autre plugin, dans un autre placement, utilise déjà cet id), `revoked` (approbation retirée à chaud), `load-error` (autre exception).
 :::
 
 ::: remember
@@ -138,22 +145,26 @@ Deux champs de `plugin.json` décident si le plugin est pris sur une page donné
 
 - `page` : page complète, avec sa barre d'outils.
 - `panel` : page **embarquée** sans barre (panneau de Comparer, volet de vue divisée, aperçu de l'admin).
+- `compare` : la **page Comparer elle-même**, qui n'affiche aucun volume en propre ; le plugin reçoit un contexte d'hôte (§15.7).
 - Si absent : `page` seulement (**refus par défaut** dans une page embarquée).
 :::
 ::::
 
-![Résultat réel pour les 28 plugins, calculé d'après leurs plugin.json.](img/ch15/matrice.svg){width=100%}
+![Résultat réel pour les 30 plugins, calculé d'après leurs plugin.json.](img/ch15/matrice.svg){width=90%}
 
 | Page | Plugins chargés |
 |---|---|
-| Volume 3D, page complète | **18** |
-| Volume 3D, dans un panneau | **12** |
-| Timelapse (live), page complète | **23** |
-| Timelapse (live), dans un panneau | **15** |
-| Photographie 2D, page complète | **9** |
-| Photographie 2D, dans un panneau | **4** |
+| Volume 3D, page complète | **20** |
+| Volume 3D, dans un panneau | **13** |
+| Timelapse (live), page complète | **25** |
+| Timelapse (live), dans un panneau | **16** |
+| Photographie 2D, page complète | **10** |
+| Photographie 2D, dans un panneau | **5** |
+| Page Comparer (hôte) | **1** (Graphs) |
 
-**Dix plugins sont « page seulement »** : Chunk Debug, Decompose by Channel, Download Center, Figure Panel Builder, Presentation Mode, Screenshot, Screenshot (sandboxed), Split View, Tracking Charts, Cell Distance. Un panneau de 300 pixels ne peut pas accueillir un plein écran, un menu modal ou une vue divisée dans la vue divisée. **Ce n'est pas une panne** : l'administrateur le voit aussi dans l'aperçu de l'onglet Datasets.
+Les comptes de la page complète 3D et live incluent Advanced Studio, qui attend la première ouverture du Studio (§15.3). **Graphs** est le seul plugin qui va partout : tous les types de données, page complète, panneau, et la page Comparer elle-même.
+
+**Onze plugins sont « page seulement »** : Advanced Studio, Chunk Debug, Decompose by Channel, Download Center, Figure Panel Builder, Presentation Mode, Screenshot, Screenshot (sandboxed), Split View, Tracking Charts, Cell Distance. Un panneau de 300 pixels ne peut pas accueillir un plein écran, un menu modal ou une vue divisée dans la vue divisée. **Ce n'est pas une panne** : l'administrateur le voit aussi dans l'aperçu de l'onglet Datasets.
 
 ::: example
 Sur la page 2D, le viewer demande `dataType = 2d`. `measure-distance` déclare `["3d","live","2d"]` : pris. `zstack-browser` ne déclare rien : un ancien plugin du viewer de volumes, donc **refusé** par la page 2D (qui n'accepte pas les plugins sans `dataTypes`). `calibrated-grid` déclare `["2d"]` : pris sur la 2D, absent du volume 3D.
@@ -213,7 +224,7 @@ Les **plugins de canal** et de **mode de rendu** ont des contrats propres : un p
 
 À l'`init`, la page remet à chaque plugin un **contexte** : une façade qui lui donne accès à ce dont il a besoin, rien de plus.
 
-![Les douze rubriques du contexte d'un plugin.](img/ch15/contexte.svg){width=100%}
+![Les rubriques du contexte d'un plugin.](img/ch15/contexte.svg){width=100%}
 
 | Rubrique | Ce qu'elle offre |
 |---|---|
@@ -229,9 +240,15 @@ Les **plugins de canal** et de **mode de rendu** ont des contrats propres : un p
 | `ctx.i18n` | `t('clé')` : cherche `plugins.<id>.clé`, repli automatique sur l'anglais |
 | `ctx.slicer` | Le plan de coupe oblique |
 | `ctx.iframe` | Savoir si la page est embarquée ; `postMessage` vers l'hôte |
+| `ctx.studio` | Pour les vues du Studio : `registerMode` (ajouter une vue au sélecteur), `source` (les voxels sans perte de la figure affichée), `library` (lire n'importe quel dataset du site sans l'ouvrir) |
+| `ctx.plugin` | Les fichiers du plugin lui-même : `execScripts()` lance ses `scripts` et `styles`, `fileUrl()` donne un fichier vérifié (pour un worker), `assetUrl()` son adresse simple |
 | Divers | `getCanvasBlob`, `getCustomExports`, `getGraph` |
 
-Chaque plugin reçoit **sa propre copie** du contexte : seule la rubrique `i18n` diffère, car elle est liée à l'identifiant du plugin.
+Chaque plugin reçoit **sa propre copie** du contexte : seules les rubriques `i18n` et `plugin` diffèrent, car elles sont liées à l'identifiant du plugin.
+
+::: tech
+**Le contexte de la page Comparer** est réduit : un plugin qui déclare `compare` reçoit `ctx.panels` (`list`, `request` pour poser une question à un panneau, `onChange`) et `ctx.ui.addDrawer` (un bouton dans la barre de Comparer qui ouvre un tiroir sous les panneaux). C'est ainsi que Graphs superpose les réponses de tous les panneaux (chapitre 12).
+:::
 
 ::: tech
 **Le contexte de la page 2D** a la même forme, avec les fonctions d'une photographie : `viewer.getView/setView`, `addOverlay`, `setOrientation`, `setAdjustments`, `getPhysicalView`, `getNativeCanvas`, et `ui.openStudioWith`. Un plugin qui s'adresse aux deux pages lit donc ses fonctions avec précaution (`ctx.viewer.renderNow?.()`).
@@ -264,6 +281,7 @@ Depuis la plateforme 1.64, un plugin qui **calcule** quelque chose (profil d'int
 | `locate(voxel, canal)` | Quel fichier, et quels octets, contiennent ce voxel sans perte |
 | `readRegion(boîte, canaux, { level })` | Les voxels exacts d'une boîte (décodés dans un worker ; refusé au-delà de 512 Mio) |
 | `valueAt(voxel)` | La valeur exacte de chaque canal en un voxel |
+| `levels()`, `displayedTree()` | Les niveaux de l'arbre (dimensions, taille du voxel), et l'arbre affiché (pour un timelapse, l'image montrée) |
 
 ::: example
 Un plugin qui affiche « intensité au point cliqué » appelle `ctx.data.screenToVoxel(x, y)`, puis `ctx.data.valueAt(voxel)`. Même si le visiteur regarde la case 256 · Très légère, la valeur rendue est celle du voxel natif, exacte. Fonctionne sur les formats 2 à 6 (le format 6 garde la colonne `ll` sans perte, comme les autres).
@@ -277,7 +295,7 @@ Un plugin apporte ses traductions dans `lang/<code>.json`. Elles sont greffées 
 
 Le fichier `viewer.html` ne contient **aucun bouton de plugin**. Il contient quatre **grappes** vides : [Outils]{.ui}, [Exporter]{.ui}, [Visuels]{.ui}, [Dispositions]{.ui}, plus un bouton statique « Navigation ». `buildToolbarButtons` crée ensuite un bouton par plugin d'outils, d'après son `plugin.json`.
 
-![Les 23 plugins d'outils, rangés d'après leur champ group, triés d'après order.](img/ch15/barre-outils.svg){width=100%}
+![Les 24 plugins d'outils, Graphs compris, rangés d'après leur champ group, triés d'après order.](img/ch15/barre-outils.svg){width=100%}
 
 Pour chaque plugin, le constructeur :
 
@@ -313,7 +331,7 @@ Résultat : **la barre change d'un dataset à l'autre**, sans une ligne de code 
 
 Une page embarquée n'a pas de barre d'outils visible. Elle **décrit** donc ce qu'elle offre : `describeToolbar()` liste les outils exclusifs et les bascules (avec leur état courant) des seuls plugins qui acceptent le contexte `panel`. L'hôte (la page Comparer) **dessine ses propres boutons** à partir de cette description, puis envoie `PLUGIN_ACTIVATE` ou `SET_TOOL` ; l'état revient par `syncToolbarButton`. Le détail du protocole est au chapitre 13.
 
-## 15.10 Les 28 plugins du catalogue
+## 15.10 Les 30 plugins du catalogue
 
 **Modes de rendu** (placement `shaders`, chargés partout).
 
@@ -329,6 +347,12 @@ Une page embarquée n'a pas de barre d'outils visible. Elle **décrit** donc ce 
 |---|---|
 | Histogram Controls | Histogramme d'intensité par canal et curseurs min / max / gamma |
 | Gaussian Filter | Flou gaussien 2D dans le plan, par canal |
+
+**Vues du Studio** (placement `studio`, `3d` et `live`, plateforme 1.88.0 ou plus récente).
+
+| Plugin | Contexte | En une ligne |
+|---|---|---|
+| Advanced Studio | page | Un éditeur de style ImageJ pour la figure du Studio, avec piles, macros et commandes Fiji (chapitres 13A et 13B) |
 
 **Outils de volume** (`3d` et `live`).
 
@@ -346,6 +370,7 @@ Une page embarquée n'a pas de barre d'outils visible. Elle **décrit** donc ce 
 
 | Plugin | Contexte | En une ligne |
 |---|---|---|
+| Graphs | page + panneau + comparer | Graphiques en direct du dataset affiché (intensités, colocalisation, métriques cellulaires) ; dans Comparer, une courbe par dataset |
 | Download Center | page | Fichiers du dossier `download/` du jeu, et au-dessus les exports d'analyse de la page et de ses plugins (mesures, tableaux du suivi cellulaire, graphique affiché). Sur un jeu au format 6, il propose aussi « Télécharger le .q30.zip » (briques d'affichage WebP Q30, aux résolutions choisies) |
 | Screenshot | page | Capture PNG de la vue |
 | Screenshot (sandboxed) | page | La même, **en bac à sable** (plugin de référence) |
@@ -464,13 +489,15 @@ Les **traductions** (`lang/*.json`) comptent : modifier une phrase change l'empr
 
 Lumen3D la ferme ainsi :
 
-1. Le navigateur télécharge les octets de chaque fichier **une seule fois**, sans cache pour tout ce qui peut s'exécuter.
-2. Il recalcule l'empreinte sur **ces** octets et la compare au verdict du serveur. Différente : `untrusted`, le plugin n'est pas exécuté.
+1. Le navigateur demande chaque fichier sous une adresse estampillée de l'empreinte du plugin (`?v=` + ses 16 premiers caractères). Les octets peuvent venir du cache du navigateur, où ils restent 7 jours : un plugin qui change reçoit de nouvelles adresses, une ancienne copie n'est donc jamais réutilisée.
+2. Il recalcule l'empreinte sur **ces** octets et la compare au verdict du serveur. Si elle diffère, il relit les fichiers **une fois de plus, en passant outre le cache**, avant de décider : un cache périmé ne peut pas mettre en quarantaine un bon plugin. Toujours différente : `untrusted`, le plugin n'est pas exécuté.
 3. Il exécute **ces mêmes octets**, via une adresse temporaire `Blob`, jamais en redemandant le fichier par son URL.
 4. Le `plugin.json` qui a façonné la barre et les barrières doit être le document qui a été haché, sinon quarantaine.
 
 ::: tech
-Trois cas particuliers, par honnêteté. (1) Sur une adresse **non sécurisée** (HTTP sur une IP de réseau local), le navigateur ne fournit pas `crypto.subtle` : il ne peut pas recalculer l'empreinte et se fie alors au verdict du serveur, avec un avertissement en console. (2) Sur un hébergement **statique** sans autorité de confiance, seuls les plugins `bundled` sont reconnus, par comparaison avec `version.json`. (3) Sans module de confiance chargé, rien n'est exécuté (échec fermé).
+Au plus **6** fichiers de plugin sont demandés en même temps, tous plugins confondus : une première visite n'ouvre jamais une centaine de connexions d'un coup, ce que certains hébergeurs prennent pour une attaque (chapitre 18).
+
+Trois cas particuliers, par honnêteté. (1) Sur une adresse **non sécurisée** (HTTP sur une IP de réseau local), le navigateur ne fournit pas `crypto.subtle` : il ne peut pas recalculer l'empreinte et se fie alors au verdict du serveur, avec un avertissement en console ; les fichiers ne portent alors aucune estampille et sont revalidés à chaque chargement. (2) Sur un hébergement **statique** sans autorité de confiance, seuls les plugins `bundled` sont reconnus, par comparaison avec `version.json`. (3) Sans module de confiance chargé, rien n'est exécuté (échec fermé).
 :::
 
 ## 15.14 L'approbation de l'opérateur, et le bac à sable
@@ -545,7 +572,7 @@ Le plugin déclare dans `sandboxCapabilities` ce dont il a besoin ; l'opérateur
 | Téléchargement | un par activation, dans les 1,5 s d'un vrai clic, 32 Mio au plus, types PNG / JPEG / JSON / CSV / texte, extension imposée par le type |
 
 ::: warning
-**Seuls les outils « action » et « bascule » peuvent être enfermés.** Un mode de rendu compile du code GLSL sur la carte graphique à chaque image : il n'y a aucune frontière asynchrone derrière laquelle une cabine pourrait se placer. Un plugin de canal reçoit directement un morceau du DOM de la page, exactement le privilège que le bac à sable retire. Ces deux placements restent donc **en confiance totale** (réservés aux plugins officiels), et approuver l'un d'eux en bac à sable le met en quarantaine.
+**Seuls les outils « action » et « bascule » peuvent être enfermés.** Un mode de rendu compile du code GLSL sur la carte graphique à chaque image : il n'y a aucune frontière asynchrone derrière laquelle une cabine pourrait se placer. Un plugin de canal reçoit directement un morceau du DOM de la page, exactement le privilège que le bac à sable retire. Une vue du Studio (`studio`) travaille dans les fenêtres et le canevas du Studio, dans la page. Ces trois placements restent donc **en confiance totale** (réservés aux plugins officiels), et approuver l'un d'eux en bac à sable le met en quarantaine.
 :::
 
 ::: note
@@ -599,9 +626,29 @@ Les plugins officiels ne **voyagent pas** avec la plateforme : une installation 
 
 Le **catalogue** est la liste des plugins que la plateforme propose d'installer, depuis l'onglet [Catalogue]{.ui} ou depuis l'assistant de première installation (les plugins « recommandés » y sont pré-cochés). Il est **curé** : seul l'éditeur de la plateforme y publie.
 
-![L'onglet Plugins de l'administration : trois cartes (outils, canaux, modes de rendu), un interrupteur et un niveau de confiance par plugin (« dev » sur cette machine de démonstration).](img/ch15/admin-plugins.png){.shot width=66%}
+![L'onglet Plugins de l'administration : quatre cartes (outils, canaux, modes de rendu, vues du Studio), un interrupteur et un niveau de confiance par plugin (« dev » sur cette machine de démonstration).](img/ch15/admin-plugins.png){.shot width=45%}
 
-![L'onglet Catalogue : « signature vérifiée » en haut, une carte par plugin avec son mode (« confiance totale » ou « bac à sable »).](img/ch15/admin-catalogue.png){.shot width=66%}
+::: legend
+| n | ce que c'est |
+|---|---|
+| 1 | Les quatre cartes : [Outils (barre d’outils)]{.ui}, [Canaux (par-canal)]{.ui}, [Modes de rendu (shaders)]{.ui}, [Vues du Studio]{.ui} |
+| 2 | Le compteur des plugins activés (24/24) |
+| 3 | La ligne d'un plugin (ici Download Center) |
+| 4 | Son nom et son niveau de confiance (dev) |
+| 5 | L'interrupteur |
+| 6 | [Révoquer]{.ui} : retirer une approbation |
+:::
+
+![L'onglet Catalogue : une carte par plugin avec son mode (« confiance totale » ou « bac à sable ») ; ici Advanced Studio et Graphs.](img/ch15/admin-catalogue.png){.shot width=66%}
+
+::: legend
+| n | ce que c'est |
+|---|---|
+| 1 | La carte Advanced Studio (IRIBHM · studio · v1.8.2) |
+| 2 | La carte Graphs (IRIBHM · tools · v1.1.1) |
+| 3 | Le mode [confiance totale]{.ui} |
+| 4 | Le bouton [Désinstaller]{.ui} (le même sur la carte Graphs) |
+:::
 
 ### Ce que contient le catalogue
 
@@ -637,12 +684,10 @@ Un catalogue périmé mais encore **validement signé** pourrait servir à réin
 L'administrateur voit alors « Catalogue refusé : il est plus ancien… » : il n'y a rien à faire de son côté.
 
 ::: example
-Au moment de la rédaction, le catalogue du dépôt est au `serial` 7. Un serveur qui a accepté le 7 refusera un catalogue de serial 6, même si sa signature est parfaitement valide.
+Au moment de la rédaction, le catalogue du dépôt est au `serial` 42. Un serveur qui a accepté le 42 refusera un catalogue de serial 41, même si sa signature est parfaitement valide.
 :::
 
 ## 15.18 Installer, mettre à jour, désinstaller
-
-![Dix contrôles ; à la moindre erreur, tout est remis comme avant.](img/ch15/installation.svg){width=100%}
 
 L'installation est lancée **par l'opérateur** (mot de passe re-saisi), jamais automatiquement. Les étapes, dans l'ordre du code :
 
@@ -657,9 +702,21 @@ L'installation est lancée **par l'opérateur** (mot de passe re-saisi), jamais 
 9. le dossier est installé ; en cas de **mise à jour**, l'ancienne copie est **mise de côté**, pas supprimée ;
 10. le serveur **recalcule l'empreinte** du dossier installé et **approuve** le plugin : `bac à sable` s'il déclare `sandbox: true` (ou s'il est un outil avec capacités), sinon `in-page`.
 
+![Dix contrôles ; à la moindre erreur, tout est remis comme avant.](img/ch15/installation.svg){width=85%}
+
 Si **n'importe quelle** étape échoue, le dossier `js/modules/` est remis **exactement** dans l'état initial, y compris l'ancienne version en cas de mise à jour.
 
 **Désinstaller** supprime le dossier **et** l'approbation. L'opération est idempotente, et refuse de retirer le **dernier mode de rendu** actif.
+
+Certains refus précèdent les étapes ci-dessus, ou signalent un échec que l'opérateur doit connaître :
+
+| Code | Quand | Ce que voit l'opérateur |
+|---|---|---|
+| `plugin_busy` | Une autre opération sur les plugins est en cours (une seule à la fois) | « Une opération sur les plugins est déjà en cours. » |
+| `stale_server_code` | Le serveur exécute un code plus ancien que ses fichiers (chapitre 18) : contrôlé en premier | Les deux versions, et « Redémarrez-le, ou demandez à l’hébergeur de vider l’opcache, avant d’installer des plugins. » |
+| `unsupported_placement` | L'entrée du catalogue vise un emplacement que cette plateforme ne gère pas | L'emplacement est nommé ; son bouton [Installer]{.ui} est désactivé |
+| `trust_write_failed` | L'approbation n'a pas pu être écrite dans `api/plugin-trust.json` (sur PHP, pendant une désinstallation : `uninstall_failed`, le dossier est remis en place) | « L'approbation du plugin n'a pas pu être enregistrée… » |
+| `uninstall_incomplete` | Le dossier du plugin n'a pas pu être sorti de l'arborescence servie (fichier verrouillé, droits) : rien n'a été retiré | « Échec de la désinstallation. » ; le plugin reste installé et approuvé |
 
 ::: warning
 Un plugin « de confiance totale » installé depuis le catalogue **s'exécute dans la page**. Il est approuvé parce que **l'éditeur l'a signé et que le serveur a vérifié la signature**, pas parce qu'il serait inoffensif. C'est aussi pourquoi le catalogue n'est jamais ouvert à des tiers.
@@ -707,6 +764,8 @@ Côté serveur : `dev_server.py` (`_list_plugins`, `_classify_plugin`, `_approve
 4. Pas de message de quarantaine, juste « left out » : il ne vise pas cette page (`dataTypes`, `contexts`, §15.5).
 5. Bouton absent mais plugin chargé : un `requires` non satisfait (pas de suivi, pas de briques), ou un `group` sans grappe.
 6. Absent de l'onglet Plugins : le dossier est mal nommé, ou son `plugin.json` est illisible ou contredit le dossier parent.
+7. Raison `init-failed` avec « did not settle within 15 s » : son `init()` ne se termine jamais ; les autres plugins ont été chargés sans l'attendre.
+8. Pas d'entrée [Avancé]{.ui} dans le Studio : Advanced Studio n'est pas installé ou pas activé, la plateforme est antérieure à 1.88.0, ou la page n'est pas un viewer 3D ou live en page complète (il est absent de la page 2D, de Comparer et des panneaux embarqués). Au premier usage, attendez la fin de [Chargement…]{.ui}.
 :::
 
 ::: remember
@@ -714,6 +773,6 @@ Côté serveur : `dev_server.py` (`_list_plugins`, `_classify_plugin`, `_approve
 - La page **découvre, filtre, vérifie, puis initialise**, toujours dans cet ordre ; un plugin en panne ne coûte jamais le viewer.
 - **Refus par défaut** : un plugin n'est exécuté que s'il est `bundled`, approuvé, ou le mode développeur est actif.
 - L'approbation est **liée au contenu exact** (empreinte) et aux capacités ; ce qui est vérifié est ce qui est exécuté.
-- Le **bac à sable** enferme les outils d'action et de bascule ; les canaux et modes de rendu restent en confiance totale.
+- Le **bac à sable** enferme les outils d'action et de bascule ; les canaux, les modes de rendu et les vues du Studio restent en confiance totale.
 - Le **catalogue** est signé par **sa propre clé**, protégé contre le retour en arrière (serial), et installé **tout ou rien**.
 :::

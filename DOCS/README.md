@@ -56,16 +56,17 @@ not delete the old one, it becomes the previous version.
 
 ## Current contents
 
-Page counts measured on the PDFs of this folder on 2026-10-16.
+Page counts measured on the PDFs of this folder on 2026-12-04 (platform 1.96.1).
 
 | Document | Version (YYMMDD) | Files |
 |---|---|---|
-| `GUIDE-ADMIN` — administrator guide | 261007 | EN 96 p, ES 97 p, FR 96 p, NL 96 p, MULTI 385 p (the four merged) |
-| `ESSENTIALS` — the summary for biologists | 261008 | EN 28 p, FR 29 p |
-| `FULL DOCUMENTATION` — how the whole platform works, for biologists | 261008 | EN 366 p, FR 374 p |
+| `GUIDE-ADMIN` — administrator guide | 261204 | EN 125 p, ES 126 p, FR 130 p, NL 131 p, MULTI 512 p (the four merged) |
+| `ESSENTIALS` — the summary for biologists | 261204 | EN 38 p, FR 38 p |
+| `FULL DOCUMENTATION` — how the whole platform works, for biologists | 261204 | EN 377 p, FR 406 p |
 
-Previous versions of `GUIDE-ADMIN` (260803 and 260804, all five language files
-of each) are kept in this folder and listed under the same document.
+Previous versions are kept in this folder and listed under the same document:
+`GUIDE-ADMIN` 260803, 260804, 261016 and 261102 (all five language files of each),
+`ESSENTIALS` and `FULL DOCUMENTATION` 261016 and 261102 (EN and FR).
 
 Sub-folders are not listed by the panel. They hold the sources and the
 technical notes: `admin-guide/` (administrator guide sources), `build/` (the

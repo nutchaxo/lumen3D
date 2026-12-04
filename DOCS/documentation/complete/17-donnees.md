@@ -48,6 +48,7 @@ Pendant une opération, la plateforme construit **à côté** du jeu, puis écha
 | `.planes-old/`, `.mips-old/`, `bricks.v2-old/` | une migration (ancien état mis de côté) | la version est montée |
 | `.incoming-<jeu>-<date>/` | l'import (copie entre deux disques) | le renommage final, ou au démarrage suivant |
 | `.replaced-<jeu>-<date>/` | l'import (ancien jeu remplacé) | la publication est terminée |
+| `.discard-<jeu>-<date>/` | l'import (la copie remplacée, renommée une fois l'échange terminé) | elle est supprimée sur-le-champ, ou au prochain démarrage |
 | `.swap-in-progress` | le pipeline (installation d'un nouveau passage) | l'installation est terminée |
 | `.lumen-tmp-*` | toute écriture « tout ou rien » d'un fichier | le renommage final |
 
@@ -73,7 +74,7 @@ Le parcours de tous les fichiers coûte des secondes sur un gros dépôt : le r�
 
 Un même `metadata.json` est touché par trois auteurs. Pour que chacun respecte le travail des autres, **chaque champ a un propriétaire**.
 
-![Le pipeline mesure, l'opérateur règle, la plateforme pose ; deux règles de fusion.](img/ch17/qui-ecrit.svg){width=100%}
+![Le pipeline mesure, l'opérateur règle, la plateforme pose ; deux règles de fusion.](img/ch17/qui-ecrit.svg){width=80%}
 
 ### Le pipeline mesure
 
@@ -83,14 +84,22 @@ Le pipeline écrit tout ce qui se **mesure** dans l'acquisition : dimensions, ta
 
 L'éditeur de l'administration (chapitre 14, section 14.4) envoie les champs qu'il modifie. Le serveur les **fusionne** dans le fichier existant, sous un verrou, puis impose lui-même `id`, `type`, `folderName`, `configured` et `lastModified`. La galerie est **réconciliée** avec le dossier `gallery/` : l'envoi décide de l'ordre et des légendes, le dossier décide des fichiers qui existent.
 
-### Les vingt clés « curées »
+Un enregistrement est refusé plutôt qu'écrit au mauvais endroit :
 
-Quand un jeu est **refait** ou **remplacé**, une liste fixe de vingt clés est protégée, dans le pipeline comme dans l'import (`CURATED_KEYS`) :
+| Code | Quand |
+|---|---|
+| `409 id_mismatch` | le corps désigne **un autre** jeu (un enregistrement parti pendant que l'éditeur changeait encore de jeu) |
+| `404 dataset_not_found` | le dossier ou son `metadata.json` a disparu (supprimé depuis un autre onglet) ; le dossier n'est jamais recréé |
+| `409 metadata_unreadable` | le `metadata.json` existant est illisible (abîmé, ou encore en cours d'arrivée par SFTP) ; il reste intact, et la liste montre le jeu avec une pastille « ⚠ Métadonnées illisibles » |
+
+### Les vingt et une clés « curées »
+
+Quand un jeu est **refait** ou **remplacé**, une liste fixe de vingt et une clés est protégée, dans le pipeline comme dans l'import (`CURATED_KEYS`) :
 
 | Famille | Clés |
 |---|---|
 | Identité | `name`, `description`, `stage`, `stageNumeric`, `embryo`, `line`, `staining`, `reporter`, `tags`, `notes`, `created` |
-| Affichage | `hidden`, `orientation`, `orientationAxes`, `upsideDown`, `defaultView`, `exposure` |
+| Affichage | `hidden`, `orientation`, `orientationAxes`, `upsideDown`, `defaultView`, `exposure`, `timeRange` |
 | Liens et images | `gallery`, `linkedTrackingId`, `relatedIds` |
 
 ### Deux directions de fusion
@@ -99,7 +108,7 @@ La protection ne marche pas pareil dans les deux cas, et c'est un détail qui co
 
 | Situation | Qui gagne | Conséquence |
 |---|---|---|
-| Le **pipeline refait** un jeu publié | l'**ancien** fichier, pour les 20 clés curées | votre nom corrigé, votre orientation et votre galerie survivent |
+| Le **pipeline refait** un jeu publié | l'**ancien** fichier, pour les 21 clés curées | votre nom corrigé, votre orientation et votre galerie survivent |
 | L'**import remplace** un jeu publié | le **nouveau** fichier ; une clé curée n'est reprise **que si le nouveau ne la contient pas** | `orientation` et `gallery` survivent ; un `name` que le nouveau fichier énonce **gagne** |
 
 ::: example
@@ -129,7 +138,7 @@ Les tableaux qui suivent donnent, pour chaque champ, **ce qu'il veut dire** (ave
 | `description` | phrase de départ, par exemple « Confocal imaging stack: E9.5 fixed embryo, 112 slices, 3 channels. » | pipeline ; opérateur |
 | `created`, `lastModified` | dates ISO ; `created` est protégée ; `lastModified` est remise à jour à chaque enregistrement | pipeline ; plateforme |
 | `configured` | `true` ; sert à décider si le jeu entre au catalogue (section 17.5) | pipeline ; imposé |
-| `formatVersion` | de `1` à `6` (absent = 1) ; le pipeline 0.23.0 écrit `6` | pipeline, ou fin d'une migration |
+| `formatVersion` | de `1` à `6` (absent = 1) ; le pipeline écrit `6` depuis la version 0.23.0 | pipeline, ou fin d'une migration |
 | `hidden` | `true` = invisible du public, visible de l'administration | opérateur ; **l'import publie toujours masqué** |
 
 ### Géométrie et calibration
@@ -144,7 +153,9 @@ Les tableaux qui suivent donnent, pour chaque champ, **ce qu'il veut dire** (ave
 | `calibrationStatus`, `calibrationNote` | `exact` ou `metadata-missing`, avec une phrase d'explication | pipeline |
 
 ::: tech
-**Pourquoi déclarer `sliceThickness` égal au pas en Z ?** Le viewer modélise la profondeur comme (D − 1) pas plus une épaisseur de coupe. Sans valeur explicite, il devine `min(pas Z, voxel X)`, ce qui sous-estime la profondeur d'un empilement anisotrope (329,50 µm au lieu des 333,87 µm qu'Imaris déclare). Or tout ce qui est enregistré dans les coordonnées d'Imaris (les cellules suivies) doit retomber sur les bons voxels.
+**Profondeur = nombre de plans × pas en Z.** Le viewer donne à un empilement de *n* plans une profondeur d'exactement *n* × pas en Z (ici 112 × 3,0 = 336 µm) : le plan *k* couvre [*k*, *k* + 1) pas, la même étendue que supposent le `voxelSize` des manifestes et les lectures sans perte, de sorte que tout ce qui est enregistré dans les coordonnées d'Imaris (les cellules suivies) retombe sur les bons voxels. L'épaisseur de coupe est **indiquée dans le rapport de calibration**, jamais ajoutée à l'étendue ; seule une image à un seul plan la prend pour profondeur.
+
+**Pourquoi la déclarer quand même ?** Parce que le viewer ne qualifie sa calibration d'`exact` que si une épaisseur est présente. Sans elle, il devine `min(pas Z, voxel X)` pour le rapport et la calibration se lit `estimated`.
 :::
 
 Le **statut de calibration** a deux vocabulaires : le pipeline n'écrit que `exact` ou `metadata-missing` ; le viewer recalcule son propre statut à partir de ce qu'il reçoit (`exact` seulement si une épaisseur de coupe est présente, sinon `estimated` ou `metadata-missing`, chapitre 9).
@@ -170,6 +181,7 @@ Les réglages de canal sont conservés quand un jeu est refait **tant que le nom
 | `gallery[]` | `[{file, added, thumb, title, caption}]` | opérateur ; la plateforme crée la vignette |
 | `relatedIds`, `linkedTrackingId` | liens entre jeux, saisis à la main ; la conversion du vocabulaire (section 17.5) les réécrit | opérateur |
 | `line`, `staining`, `reporter`, `tags`, `notes` | informations libres ; `line` et `staining` sont posés par l'importeur de photographies | importeur 2D, opérateur |
+| `timeRange` | (`live` seulement, facultatif) `{start:1, end:2}` : la **plage temporelle visible**, première et dernière image que les visiteurs peuvent atteindre, comptées à partir de 0, bornes comprises, dans les images de l'acquisition entière. Absente, mal formée ou hors limites = la série entière. Elle ne restreint que la timeline : les briques, `dimensions.t`, `download/` et les exports gardent toutes les images | opérateur ([Plage temporelle visible]{.ui}) ; jamais le pipeline |
 
 ### Ce qu'une série `live` ajoute
 
@@ -360,6 +372,10 @@ Ce dossier est rempli par le pipeline (option `--with-downloads`, chapitre 8). T
 - **tout** ce qu'il contient est servi **en pièce jointe** : un rapport HTML ou XML déposé là ne s'affiche jamais comme une page de votre site ;
 - il est **exclu** des mises à jour de la plateforme et des migrations de données : on n'y touche jamais ;
 - l'import n'y accepte que des extensions **de données** : `ims tif tiff png jpg jpeg webp gif zip txt md csv json pdf gz h5 hdf5`.
+
+::: note
+**Le TIFF est aussi lu sur place.** Le Studio avancé (chapitre 13A) ouvre le TIFF calibré du haut de `download/` (le composite ImageJ/Fiji du lot de téléchargement) sans le télécharger en entier. Il demande d'abord au point d'accès public `api/tiff-index` la table des matières du fichier : tailles des pages, codec, position en octets de chaque bande et description propre à ImageJ. Ce point d'accès ne lit **que les en-têtes**, refuse un fichier de plus de 100 000 pages ou de 1 000 000 de bandes, et répond « introuvable » pour un jeu masqué. Le navigateur ne récupère ensuite que les bandes des plans dont il a besoin, par plages d'octets, qui ne sont jamais comptées comme des téléchargements (chapitre 16).
+:::
 
 ### `gallery/` : les images jointes
 
@@ -655,7 +671,7 @@ Toutes exigent la session d'administration ; celles qui modifient exigent aussi 
 | `unit_put` | reçoit le résultat d'une unité faite par le navigateur |
 | `unit_run` | fait des unités côté serveur, dans un temps borné |
 | `finalize` | assemble, échange, monte la version (rappelable) |
-| `cancel` | supprime journal et magasin |
+| `cancel` | supprime journal et magasin (refusé une fois l'échange final fait) |
 | `bench` | mesure le serveur sur quelques unités (outil) |
 | `speedtest`, `speedtest_put`, `speedtest_sample` | les trois morceaux du test de vitesse |
 | `read_ranges` | renvoie jusqu'à 1 024 plages d'octets (32 Mio) de paquets, en une réponse |
@@ -677,6 +693,12 @@ Deux idées font sa robustesse.
 :::
 
 **Le changement de version est le point de validation.** Pendant tout l'assemblage et même après l'échange, l'ancien numéro reste en place. Si le serveur s'arrête entre l'échange et le changement de version, le jeu a ses **nouveaux fichiers** et l'**ancien numéro** : l'onglet le propose de nouveau, et `finalize` — idempotent — termine le travail.
+
+**Passé l'échange, on ne peut plus que terminer.** Une fois la nouvelle structure en place (pour m006, une fois le manifeste du format 6 écrit), l'annulation du travail est refusée avec `409 finalize_in_progress` : supprimer alors le journal laisserait un arbre converti sans rien pour le terminer. [Réessayer]{.ui} achève la conversion. Si le second renommage d'un échange échoue, l'ancien dossier est renommé en sens inverse : un jeu n'est jamais laissé sans son `bricks/`, `planes/` ou `mips/`.
+
+::: warning
+**Une limite connue : une coupure de courant en pleine conversion.** Les journaux, manifestes, index et `metadata.json` sont forcés sur le disque avant de compter. Les fichiers de résultat de chaque unité ne le sont pas (cela ralentirait chaque unité) : après une coupure de courant, une unité peut être cochée avec un fichier vide. Si cela arrive, annulez cette conversion et relancez-la.
+:::
 
 ### Les gestes propres à chaque migration
 
@@ -761,6 +783,11 @@ Une unité **sans donnée** (vide) est comptée faite dès le plan ; la barre ne
 | `insufficient_disk` | espace disque insuffisant sur le serveur (requis / libre) |
 | `no_executor` | ni ce navigateur ni le serveur ne peuvent exécuter cette mise à jour |
 | `unit_timeout` | le serveur ne peut pas convertir une unité dans son délai |
+| `lock_unavailable` | le serveur ne peut pas verrouiller le fichier de journal de cette mise à jour ; vérifiez les permissions du dossier uploads/migrations (503 : l'étape est refusée plutôt qu'exécutée sans verrou, y compris quand un dossier occupe l'emplacement du fichier de verrou) |
+| `unit_over_memory` | une unité convertie dépasse ce que la mémoire du serveur permet ; augmentez memory_limit dans les réglages PHP (PHP, refusée dès son premier morceau) |
+| `body_too_large` | une unité convertie dépasse ce que le serveur accepte en une requête ({limit}) ; augmentez post_max_size dans les réglages PHP |
+| `no_job` | (pas de phrase propre) une unité calculée pour un travail annulé ou remplacé entre-temps : elle est refusée, jamais créditée au nouveau travail |
+| `finalize_in_progress` | (pas de phrase propre) annulation ou abandon demandé après l'échange final : refusé, voir la section 17.11 |
 
 ::: remember
 - Une migration = des **unités** cochées dans un **journal** ; deux exécutants, un navigateur ou un serveur, y écrivent.
@@ -869,6 +896,8 @@ Le jeu passe à l'état **éditable** quand **tous** les fichiers de palier 0 et
 
 Dès que vous **enregistrez** une édition sur un jeu en cours d'envoi, le serveur écrit votre `metadata.json` et pose un verrou (`metaLocked`). Le transfert **ne le réécrit plus** : la réception d'un nouveau bloc de `metadata.json`, ou une nouvelle planification, saute le fichier. Sans cela, la fin du transfert aurait silencieusement **effacé votre travail** en renvoyant le fichier d'origine.
 
+Une **vignette que vous avez capturée** pour un jeu en cours d'envoi ([📸 Redéfinir la preview]{.ui} dans Datasets) est verrouillée de la même façon : déposer de nouveau le dossier ne la remplace plus par le `thumbnail.webp` du pipeline. Les deux serveurs lisent, fusionnent et vérifient ces éditions sous le verrou du jeu.
+
 ## 17.16 Les blocs et le journal d'import
 
 ### Un bloc
@@ -885,7 +914,9 @@ Chaque fichier est découpé en **blocs de 8 Mio** par défaut. Le serveur peut 
 | hôte PHP | 80 % de `post_max_size`, et au plus le quart de `memory_limit` |
 | blocs en parallèle | 4 |
 
-Si un hébergeur refuse la taille choisie (`body_truncated`), l'interface **réduit** la taille, replanifie et dit « Taille de bloc réduite à … — relancez le dossier pour reprendre ». Les blocs déjà reçus restent valables : ils sont comptés d'après la taille **enregistrée** pour chaque fichier.
+Si un hébergeur refuse la taille choisie (`body_truncated`, ou un `413` d'un proxy placé devant le serveur, comme la limite de 1 Mio par défaut de nginx ou un pare-feu), l'interface **réduit** la taille, replanifie et dit « Taille de bloc réduite à {n} — relancez le dossier pour reprendre ».
+
+La nouvelle taille est la limite de l'hébergeur quand elle en annonce une plus petite que la taille refusée, sinon la moitié de la taille refusée, jamais en dessous de 256 Kio. Elle est gardée tant que l'onglet reste ouvert, rechargement compris. Les blocs déjà reçus restent valables : les deux serveurs replanifient un fichier inachevé à la plus petite taille et gardent tous les octets déjà stockés.
 
 ::: example
 **Le chiffre de l'exemple.** Un original de 22 Gio représente 2 816 blocs de 8 Mio ; la liste de ce qui est reçu tient en 2 816 bits, soit **352 octets**. Les blocs peuvent arriver **dans le désordre et en parallèle** : chacun est écrit à son décalage exact (`indice × taille de bloc`).
@@ -904,6 +935,11 @@ Si un hébergeur refuse la taille choisie (`body_truncated`), l'interface **réd
 :::
 
 Quand l'envoi échoue, deux familles de pannes sont traitées différemment : une panne **du serveur** (erreur 5xx, saturation, empreinte fausse) consomme une des **6 tentatives**, avec une attente croissante de 1 à 30 secondes (± 25 %) ; une panne **du réseau** (aucune réponse) ne consomme **rien** : tout le transfert se met en attente jusqu'au retour de la connexion. Une panne de plusieurs minutes coûte du temps, jamais des fichiers.
+
+Deux cas qui bloquaient un fichier pour de bon :
+
+- un fichier **redéposé avec une taille plus petite** (réexporté entre-temps) est replanifié et se termine : à la fermeture, les deux serveurs tronquent la copie trop longue à la nouvelle taille, et ne renvoient le fichier que si cette troncature échoue ;
+- un fichier refusé pour son **contenu** (`invalid_content`, par exemple un paquet qui n'est pas du WebP) repart de zéro sous un nouveau numéro ; tant qu'un fichier correct n'est pas arrivé, il reste incomplet, avec sa raison, et le jeu ne peut pas être publié.
 
 ### Le journal : trois fichiers, un format commun
 
@@ -964,7 +1000,7 @@ L'action de validation relit le jeu **en entier** et vérifie qu'il forme un tou
 | `metadata_no_dimensions`, `metadata_bad_dimensions`, `metadata_no_channels` | dimensions ou canaux invalides |
 | `metadata_no_image`, `metadata_bad_image` | (2D) bloc `image` absent ou noms de fichiers non conformes |
 | `missing_manifest`, `manifest_not_json` | pas de `bricks/manifest.json`, ou illisible |
-| `manifest_no_levels`, `manifest_level_N_…`, `manifest_bad_brick_size`, `manifest_bad_encoding`… | manifeste incohérent (niveaux, 64 voxels, codage) |
+| `manifest_no_levels`, `manifest_level_N_…`, `manifest_bad_brick_size`, `manifest_bad_encoding`… | manifeste incohérent (niveaux, 64 voxels, codage) ; dans les formats 5 et 6, `manifest_level_N_bad_voxelSize` = une taille de voxel nulle, négative, textuelle ou infinie |
 | `missing_index:…`, `index_hash_mismatch:…` | `index.bin` absent, ou différent de l'empreinte du manifeste |
 | `index_bad_magic`, `index_bad_length`, `index_shape_mismatch:…`, `index_grid_mismatch:…` | l'index n'a pas la bonne forme ou ne décrit pas les niveaux du manifeste |
 | `missing_pack:<chemin>` | un paquet que l'index cite n'est pas arrivé |
@@ -984,13 +1020,14 @@ Un paquet tronqué passe ses propres empreintes de blocs si le client n'a simple
 
 ### Publier
 
-![Valider, reprendre le travail de l'opérateur, échanger les dossiers, conclure.](img/ch17/publication.svg){width=100%}
-
 La publication déplace le jeu validé de la zone d'arrivée vers `DATA_WEB/<type>/<dossier>/`.
 
 - elle est **masquée par défaut** : l'opérateur décide quand le public voit le jeu ;
 - c'est un **renommage** (quasi atomique) quand la zone d'arrivée et `DATA_WEB/` sont sur le même disque ; sinon, une copie dans un dossier voisin `.incoming-…` puis un renommage, pour qu'un jeu à moitié copié ne soit jamais visible sous son vrai nom ;
-- avant de déplacer, les fichiers temporaires d'écriture sont balayés : ils ne voyagent jamais jusqu'au site.
+- avant de déplacer, les fichiers temporaires d'écriture sont balayés : ils ne voyagent jamais jusqu'au site ;
+- **une publication à la fois** : une seconde publication du même import (un double clic, deux onglets) est refusée avec `409 not_staged` ou `already_exists`, au lieu de remplacer le jeu qui vient d'être publié par un dossier presque vide. Une seconde publication du même jeu attend la première, puis ne trouve plus rien à publier. Sur PHP, un fichier de verrou valable pour tout l'hébergement (`uploads/state/.publish.lock`) couvre chaque publication, et le nettoyage des publications interrompues saute son passage tant qu'une publication le tient. Le serveur Python ne fait ce nettoyage qu'au démarrage.
+
+![Valider, reprendre le travail de l'opérateur, échanger les dossiers, conclure.](img/ch17/publication.svg){width=88%}
 
 ### Remplacer un jeu déjà publié
 
@@ -1000,7 +1037,9 @@ Si le dossier de destination existe, la publication répond `409 already_exists`
 2. l'ancien dossier est renommé `.replaced-<jeu>-<date>` ;
 3. le nouveau est renommé à sa place ;
 4. la **galerie** de l'ancien dossier (images et vignettes) est déplacée dans le nouveau, puis la liste `gallery` ne garde que les fichiers réellement présents ;
-5. l'ancien dossier est supprimé, ainsi que le journal d'import.
+5. l'ancien dossier est renommé `.discard-<jeu>-<date>` (ou marqué comme tel quand il ne peut pas être renommé), puis supprimé, ainsi que le journal d'import. Une fois marquée ainsi, l'ancienne copie ne peut plus être prise pour le jeu en ligne par la reprise au démarrage.
+
+Le verrou de `metadata.json` est tenu depuis la lecture de l'ancien fichier jusqu'à la fin de l'échange et du déplacement de la galerie : une modification enregistrée entre-temps dans l'onglet Datasets n'est pas perdue.
 
 Si le serveur s'arrête **entre les deux renommages**, au démarrage suivant `recover_publish_leftovers()` remet l'ancien jeu en place ; un `.replaced-…` dont le jeu existe est supprimé, un `.incoming-…` (copie partielle) l'est toujours.
 

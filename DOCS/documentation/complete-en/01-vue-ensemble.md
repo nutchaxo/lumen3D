@@ -10,14 +10,16 @@
 
 **Lumen3D** (*Light-based Unified Microscopy Exploration in 3D*) was born at the IRIBHM (ULB) to look at mouse embryos. It then became a "white-label" platform: name, colours, pages and vocabulary can be changed from the administration panel, without writing a line of code.
 
+Besides looking, a biologist can now **analyse** in the browser: segment and measure a slice or a stack with ImageJ-style tools (the Advanced Studio, chapters 13A and 13B), and plot intensities or cell metrics (the Graphs tool, chapter 12).
+
 Four kinds of people use it, each with a different share of this document:
 
 :::: {.cards .four}
 ::: card
 #### The biologist
-Opens an embryo, adjusts colours, measures, slices, compares, builds a figure.
+Opens an embryo, adjusts colours, measures, slices, compares, builds a figure, plots and analyses.
 
-[chapters 3, 11, 12]{.pill .green}
+[chapters 3, 11, 12, 13A, 13B]{.pill .green}
 :::
 ::: card
 #### The technician
@@ -48,7 +50,7 @@ There are **no user accounts**. Only the administration is protected by a passwo
 Take the largest reference dataset of the pipeline: an embryo of **3789 × 3789 × 178 voxels** on **4 channels**. The original Imaris file weighs **14.4 GB**.
 
 ::: example
-**The calculation.** 3789 × 3789 × 178 = 2,555,460,738 voxels per channel. At 1 byte per voxel: **≈ 2.56 GB per channel**, so **≈ 10.2 GB** for 4 channels. The graphics card, for its part, offers the platform only 0.25 to 4 GB depending on its class.
+**The calculation.** 3789 × 3789 × 178 = 2,555,460,738 voxels per channel. At 1 byte per voxel: **≈ 2.56 GB per channel**, so **≈ 10.2 GB** for 4 channels. The graphics card, for its part, offers the platform only 0.25 GB to a few GB depending on its class (16 GB at most, chapter 2).
 :::
 
 ![Even when reduced to 1 byte per voxel, the stack exceeds the memory of most graphics cards.](img-en/ch01/pourquoi.svg){width=95%}
@@ -132,34 +134,34 @@ channels displayed at most
 languages: English, French, Spanish, Dutch
 :::
 ::: keynum
-**28**
+**30**
 plugins in the signed catalogue
 :::
 ::: keynum
-**≈ 77,000**
-lines of JavaScript, without the vendored libraries
+**≈ 92,000**
+lines of JavaScript (+ ≈ 93,000 in the Advanced Studio)
 :::
 ::: keynum
 **3**
 resolution levels of the demonstration volume (native, 512, 256)
 :::
 ::: keynum
-**239**
+**683**
 automatic test files
 :::
 ::::
 
 A few version landmarks, valid at the date of this document:
 
-- web platform **1.76.0**; preparation pipeline **0.23.0**;
+- web platform **1.96.1**; preparation pipeline **0.23.3**;
 - current data format: [format 6]{.pill .green}, the one the pipeline writes by default. Formats 1 to 5 are converted in place by a Data update (chapter 17);
 - every release is checked by the automatic tests before it is published.
 
 ## 1.6 Map of the documentation
 
-This document has **21 chapters**, organised like the data's journey: from the microscope to the screen, then administration, reliability and the appendices. Find your question below.
+This document has **21 chapters**, plus chapters **13A and 13B** on the Advanced Studio, organised like the data's journey: from the microscope to the screen, then administration, reliability and the appendices. Find your question below.
 
-![Which question, which chapter?](img-en/ch01/carte.svg){width=78%}
+![Which question, which chapter?](img-en/ch01/carte.svg){width=68%}
 
 | Chapter | Title | For whom |
 |---|---|---|
@@ -167,6 +169,7 @@ This document has **21 chapters**, organised like the data's journey: from the m
 | 4 – 8 | From Imaris to the web folder: background, reduction, bricks, metadata and tracking | technician |
 | 9 – 11 | 3D rendering, streaming, channels and histograms | biologist, the curious |
 | 12 – 13 | The tools one by one, then under the bonnet | biologist |
+| 13A – 13B | The Advanced Studio: ImageJ-style tools, stacks, macros | biologist |
 | 14 | The administration panel in brief | administrator |
 | 15 | Plugins, trust and the signed catalogue | administrator |
 | 16 | Customising and translating | administrator |

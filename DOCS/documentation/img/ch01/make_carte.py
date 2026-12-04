@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Documentation map of chapter 1 (carte.svg), 21 chapters.
+"""Documentation map of chapter 1 (carte.svg), 21 chapters plus 13A and 13B.
 
     FIG_LANG=fr IMG_DIR=DOCS/documentation/img/ch01    python3 make_carte.py
     FIG_LANG=en IMG_DIR=DOCS/documentation/img-en/ch01 python3 make_carte.py
@@ -27,12 +27,14 @@ TX = {
                 "Comment passer de 14 Go à quelques centaines de Mo ?",
                 "Que sont les briques, les packs, les niveaux de détail ?",
                 "Métadonnées, suivi cellulaire, publication sans risque"]),
-            ("Afficher", "le navigateur, chapitres 9 à 13", "teal", [
+            ("Afficher", "le navigateur, chapitres 9 à 13B", "teal", [
                 "Comment l'image 3D est-elle calculée ?",
                 "Comment afficher des gigaoctets sans attendre ?",
                 "Couleurs, contrastes, histogrammes : que signifient-ils ?",
                 "Que fait chaque outil de la barre d'outils ?",
-                "Comment les outils fonctionnent-ils sous le capot ?"]),
+                "Comment les outils fonctionnent-ils sous le capot ?",
+                ("13A", "Analyser une coupe ou une pile comme dans ImageJ / Fiji ?"),
+                ("13B", "Écrire et lancer des macros ImageJ dans le navigateur ?")]),
             ("Administrer", "et étendre, chapitres 14 à 18", "violet", [
                 "Que peut faire l'administrateur ? (aperçu)",
                 "Plugins : installation, confiance, catalogue signé",
@@ -58,12 +60,14 @@ TX = {
                 "How do you go from 14 GB to a few hundred MB?",
                 "What are bricks, packs and levels of detail?",
                 "Metadata, cell tracking, risk-free publishing"]),
-            ("Display", "the browser, chapters 9 to 13", "teal", [
+            ("Display", "the browser, chapters 9 to 13B", "teal", [
                 "How is the 3D image computed?",
                 "How to display gigabytes without waiting?",
                 "Colours, contrast, histograms: what do they mean?",
                 "What does each toolbar tool do?",
-                "How do the tools work under the hood?"]),
+                "How do the tools work under the hood?",
+                ("13A", "How do I analyse a slice or a stack as in ImageJ / Fiji?"),
+                ("13B", "How do I write and run ImageJ macros in the browser?")]),
             ("Administer", "and extend, chapters 14 to 18", "violet", [
                 "What can the administrator do? (overview)",
                 "Plugins: installation, trust, signed catalogue",
@@ -94,9 +98,15 @@ for name, sub, color, items in TX["groups"]:
     s += f'<text x="109" y="{y + gh / 2 + 16}" text-anchor="middle" font-size="11" fill="#4a5468">{escape(sub)}</text>\n'
     for i, it in enumerate(items):
         yy = y + 24 + i * ROW
-        s += (f'<text x="208" y="{yy}" font-size="12.5" fill="#1c2333"><tspan font-weight="800" fill="{st}">{n}</tspan>'
-              f'<tspan dx="8">{escape(it)}</tspan></text>\n')
-        n += 1
+        # A plain string is the next numbered chapter; a (label, text) pair is a
+        # lettered chapter (13A, 13B) that does not advance the numbering.
+        if isinstance(it, tuple):
+            label, text = it
+        else:
+            label, text = str(n), it
+            n += 1
+        s += (f'<text x="208" y="{yy}" font-size="12.5" fill="#1c2333"><tspan font-weight="800" fill="{st}">{label}</tspan>'
+              f'<tspan dx="8">{escape(text)}</tspan></text>\n')
     y += gh + 10
 s += '</svg>\n'
 open(os.path.join(OUT, "carte.svg"), "w", encoding="utf-8").write(s)

@@ -149,7 +149,7 @@ def qui_ecrit():
         ("amber", tr("2. L'opérateur règle", "2. The operator adjusts"),
          ["name, description", "stage, stageNumeric, embryo", "voxel_size (calibration à la main)" if LANG == "fr" else "voxel_size (hand calibration)",
           "channels[] : nom, couleur, fenêtre" if LANG == "fr" else "channels[]: name, colour, window",
-          "exposure", "orientation, orientationAxes", "upsideDown, orientation2d", "gallery[] (légendes, ordre)" if LANG == "fr" else "gallery[] (captions, order)",
+          "exposure, timeRange", "orientation, orientationAxes", "upsideDown, orientation2d", "gallery[] (légendes, ordre)" if LANG == "fr" else "gallery[] (captions, order)",
           "hidden (visibilité)" if LANG == "fr" else "hidden (visibility)", "line, staining, reporter, tags…"]),
         ("green", tr("3. La plateforme pose", "3. The platform sets"),
          ["id, type, folderName (à chaque envoi)" if LANG == "fr" else "id, type, folderName (every save)",
@@ -168,8 +168,8 @@ def qui_ecrit():
     b.append(R(24, 346, 752, 118, "#fff", LINE, 12))
     b.append(T(40, 372, tr("Quand le même jeu de données est refait ou remplacé", "When the same dataset is redone or replaced"), 14, 800))
     b.append(T(40, 398, tr("Le pipeline refait un jeu :", "Pipeline redoes it:"), 12.5, 700, P["blue"][0]))
-    b.append(T(215, 398, tr("mesures du nouveau passage ; les 20 clés « curées » de l'ancien fichier gagnent.",
-                            "measurements from the new run; the 20 “curated” keys of the old file win."), 12.5, maxw=550))
+    b.append(T(215, 398, tr("mesures du nouveau passage ; les 21 clés « curées » de l'ancien fichier gagnent.",
+                            "measurements from the new run; the 21 “curated” keys of the old file win."), 12.5, maxw=550))
     b.append(T(40, 424, tr("L'import remplace un jeu :", "Import replaces it:"), 12.5, 700, P["green"][0]))
     b.append(T(215, 424, tr("le nouveau fichier gagne ; une clé curée n'est reprise que s'il en manque.",
                             "the new file wins; a curated key is carried only if it is missing."), 12.5, maxw=550))
@@ -205,6 +205,7 @@ def metadata_blocs():
         ("green", "intensityNormalization", ["mode  bounds{c0,c1…}", "signalLevels{t000_c0…}"]),
         ("green", "tracking", ["schema  source  cellCount", "regions[]  boundsUm", "provenance  alignment"]),
         ("green", "registration", ["method  convention", "transforms[] {t,matrix,", "  residualUm…}", "qcSummary  imageBoxUnionUm"]),
+        ("amber", "timeRange", [tr("start  end (opérateur)", "start  end (operator)")]),
         ("grey", tr("(+ tout le bloc 3d)", "(+ the whole 3d block)"), []),
     ]))
     b.append(col(532, 244, "2d", "amber", [

@@ -2849,8 +2849,49 @@ const IJShell = (() => {
       pane.append(head, stage, channelBar, stackBar);
       const view = IJView.create(renderer, stage, { docId, onViewChange: (v) => onViewChange(docId, v), selectionColor: opts.selectionColor });
       const ctl = makeController(docId, stage, view, { subtitle, badge, channelBar, channelLabel, channelSlider, stackBar });
+      ctl.setLoading = makeLoadingOverlay(stage);
       ctls.set(docId, ctl);
       return { el: pane, view, stage };
+    }
+    /** The loading card of an image that is still being read: in the middle of its own window, with its own bar and its own Cancel, so
+     *  several images can load side by side. state = { fraction (null = unknown), label, cancellable, onCancel } | null (gone). */
+    function makeLoadingOverlay(stage) {
+      let card = null, label, fill, bar, pct, cancel, onCancel = null;
+      function build() {
+        card = el('div', 'ij-loading');
+        const box = el('div', 'ij-loading-box');
+        label = el('div', 'ij-loading-label');
+        bar = el('div', 'ij-progress ij-loading-bar');
+        bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100');
+        fill = el('div', 'ij-progress-fill');
+        bar.appendChild(fill);
+        pct = el('div', 'ij-loading-pct');
+        cancel = el('button', 'ij-btn ij-loading-cancel', t('dlg.cancel', 'Cancel'));
+        cancel.type = 'button';
+        cancel.addEventListener('click', (ev) => { ev.stopPropagation(); if (onCancel) onCancel(); });
+        box.append(label, bar, pct, cancel);
+        card.appendChild(box);
+        // the loading card takes the pointer: a picture still being read is not drawn on
+        for (const ev of ['pointerdown', 'wheel', 'dblclick', 'contextmenu']) card.addEventListener(ev, (e) => e.stopPropagation());
+        stage.appendChild(card);
+      }
+      return function setLoading(st) {
+        if (!st) { if (card) { card.remove(); card = null; onCancel = null; } return; }
+        if (!card) build();
+        onCancel = typeof st.onCancel === 'function' ? st.onCancel : null;
+        label.textContent = st.label || '';
+        label.hidden = !st.label;
+        if (Number.isFinite(st.fraction)) {
+          const p = Math.round(Math.min(1, Math.max(0, st.fraction)) * 100);
+          fill.style.width = p + '%'; bar.setAttribute('aria-valuenow', String(p)); bar.classList.remove('is-indeterminate');
+          pct.textContent = p + ' %';
+        } else {
+          fill.style.width = ''; bar.removeAttribute('aria-valuenow'); bar.classList.add('is-indeterminate');
+          pct.textContent = '';
+        }
+        cancel.hidden = !(st.cancellable && onCancel);
+      };
     }
     function destroyPane(docId) {
       const c = ctls.get(docId);
@@ -3718,6 +3759,8 @@ const IJShell = (() => {
       setRois(r, docId) { const c = ctlOf(docId); if (c) c.setRois(r); },
       setLineWidth(w) { lineWidth = Math.max(1, Number(w) || 1); },
       setStatus, setProgress, setWarning,
+      /** The loading card inside the window of `docId` (see makeLoadingOverlay); null takes it away. */
+      setLoading(docId, st) { const c = ctls.get(docId); if (c && c.setLoading) c.setLoading(st); },
       refreshMenus: () => { indexShortcuts(); refreshMenus(); },
       closeMenus,
       destroy

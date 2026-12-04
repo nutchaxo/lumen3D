@@ -220,7 +220,7 @@ For an arbitrary thickness, the Studio combines: the **MIPs of the layers entire
 
 ## 7.10 Data formats 1 to 6
 
-Over the versions, the file organisation has evolved. Each dataset carries a number, `formatVersion`, in its `metadata.json`. Format **6** is the current format: the pipeline (version 0.23.0) writes it by default, and the platform's latest migration target is 6 (platform 1.76.0).
+Over the versions, the file organisation has evolved. Each dataset carries a number, `formatVersion`, in its `metadata.json`. Format **6** is the current format: the pipeline (version 0.23.3) writes it by default, and the platform's latest migration target is 6 (platform 1.96.1).
 
 | format | what it adds | migration |
 |---|---|---|
@@ -231,7 +231,7 @@ Over the versions, the file organisation has evolved. Each dataset carries a num
 | 5 | the **matrix**: levels at 256 · 2^k^ that keep every slice, **five compressions** per level, three copies for fast cuts (section 7.11) | `m005-matrix` |
 | 6 | the same matrix with **two** columns per level: `ll` (lossless) and `q30` (WebP Q30, the display). Three lossless copies for fast cuts stay (section 7.11) | `m006-q30` |
 
-The pipeline (version 0.23.0) writes **format 6 by default**; `--format 5` and `--format 4` still produce the older layouts. A dataset in an older format is not lost: the platform upgrades it, up to 6, one format after the other (4 to 5, then 5 to 6).
+The pipeline (version 0.23.3) writes **format 6 by default**; `--format 5` and `--format 4` still produce the older layouts. A dataset in an older format is not lost: the platform upgrades it, up to 6, one format after the other (4 to 5, then 5 to 6).
 
 ### "Data updates"
 

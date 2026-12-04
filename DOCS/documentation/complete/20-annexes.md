@@ -10,13 +10,13 @@
 
 Lumen3D est écrit en JavaScript « simple » : pas de framework, pas de compilation. Chaque fichier a **un rôle** et porte un nom qui le dit. Cette annexe en est l'index, un fichier par ligne.
 
-![Cinq familles de fichiers. Les pages orchestrent, les viewers dessinent, le noyau rend service, les workers calculent.](img/ch20/carte-modules.svg){width=100%}
+![Les familles de fichiers. Les pages orchestrent, les viewers dessinent, le noyau rend service, les workers calculent, les plugins ajoutent des outils ; le serveur répond à tous.](img/ch20/carte-modules.svg){width=100%}
 
 ::: analogy
 **Un restaurant.** Les *pages* sont les serveurs qui prennent votre commande. Les *viewers* sont les cuisiniers qui dessinent le plat. Le *noyau* est la réserve, les couteaux et le plan de travail. Les *workers* sont la plonge, en coulisses : on ne la voit pas, mais rien ne sortirait sans elle.
 :::
 
-### Le noyau : `js/core/` (41 fichiers)
+### Le noyau : `js/core/` (43 fichiers)
 
 | Fichier | Ce qu'il fait, en clair | Chap. |
 |---|---|---|
@@ -33,6 +33,8 @@ Lumen3D est écrit en JavaScript « simple » : pas de framework, pas de compila
 | `utils.js` | boîte à outils commune : vocabulaire des types (3d, 2d, live), dates, barres d'échelle 1-2-5 | 1 |
 | `tool-manager.js` | sait quel outil est actif (naviguer, couper, mesurer) et gère les raccourcis clavier | 12 |
 | `volume-source-manager.js` | normalise la description des « sources » d'un jeu (briques, série temporelle) | 10 |
+| `time-range.js` | la plage temporelle visible d'un timelapse : les images que la frise propose ; une plage mal formée veut dire toute la série | 12, 17 |
+| `panel-resources.js` | Comparer : répartit la mémoire graphique, le processeur et le réseau de la machine entre les panneaux | 12, 13 |
 | `url-state.js` | écrit et relit l'état de la vue dans l'adresse (`#state=`) | 12 |
 | `workspace-state.js` | enregistre et restaure l'espace de travail dans le navigateur | 12 |
 | `measurement-store.js` | garde en mémoire les distances mesurées pendant la session | 12 |
@@ -94,7 +96,7 @@ Un worker est un employé d'arrière-plan : il travaille sans bloquer l'écran (
 | `upload-worker.js` | envoie les fichiers d'un import : lecture, empreinte, envoi, reprises | 17 |
 | `migration-worker.js` | exécute les unités d'une conversion de format côté navigateur | 17 |
 
-### Les pages : `js/pages/` (10 fichiers)
+### Les pages : `js/pages/` (11 fichiers)
 
 | Fichier | Ce qu'il fait, en clair | Chap. |
 |---|---|---|
@@ -105,9 +107,10 @@ Un worker est un employé d'arrière-plan : il travaille sans bloquer l'écran (
 | `compare-policy.js` | choisit la qualité de chaque panneau pour tenir dans un budget commun | 12 |
 | `landing.js` | la page d'accueil | 3 |
 | `about.js` / `legal.js` / `page-view.js` | À propos, Mentions légales, pages personnalisées | 3, 16 |
+| `not-found.js` | la page « page introuvable » (`404.html`), aux couleurs et dans la langue du site | 18 |
 | `admpan.js` | la page d'administration (démarre le module `shell`) | 14 |
 
-### L'administration : `js/pages/admin/` (34 fichiers)
+### L'administration : `js/pages/admin/` (38 fichiers)
 
 | Fichier | Ce qu'il fait, en clair | Chap. |
 |---|---|---|
@@ -121,10 +124,12 @@ Un worker est un employé d'arrière-plan : il travaille sans bloquer l'écran (
 | `dataset-trash.js` | la corbeille des jeux supprimés (60 jours) | 14 |
 | `pages-transfer.js` / `pages-transfer-ui.js` | export et import des pages (`lumen-pages/1`) | 16 |
 | `tab-dataset-types.js` | [Types de données]{.ui} : renommer 3d, 2d, live | 16 |
-| `tab-branding.js`, `tab-appearance.js`, `tab-legal.js` | [Identité]{.ui}, [Apparence]{.ui}, [Mentions légales]{.ui} | 16 |
+| `tab-branding.js`, `tab-appearance.js`, `theme-contrast.js`, `tab-legal.js` | [Identité]{.ui}, [Apparence]{.ui} (avec la couleur de bouton lisible du thème), [Mentions légales]{.ui} | 16 |
 | `tab-pages.js` + `pages-controls.js`, `pages-translate.js`, `pages-variables.js` | l'éditeur de pages et ses panneaux | 16 |
+| `tab-pages-io.js`, `pages-io-api.js`, `pages-versions.js` | [Import / export de pages]{.ui} : les versions de chaque page, la vérification de l'import, l'export | 14, 16 |
 | `tab-plugins.js`, `tab-marketplace.js`, `plugin-update.js` | [Plugins]{.ui}, [Catalogue]{.ui} et la règle commune de mise à jour des plugins | 15 |
 | `tab-updates.js`, `tab-changelog.js`, `markdown.js` | [Mises à jour]{.ui}, la page des notes de version, le lecteur de Markdown | 18 |
+| `stale-code.js` | transforme la réponse du serveur en bandeau « ancien code du serveur » et son remède | 18 |
 | `tab-pipeline.js`, `tab-docs.js`, `tab-security.js`, `tab-stats.js` | [Pipeline]{.ui}, [Documentation]{.ui}, [Sécurité]{.ui}, [Statistiques]{.ui} | 14 |
 
 ### Hors de `js/`
@@ -133,6 +138,10 @@ Un worker est un employé d'arrière-plan : il travaille sans bloquer l'écran (
 |---|---|---|
 | `dev_server.py` | le serveur Python : sert les pages et fait aussi le travail de l'administration | 2, 18 |
 | `api/*.php` et `router.php` | le serveur jumeau en PHP, pour les hébergements sans Python | 2, 18 |
+| `api/_bootstrap.php` | chargé en premier par chaque point d'entrée PHP : en cas de panne interne, une courte réponse JSON au lieu d'une erreur PHP brute | 18, 19 |
+| `api/page-versions.php` | l'historique des versions de chaque page, gardé dans le dossier privé `api/page-versions/` (une session d'administration est exigée, même pour lire) | 16 |
+| `api/tiff-index.php` | public, ne lit que les en-têtes : la table des pages et des bandes d'un TIFF d'origine de `download/`, pour que le Studio avancé ne télécharge que les coupes dont il a besoin | 13A, 18 |
+| `404.html` | la page affichée pour une adresse qui n'existe pas | 18 |
 | `fast_server.py` | un serveur statique rapide, sans administration (tests de performance) | 2 |
 | `upload_staging.py` | le moteur d'import (liste blanche, journal, validation, publication) | 17 |
 | `dataset_migrations.py` | les conversions de format de données, côté Python | 17 |
@@ -141,19 +150,21 @@ Un worker est un employé d'arrière-plan : il travaille sans bloquer l'écran (
 | `tools/convert_dataset.py` | convertir un jeu au dernier format sur son propre ordinateur | 17 |
 | `ed25519_pure.py` | vérificateur de signatures Ed25519, en Python pur | 19 |
 | `js/migrations/` | les conversions `m002` à `m006` côté navigateur, et un bloc de test de vitesse | 17 |
-| `js/modules/` | les plugins : `tools/` (barre d'outils), `channels/` (panneau des canaux), `shaders/` (modes de rendu) | 12, 15 |
+| `js/modules/` | les plugins : `tools/` (barre d'outils), `channels/` (panneau des canaux), `shaders/` (modes de rendu), `studio/` (vues du Studio) | 12, 15 |
+| `js/modules/tools/graphs/` | l'outil **Graphiques** : une table des données à l'écran, une question (X, Y, comment résumer), un tracé ; ses calculs tournent dans son propre worker | 12, 13 |
+| `js/modules/studio/advanced-studio/` | le **Studio avancé** (plugin **Advanced Studio** du catalogue) : commandes ImageJ et Fiji, piles, macros, et son propre worker de calcul. Tout vit dans ce dossier : retirer le plugin retire tout | 13A, 13B |
 | `js/vendor/` | les bibliothèques tierces, hébergées sur place (Three.js, Lucide, Plotly) | 2 |
 | `preprocess/` | le pipeline de préparation, en Python | 4 à 8 |
-| `tests/`, `tools/` | la suite de tests (239 fichiers) et les outils de publication | 18 |
+| `tests/`, `tools/` | la suite de tests (683 fichiers) et les outils de publication | 18 |
 
 ## 20.B Mémoires du navigateur et paramètres d'adresse {.page}
 
-Un navigateur offre plusieurs « tiroirs » où un site peut ranger de petites choses. Lumen3D en utilise **quatre** et n'y met jamais de donnée d'étude.
+Un navigateur offre plusieurs « tiroirs » où un site peut ranger des choses. Lumen3D en utilise **six**. Le viewer n'y range jamais de donnée d'étude ; seul le Studio avancé y garde votre travail sur une coupe ou une pile, sur votre ordinateur et nulle part ailleurs.
 
-![Quatre endroits où vit une information.](img/ch20/memoires.svg){width=100%}
+![Six endroits où vit une information. Cinq restent sur votre ordinateur.](img/ch20/memoires.svg){width=100%}
 
 ::: note
-Tout accès à ces tiroirs est protégé : en navigation privée, ou si le stockage est bloqué, la page fonctionne, simplement sans mémoire (chapitre 19). Vider les données du site efface tout ce qui suit sans rien casser.
+Tout accès à ces tiroirs est protégé : en navigation privée, ou si le stockage est bloqué, la page fonctionne, simplement sans mémoire (chapitre 19). Vider les données du site efface tout ce qui suit sans rien casser, mais efface aussi le travail enregistré du Studio avancé, les dossiers accordés aux macros, les macros installées et tout résultat de macro de Firefox ou Safari pas encore téléchargé (§ B.1b).
 :::
 
 ### B.1 Ce que ce navigateur retient (`localStorage`)
@@ -168,6 +179,11 @@ Tout accès à ces tiroirs est protégé : en navigation privée, ou si le stock
 | `iribhm.viewer.playbackFps` | la vitesse de lecture préférée des séries temporelles (une seule pour le viewer) |
 | `iribhm-gallery-dock` | l'état de la galerie : ouverte, large ou réduite en pastille |
 | `lumen3d.gpuContextLosses` | les dates des dernières pertes de contexte graphique (8 au plus) : chaque perte de la semaine divise le budget par deux |
+| `lumen3d.renderScale` | une échelle imposée pour la première passe du rendu Fluorescence, lue quand l'adresse ne porte pas `?renderScale=` (§ B.3) ; absente = automatique |
+| `lumen3d.ij.prefs` | les choix mémorisés du Studio avancé (par exemple le type de projection de [Projection Z…]{.ui} et [Traiter les canaux séparément]{.ui}) et le texte de l'éditeur de macros |
+| `lumen3d.ij.measurements` | les colonnes choisies dans [Analyse › Définir les mesures…]{.ui} du Studio avancé |
+| `lumen3d.ij.win.<id>` | la position de chaque fenêtre du Studio avancé |
+| `lumen3d.studio.macroPrefs` | les préférences qu'une macro écrit avec `call("ij.Prefs.set", …)` : 256 au plus, 8 192 caractères chacune, 65 536 caractères en tout (noms compris) |
 | `lumen3d.fastLoading` | le réglage [Chargement rapide]{.ui} : `0` = désactivé, absent ou autre = activé (défaut) |
 | `lumen3d.gpuCompressionFailed` | mémorise un échec de compression graphique, pour ne pas la retenter à chaque ouverture |
 | `lumen3d.brickTreeHandoff` | mémorise le passage à l'arbre de briques conservé d'une conversion (`bricks.previous`, chapitre 17) |
@@ -179,6 +195,21 @@ Tout accès à ces tiroirs est protégé : en navigation privée, ou si le stock
 ::: tip
 Pour qu'un budget graphique trop prudent (après plusieurs pertes de contexte) revienne à la normale, supprimez `lumen3d.gpuContextLosses` dans les outils du navigateur, ou attendez une semaine.
 :::
+
+### B.1b La base du navigateur (IndexedDB) et le système de fichiers privé
+
+Seul le Studio avancé se sert de ces deux tiroirs plus grands. Rien de ce qu'ils contiennent n'est envoyé au serveur, et un autre ordinateur ou un autre navigateur ne les voit pas.
+
+| Où | Nom | Ce qu'il garde |
+|---|---|---|
+| IndexedDB | `lumen3d-ij` | votre travail dans le Studio avancé, pas à pas (sessions, images, journal) : c'est ce que relisent [Reprendre votre travail ?]{.ui} et [Fichier › Récupérer…]{.ui} (chapitre 13A) |
+| IndexedDB | `lumen3d-ij-macro` | les dossiers accordés aux macros et leurs alias, les réglages de la section [Fichiers]{.ui}, les macros installées et de démarrage, les valeurs des paramètres `#@`, les réglages de Traitement par lot et de Math (chapitre 13B) |
+| système de fichiers privé | dossier `lumen3d-ij-macro` | le dossier `/tmp/` des macros (un par ouverture du Studio, retiré quand plus aucune page ne le tient), les modifications en attente de téléchargement sur Firefox et Safari, et le ZIP en cours de construction pour elles (chapitre 13B) |
+
+::: analogy
+**Un casier à la salle de sport.** Le système de fichiers privé est un casier que le navigateur confie à un seul site : le site peut y poser des fichiers et les reprendre, mais vous ne pouvez pas le parcourir depuis l'explorateur de fichiers de votre ordinateur, et aucun autre site ne peut l'ouvrir.
+:::
+
 ### B.2 Ce que cet onglet retient (`sessionStorage`) et le cookie
 
 | Nom | Rôle |
@@ -186,6 +217,7 @@ Pour qu'un budget graphique trop prudent (après plusieurs pertes de contexte) r
 | `lumen_visit` | « la visite a déjà été comptée » : un compteur de visites par session, pas par page |
 | `lumen_view_<id>` | « la vue de ce jeu a déjà été comptée » (les aperçus de l'administration ne comptent pas) |
 | `lumenWidgetClip` | presse-papiers d'un widget copié dans l'éditeur de pages |
+| `lumen3d.upload.chunkCeiling` | une taille de bloc d'import plus petite, gardée pour la session après que l'hébergeur a refusé un bloc comme trop gros (jamais sous 256 Kio) |
 | cookie `admpan_token` | la session d'administration : 8 heures, invisible aux scripts (`HttpOnly`). Les visiteurs n'en reçoivent pas |
 
 ### B.3 Les paramètres d'adresse
@@ -208,38 +240,50 @@ Ils se placent après `?` (par exemple `viewer.html?id=3d/Embryo-E95-Em2-Pecam1-
 | `admpan.html` | `editor=<slug>` | ouvre l'éditeur de pages seul sur cette page |
 | `admpan.html` | `changelog=1` | la page des notes de version, sans le panneau |
 | toutes les pages de vue | `#state=…` | **la vue complète**, compressée ; écrite toute seule quand vous changez quelque chose, au plus une fois par seconde |
+| `viewer.html` | `panels=<n>` | posé par Comparer : le nombre de panneaux de volume, pour que chacun dimensionne ses workers et ses caches pour sa part |
 
 ::: tech
-`#state=` est un JSON compressé (deflate) puis écrit en base64. Il peut contenir caméra, canaux, outils, mesures et état des plugins. Plafonds : 64 Kio écrits dans l'adresse, 2 Mio de texte lus, 16 Mio une fois décompressé (protection contre les « bombes »). Un lien trop gros ou altéré est ignoré. Les paramètres d'une page embarquée dans Comparer sont posés par Comparer lui-même.
+`#state=` est un JSON compressé (deflate) puis écrit en base64. Il peut contenir caméra, canaux, outils, mesures et état des plugins. Plafonds : 64 Kio écrits dans l'adresse, 2 Mio de texte lus, 16 Mio une fois décompressé (protection contre les « bombes »). Un lien trop gros ou altéré est ignoré. Les paramètres d'une page embarquée dans Comparer sont posés par Comparer lui-même : `compare.html?perf=1`, `?denseCells=1` ou `?rawCache=0` sont transmis à chaque panneau ; `renderScale` ne l'est pas.
 :::
+
+#### Interrupteurs de diagnostic (viewer)
+
+Quatre interrupteurs pour mesurer le rendu sur un appareil. Un visiteur n'en a jamais besoin.
+
+| Paramètre | Effet |
+|---|---|
+| `perf=1` | une petite boîte vert sur noir en haut à gauche : temps entre deux images, taille du tampon de dessin, chemin de rendu, taille du volume, nombre de passes |
+| `renderScale=` | impose l'échelle de la première passe du rendu Fluorescence : `native` ou `1` = pleine résolution de l'écran, un nombre supérieur à 0 et au plus 1 = cette fraction (sous 0,25, compte pour 0,25) ; toute autre valeur est ignorée (automatique). Lu aussi dans `lumen3d.renderScale` (§ B.1) |
+| `denseCells=1` | un volume tenu en une seule texture dense reçoit aussi les maxima par cellule de 8³, pour sauter les cellules vides (désactivé par défaut : plus lent sur une carte de bureau) |
+| `rawCache=0` | désactive le cache des maxima du rendu Fluorescence : la passe unique classique, pour comparer |
 
 ## 20.C Ce que Lumen3D ne fait pas {.page}
 
-Un bon outil dit ce qu'il ne sait pas faire. Voici les limites **assumées**, vérifiées dans le code.
+Un bon outil dit ce qu'il ne sait pas faire. Voici les limites **assumées**, vérifiées dans le code. Depuis le Studio avancé (chapitre 13A), cinq d'entre elles ne valent que pour le viewer : la vue Avancée fait ce travail sur une **copie** d'une coupe ou d'une pile, dans votre navigateur, et le jeu publié ne change jamais.
 
-![Huit choses que Lumen3D ne fait pas.](img/ch20/limites.svg){width=100%}
+![Huit limites. En turquoise, les quatre que la vue Avancée couvre sur une copie.](img/ch20/limites.svg){width=100%}
 
 | Limite | Pourquoi, et que faire |
 |---|---|
-| **Pas de quantification calibrée de l'intensité** | Le pipeline ramène 12 ou 16 bits sur 0–255 entre un fond et un signal estimés ; les gris affichés sont **relatifs** (chapitres 5 et 11). Pour comparer des intensités entre échantillons, revenez au fichier Imaris d'origine |
+| **Pas de quantification calibrée de l'intensité dans le viewer** | Le pipeline ramène 12 ou 16 bits sur 0–255 entre un fond et un signal estimés ; les gris affichés sont **relatifs** (chapitres 5 et 11). Là où l'opérateur a construit les paquets de téléchargement, la vue Avancée lit à la place le TIFF d'origine : intensités brutes, à la profondeur de bits du TIFF ([Fichier › Ouvrir depuis la bibliothèque…]{.ui}, [Projection Z…]{.ui}, chapitre 13A). Sinon, revenez au fichier Imaris d'origine |
 | **Pas d'objets plus fins qu'environ 3 voxels** | Le nettoyage retire les points isolés puis lisse le fond par une médiane : un point, un fil ou une feuille d'un ou deux voxels d'épaisseur est effacé, même brillant (chapitre 5, § 5.10). Vérifiez dans le fichier Imaris d'origine |
 | **4 canaux affichés au maximum** | Les volumes sont chargés dans une texture à quatre composantes (rouge, vert, bleu, alpha). Le pipeline écrit tous les canaux ; le viewer dessine les quatre premiers (chapitre 11) |
 | **Pas de déconvolution, pas de correction de champ plat** | Le pipeline soustrait un fond et règle une fenêtre ; il ne corrige ni le flou de l'objectif (fonction d'étalement) ni l'éclairage inégal |
-| **Pas de segmentation, pas de détection de cellules** | Le suivi cellulaire est **lu** dans l'analyse faite sous Imaris, jamais recalculé (chapitre 8) |
-| **Pas d'édition de vos voxels** | Le viewer lit les données et ne les modifie pas ; flou, fenêtre ou gamma sont des réglages d'**affichage**. Le seul changement de valeur est la réduction 16 → 8 bits du pipeline (chapitre 6) |
-| **Pas de compensation du photoblanchiment** | Le pipeline en **mesure** le niveau par image, mais aucun réglage du viewer ne l'utilise : une série qui s'éteint s'affiche plus sombre (chapitre 5) |
-| **Mesures non enregistrées sur le serveur** | Elles vivent en mémoire pendant la session et dans le lien ou l'espace de travail que vous enregistrez (chapitre 12) |
-| **Pas de statistiques de région** | Distances, coupes, figures : oui. Volume d'une structure ou intensité moyenne d'une zone : non |
+| **Pas de segmentation dans le viewer** | Le suivi cellulaire est **lu** dans l'analyse faite sous Imaris, jamais recalculé (chapitre 8). Le viewer ne détecte rien ; la vue Avancée seuille, segmente et compte sur une copie (Analyser les particules, Trouver les maxima, Ligne de partage des eaux (Watershed), Compteur d'objets 3D, chapitre 13A) |
+| **Vos données ne sont jamais modifiées** | Le viewer lit les données et ne les modifie pas ; flou, fenêtre ou gamma sont des réglages d'**affichage**. Le seul changement de valeur est la réduction 16 → 8 bits du pipeline (chapitre 6). La vue Avancée change les valeurs d'une copie tenue dans votre navigateur (filtres, calcul d'images, changement de type) ; le jeu sur le serveur reste tel quel |
+| **Pas de compensation du photoblanchiment dans le viewer** | Le pipeline en **mesure** le niveau par image (chapitre 5), mais aucun réglage du viewer ne l'utilise : une série qui s'éteint s'affiche plus sombre. L'outil Graphiques trace ces niveaux (chapitre 12) ; [Image › Ajuster › Correction du photoblanchiment]{.ui} corrige une copie d'une pile de timelapse dans la vue Avancée (chapitre 13A) |
+| **Mesures non enregistrées sur le serveur** | Elles vivent en mémoire pendant la session et dans le lien ou l'espace de travail que vous enregistrez (chapitre 12). Le travail de la vue Avancée est gardé dans ce navigateur, sur cet ordinateur (§ 20.B) : enregistrez un TIFF pour garder un fichier |
+| **Statistiques de région seulement dans la vue Avancée** | Dans le viewer : distances, coupes, figures. Dans la vue Avancée : surface, intensité moyenne et autres mesures d'une sélection 2D ([Analyse › Mesurer]{.ui}, [Gestionnaire de ROI…]{.ui}), et volume et intensité de chaque objet d'une pile ([Compteur d'objets 3D]{.ui}, chapitre 13A) |
 | **Un seul compte d'administration** | Le public n'a pas de compte ; l'administrateur est unique, protégé par un mot de passe (chapitre 19) |
 | **WebGL2 obligatoire** | Sans textures 3D, les briques ne peuvent pas être affichées : un message l'explique (chapitre 19). Sur un mobile, la mémoire graphique limite la qualité |
-| **Entrées : fichiers Imaris `.ims` et photographies TIFF** | D'autres formats de microscope doivent d'abord être convertis ; les photographies attendent le TIFF exporté par ImageJ/Fiji depuis un fichier Leica (chapitre 4) |
+| **Entrées : fichiers Imaris `.ims` et photographies TIFF** | D'autres formats de microscope doivent d'abord être convertis ; les photographies attendent le TIFF exporté par ImageJ/Fiji depuis un fichier Leica (chapitre 4). La vue Avancée ouvre des TIFF, PNG, JPEG et quelques autres fichiers de votre ordinateur ([Fichier › Ouvrir…]{.ui}, ou une macro qui lit un dossier accordé), mais dans le Studio seulement, jamais comme un jeu du site (chapitres 13A et 13B) |
 | **Pas de pyramide d'images 2D** | Une photographie est un seul fichier WebP natif accompagné d'un aperçu ; l'ancien visualiseur à tuiles a été supprimé |
 
 ::: warning
 « Ne le fait pas » ne veut pas dire « le fait mal ». Si votre question scientifique demande l'une de ces fonctions, faites-la dans l'outil d'analyse adapté, puis utilisez Lumen3D pour **montrer** le résultat.
 :::
 
-## 20.D Chiffres clés de la plateforme {.page}
+## 20.D Chiffres clés de la plateforme
 
 Toutes les constantes importantes, regroupées. La dernière colonne dit où l'idée est expliquée.
 
@@ -251,12 +295,13 @@ Toutes les constantes importantes, regroupées. La dernière colonne dit où l'i
 | Mosaïque d'une brique | 9 × 8 coupes de 66² : une image WebP sans perte de 594 × 528 px | 7 |
 | Pack | au plus 64 briques ou 16 Mio, par super-blocs de 4 × 4 × 4 briques | 7 |
 | Niveaux de détail | divisés par deux en X et Y ; en Z seulement tant que vz ≤ 1,5 × vxy | 6, 7 |
-| Format de données courant | 6 (les formats 1 à 5 sont convertis en place) | 7, 17 |
+| Format de données courant | 6 (les formats 1 à 5 sont convertis en place ; le pipeline écrit le 6 par défaut depuis la 0.23.0) | 7, 17 |
 | Format 6 : affichage | WebP qualité 30, zone morte ; la colonne sans perte reste pour les exports et les téléchargements | 7, 12, 17 |
 | Plan XY (format 2) | un fichier par plan ; tuiles PNG de 512 × 512 | 7, 17 |
 | Projection par couche (format 3) | une projection d'intensité maximale par couche de 64 plans | 7 |
 | Taille maximale acceptée | 2²⁰ voxels par axe ; 64 canaux au plus acceptés, **4 affichés** | 19 |
 | Réduction de profondeur | 16 ou 12 bits → 8 bits (une seule perte du pipeline) | 5, 6 |
+| Plage temporelle visible | `{start, end}` : première et dernière image qu'un visiteur peut atteindre, comptées depuis 0, bornes incluses, dans la numérotation de l'acquisition ; une valeur mal formée ou hors limites montre toute la série ; elle ne coupe jamais les données | 12, 17 |
 
 ### D.2 Le nettoyage du fond (pipeline)
 
@@ -289,16 +334,19 @@ Toutes les constantes importantes, regroupées. La dernière colonne dit où l'i
 | Budget graphique : inconnue | 1 ou 2 Gio | 10 |
 | Perte de contexte graphique | budget ÷ 2 par perte de la semaine (plancher 256 Mio) | 19 |
 | Garde-fou | 3 pertes en moins de 120 s : plus de rechargement automatique | 19 |
-| Comparer | 4 panneaux au plus ; budget commun 1,5 Gio ; 180 s pour qu'un panneau se stabilise | 12 |
+| Comparer : panneaux | 4 au plus ; 180 s pour qu'un panneau se stabilise | 12 |
+| Comparer : mémoire graphique | tous les panneaux ensemble : 70 % du plus petit budget qu'un panneau s'accorderait seul, entre 192 Mio et 6 Gio (1,5 Gio seulement si aucun panneau n'en annonce, page plus ancienne) ; chaque panneau : son atlas × 1,15 plus une part égale du reste, au moins 128 Mio | 12, 13 |
+| Comparer : processeur et réseau | workers de décodage, chargements simultanés, corps de pack en vol et mémoire de packs divisés par le nombre de panneaux de volume | 13 |
 
 ### D.4 Le rendu
 
 | Constante | Valeur | Chap. |
 |---|---|---|
-| Résolution de l'image | pleine résolution du canevas, en mouvement comme au repos ; plus de qualité adaptative pendant un glissement (v1.74.0) | 9 |
+| Résolution de l'image | pleine résolution du canevas, en mouvement comme au repos (la première passe du mode Fluorescence peut être plus grossière, voir ci-dessous) ; plus de qualité adaptative pendant un glissement (v1.74.0) | 9 |
 | Échantillons par voxel | un échantillon par voxel, au mouvement comme au repos | 9 |
 | Plafond d'échantillons par rayon | `6·10⁹ / pixels` (`SETTLED_PIXEL_SAMPLE_BUDGET`), réduit seulement si une image dépasse 200 ms | 9 |
 | Saut des cellules vides | cellules de 8³ voxels (au lieu de briques de 64³) : un rayon saute une cellule dont le maximum ne se voit pas | 9, 10 |
+| Fluorescence : première passe (maxima) | environ 2 pixels d'écran par voxel ; échelle de 0,25 à 1 de l'écran, par pas de 1/16 ; captures toujours en pleine résolution | 9 |
 | Garde-fou Windows (TDR) | un calcul graphique de plus de 2 s environ réinitialise la carte | 9 |
 
 ### D.5 Sécurité et accès
@@ -327,8 +375,18 @@ Toutes les constantes importantes, regroupées. La dernière colonne dit où l'i
 | Unité de conversion | une couche de 64 plans × un canal × une tuile de 512² (8 × 8 briques) ; m006 : un super-bloc 4 × 4 × 4 | 17 |
 | Calcul de l'état du stockage | gardé 600 s (10 minutes) | 14, 18 |
 | Sonde de santé après mise à jour (Python) | environ 30 s | 18 |
-| Plugins au catalogue signé | 28 | 15 |
-| Fichiers de tests | 239 : 142 Node, 73 Python, 24 PHP (un processus par fichier) | 18 |
+| Plugins au catalogue signé | 30 (24 outils, 2 réglages de canal, 3 modes de rendu, 1 vue du Studio) | 15 |
+| Versions gardées par page | 50 | 16 |
+| Fichiers de tests | 683 (un processus par fichier) | 18 |
+
+### D.7 Outils d'analyse
+
+| Constante | Valeur | Chap. |
+|---|---|---|
+| Mémoire du Studio avancé | ¼ de la mémoire déclarée par l'appareil, entre 512 Mio et 2 Gio (1 Gio si elle n'est pas déclarée) ; images, copies d'annulation et caches la partagent | 13A |
+| TIFF d'origine lu par le Studio avancé | 6 requêtes par seconde au plus par hôte (rafales de 6) | 13A, 18 |
+| Graphiques : lecture | volume : le niveau le plus fin d'au plus 6 millions de voxels et 18 millions de voxels × canaux, sans perte ; photographie : 2 millions de pixels au plus | 12 |
+| Graphiques : tracé | 24 courbes au plus ; 20 000 points au plus dans un nuage de points ; 2 à 400 classes | 12 |
 
 ## 20.E Versions et historique {.page}
 
@@ -336,9 +394,18 @@ La plateforme web et le pipeline de préparation sont deux logiciels, avec **deu
 
 ![Les grandes étapes de la plateforme et du pipeline.](img/ch20/chronologie.svg){width=100%}
 
+::::: cols-wide-left
+:::: col
 ::: note
 La version de la plateforme n'existe que dans le **nom du dernier fichier de notes** : pour passer à une nouvelle version, on ajoute une note. La version du serveur Python (`dev_server.py`) est un troisième numéro, distinct et plus ancien : elle suit l'outil serveur, pas la plateforme.
 :::
+::::
+:::: col
+::: remember
+Version actuelle de ce document : plateforme **1.96.1**, pipeline **0.23.3**, format de données **6**.
+:::
+::::
+:::::
 
 ### E.1 Plateforme web
 
@@ -376,6 +443,18 @@ La version de la plateforme n'existe que dans le **nom du dernier fichier de not
 | **1.74** | Image au plein rendu, un échantillon par voxel, saut des cellules vides de 8³ voxels ; changer de canal ne recompile plus le shader |
 | 1.75 | Projection maximale : modifier l'affichage n'impose plus une nouvelle marche dans le volume |
 | **1.76** | Étude BC7 : prototype mesuré, non retenu ; la qualité actuelle reste BC5 + BC4 (chapitre 13) |
+| 1.77 – 1.79 | Un mode Fluorescence plus rapide : maxima parcourus à environ 2 pixels par voxel, recolorés à la résolution de l'écran (1.77 – 1.78) ; version de stabilité : messages d'erreur traduits qui se terminent par un bouton Réessayer, une page « page introuvable », néerlandais complet (1.79) |
+| **1.80** | **Graphiques** : un graphique en direct des données à l'écran, sur le viewer, la page 2D et Comparer |
+| 1.81 – 1.82 | Les panneaux de Comparer se partagent la mémoire graphique, le processeur et le réseau de la machine, et la synchronisation de l'[Affichage]{.ui} (1.81) ; une figure de timelapse dans le Studio reste sur son image (1.82) |
+| **1.83** | Le **Studio avancé** : ImageJ dans le Studio, comme seconde vue ([Simple]{.ui} / [Avancé]{.ui}) ; nouvelle destination de plugin `studio` |
+| 1.84 | Trente outils ImageJ de plus (1.84.0) ; le serveur détecte un code plus ancien que ses fichiers et dit comment le corriger (1.84.1 – 1.84.3) |
+| 1.85 – 1.86 | Graphiques : l'intensité le long d'une ligne de mesure (1.85) ; [Ouvrir depuis la bibliothèque]{.ui}, TIFF d'origine lus coupe par coupe, premiers outils Fiji (1.86) |
+| **1.87** | Jusqu'à 50 **versions** par page et l'onglet **Import / export de pages** ; bien moins de requêtes à l'ouverture du viewer (1.87.1) |
+| **1.88** | **Piles** d'images dans le Studio avancé : canaux × coupes × images |
+| **1.89 – 1.91** | **Macros** ImageJ : le langage (1.89), vos propres fichiers par des dossiers accordés (1.90), l'enregistreur, les paramètres `#@`, les macros installées, le traitement par lot et Math (1.91) |
+| **1.92** | La **plage temporelle visible** d'un timelapse, et une frise plus grande |
+| 1.93 | Version de stabilité après un audit complet : 367 corrections, aucune fonction nouvelle |
+| 1.94 – 1.96 | Tout le langage de macros (1.94) ; les commandes ImageJ et Fiji qui manquaient, sauf deux : filtres 3D, Vues orthogonales, tables de couleurs de Fiji, Correction du photoblanchiment… (1.95) ; version de stabilité du Studio avancé (1.96.0) ; [Traiter les canaux séparément]{.ui} dans [Projection Z…]{.ui} (1.96.1) |
 
 ### E.2 Pipeline de préparation
 
@@ -390,7 +469,4 @@ La version de la plateforme n'existe que dans le **nom du dernier fichier de not
 | 0.21 | Format 4 écrit directement, identique octet pour octet à la conversion ; saut exact de l'espace vide |
 | 0.22 | Format 5 sur demande (`--format 5`), identique octet pour octet à la conversion m005 |
 | **0.23** | Format 6 par défaut (`--format 6`) : ll sans perte et Q30 pour l'affichage |
-
-::: remember
-Version actuelle de ce document : plateforme **1.76.0**, pipeline **0.23.0**, format de données **6**.
-:::
+| 0.23.1 – 0.23.3 | Formats 5 et 6 construits sans passe jetable par le format 4 ; niveaux de photoblanchiment classés sur le signal (`signalBasis`) ; `--publish-staged` quand le serveur web tient encore les fichiers ; une boîte d'affichage stabilisée serrée (0.23.1). La plage temporelle visible conservée au retraitement, le TIFF de téléchargement sur la première image visible (0.23.2). Le suivi cellulaire n'est plus ignoré par le pack téléchargeable (0.23.3) |

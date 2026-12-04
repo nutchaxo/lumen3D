@@ -171,7 +171,8 @@ La compression n'est **pas** utilisée (le volume reste en octets bruts) quand :
 - le rendu est **logiciel** (SwiftShader, llvmpipe) ;
 - le GPU est un **GPU mobile** (Adreno, Mali, PowerVR, Xclipse, Immortalis, Vivante, VideoCore) ou le navigateur est **Android** ;
 - la carte n'a pas l'extension RGTC, ou le navigateur est en WebGL1 ;
-- la compression a déjà fait perdre le contexte graphique sur cet appareil.
+- le contexte graphique a été perdu dans les 15 secondes qui suivent une allocation compressée, ou pour la deuxième fois en une semaine avec un atlas compressé sur la carte : un tel pilote plante à chaque chargement, et le refus est mémorisé dans ce navigateur pendant **une semaine** ;
+- la carte refuse une page compressée : ce niveau est alors rechargé aussitôt, sans compression.
 
 ::: note
 L'image compressée s'écarte d'environ 1 à 2 niveaux de gris. Elle ne sert qu'à l'affichage : le Studio et les exports restent exacts.
@@ -196,6 +197,10 @@ Chaque **perte de contexte** graphique de la dernière semaine **divise le budge
 
 ::: note
 Le panneau ne propose **aucun réglage** de la mémoire graphique : le budget se détecte seul. Seuls des tests ou des outils de l'équipe peuvent le fixer.
+:::
+
+::: note
+**Le Studio avancé partage ce budget.** Ses tuiles d'affichage (chapitre 13A) prennent au plus **256 Mio** de mémoire graphique, et pas plus que ce que le budget laisse une fois le volume du viewer payé, jamais moins de **32 Mio**. Une perte de contexte qui divise le budget par deux réduit donc aussi la part du Studio.
 :::
 
 ### Quand ça ne rentre pas
@@ -230,13 +235,18 @@ Les briques sont rangées dans des **paquets** (fichiers `.bin`). Télécharger 
 
 - **Ordre « paquet par paquet »** : le viewer part de la brique centrale et progresse paquet après paquet ; chaque paquet est téléchargé **une seule fois** et libéré dès que ses briques sont découpées.
 - **4 téléchargements de paquets au plus en même temps**, car un navigateur ouvre 6 connexions par serveur : les appels de la page ne doivent pas attendre derrière les gros fichiers.
-- **Coupe précise** : pour une coupe ou une image du Studio, on demande seulement les **plages d'octets** utiles.
+- **Coupe précise** : pour une coupe ou une image du Studio, on demande seulement les **plages d'octets** utiles. Sur un hôte qui refuse plusieurs plages dans une seule réponse, les passages proches partent en **une seule plage fusionnée**, et un paquet presque entièrement nécessaire est récupéré en entier.
+- **Pas d'attente silencieuse** : une requête dont le serveur n'envoie aucune réponse en **30 secondes** est annulée puis retentée sur une nouvelle requête ; si elle échoue encore, la brique est comptée comme échouée au lieu de faire attendre la page.
 
 | Cache (octets compressés) | Taille |
 |---|---|
 | Paquets entiers, tant qu'un chargement en a besoin | 192 Mio |
 | Plages d'octets (coupes) | 64 Mio |
 | Préchargement (images voisines d'une série) | 32 Mio |
+
+::: why
+**Pourquoi tant de prudence avec les requêtes ?** Certains hébergeurs bannissent une adresse qui envoie des rafales de requêtes : ils la prennent pour une attaque. Le viewer cadence donc aussi les autres lectures : les piles de coupes des jeux sans briques partent à 8 à la fois au plus, puis 20 par seconde (et s'arrêtent après 8 échecs de suite) ; les lectures de plans entiers restent à 6 en vol au plus ; sur un hôte sans plages d'octets, 4 paquets de coupe entiers au plus sont gardés en mémoire.
+:::
 
 ::: tech
 Les briques **décodées** ne sont jamais gardées côté page : l'atlas GPU est leur seul domicile. Chaque adresse de paquet porte un cachet `?v=` (une empreinte des paquets du manifeste) ; le serveur répond alors « à garder un an » : si le jeu de données change, l'empreinte change et le navigateur retélécharge.
@@ -246,15 +256,27 @@ Les briques **décodées** ne sont jamais gardées côté page : l'atlas GPU est
 
 Un jeu **live** (série temporelle) contient **un arbre de briques par pas de temps**. Chaque pas de temps est chargé comme un petit volume à part entière.
 
-![Chaque pas de temps a son arbre ; le tampon montre les images déjà en mémoire.](img/ch10/serie-temporelle.svg){width=100%}
+![Chaque pas de temps a son arbre ; le tampon montre les images déjà en mémoire.](img/ch10/serie-temporelle.svg){width=66%}
 
-![La frise du jeu de démonstration Demo-Lumen3D-E85-Em1-30min-2ch-4tp : lecture, vitesse, curseur de temps et barre de tampon.](img/ch10/live-page.png){.shot width=95%}
+![La frise du jeu de démonstration Demo-Lumen3D-E85-Em1-30min-2ch-4tp, en pause sur l'image 1.](img/ch12/timeline-c.png){.shot width=62%}
+
+::: legend
+| n | ce que c'est |
+|--|----------------------|
+| 1 | Lecture / pause. |
+| 2 | La vitesse de lecture, en images par seconde. |
+| 3 | Le compteur : image actuelle / dernière image. |
+| 4 | Le curseur de temps : la partie verte est déjà lue ; la bande du tampon, ici pleine (4 / 4), montre les images en mémoire. |
+| 5 | La couche [Points de suivi]{.ui} du panneau des canaux. |
+| 6 | Le texte du tampon : images en mémoire / images proposées, et la qualité. |
+:::
 
 - **Lecture** : vitesses **0,5 – 1 – 2 – 5 – 10 – 20 images par seconde** (10 par défaut, mémorisée dans votre navigateur).
 - **Une demande à la fois** : si vous déplacez le curseur vite, seule la **dernière** demande est servie.
 - **La lecture attend l'image** : l'horloge est suspendue pendant qu'une image charge ; la lecture va à la vitesse réelle d'arrivée.
 - **Tampon** : le viewer préserve en mémoire les images voisines (jusqu'à `min(768 Mio, max(128 Mio, 40 % du budget))`). La barre de la frise montre celles **réellement présentes** à la qualité courante. Un texte précise si la série ne tient pas entièrement : « Tampon n/total · qualité — la série entière ne tient pas en mémoire (… images max) ».
-- **Préchargement** : pendant la lecture, les paquets des images suivantes (t+1, t+2…) sont préchargés en temps libre.
+- **Préchargement** : en temps libre, le viewer charge les images suivantes l'une après l'autre, en faisant le tour de la série ; autour de l'image affichée, il réchauffe d'abord les paquets de t+1, puis t−1, puis t+2. Une image qui échoue est sautée ; un refus du jeu entier, une réponse « trop de requêtes » (429) ou une erreur du serveur (5xx) arrête le cycle, si bien qu'un hôte qui limite le débit ne reçoit jamais une requête par image.
+- **Plage temporelle visible** : quand l'administrateur ne montre qu'une partie de la série, le tampon, le préchargement et le `total` du texte du tampon ne comptent que les images visibles (chapitre 12).
 
 ::: note
 Le préchargement complet n'est possible que pour les niveaux stockés en **texture dense** : un niveau en atlas à pages n'est pas préchargé.

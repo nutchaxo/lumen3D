@@ -2,8 +2,8 @@
 title: "Lumen3D — l'essentiel"
 subtitle: "Ce que devient votre fichier Imaris, du microscope à l'écran — et comment bien s'en servir"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Plateforme Web 1.76.0 · Pipeline 0.23.0 · Format de données 6"
-date: "Novembre 2026"
+version: "Plateforme Web 1.96.1 · Pipeline 0.23.3 · Format de données 6"
+date: "Décembre 2026"
 abstract: "Le guide du biologiste : préparer son acquisition, la faire traiter, la mettre en ligne, l'explorer en 3D, mesurer, faire des figures, et savoir interpréter ce que l'on voit. Chaque section renvoie au chapitre de la documentation complète (« Lumen3D, de A à Z ») qui donne tous les détails."
 lang: fr
 toc-title: "Sommaire"
@@ -36,7 +36,7 @@ cover-image: img/cover.png
 | **2D** | une photographie calibrée (stéréomicroscope) | page 2D | isolation de la coloration X-gal |
 
 ::: note
-Ce document est le résumé de la **documentation complète** (« Lumen3D, de A à Z », 21 chapitres).
+Ce document est le résumé de la **documentation complète** (« Lumen3D, de A à Z », 21 chapitres, plus les chapitres 13A et 13B sur le Studio avancé).
 Les renvois **→ ch. N** pointent vers le chapitre qui explique tout en détail. Les images de volumes
 proviennent d'**embryons de démonstration synthétiques**, traités par le vrai pipeline.
 :::
@@ -56,9 +56,10 @@ Le pipeline lit le stade (`E…`) et l'embryon (`Em…`) dans le nom. Les règle
 | Dans le nom | Stade lu | Embryon lu |
 |---|---|---|
 | `…-E8.5-Em1-…` ou `…-E8,5-…` | E8.5 | Em1 |
-| `…-E8-5-…` (tiret : 25, 5 ou 75 seulement) | E8.5 | — |
+| `…-E8-5-…` (tiret : 25, 5 ou 75 seulement) | E8.5 | le nombre qui suit le stade, s'il y en a un |
 | `…-E85-…` · `…-E105-…` · `…-E95-…` (forme compacte) | E8.5 · E10.5 · E9.5 | — |
 | `…-E8-1-DAPI…` (le « 1 » n'est pas une fraction) | E8 | Em1 |
+| `…-E8-5-2-…` · `…-E85-2-…` | E8.5 | Em2 |
 | `…-E95-2-…` | E9.5 | Em2 |
 | aucun `E…` reconnu | « Unknown » | — |
 
@@ -186,8 +187,11 @@ Dernière ligne de la figure : **sans masque ni médiane**, le pic de bruit et l
 ![Avec une fenêtre par image, une série qui s'éteint semblerait garder la même intensité. Lumen3D utilise une seule fenêtre pour toute la série (schéma, chiffres illustratifs).](img/ch05/serie_temporelle.png){width=70%}
 
 Le plancher et le plafond sont calculés sur **jusqu'à 8 instants** répartis dans la série. Le niveau de
-signal de chaque instant est **enregistré** dans `metadata.json`, mais aucun réglage du viewer ne l'utilise
-encore : une série qui s'éteint s'affiche réellement plus sombre.
+signal de chaque instant est **enregistré** dans `metadata.json`, mesuré sur les voxels **au-dessus du plancher
+de bruit** (quand la série en compte au moins 1 000) : il suit donc la luminosité, pas la part de l'image que
+l'échantillon occupe. Aucun réglage du viewer ne l'utilise : une série qui s'éteint s'affiche réellement plus sombre.
+L'outil **Graphiques** trace ces niveaux comme une courbe de photoblanchiment (§ 11.1). Une série traitée avec un
+pipeline antérieur à 0.23.1 doit être retraitée pour obtenir une courbe fiable.
 
 ::: why
 Une méthode de seuillage automatique (Otsu) et un débruitage par réseau de neurones (Noise2Void) ont été
@@ -255,8 +259,8 @@ Sur le jeu de démonstration : **358 briques stockées sur 777** possibles.
 
 - **La bordure** copie le voxel voisin : l'image peut être lissée sans couture visible entre deux briques. → ch. 7
 - **Les plans** (`planes/`) : une coupe XY à pleine résolution lit **94 Ko au lieu de 5 078 Ko** sur le jeu de démonstration.
-- Les **formats** : un dataset porte un numéro de format (1 à 6, le plus récent est **6**). Le pipeline 0.23.0 écrit
-  le format 6 par défaut. Un jeu plus ancien se met à niveau **sans retraitement**, dans l'onglet *Mises à jour des données* de l'administration. → ch. 17
+- Les **formats** : un dataset porte un numéro de format (1 à 6, le plus récent est **6**). Le pipeline écrit
+  le format 6 par défaut (depuis la version 0.23.0). Un jeu plus ancien se met à niveau **sans retraitement**, dans l'onglet *Mises à jour des données* de l'administration. → ch. 17
 
 ## 6.1 Format 6 : une copie pour voir, une copie pour exporter
 
@@ -349,11 +353,13 @@ référence). Le viewer applique ce déplacement **au regard**, pas aux voxels :
 - L'ordre d'envoi est pensé pour vous : la fiche, la vignette et le **niveau le plus grossier** partent en premier,
   si bien que le dataset est **réglable en quelques minutes**, pendant que le reste arrive.
 - Seuls les fichiers produits par le pipeline sont acceptés. → Guide de l'administrateur, ch. 4
-- Deux onglets surveillent le serveur : [Stockage]{.ui} (la place prise sur le disque) et [Intégrité des données]{.ui} (un contrôle de chaque dataset). Les textes de l'onglet Stockage apparaissent pour l'instant en français, dans toutes les langues de l'interface, faute de traduction.
+- Deux onglets surveillent le serveur : [Intégrité des données]{.ui} contrôle les fichiers de chaque dataset (manquants ou en trop) et [Stockage]{.ui} montre où va la place sur le disque. → Guide de l'administrateur
+- Sur un timelapse, l'administrateur peut restreindre la **plage temporelle visible** : les visiteurs n'atteignent
+  alors que ces images. Rien n'est coupé : les briques, le téléchargement `.ims` et les exports gardent toutes les images (le TIFF et les MIP du téléchargement, qui montrent une image, montrent la première image visible). → ch. 12
 
 ## 8.1 Les réglages qui comptent pour vous
 
-![L'orientation dans l'administration : sens de l'échantillon, repère des axes, axes affichés, vue par défaut.](../admin-guide/img/datasets-orientation.png){.shot width=55%}
+![L'orientation dans l'administration : sens de l'échantillon, repère des axes, axes affichés, vue par défaut.](../admin-guide/img/datasets-orientation.png){.shot width=42%}
 
 | Réglage | À quoi il sert |
 |---|---|
@@ -363,6 +369,7 @@ référence). Le viewer applique ce déplacement **au regard**, pas aux voxels :
 | **Sens de l'échantillon** | « À l'envers » pour une pile vue de dessous (cas fréquent d'un export Imaris) : le navigateur Z-stack montrera la bonne face |
 | **Définir l'orientation** | aligner les axes rouge / vert / bleu sur l'anatomie, puis les renommer (antérieur, dorsal…) |
 | **Vue par défaut** | la pose dans laquelle le dataset s'ouvre |
+| **Plage temporelle visible** | (timelapses) la première et la dernière image que les visiteurs peuvent atteindre |
 | **Galerie** | joindre des figures annotées, visibles dans le viewer |
 | **Visibilité** | afficher ou masquer le dataset dans l'explorateur public |
 
@@ -440,8 +447,8 @@ dans un message. Une ligne de progression indique la qualité, le pourcentage et
 ![Un rayon par pixel : il entre dans le volume, prend un échantillon par voxel traversé, et combine ces valeurs.](img/ch09/lancer-de-rayons.svg){width=85%}
 
 L'image n'est pas une photo : la carte graphique la **recalcule** à chaque affichage, des milliers de pixels en parallèle
-(Three.js + WebGL2). Elle est **la même en mouvement et à l'arrêt** : pleine résolution, un échantillon par voxel.
-Les cellules vides sont sautées. En mode *Fluorescence (type Imaris)*, les réglages de couleur et de fenêtre se recalculent instantanément (§ 10). → ch. 9
+(Three.js + WebGL2). Elle est **la même en mouvement et à l'arrêt** : un échantillon par voxel.
+Les cellules vides sont sautées. En mode *Fluorescence (type Imaris)*, les maxima le long des rayons sont calculés, quand l'écran montre plus d'environ **2 pixels par voxel**, à cette densité, puis interpolés et colorés à la pleine résolution de l'écran ; les captures et les exports sont toujours calculés à pleine résolution. Les réglages de couleur et de fenêtre se recalculent instantanément (§ 10). → ch. 9
 
 ## 9.3 Les trois modes de rendu
 
@@ -544,24 +551,70 @@ l'adresse de la page (elles voyagent dans le lien) ou en téléchargeant le **CS
 
 ![Même longueur, trois profondeurs : la barre de la vue 3D vaut pour le plan du centre de l'échantillon.](img/ch12/perspective.svg){width=65%}
 
-# 12. Faire des figures et exporter
+## 11.1 Graphiques : tracer ce que vous voyez {.page}
+
+Le bouton [Graphiques]{.ui} de la barre d'outils ouvre un panneau sur l'image. Choisissez les [Données]{.ui}, puis un
+[Graphique rapide]{.ui} (une question toute prête), et ajustez l'[Axe X]{.ui}, les [Variables Y (une courbe chacune)]{.ui}
+et ce qu'il faut [Afficher]{.ui} (moyenne, médiane, maximum, effectif, volume de signal…).
+
+:::: cols-wide-left
+::: col
+![Graphiques sur un volume : le graphique rapide « Intensité selon la profondeur ».](img/ch12/graphes-volume.png){.shot width=100%}
+:::
+::: col
+:::: legend
+| n | ce que c'est |
+|---|---|
+| [1]{.callout-num} | [Données]{.ui} |
+| [2]{.callout-num} | [Graphique rapide]{.ui} |
+| [3]{.callout-num} | [Axe X]{.ui} |
+| [4]{.callout-num} | [Variables Y (une courbe chacune)]{.ui} |
+| [5]{.callout-num} | [Afficher]{.ui} |
+| [6]{.callout-num} | la case [Seulement le signal (au-dessus du seuil)]{.ui} |
+| [7]{.callout-num} | le graphique |
+| [8]{.callout-num} | les téléchargements PNG et CSV |
+:::
+:::
+::::
+
+| Jeu de données | Ce que vous pouvez tracer |
+|---|---|
+| **3D, Live** (volume) | les voxels, lus **sans perte** : l'intensité de chaque canal selon X, Y, Z ; l'intensité le long de vos mesures de distance |
+| **Live** avec suivi ou niveaux de signal | les cellules au cours du temps, une ligne par cellule, la motilité (MSD) ; le niveau de signal de chaque image (courbe de photoblanchiment) |
+| **2D** (photographie) | les pixels : rouge, vert, bleu, luminance, saturation, excès de bleu (X-gal) |
+
+- **Deux canaux l'un contre l'autre** (*Carte de densité*) : la colocalisation, avec le *r* de Pearson et les **M1 / M2** de Manders.
+- [Télécharger le graphique (PNG)]{.ui} et [Télécharger les données (CSV)]{.ui} gardent le résultat.
+- Dans **Comparer**, un tiroir Graphiques sous les panneaux superpose les jeux, **une couleur par jeu**.
+- Sur un timelapse, la table des voxels suit l'**image à l'écran** ; les tables des cellules et du signal couvrent
+  **toute la série**, pas seulement la plage temporelle visible. → ch. 12
+
+::: pagebreak
+:::
+
+# 12. Faire des figures, analyser et exporter
 
 ::: tldr
-- Le **Studio** compose une figure annotée à **pleine résolution** (flèches, textes, distances, barre d'échelle).
+- Le **Studio** compose une figure annotée à **pleine résolution** (flèches, textes, distances, barre d'échelle) ; sa **vue Avancée** analyse la coupe avec les outils d'ImageJ et de Fiji.
 - La vue 3D s'exporte **à n'importe quelle taille**, avec fond transparent si besoin.
 - **Comparer** met jusqu'à 4 jeux côte à côte, synchronisés.
 :::
 
-![Le Studio : rectangle tourné, flèche, distance, barre d'échelle et texte, sur une coupe du jeu de démonstration.](img/ch12/studio.png){.shot width=70%}
+![Le Studio : rectangle tourné, flèche, distance et barre d'échelle, sur une coupe du jeu de démonstration. En haut, le commutateur [Simple]{.ui} / [Avancé]{.ui}.](img/ch12/studio.png){.shot width=70%}
 
 - Ouvrir une coupe dans le Studio la recharge **au niveau natif** (plans XY ou plages d'octets), avec une progression.
 - Les **couleurs des canaux** se règlent dans le Studio sans toucher aux annotations.
+- Sur un **timelapse**, ouvrir le Studio met la lecture en pause et la figure reste sur son image : l'image
+  native est calculée pour cette image. Changer d'image pendant ce calcul l'arrête et garde l'aperçu.
 - Export **PNG** (la figure) ou **JSON** (pour la reprendre plus tard) ; au-delà de 5 Mo, l'export est refusé avec un message.
 - **Sur un jeu de format 6, les exports sont sans perte, à la résolution affichée, sans question** : la vue 3D, la figure du Studio et *Décomposer par canal*.
 - **Sur un jeu de format 5**, l'export demande encore : la vue 3D ([Qualité]{.ui} : [Actuelle]{.ui} ou [Sans perte]{.ui}), le Studio, tant que la figure n'est qu'un aperçu ([Native sans perte]{.ui} ou [Cette image]{.ui}). Vos annotations gardent leur place.
 - **Décomposer par canal** : un **cadre rouge** sur la vue 3D montre ce que capture l'image principale, dans les dispositions qui en ont une.
 
-![Comparer : deux volumes et une photographie, outils communs et synchronisation (caméra, temps, coupes, canaux).](img/ch12/comparer.png){.shot width=70%}
+![Comparer : deux volumes et une photographie, outils communs, synchronisation (désormais avec *Affichage*) et le bouton Graphiques.](img/ch12/comparer.png){.shot width=70%}
+
+- Dans **Comparer**, [Affichage]{.ui} synchronise aussi la grille, les axes, le volume masqué et le mode de rendu ; les panneaux se
+  partagent la mémoire graphique de votre ordinateur ; un tiroir [Graphiques]{.ui} trace une même question pour tous les jeux.
 
 | Pour… | Utilisez |
 |---|---|
@@ -569,17 +622,64 @@ l'adresse de la page (elles voyagent dans le lien) ou en téléchargeant le **CS
 | une capture rapide | **Capture d'écran** |
 | les fichiers d'origine (`.ims`, TIFF, MIP) | **Centre de téléchargement** (si le dossier `download/` existe) |
 | comparer des embryons ou des canaux | **Comparer** et **Décomposer par canal** |
+| tracer des intensités, la colocalisation, des métriques cellulaires | **Graphiques** (§ 11.1) |
+| segmenter, compter, filtrer une coupe comme dans Fiji | la **vue Avancée** du Studio (§ 12.1) |
 | partager exactement ce que vous voyez | l'**adresse de la page** ou l'espace de travail enregistré dans Comparer |
+
+## 12.1 La vue Avancée : ImageJ et Fiji dans le Studio
+
+Le Studio a deux vues. [Simple]{.ui} est le Studio d'annotation décrit plus haut ; [Avancé]{.ui} transforme la figure
+en une image ImageJ (ImageJ 1.54p, plus des commandes de Fiji 2.18.0 réécrites d'après ses résultats) que vous pouvez
+filtrer, segmenter et mesurer. Elle demande le plugin *Advanced Studio*, installé par l'administrateur.
+
+:::: cols-wide-left
+::: col
+![La vue Avancée sur une figure Z-stack, après une projection Z, avec Luminosité/Contraste ouvert.](img/ch13a/vue-avancee.png){.shot width=100%}
+:::
+::: col
+:::: legend
+| n | ce que c'est |
+|---|---|
+| [1]{.callout-num} | la barre de menus |
+| [2]{.callout-num} | la barre d'outils |
+| [3]{.callout-num} | l'onglet de l'image |
+| [4]{.callout-num} | la barre des canaux |
+| [5]{.callout-num} | la barre d'état |
+| [6]{.callout-num} | la fenêtre Luminosité/Contraste |
+:::
+:::
+::::
+
+- **Quand elle est proposée** : sur un jeu 3D ou Live, pour une figure sur un **plan aligné sur les axes** (inspecteur XY,
+  XZ, YZ ou navigateur Z-stack) ; grisée pour un plan oblique ou un timelapse stabilisé, absente dans Comparer et sur la page 2D.
+- **Aplatir la figure** : à l'entrée, la boîte [Projection Z…]{.ui} s'ouvre aussitôt : choisissez les coupes et la
+  projection (maximum, moyenne, somme… ou [Pile (sans projection)]{.ui}). Les voxels sont lus **sans perte**
+  (8 bits, tels que traités), ou dans le **TIFF d'origine** des paquets de téléchargement quand ils existent
+  (intensités brutes, sa propre profondeur en bits). [Traiter les canaux séparément]{.ui} ouvre aussi une image par canal.
+- **Ce que vous pouvez faire** : des piles canaux × coupes × images, le seuillage, [Analyser les particules…]{.ui},
+  [Trouver les maxima…]{.ui}, des mesures avec le [Gestionnaire de ROI…]{.ui}, [Colocalisation…]{.ui}, des filtres (3D
+  compris), les [Vues orthogonales]{.ui}, et des outils de Fiji comme le [Compteur d'objets 3D]{.ui} et la [Correction du photoblanchiment]{.ui}.
+- **Macros** : écrites dans un éditeur ou par l'enregistreur au fil de vos clics (*Plugins › Macros*). Une macro n'atteint des fichiers
+  **que dans les dossiers que vous autorisez**, et **jamais le réseau**, les jeux de données du site ni le serveur.
+- **Votre travail est enregistré dans ce navigateur** au fil de l'eau : rouvrir la figure demande [Reprendre votre travail ?]{.ui}.
+  Gardez un fichier avec *Fichier › Enregistrer sous › TIFF…* (ou PNG). Pour revenir : *Fichier › Retour à la vue Simple*.
+- **Mémoire** : un quart de la mémoire de l'ordinateur, entre 512 Mio et 2 Gio (1 Gio si le navigateur ne la donne
+  pas). Une étape qui ne tient que sans sa copie d'annulation demande d'abord : [Exécuter sans annulation]{.ui}.
+
+::: warning
+**Le jeu de données reste en lecture seule.** Tout ce que modifie la vue Avancée est une **copie dans ce navigateur, sur cet
+ordinateur** : les fichiers du serveur ne sont jamais modifiés. → ch. 13A (le Studio avancé) et 13B (les macros)
+:::
 
 # 13. Timelapses et suivi cellulaire
 
 ::: tldr
-- La **frise** lit la série de 0,5 à 20 images par seconde ; une barre montre les instants déjà chargés.
+- La **frise** lit la série (0,5 à 20 images/s) dans sa **plage temporelle visible** ; une barre montre les images chargées.
 - Le **suivi cellulaire** se superpose au volume : cellules, trajectoires, surface de l'embryon.
 - Cinq outils d'analyse : trajectoires, surface, inspecteur de cellule, graphiques, distance entre cellules.
 :::
 
-![Un timelapse suivi (jeu de démonstration, 4 instants) : la couche de suivi et la frise temporelle.](img/ch03/viewer-live.png){.shot width=70%}
+![Un timelapse suivi (jeu de démonstration, 4 instants) : la couche de suivi et la frise temporelle.](img/ch03/viewer-live.png){.shot width=55%}
 
 :::: cols
 ::: col
@@ -591,8 +691,10 @@ l'adresse de la page (elles voyagent dans le lien) ou en téléchargeant le **CS
 ::::
 
 - La lecture **attend** les images qui ne sont pas encore arrivées : elle ne saute jamais un instant en silence.
+- Avec une plage temporelle visible, le compteur garde les numéros d'image de l'acquisition (`040 / 080` au début d'une
+  fenêtre 40 → 80). **Touches** sur la frise sélectionnée : ← / → une image, Pg préc / Pg suiv 10 images, Origine / Fin la première / dernière image visible.
 - Les positions affichées sont les positions **stabilisées** (§ 7) ; les mitoses et fusions sont marquées.
-- Les graphiques (population, vitesse, voisins, mitoses) et les tableaux s'exportent. → ch. 12 et 13
+- Les graphiques de suivi et **Graphiques** (population, vitesse, voisins, mitoses, MSD) s'exportent avec leurs tables. → ch. 12 et 13
 
 # 14. Les photographies 2D
 
@@ -617,27 +719,26 @@ pixel exact, utile si l'on veut quantifier le rapport bleu / rouge. La calibrati
 ::: remember
 - **Les niveaux de gris sont relatifs.** Chaque canal de chaque dataset a sa propre fenêtre (plancher → plafond) :
   on ne compare pas une intensité entre deux canaux ni entre deux datasets. Dans un timelapse, la fenêtre est
-  **commune à tous les instants** : une baisse d'intensité reste visible, comme dans la réalité.
+  **commune à tous les instants** : une baisse d'intensité reste visible.
 - **Dans le signal, rien n'est modifié** ; **hors du signal**, le bruit est lissé (médiane 3 × 3 × 3).
 - **Un objet plus fin qu'environ 3 voxels** dans une direction est effacé par le nettoyage, même brillant (§ 4.4).
-- **8 bits** suffisent pour la morphologie ; pour **quantifier**, repartez du `.ims` d'origine (dans `download/` si l'option a été activée).
-- **Les briques non stockées** sont des zones réellement à 0 après nettoyage, pas des données perdues.
+- **8 bits** suffisent pour la morphologie ; pour **quantifier**, utilisez le `.ims` d'origine (dans `download/`) ou son **TIFF d'origine** dans la vue Avancée (§ 12.1).
+- **Briques non stockées** : des zones réellement à 0 après nettoyage.
 - **Le plancher d'affichage** (6 à 48) masque les valeurs les plus faibles à l'écran : baissez *min* ne les fera pas revenir.
 - **Au plus 4 canaux** sont affichés en même temps.
-- **Une mesure porte sur ce que vous voyez** : la copie Q30 (format 6) et les colonnes avec perte (format 5) changent les valeurs que vous mesurez ; seuls les **exports** lisent toujours les données sans perte, au niveau affiché.
-- **Sans calibration** dans le fichier, aucune mesure en µm n'est proposée.
-- **La vue 3D est en perspective** : mesurez avec l'outil de mesure ou sur une coupe, pas avec la barre d'échelle 3D.
+- **Une mesure porte sur ce que vous voyez** : Q30 (format 6) ou colonnes avec perte (format 5) changent les valeurs mesurées ; seuls les **exports** sont sans perte.
+- **Sans calibration** dans le fichier, aucune mesure en µm n'est proposée. **La vue 3D est en perspective** : mesurez avec l'outil de mesure ou sur une coupe, pas avec la barre 3D.
 :::
 
 ## 15.1 Ce que la plateforme ne fait pas
 
 | Non disponible | Pourquoi / que faire |
 |---|---|
-| Quantification d'intensité absolue | données en 8 bits fenêtrées : utiliser le `.ims` d'origine |
-| Segmentation, comptage automatique | faire l'analyse dans Imaris ou Fiji |
+| Quantification d'intensité absolue | données en 8 bits fenêtrées : utiliser le `.ims`, ou le TIFF d'origine (§ 12.1) |
+| Segmentation, comptage automatique | vue Avancée (Seuil, Analyser les particules…) ; suivi : Imaris |
 | Déconvolution | à faire avant l'export Imaris |
-| Compensation du photoblanchiment | mesurée par le pipeline, mais pas encore appliquée par le viewer |
-| Modifier les voxels | tout est en lecture seule ; seul l'affichage se règle |
+| Compensation du photoblanchiment | pas dans le viewer ; Correction du photoblanchiment dans la vue Avancée |
+| Modifier les voxels | lecture seule ; la vue Avancée modifie une copie dans votre navigateur |
 
 → ch. 20 (annexe « Ce que Lumen3D ne fait pas »)
 
@@ -654,6 +755,10 @@ pixel exact, utile si l'on veut quantifier le rapport bleu / rouge. La calibrati
 | Le dataset n'est pas dans l'explorateur | il est masqué, ou encore en import | demander à l'administrateur de le publier / l'afficher |
 | Un clic de mesure est refusé | rien de visible sous le curseur | cliquer sur une structure visible |
 | Le flou gaussien est grisé | la qualité choisie est trop grande pour une seule texture | choisir une qualité plus basse |
+| Une carte **Erreur de chargement** | une phrase dit ce qui a échoué ; la carte reste | recharger, ou [Retour à l’explorateur]{.ui} ; si cela persiste, prévenir l'administrateur |
+| « Cette page met trop de temps à se charger » | le démarrage n'a pas fini en 20 s | cliquer sur [Recharger]{.ui} |
+| Le bouton [Avancé]{.ui} du Studio est grisé | la figure est un plan oblique, ou un timelapse stabilisé | l'ouvrir depuis l'inspecteur (XY, XZ, YZ) ou le navigateur Z-stack ; sur un timelapse, mettre [Stabilisation]{.ui} sur [Images brutes]{.ui} d'abord |
+| « Pas assez de mémoire pour garder une étape d'annulation » | l'étape ne tient que sans annulation | [Exécuter sans annulation]{.ui}, ou une résolution plus grossière |
 
 → ch. 19 (plus de 60 situations détaillées)
 
@@ -700,7 +805,22 @@ Stabilisation
 : Le déplacement rigide qui compense la dérive de l'embryon dans un timelapse. → ch. 8 et 13
 
 Studio
-: L'atelier de figures annotées à pleine résolution. → ch. 12 et 13
+: L'atelier de figures annotées à pleine résolution ; sa vue Avancée les analyse. → ch. 12, 13 et 13A
+
+Vue Avancée
+: La vue du Studio qui analyse une figure avec les outils d'ImageJ, sur une copie dans votre navigateur. → ch. 13A
+
+Graphiques
+: L'outil qui trace les données affichées à l'écran (intensités, cellules, niveaux de signal). → ch. 12
+
+Hyperpile (hyperstack)
+: Une image de canaux × coupes × images, comme dans ImageJ. → ch. 13A
+
+Macro
+: Un petit programme ImageJ qui répète une suite de commandes. → ch. 13B
+
+Plage temporelle visible
+: Les images d'un timelapse que les visiteurs peuvent atteindre ; les données gardent toutes les images. → ch. 12
 
 Format de données
 : Le numéro de version de l'organisation des fichiers d'un dataset (1 à 6). → ch. 17
@@ -710,7 +830,7 @@ Matrice (de qualité)
 :::
 
 ::: see
-**Documentation complète** (« Lumen3D, de A à Z ») : 21 chapitres, plus de 350 pages, chaque étape illustrée.
+**Documentation complète** (« Lumen3D, de A à Z ») : 21 chapitres plus 13A et 13B sur le Studio avancé, plus de 350 pages, chaque étape illustrée.
 **Guide de l'administrateur** : tous les écrans du panneau, pas à pas. Les deux sont publiés dans l'onglet
 *Documentation* du panneau d'administration.
 :::

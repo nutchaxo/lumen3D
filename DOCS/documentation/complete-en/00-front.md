@@ -2,9 +2,9 @@
 title: "Lumen3D from A to Z"
 subtitle: "The complete documentation of the platform"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Web platform 1.76.0 · Pipeline 0.23.0 · Data format 6"
-date: "November 2026"
-abstract: "How an Imaris file of several gigabytes becomes an embryo you can spin around in a browser — and everything around that journey: the languages and pages, image cleaning, compression, bricks, 3D rendering, streaming, histograms, every tool and how it works inside, plugins, customisation and languages, data formats, import, hosting, updates and security. 21 chapters written for biologists, illustrated on every page."
+version: "Web platform 1.96.1 · Pipeline 0.23.3 · Data format 6"
+date: "December 2026"
+abstract: "How an Imaris file of several gigabytes becomes an embryo you can spin around in a browser — and everything around that journey: the languages and pages, image cleaning, compression, bricks, 3D rendering, streaming, histograms, every tool and how it works inside, graphs, the Advanced Studio (ImageJ tools and macros), plugins, customisation and languages, data formats, import, hosting, updates and security. 21 chapters, plus chapters 13A and 13B on the Advanced Studio, written for biologists and illustrated on every page."
 lang: en
 toc-title: "Contents"
 toc-class: compact
@@ -30,35 +30,38 @@ Chapters **4 to 8**: what happens to your Imaris file, step by step.
 :::
 ::: card
 #### 🖥️ "The screen"
-Chapters **9 to 12**: how the viewer draws and how the tools work.
+Chapters **9 to 12**, **13A** and **13B**: the viewer, its tools, the Advanced Studio.
 :::
 ::: card
 #### ⚙️ "Behind the scenes"
-Chapters **13 to 20**: how the tools work inside, administration, plugins, customisation, formats, hosting, security.
+Chapters **13** and **14 to 20**: inner workings, administration, plugins, formats, hosting.
 :::
 ::::
 
 ## The boxes
 
+:::: cols3
+::: col
 ::: tldr
-The summary of a chapter or section, in three points.
+The summary, in three points.
 :::
-
-:::: cols
+:::
 ::: col
 ::: analogy
-A comparison with everyday life.
+An everyday comparison.
 :::
+
 ::: example
-A hand calculation with real numbers.
+A calculation with real numbers.
 :::
 :::
 ::: col
-::: tech
-Technical detail (formulas, file names). Skippable.
-:::
 ::: warning
-A limit to know before interpreting images.
+A limit to know about.
+:::
+
+::: tech
+Technical detail: skippable.
 :::
 :::
 ::::
@@ -69,6 +72,6 @@ A limit to know before interpreting images.
 |---|---|
 | [Save]{.ui} | a button or a label exactly as it appears on screen |
 | [3]{.callout-num} | numbered marker 3 on the screenshot above |
-| `metadata.json` | a file name or a technical value; “→ chapter 7” = explained in detail elsewhere |
+| `metadata.json` | a file name or a technical value; “→ chapter 7” = explained elsewhere |
 
-*Images come from synthetic demonstration embryos, not laboratory data; numbers are read from the code (platform 1.76.0, pipeline 0.23.0, data format 6). A short version of about 25 pages, "The Essentials", is in the administration panel.*
+<small>Images: synthetic demonstration embryos, not laboratory data. Numbers read from the code (platform 1.96.1, pipeline 0.23.3). Short version (about 25 pages): "The Essentials", in the administration panel.</small>

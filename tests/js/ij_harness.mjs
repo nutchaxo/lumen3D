@@ -228,7 +228,7 @@ export function makeShellStub({ fakeEl, answer, ask, status = [], previews = [],
     const activeView = () => (lay.active !== null ? views.get(lay.active) || null : null);
     const windowsList = () => Array.from(floats.values()).map((w) => ({ id: w.id, title: w.spec.title, win: w }));
     const shell = {
-      opts, calls, layout, lay, views, workspace: fakeEl('div'), renderer: {}, images: [], status, progress: [], warnings: [], menuRefreshes: 0, rois: [], infoUpdates: [],
+      opts, calls, layout, lay, views, workspace: fakeEl('div'), renderer: {}, images: [], status, progress: [], loading: new Map(), loadingLog: [], warnings: [], menuRefreshes: 0, rois: [], infoUpdates: [],
       get activeRoi() { const v = activeView(); return v ? v.roi : undefined; },
       set activeRoi(r) { const v = activeView(); if (v) v.roi = r; },
       get displayState() { const v = activeView(); return v ? v.display : undefined; },
@@ -264,7 +264,7 @@ export function makeShellStub({ fakeEl, answer, ask, status = [], previews = [],
       setActiveRoi(r, docId) { const v = docId !== undefined && docId !== null ? views.get(docId) : activeView(); if (v) v.roi = r; },
       setRois(r, docId) { shell.rois.push(r); const v = docId !== undefined && docId !== null ? views.get(docId) : activeView(); if (v) v.rois = r; },
       setStatus(x) { status.push(x); },
-      setProgress(p) { shell.progress.push(p); }, setWarning(w) { shell.warnings.push(w); }, setLineWidth() {}, setTool() {}, setTitle() {}, setTabInfo: (d, o) => layout.setTabInfo(d, o),
+      setProgress(p) { shell.progress.push(p); }, setLoading(docId, st) { shell.loadingLog.push(st ? Object.assign({ docId }, st) : { docId, cleared: true }); if (st) shell.loading.set(docId, st); else shell.loading.delete(docId); }, setWarning(w) { shell.warnings.push(w); }, setLineWidth() {}, setTool() {}, setTitle() {}, setTabInfo: (d, o) => layout.setTabInfo(d, o),
       refreshMenus() { shell.menuRefreshes++; }, destroy() { shell.destroyed = true; },
       /** what the operator does with the tabs */
       clickTab(docId) { layout.activate(docId); },
@@ -652,7 +652,7 @@ export async function boot(opts = {}) {
       script.dialogs.push(zp || { method: 'max', start: 1, stop: vol.D, level: 0 });
       IJApp.mount(root, { ctx, api });
       const sh = await until(() => shells[shells.length - 1], 'shell');
-      await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && i.name), 'first image shown');
+      await until(() => sh.images.filter(Boolean).some((i) => i.docId !== -1 && !(i.docId <= -1000) && i.name), 'first image shown');
       return sh;
     },
     async docs() { return (await t.engine('doc.list')).docs; },

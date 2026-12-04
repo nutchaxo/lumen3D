@@ -98,6 +98,8 @@ Le saut respecte le même quadrillage que le reste du rayon : l'image ne change 
 
 Depuis la plateforme 1.74, le viewer saute aussi, **à l'intérieur d'une brique présente**, les **cellules de 8 × 8 × 8 voxels** qui ne peuvent rien apporter au mode affiché. Une carte des maxima par cellule (une texture, un texel par cellule) indique ces cellules. Le saut ne change pas l'image : il ne fait que réduire le travail.
 
+Quand le mode Fluorescence calcule ses maxima pour le tampon (section 9.6), une seconde règle s'applique : une cellule dont les maxima de canal sont **tous inférieurs** à ce que le rayon tient déjà ne peut pas relever son maximum, elle est donc sautée aussi. La règle est exacte (une marge d'un demi-niveau de gris pour l'arrondi) et vaut aussi pour des volumes de 1, 2 ou 3 canaux, pas seulement 4.
+
 ::: note
 Une brique absente se lit comme des **zéros** : du noir qui ne coûte presque rien, pas un trou dans l'espace.
 :::
@@ -144,7 +146,22 @@ Un rayon croise du vert à 0,85 puis du magenta à 0,75. Le pixel reçoit 0,85 d
 
 Pour ce mode, le viewer garde les **valeurs maximales brutes** de chaque canal le long de chaque rayon, avant tout réglage d'affichage. Changer la **fenêtre**, le **gamma**, la **couleur**, l'**opacité**, l'**exposition** ou activer et désactiver un **canal** ne fait alors que recolorer l'image : les rayons ne sont pas recalculés.
 
-Déplacer la caméra ou changer les données relance en revanche le calcul. Ce raccourci ne vaut que pour l'écran : les exports et la lecture de profondeur calculent l'image complète. Si la carte ne sait pas écrire en flottant 16 bits, il est désactivé et chaque image est calculée normalement.
+Déplacer la caméra ou changer les données relance en revanche le calcul. Ce raccourci ne vaut que pour l'écran : les exports transparents et la lecture de profondeur calculent l'image complète en une seule passe, et les autres exports et captures sont recalculés en pleine résolution. Le tampon prend 8 octets par pixel de la cible de calcul, qui est au plus de la taille de l'écran (sous-section suivante). Si la carte ne sait pas écrire en flottant 16 bits, il est désactivé et chaque image est calculée normalement.
+
+### Des rayons à la densité que justifient les données
+
+Un voxel vu de loin couvre moins qu'un pixel d'écran ; vu de près, il en couvre plusieurs. Dès que chaque voxel s'étale déjà sur environ **2 pixels d'écran**, lancer davantage de rayons n'ajoute aucun détail : l'image est limitée par la grille des voxels, pas par l'écran. En mode Fluorescence, le viewer en tire parti.
+
+![Mode Fluorescence : les maxima sont calculés dans une cible plus petite et conservés, puis interpolés et recolorés à la résolution de l'écran.](img/ch09/rayons-densite.svg){width=100%}
+
+- **Étape 1, les maxima.** Les rayons sont lancés dans une cible hors écran plus petite, dimensionnée pour que l'empreinte de chaque voxel reçoive environ 2 pixels. Son échelle va de 0,25 à 1 de l'écran, par pas de 1/16, et ne dépend que de la distance de la caméra, de la taille des données et de celle de l'écran : elle est la même pendant que vous faites glisser et au repos.
+- **Étape 2, les couleurs.** Les maxima sont interpolés **bilinéairement** jusqu'à l'écran, **avant** l'application de la fenêtre et du gamma ; fenêtre, gamma, couleurs et activation des canaux s'exécutent ensuite à la pleine résolution de l'écran.
+- **Ce qui reste en pleine résolution** : les surcouches, les étiquettes et toutes les captures (capture d'écran, PNG de la vue, export).
+- **Où cela ne s'applique jamais** : Fluorescence naturelle, Structure (DVR), les exports transparents, la lecture de profondeur, et les jeux stockés en briques sans bordure (formats 1 à 3), qui gardent l'échelle à 1 pour que les blocs de voxels restent nets en zoom.
+
+::: tech
+Sur un jeu de test natif (tampon de 4 960 × 3 082 pixels), l'image à 2 pixels par voxel reste à 46 à 49 dB du calcul en pleine résolution ; 0,003 à 0,2 % des pixels diffèrent de plus de 40 niveaux de gris, sur des silhouettes fines (journal de version 1.77.0). Une carte qui ne sait pas écrire en flottants 16 bits, ou qui ne parvient pas à construire les deux programmes de ce cache, reçoit à la place la passe unique classique : un avertissement dans la console, l'image est dessinée comme avant. Pour comparer, `?renderScale=1` (ou `native`) calcule à la résolution de l'écran, `?renderScale=0.5` force la moitié, et `?rawCache=0` désactive le cache (annexe 20.B).
+:::
 
 ### Mode 2 : Fluorescence naturelle (émission et absorption)
 
@@ -203,6 +220,7 @@ Le viewer ne baisse plus la qualité pendant que vous bougez. Une image en mouve
 | Réglage | En mouvement et au repos |
 |---|---|
 | Définition de l'image | le pixel de la carte graphique suit l'écran : ×1 à ×2 selon la densité de pixels de l'écran (au plus ×2) |
+| Maxima de la Fluorescence | environ **2 pixels par voxel**, interpolés jusqu'à l'écran (section 9.6) |
 | Échantillons par voxel | **1,0** |
 | Plafond d'échantillons par rayon | voir la section 9.9 |
 
@@ -240,7 +258,7 @@ Le cube n'est pas dessiné d'après le **nombre de voxels** mais d'après les **
 Jeu E9.5 : 768 × 576 × 112 voxels de 1,2 × 1,2 × 3,0 µm.
 
 - X : 768 × 1,2 = **921,6 µm** ; Y : 576 × 1,2 = **691,2 µm**.
-- Z : (112 − 1) × 3,0 + épaisseur de coupe optique 3,0 = **336 µm**.
+- Z : n × pas en z = 112 × 3,0 = **336 µm**. Chaque plan k couvre la profondeur de k à k + 1 pas ; l'épaisseur de coupe optique figure dans la ligne de calibration mais n'est pas ajoutée (un plan seul la garde comme profondeur).
 - Le plus grand côté (X) vaut 1 ; le cube mesure donc **1 × 0,75 × 0,365** (336 / 921,6).
 :::
 

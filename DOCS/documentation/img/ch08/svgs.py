@@ -119,7 +119,7 @@ def rigide():
 
 
 def publication():
-    b = [title(tr("Publication « tout ou rien » : on ne change la vitrine que quand la nouvelle est prête", "“All or nothing” publication: the shop window changes only when the new one is ready"))]
+    b = [title(tr("« Tout ou rien » : la vitrine ne change que quand la nouvelle est prête", "“All or nothing”: the shop window changes only when the new one is ready"))]
     steps = [("1", tr("Construire", "Build"), [tr("tout est fabriqué", "everything is built"), tr("dans un dossier privé", "in a private folder")], "blue"),
              ("2", tr("Mettre de côté", "Set aside"), [tr("marqueur posé,", "marker written,"), tr("anciens → .pre-swap", "old → .pre-swap")], "amber"),
              ("3", tr("Installer", "Install"), [tr("nouveaux bricks/,", "new bricks/,"), tr("planes/, mips/…", "planes/, mips/…")], "violet"),

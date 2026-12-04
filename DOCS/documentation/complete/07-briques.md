@@ -220,7 +220,7 @@ Pour une épaisseur quelconque, le Studio combine : les **MIP des couches entiè
 
 ## 7.10 Les formats de données 1 à 5
 
-Au fil des versions, l'organisation des fichiers a évolué. Chaque jeu de données porte un numéro, `formatVersion`, dans son `metadata.json`. Le format **6** est le format actuel (plateforme 1.76).
+Au fil des versions, l'organisation des fichiers a évolué. Chaque jeu de données porte un numéro, `formatVersion`, dans son `metadata.json`. Le format **6** est le format actuel (plateforme 1.96.1).
 
 | format | ce qu'il ajoute | migration |
 |---|---|---|
@@ -231,7 +231,7 @@ Au fil des versions, l'organisation des fichiers a évolué. Chaque jeu de donn�
 | 5 | la **matrice** : des niveaux à 256 · 2^k^ qui gardent toutes les tranches, **cinq compressions** par niveau, trois copies pour couper vite (section 7.11) | `m005-matrix` |
 | 6 | la matrice réduite à **deux colonnes** : `ll` (sans perte) et `q30` (WebP qualité 30 pour l'affichage) ; les trois copies de coupe restent (section 7.11) | `m006-q30` |
 
-Le pipeline (version 0.23.0) écrit **le format 6 par défaut** (l'option `--format` accepte 4, 5 ou 6). Un jeu publié en format 5, ou plus ancien, n'est pas perdu : la plateforme sait le mettre à niveau, jusqu'au 6.
+Le pipeline (version 0.23.3) écrit **le format 6 par défaut** (l'option `--format` accepte 4, 5 ou 6). Un jeu publié en format 5, ou plus ancien, n'est pas perdu : la plateforme sait le mettre à niveau, jusqu'au 6.
 
 ### « Mises à jour des données »
 

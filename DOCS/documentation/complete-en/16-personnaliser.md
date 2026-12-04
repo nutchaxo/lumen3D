@@ -2,7 +2,7 @@
 
 ::: chapter-intro
 - Lumen3D **repaints itself in your colours without a line of code**: name, vocabulary, theme, pages, legal notices. It all fits in a few small JSON files in the `config/` folder.
-- The site speaks **four languages** (English, French, Spanish, Dutch) with **2,275 texts** per language; adding a fifth language means dropping in a file.
+- The site speaks **four languages** (English, French, Spanish, Dutch) with **2,649 texts** per language; adding a fifth language means dropping in a file.
 - The site also looks after its visitors: a **light or dark theme** with no flicker, **colour-blindness simulation**, use on a phone, and **statistics with no personal data**.
 :::
 
@@ -38,14 +38,14 @@ Everything specific to *your* site lives in the **`config/`** folder:
 | `defaults/neutral/` | the neutral starting values, shipped with the platform | [Reset]{.ui} button |
 | `uploads/` | the images sent from the page editor | page editor |
 
-Next to it, outside `config/`: page **drafts** live in `api/page-drafts/` (private, see 16.6).
+Next to it, outside `config/`: page **drafts** live in `api/page-drafts/` and page **versions** in `api/page-versions/` (both private, see 16.6).
 
 ::: tech
 **Updates and starting values.** `instance.json`, `theme.json`, `theme.css`, `legal.json` and `pages/` are on the list of what a platform update never touches: your settings survive. Uploaded images are part of no shipped version, so they are never replaced. The files in `defaults/neutral/`, on the other hand, travel with every version.
 
 **The floor with no file.** If `instance.json` cannot be found or read, the browser falls back on a neutral vocabulary built into the code ("Lumen3D", "sample"). The server lets the fallback texts written in the pages play. The site does not break.
 
-**Images.** They are limited to 8 MiB and to the PNG, JPG, WebP, GIF and AVIF formats. **SVG is deliberately refused**: served from the same domain, it could contain a script.
+**Images.** They are limited to 8 MiB and to the PNG, JPG, WebP, GIF and AVIF formats. **SVG is deliberately refused**: served from the same domain, it could contain a script. The image travels encoded in text inside the request, which makes it about a third larger: on a PHP host whose request limit (`post_max_size`) is left at its default 8 MB, the practical ceiling is therefore **about 6 MB**, and a larger picture is refused as too large.
 :::
 
 ## 16.2 `instance.json`, field by field
@@ -89,7 +89,7 @@ In the demonstration, the top bar shows "**IRIBHM — ULB**": that is `brand.org
 ### The organization link and the footer links
 
 ::: note
-- **`footer.links`** (*Footer → Links*): the public footer (home, Explorer, About, Legal, custom pages) shows your links **before** [Legal]{.ui}. Only `http(s)://`, `mailto:` and relative addresses are accepted; an external link opens in a new tab.
+- **`footer.links`** (*Footer → Links*): the public footer (home, Explorer, About, Legal, custom pages) shows your links **before** [Legal]{.ui}. Only `http(s)://`, `mailto:` and relative addresses of the site are accepted; any other scheme, and an address starting with `//` (another host), is dropped. Invisible characters are ignored when the scheme is checked, so they cannot hide a `javascript:` link. An external link opens in a new tab.
 - **`org.url`** (*Organization link*): after the copyright, the footer adds " · " followed by the organization's name, linked to that address (the address's host name if no organization name is set; nothing if `org.url` is empty).
 - A copyright entered **per language** is displayed in the visitor's language.
 :::
@@ -100,8 +100,11 @@ In the demonstration, the top bar shows "**IRIBHM — ULB**": that is `brand.org
 |--------|---------------------|
 | `channelColorPresets` | the starting colour of a channel according to its name (see 16.8) |
 | `variables` | your custom `{name}` variables (managed in the page editor, Variables tab) |
+| `brand.favicon` | the icon of the browser tab: a path inside the installation or an `http(s)` address (any other scheme is ignored); without it, every page shows the shipped `assets/favicon.svg` |
 
 ::: note
+**The tab icon.** No tab of the panel edits `brand.favicon`: write it in `instance.json` by hand. A browser that asks for `/favicon.ico` gets an empty answer (status 204, "no icon") instead of an error, unless you drop a real `favicon.ico` at the root of the site: it is then served as it is.
+
 Each file carries its version identifier (`"$schema": "lumen3d-instance/1"`, `lumen3d-theme/1`, `lumen3d-legal/1`).
 :::
 
@@ -193,12 +196,12 @@ A specimen's name, a tagline, an SEO description: these texts depend on the lang
 ![A per-language value: answer with the visitor's language, otherwise English, otherwise the first one found.](img-en/ch16/localisable.svg){width=82%}
 
 ::: example
-**The missing Dutch.** In the demonstration, `specimen.plural` exists in English, French and Spanish, but not in Dutch. A Dutch visitor therefore sees: "Verken **Embryos**": the sentence is Dutch, the noun is the English fallback, and it is capitalised because the token is `{SpecimenPlural}`.
+**A missing language line.** The shipped configuration gives the noun in all four languages: a Dutch visitor reads "Verken **Embryo's**". Suppose you add a German file but leave the **DE** line of *Terminology* empty, with `specimen.plural.en = organoids`. A German visitor then sees "Erkunden Sie **Organoids**": the sentence is German, the noun is the English fallback, and it is capitalised because the token is `{SpecimenPlural}`.
 
-This is not a fault, it is the fallback working: the fix is to fill in the **NL** line in the [Identity]{.ui} tab.
+This is not a fault, it is the fallback working: the fix is to fill in the missing line in the [Identity]{.ui} tab.
 :::
 
-![The home page in the four languages. The name of the object follows the language; in Dutch, it falls back to English for lack of an entry.](img-en/ch16/langues-accueil.png){.shot width=90%}
+![The home page in the four languages. The name of the object follows the language, Dutch included (*embryo's*).](img-en/ch16/langues-accueil.png){.shot width=90%}
 
 ## 16.4 The customisation screens
 
@@ -212,10 +215,10 @@ This is not a fault, it is the fallback working: the fix is to fill in the **NL*
 | 1 | **Identity** card: names, monogram, emoji, organisation. |
 | 2 | **Terminology** card: the word for your objects of study, singular and plural. |
 | 3 | **Tagline & SEO** card: tagline, description and keywords, per language. |
-| 4 | **Footer** card: copyright (per language) and links, shown in the public footer (see 16.2). |
+| 4 | **Footer** card: copyright (per language) and links, shown in the public footer; a link must be `http`, `https`, `mailto` or an address of the site (see 16.2). |
 | 5 | **Navigation** card: one box per entry of the public menu. [Show "Legal"]{.ui} is ticked on a fresh installation. |
 | 6 | [Save]{.ui}: active only when a field has changed. |
-| 7 | A **multilingual** field: one line per available language. Here the **NL** line is empty. |
+| 7 | A **multilingual** field: one line per available language; an empty line falls back to English (16.3). |
 :::
 
 Each multilingual field shows **as many lines as the platform has languages**: if you add a language (16.9), a line appears by itself.
@@ -248,7 +251,7 @@ Three tabs write into the same `instance.json` file: Identity, Data types and th
 **A shared notebook.** Everyone writes **on their own lines**: the server agrees to modify only the "paths" announced (`?merge=brand,specimen,…`) on the document **as it is now**, under a lock. There is no stale photocopy.
 :::
 
-For **pages**, one more protection: every read carries a **revision** (a fingerprint of the document). A save that arrives with a stale revision is **refused** (409 "stale") rather than overwriting a newer version.
+For **pages**, one more protection: every read carries a **revision** (a fingerprint of the document). A save that arrives with a stale revision is **refused** (409 "stale") rather than overwriting a newer version. The editor then shows [⚠ Modified elsewhere - click to choose]{.ui}: you either reload the server's version (your changes in this tab are lost), or overwrite it, in which case the server's version is first kept in the page's history as *Before overwrite* (16.6).
 
 ### The first-install wizard
 
@@ -489,7 +492,7 @@ The **Home** and **About** pages exist from the start. As long as you have publi
 - what **visitors see** (there is no longer any fallback HTML hidden in `about.html`);
 - the editor's **starting point**, which opens it with the "Starter template" label.
 
-Its sentences are already written in English, French and Spanish, with tokens (`{brandShort}`, `{SpecimenPlural}`, `{org}`, `{year}`…): the page therefore carries **your** name before you have changed a word.
+Its sentences are already written in English, French, Spanish and Dutch, with tokens (`{brandShort}`, `{SpecimenPlural}`, `{org}`, `{year}`…): the page therefore carries **your** name before you have changed a word.
 
 ### Translating a page
 
@@ -510,7 +513,28 @@ Recommended method: write the whole page in **one** language, then go to the Tra
 | width of a column | 1 to 12 twelfths |
 | address of a page (`slug`) | lower-case letters, digits, `-`, `_`; 64 characters at most |
 
-A document outside the limits is **refused as a whole**, never half saved (only a column's width is simply brought back between 1 and 12). A deleted or unknown page sends you back to the home page rather than showing an empty page.
+A document outside the limits is **refused as a whole**, never half saved (only a column's width is simply brought back between 1 and 12). The limit of 2 MB is measured the same way by the Python and the PHP server. An address naming a deleted or unknown page shows "This page does not exist." with a [Back to the home page]{.ui} button, rather than an empty page; `page.html` with no page name at all goes straight to the home page.
+
+### Versions, import and export
+
+Draft and publication cover the work of the day. For the long run, every page also keeps a **history of versions**, managed in its own tab, [Page import / export]{.ui} (Administrator guide, sections 10.9 to 10.12).
+
+- **Up to 50 versions per page**, in `api/page-versions/<slug>.json`: a private file, never served, kept across platform updates.
+- **Activating** a version puts it on line. Just before, the server files the live page as an automatic version, *Before activation*, unless an identical version is already stored. [Activate as a draft]{.ui} changes only the draft: visitors see nothing.
+- **Overwriting after a conflict** (16.4) keeps the server's copy as *Before overwrite*.
+- **Importing** a page file is verified **before any write**: a file from a newer platform, in a newer format, or unreadable is refused whole; a page that uses a widget this site does not have is blocked on its own. An existing page is never overwritten silently: by default the import only **adds a version**, and a page you choose to replace keeps what it showed as *Before import*.
+- **Exporting** writes a `.json` file named after the site, the pages and the time (`<site>_<pages>_<ddMMyyHHmm>.json`), with the media library images the pages use (8 MB each at most).
+- **A deleted page can come back**: deleting removes the page and its menu entry, not its history. The tab then shows it as *Deleted page — restorable*. A page that never had a stored version is gone for good: deleting takes no copy.
+
+![A page and its versions: every action that changes the live page keeps a copy of it first.](img-en/ch16/versions-page.svg){width=86%}
+
+::: example
+**A spring redesign.** You save the current Home page as a version ("Winter"), rework it, publish. A month later, [Activate]{.ui} on "Winter" brings it back; the spring layout is filed automatically as *Before activation*, so nothing is lost either way.
+:::
+
+::: tech
+The history is written **before** the live page changes, under a lock per page. A version holds 4 MiB of content at most, a history file 32 MiB, a version name 120 characters and its note 2,000. An unreadable history file is set aside under another name rather than overwritten. Both servers keep the same content (Python `dev_server.py`, PHP `api/_page_versions_lib.php`).
+:::
 
 ## 16.7 The legal notice
 
@@ -579,28 +603,31 @@ These lists are not synchronised: they serve at different times. The colour **th
 
 The public site, the viewer, the administration and even the words of each tool are translated. It all rests on **one file per language** and a single function, `t('key')`, which returns the text in the visitor's language.
 
-![Where each text of the site lives.](img-en/ch16/i18n-ou.svg){width=86%}
+![Where each text of the site lives.](img-en/ch16/i18n-ou.svg){width=78%}
 
 ### The numbers
 
 | | |
 |---|---|
 | languages shipped | **4**: English, French, Spanish, Dutch |
-| texts per language | **2,275** (counted on the four `lang/*.json` files: one text per key) |
-| tool dictionaries | **28** files, i.e. **248** texts in English |
+| texts per language | **2,649** (counted on the four `lang/*.json` files: one text per key, the same set in all four) |
+| tool dictionaries | **30** files, i.e. **2,983** texts in English, of which **2,567** for the Advanced Studio alone |
 | fallback language | **English**, always |
 
-The 2,275 texts are distributed as follows (English file):
+The 2,649 texts are distributed as follows (English file):
 
 | Key family | Texts | What it contains |
 |--------|---|------------|
+| `admin` | 587 | the administration panel |
 | `pages` | 569 | the page editor |
-| `admin` | 393 | the administration panel |
-| `viewer` | 235 | the viewer |
-| `dupd` | 139 | the Data updates tab |
-| `dint` | 92 | the Data integrity tab |
-| `upl` + `upload` | 107 | the import |
-| `compare`, `about`, `studio`, `tips`… | 740 | the rest |
+| `viewer` | 224 | the viewer |
+| `pagesIo` | 183 | the Page import / export tab |
+| `dupd` | 144 | the Data updates tab |
+| `upl` + `upload` | 104 | the import |
+| `dint` | 96 | the Data integrity tab |
+| `studio`, `compare`, `tips`, `download`… | 742 | the rest |
+
+**Numbers follow the language too.** Decimals take the separator of the page's language (`0.50×` in English, `0,50×` in French), and byte sizes use the French units in French (o, Ko, Mo, Go, To) and B, KB, MB, GB, TB elsewhere: in the viewer's quality guide, the Studio's loading bar and the administration panel.
 
 ::: remember
 A key of one language **exists in all four**, with the **same `{…}` tokens**. An automatic test checks it at every version (`tests/js/test_build_lang_parity.mjs`): a missing or empty key, or one whose tokens change, makes the delivery fail.
@@ -608,7 +635,7 @@ A key of one language **exists in all four**, with the **same `{…}` tokens**. 
 
 ### Which language? Which sentence?
 
-![Left: the choice of language at load. Right: the lookup of a text.](img-en/ch16/i18n-choix.svg){width=86%}
+![Left: the choice of language at load. Right: the lookup of a text.](img-en/ch16/i18n-choix.svg){width=72%}
 
 - **The choice.** The browser's `iribhm-lang` key (written when the visitor clicks in the menu); otherwise the browser's language ("fr-BE" becomes "fr"); otherwise English.
 - **The loading.** English is read **first** (always), then the chosen language. If that file fails, the interface stays in English.
@@ -683,7 +710,7 @@ Languages written right to left (Arabic is known to the code) receive `dir="rtl"
 |----------|----------|
 | a key is missing in French | the **English** text |
 | a key is also missing in English | the **key itself** ("landing.heroTitle") |
-| `specimen.plural` has no `nl` line | the **English** name in the Dutch sentence |
+| `specimen.plural` has no line for the visitor's language | the **English** name in a sentence of that language |
 | a language's value is empty | English (an empty line counts as absent) |
 | a language file is unreadable | the interface stays in **English** |
 | a plugin does not have the language | the **plugin's** English |
@@ -703,15 +730,17 @@ A small blocking script (`theme-boot.js`, a few lines) is placed in the `<head>`
 
 ### With a keyboard and a screen reader
 
-- A **"Skip to content"** skip link is the first focusable element of every public page (9 pages out of 10: only the widget demonstration page, not shipped, has none); it leads to `<main id="main">`.
+- A **"Skip to content"** skip link is the first focusable element of the site's pages and of the administration panel (9 pages out of 11: only the 404 page and the widget demonstration page, not shipped, have none); it leads to `<main id="main">`.
 - Icon buttons carry a name (`aria-label`, or a translated tooltip); the text comes from the language files.
 - Modal windows (`Dialog`) are declared `aria-modal`; when they offer a "cancel" way out, <kbd>Esc</kbd> or a click on the backdrop chooses it. Their text is written with `textContent`.
-- The viewer's tools have shortcuts (V, C, M, I, D…): see chapter 12.
-- The style sheets contain 25 occurrences of `:focus-visible`: the element that has keyboard focus is outlined.
+- The **Download Center** and the dataset picker of **Compare** take the keyboard focus when they open, keep <kbd>Tab</kbd> inside them, and give it back where it was when they close. The **language menu** closes with <kbd>Esc</kbd> and says whether it is open.
+- **Notifications** (toasts) are read out by screen readers: politely for information, at once for an error. A long message stays longer, about 60 ms per character: 1.8 to 8 seconds on the public pages, 3 to 8 seconds in the administration panel (paused while you point at it), where an error stays until you close it.
+- The **timeline** of a series is a slider: <kbd>←</kbd> <kbd>→</kbd> one frame, <kbd>Page Up</kbd> <kbd>Page Down</kbd> ten, <kbd>Home</kbd> <kbd>End</kbd> the first and last visible frame. The **Z-stack browser** adds <kbd>Shift</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> and <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> for its two trims. The viewer's tools have shortcuts (V, C, M, I, D…): see chapter 12.
+- The style sheets contain 47 occurrences of `:focus-visible`: the element that has keyboard focus is outlined.
 
 ### Reduced motion
 
-If the system asks for "reduce motion", **all** the site's CSS animations and transitions are brought down to almost zero, and the pages' animated backgrounds become a still drawing. The viewer's camera movements (WebGL) are not CSS: they are not affected.
+If the system asks for "reduce motion", **all** the site's CSS animations and transitions are brought down to almost zero; the pages' animated backgrounds and the home page's opening animation become a still drawing. The viewer's camera movements (WebGL) are not CSS: they are not affected.
 
 ### The filter for colour-blind people
 
@@ -764,13 +793,24 @@ The simulation is a **display** effect: exports (capture, figure) are made from 
 
 The site is **usable on a phone**, with limits that the viewer cannot lift.
 
-![The home page, the Explorer, the viewer and its menu, on a screen 390 pixels wide (the last image shows the ☰ menu open).](img-en/ch16/mobile.png){.shot width=90%}
+![The home page with its menu open, the Explorer, the viewer and the viewer's ☰ menu, on a screen 390 pixels wide. The numbers are on the first image.](img-en/ch16/mobile.png){.shot width=90%}
+
+::: legend
+| n | what it is |
+|--|----------------------|
+| 1 | The menu button (tooltip [Navigation menu]{.ui}), which replaces the links of the bar; it turns into a cross while the menu is open. |
+| 2 | The folded links: [Home]{.ui}, [Data Explorer]{.ui}, [Compare]{.ui}, [About]{.ui} (your own pages join them when you have published some). |
+:::
+
+**Public pages.** Below 900 pixels, the home page, the Explorer, About, the legal notice, your own pages and the 404 page fold their links into a menu opened by a button in the bar. It closes with <kbd>Esc</kbd>, a click outside or a link; the site's name is shortened so the bar fits a 375-pixel screen.
 
 - **Touch.** One finger rotates the volume; **two fingers** move it and bring it closer (pinch). No modifier key is needed.
-- **Collapsed toolbar.** When the buttons no longer fit on one line, they are tucked behind a ☰ button (third and fourth images).
+- **Collapsed toolbar.** When the viewer's buttons no longer fit on one line, they are tucked behind a ☰ button (fourth image).
 - **Wider handles** on touch screens: the histogram handles go from 12 to 22 pixels.
-- **Home.** Below 900 pixels, the links of the bar disappear (the bar keeps only language, filter and theme); you go through the page's buttons.
 - **Studio.** Below 720 pixels, its panels stack under the image.
+- **Compare.** Below 720 pixels, [Auto layout]{.ui} stacks the panels in one scrolling column, each at least 60 % of the screen's height.
+- **2D page.** On a screen 700 pixels wide or less, it opens with its sidebar folded.
+- **Administration.** At 860 pixels or less, the dataset editor hides its preview (orientation and default view need it, so they wait for a wider window); below 760 pixels, the Appearance controls and the page editor's side panel stack above the preview.
 
 ::: warning
 **The limits are those of the hardware.** The viewer requires WebGL2; a phone's graphics memory is counted tightly (chapter 10). A large dataset at maximum quality may be refused there with a message: the site drops to the coarser level rather than crash.
@@ -799,7 +839,7 @@ A lab wants to know whether its datasets are being looked at. Lumen3D tells it *
 - "Once per session" means: a `sessionStorage` key (`lumen_visit`, `lumen_view_<dataset>`) remembers that it has been done. It stays in the browser and disappears when the tab is closed.
 - **Administration previews** (`mode=admin`) do not count: editing a dataset does not inflate its views. The admin panel counts no visit, nor does a page embedded in another (a panel of the Compare page, the admin preview, the page editor).
 - A visitor who arrives **directly** at a dataset (a link received by email) counts one **visit** and one **view**: a deliberate choice, the visit is counted on the landing page, whichever it is.
-- Downloads are counted **by both servers**, with the same rule, at the moment the file is served (a partial resume is not counted again). On an Apache/PHP host, the root `.htaccess` routes the request through `api/download.php`, which counts it and then redirects (302) to the same file marked `?lumen_dl=1`, which Apache serves itself (resume, ranges and the "attachment" header unchanged); under `php -S`, `router.php` counts it.
+- Downloads are counted **by both servers**, with the same rule, at the moment the file is served (a partial resume is not counted again). Each count spends a token from a pair of buckets of its own (below): a loop of downloads can neither inflate the figure without limit nor use up the visitors' beacons. The file itself is always served; only the count is held back. On an Apache/PHP host, the root `.htaccess` routes the request through `api/download.php`, which counts it and then redirects (302) to the same file marked `?lumen_dl=1`, which Apache serves itself (resume, ranges and the "attachment" header unchanged); under `php -S`, `router.php` counts it.
 :::
 
 ### What is kept: `api/stats.json`
@@ -815,6 +855,7 @@ Nothing but **numbers** and a date:
 ::: tech
 - A dataset's identifier must designate a dataset that **exists**: otherwise the beacon counts only globally. Without this check, anyone could have added thousands of fake datasets to the file.
 - The figures accumulate in memory and are written **at most every 5 seconds**, when the administration reads them and when the server stops; the write is atomic (a temporary file replaces the old one).
+- A `stats.json` that **cannot be read** (locked, half written by something else) is never overwritten: the count is skipped, and the Python server keeps its pending figures for the next write. A file whose content is **invalid** is first copied aside under a name of its own (containing `corrupt-`, next to it in `api/`) before a fresh one replaces it.
 :::
 
 ### Protecting against fraud: two token buckets
@@ -825,7 +866,9 @@ Nothing but **numbers** and a date:
 **A ticket counter.** Each visitor has a small book of 60 tickets, refilled at one per second. The whole counter has a book of 600, refilled at 20 per second. Without a ticket in either, you are not served.
 :::
 
-The visitor's address is used **only** to choose one slot among the 4,096 of an in-memory table (its SHA-256 fingerprint is reduced to a number); it is **neither written to disk nor into `stats.json`**. Even the table never grows: two addresses that fall on the same slot simply start from a fresh book.
+**Downloads** have a second pair of buckets with the same values (60 then 1 per second per address, 600 then 20 per second for everyone), in a table of their own: one counter cannot drain the other.
+
+The visitor's address is used **only** to choose one slot among the 4,096 of an in-memory table (its SHA-256 fingerprint is reduced to a number); the address itself is **neither written to disk nor into `stats.json`**. A PHP host, which keeps nothing in memory between two requests, holds the table in a fixed-size private file (`api/.telemetry/`) that contains only these numbers. Even the table never grows: two addresses that fall on the same slot simply start from a fresh book.
 
 ::: warning
 The counters keep no personal data. This says nothing about the **access logs** of the web server itself (host, Apache…), which may contain IP addresses depending on its configuration: this must be declared in your legal notice (16.7).
@@ -891,6 +934,8 @@ Only the viewer page loads `PerfTelemetry`. The progress line you see while load
 | change the site's green, the font, the corners | [Appearance]{.ui} |
 | edit the home page, the About page | [Pages]{.ui} |
 | create a "Protocols" page | [Pages]{.ui} › [New page]{.ui} |
+| bring back an earlier version of a page, move pages to another site | [Page import / export]{.ui} |
+| change the icon of the browser tab | `brand.favicon` in `instance.json` |
 | write the legal notice | [Legal]{.ui}, then tick the box in [Identity]{.ui} |
 | add a language | drop in `lang/<code>.json` |
 | give channels a colour according to their name | `channelColorPresets` in `instance.json` |
@@ -902,14 +947,16 @@ Only the viewer page loads `PerfTelemetry`. The progress line you see while load
 |-----------|-------------|
 | "My Appearance change does not show" | it is applied only after [Save]{.ui}; clear the cache if the browser keeps the old `theme.css` |
 | "The Legal link has disappeared" | the box may have been unticked in [Identity]{.ui} (it is ticked on a fresh installation) |
-| "The Dutch talks about embryos" | the **NL** line of *Terminology* is empty |
+| "One language shows the noun in English" | that language's line of *Terminology* is empty |
 | "My page is saved but invisible" | the draft is saved; you must [Publish]{.ui} |
 | "The editor says the page is open elsewhere" | another tab is editing it: take back control or close the other |
+| "Modified elsewhere - click to choose" | someone saved the page meanwhile: reload theirs, or overwrite it (a copy is kept in the history) |
+| "I deleted a page by mistake" | [Page import / export]{.ui}: [Restore the page]{.ui}, if it had at least one version |
 
 ### Going further
 
 ::: see
-- **Step by step**: Administrator guide, chapters 6 (Data types), 7 (Statistics), 8 (Identity), 9 (Appearance), 10 (Pages), 11 (Legal).
-- **The tests** that lock this chapter down: `tests/js/test_build_lang_parity.mjs` (language parity), `tests/js/test_plugin_lang.mjs` (plugin languages), `tests/test_dev_server_site.py` (configuration store, `{{SITE:…}}` markers, theme compilation), `tests/js/test_admin_pages_save.mjs` (draft, revision, lock), `tests/js/test_admin_branding_merge.mjs` (saving by paths), `tests/test_v3_minor_telemetry.py` (token buckets).
+- **Step by step**: Administrator guide, chapters 6 (Data types), 7 (Statistics), 8 (Identity), 9 (Appearance), 10 (Pages, with versions and import / export in sections 10.9 to 10.12), 11 (Legal).
+- **The tests** that lock this chapter down: `tests/js/test_build_lang_parity.mjs` (language parity), `tests/js/test_plugin_lang.mjs` (plugin languages), `tests/test_dev_server_site.py` (configuration store, `{{SITE:…}}` markers, theme compilation), `tests/js/test_admin_pages_save.mjs` (draft, revision, lock), `tests/js/test_admin_branding_merge.mjs` (saving by paths), `tests/test_page_versions.py` and `tests/js/test_pages_transfer.mjs` (versions, import, export), `tests/js/test_a11y_menus_toast_focus.mjs` (menus, toasts, focus), `tests/test_v3_minor_telemetry.py` (token buckets).
 - **The security** of these mechanisms (allow-lists, content security policy, file permissions): chapter 19. **Plugins** and their languages: chapter 15. **Updates** that preserve `config/`: chapter 18.
 :::

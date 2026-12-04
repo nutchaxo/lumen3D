@@ -33,9 +33,9 @@ Makes things move: a click on a button, downloading bricks, computing measuremen
 
 The "client" is your browser. It receives the HTML, CSS and JavaScript files, then does all the visible work.
 
-- **"Vanilla" JavaScript**: plain JavaScript, organised in small modules, with no framework. About **77,000 lines**, the vendored libraries not counted.
-- **Web Workers**: the browser's "behind-the-scenes employees". They decode the WebP images and do the heavy calculations so that the screen never freezes.
-- **Libraries**: Three.js (3D scene), Lucide (icons), Plotly (tracking charts). They are copied into the `js/vendor/` folder.
+- **"Vanilla" JavaScript**: plain JavaScript, organised in small modules, with no framework. About **92,000 lines**, the vendored libraries not counted; the Advanced Studio plugin (chapter 13A) adds about **93,000** of its own.
+- **Web Workers**: the browser's "behind-the-scenes employees". They decode the WebP images and do the heavy calculations so that the screen never freezes. The Advanced Studio runs its own computing worker: every ImageJ command and every macro is computed there, never on the page.
+- **Libraries**: Three.js (3D scene), Lucide (icons), Plotly (tracking charts and Graphs). They are copied into the `js/vendor/` folder.
 
 ![The languages, by amount of code (the "shaders" bar is included in the JavaScript).](img-en/ch02/loc-bars.svg){width=92%}
 
@@ -147,7 +147,7 @@ Three.js, Lucide and Plotly are not loaded from the Internet: their files are **
 |---|---|---|
 | Three.js | 0.147.0 | 3D scene, camera, the starting cube of the rays |
 | Lucide | 0.344.0 | button icons |
-| Plotly | 2.27.0 | tracking charts (loaded only when a chart is opened) |
+| Plotly | 2.27.0 | tracking charts and Graphs (loaded only when one is opened) |
 
 ::: why
 **Why such an old version of Three.js?** Version 0.147.0 is pinned on purpose: a single stable file that does not change under the platform's feet. The volume calculation itself is custom-written (the "ray marcher" of chapter 9); Three.js only provides the framework.
@@ -163,13 +163,19 @@ Three.js, Lucide and Plotly are not loaded from the Internet: their files are **
 - a graphics card: the more memory it has, the higher the quality that can be reached;
 - the light/dark theme, the language and a colour-blind filter are in the header of every page.
 
+The Advanced Studio (chapters 13A and 13B) also uses:
+
+- **IndexedDB**, the browser's database, to keep your work, granted folders and installed macros on this computer;
+- the browser's **private file system** and **Web Locks** for the `/tmp/` folder of macros, one per open Studio;
+- on Chrome and Edge, **File System Access**, so that a macro can write straight into a folder you granted. Firefox and Safari cannot write into a folder of your computer: what a macro writes stays in a browser workspace and comes back as downloads.
+
 No browser reports how much graphics memory a card has. The platform **estimates** it, and there is no setting to change: the budget is automatic.
 
 | Graphics card | Budget used |
 |---|---|
 | a model the platform knows (NVIDIA, Radeon, Intel Arc) | 60 % of its memory, at most 2 GiB less than the card, between 1 and 16 GiB |
 | no card (software rendering) | 256 MiB |
-| integrated (Intel, Apple, phones) | 2 GiB with 8 GB or more of device memory, 1 GiB from 4 GB, otherwise 512 MiB |
+| integrated (Intel, Apple, phones) | 2 GiB with 8 GB or more of device memory, 1 GiB from 4 GB (or when the device does not say), otherwise 512 MiB |
 | dedicated, model not known | 4 GiB (3 GiB if the device reports less than 8 GB) |
 | unknown | 2 GiB with 8 GB or more, otherwise 1 GiB |
 
@@ -181,7 +187,7 @@ The model is read from the card's name (`WEBGL_debug_renderer_info`), then match
 If the requested quality exceeds the budget, the platform picks the smaller level and tells you: it does not crash (chapter 10).
 :::
 
-## 2.9 The project folder {.page}
+## 2.9 The project folder
 
 What are the folders you will see if you open the project for? A glance at the first two levels:
 

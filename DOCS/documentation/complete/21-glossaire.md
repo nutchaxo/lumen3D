@@ -55,14 +55,14 @@ Centre de téléchargement
 Chargement rapide
 : Réglage de la liste des résolutions d'un jeu au format 6. Activé (par défaut), les résolutions se chargent depuis les briques compressées WebP Q30 ; désactivé, depuis les briques sans perte, plus lourdes à télécharger. → chapitre 10
 
-Compression avec perte, sans perte
-: Avec perte, le fichier est plus petit mais les valeurs sont légèrement modifiées ; sans perte, on retrouve exactement les valeurs d'origine. Les briques sont stockées sans perte (colonne `ll`) ; l'affichage du format 6 est en WebP Q30, avec perte, et les exports lisent la colonne sans perte. → chapitres 6, 7 et 12
+Colocalisation (Pearson, Manders)
+: Dans quelle mesure deux canaux s'allument aux mêmes endroits. Le *r* de Pearson mesure comment leurs intensités montent ensemble (de −1 à 1) ; M1 et M2 de Manders donnent la part du signal de chaque canal qui se trouve là où l'autre a du signal. La carte de densité de Graphiques affiche *r*, M1 et M2 ; [Analyse › Colocalisation…]{.ui} de la vue Avancée y ajoute les seuils automatiques de Costes. → chapitres 12 et 13A
 
 Colonne (de compression)
 : En format 5, l'une des cinq façons de stocker un même niveau : sans perte, ±2, ±4, légère (WebP 80), très légère (WebP 50). Au format 6, il n'en reste que deux : sans perte (`ll`) et Q30. Choisie dans la matrice de qualité. → chapitres 7, 10 et 17
 
-Copies de coupe
-: En format 5, trois copies du volume recoupées (plans XY, lignes XZ / YZ, petites briques obliques) qui rendent les coupes natives du Studio rapides. → chapitre 7
+Compression avec perte, sans perte
+: Avec perte, le fichier est plus petit mais les valeurs sont légèrement modifiées ; sans perte, on retrouve exactement les valeurs d'origine. Les briques sont stockées sans perte (colonne `ll`) ; l'affichage du format 6 est en WebP Q30, avec perte, et les exports lisent la colonne sans perte. → chapitres 6, 7 et 12
 
 Confocal (microscope)
 : Microscope qui n'enregistre que la lumière venue d'un plan très mince du spécimen, plan après plan ; l'empilement des plans forme le volume. → chapitre 4
@@ -72,6 +72,9 @@ Contexte (page ou panneau)
 
 Contexte WebGL (perte de)
 : Réinitialisation de la carte graphique par le navigateur ou le pilote : les textures disparaissent. Le viewer recharge la vue avec un budget mémoire réduit. → chapitre 19
+
+Copies de coupe
+: En format 5, trois copies du volume recoupées (plans XY, lignes XZ / YZ, petites briques obliques) qui rendent les coupes natives du Studio rapides. → chapitre 7
 
 Coupe optique, plan focal
 : Image d'une tranche mince du spécimen, nette à une profondeur donnée. L'épaisseur de coupe est la distance entre deux plans (3,0 µm dans le jeu de démonstration). → chapitre 4
@@ -85,11 +88,17 @@ CSRF (jeton anti-falsification)
 DAPI, Pecam1, Sox2
 : Les trois canaux du jeu de démonstration : DAPI colore l'ADN (les noyaux), Pecam1 marque les vaisseaux, Sox2 le tissu neural. → chapitre 4
 
+Décomposer
+: Bouton du viewer qui sépare les canaux en panneaux distincts, chacun avec un seul canal ([Décomposer par canal]{.ui}). Son export respecte le cadre à l'écran. → chapitre 12
+
 Déconvolution
 : Calcul qui tente de défaire le flou de l'optique pour affiner l'image. Lumen3D ne le fait pas. → chapitre 20
 
 Dilatation
 : Opération qui épaissit les zones d'un masque d'un ou plusieurs pixels. → chapitre 5
+
+Dossier accordé
+: Un dossier de votre ordinateur que vous autorisez les macros à utiliser, dans la section [Fichiers]{.ui} de l'éditeur de macros, avec un mode : [Lecture seule]{.ui}, [Demander]{.ui} ou [Autoriser]{.ui}. Une macro le voit comme `/<Dossier>/…` et ne peut jamais remonter au-dessus. → chapitre 13B
 
 Échantillon (rendu)
 : Valeur lue en un point du volume pendant le lancer de rayons. Un rayon en prend des centaines. → chapitre 9
@@ -99,6 +108,9 @@ Ed25519 (signature)
 
 Empreinte (hachage, SHA-256)
 : Court code calculé à partir du contenu d'un fichier : si un seul octet change, l'empreinte change. Elle sert à vérifier un téléchargement, un plugin, un morceau d'import. → chapitres 15 et 19
+
+Enregistreur (Recorder)
+: La fenêtre qui écrit, en lignes de macro, ce que vous faites dans la vue Avancée ([Plugins › Macros › Enregistreur…]{.ui}) ; [Créer]{.ui} transforme les lignes en une macro que vous pouvez relancer. → chapitre 13B
 
 ESS (Empty Space Skipping, saut de l'espace vide)
 : Les briques dont tous les voxels valent 0 ne sont ni stockées ni parcourues, ce qui économise octets et calcul. Aux formats 4 à 6 la règle est exacte (un seul voxel non nul suffit à garder la brique) ; avant, un seuil d'occupation de 0,05 % écartait aussi les briques presque vides. → chapitres 7 et 9
@@ -111,6 +123,9 @@ Exposition
 
 Fenêtrage
 : Choix des valeurs min et max affichées : en dessous, noir ; au-dessus, pleine intensité. → chapitre 11
+
+Fiji
+: Une distribution d'ImageJ avec de nombreux outils en plus, très utilisée en biologie. La vue Avancée en offre quelques-uns (Squelettiser (2D/3D), Compteur d'objets 3D, Correction du photoblanchiment…), écrits sans le code de Fiji et vérifiés sur les résultats de Fiji 2.18.0. → chapitre 13A
 
 Filtre médian
 : Remplace chaque valeur par la médiane de ses voisines : il supprime les points isolés sans brouiller les contours. → chapitre 5
@@ -125,11 +140,7 @@ Fonction de transfert
 : Règle qui convertit une valeur du volume en couleur et en opacité. Dans Lumen3D, c'est la chaîne fenêtre, gamma, opacité et couleur du panneau des canaux ; le chapitre 11 la décrit sans employer ce terme. → chapitre 11
 
 Format de données
-: Façon dont un dataset est rangé sur le disque ; numéroté de 1 à 6. Le format courant est le 6. → chapitres 7 et 17
-
-Décomposer
-: Bouton du viewer qui sépare les canaux en panneaux distincts, chacun avec un seul canal ([Décomposer par canal]{.ui}). Son export respecte le cadre à l'écran. → chapitre 12
-
+: Façon dont un dataset est rangé sur le disque ; numéroté de 1 à 6. Le format courant est le 6 (le pipeline l'écrit par défaut depuis la 0.23.0). Les jeux plus anciens sont convertis en place. → chapitres 7 et 17
 
 Gamma
 : Réglage qui éclaircit ou assombrit les tons moyens sans toucher aux extrêmes. → chapitre 11
@@ -137,17 +148,26 @@ Gamma
 GPU
 : Processeur de la carte graphique, spécialisé dans le calcul parallèle ; il exécute le lancer de rayons. → chapitre 9
 
+Graphiques
+: L'outil [Graphiques]{.ui} : un graphique en direct des données à l'écran. Vous choisissez ce qui va en X, quelles variables vont en Y et comment elles sont résumées (moyenne, maximum, effectif…) ; le tracé suit chaque choix. Dans Comparer, les courbes de tous les jeux se partagent un même tracé. → chapitres 12 et 13
+
 HDF5
 : Format de fichier scientifique qui range de gros tableaux de nombres, comme un classeur à tiroirs. Les fichiers Imaris en sont un. → chapitre 4
 
 Histogramme
 : Graphique qui compte combien de voxels ont chaque valeur d'intensité ; il aide à régler min et max. → chapitre 11
 
+Hyperstack
+: Une image ImageJ à plusieurs canaux, coupes et images (C × Z × T). Toute image de la vue Avancée en est une, même un plan unique (1 × 1 × 1). → chapitre 13A
+
 i18n (internationalisation)
 : Mécanisme qui permet d'afficher l'interface en plusieurs langues (anglais, français, espagnol, néerlandais…) et d'en ajouter. → chapitre 16
 
 Idempotent
 : Se dit d'une opération qu'on peut refaire sans dégât : le résultat est le même qu'une seule fois. C'est ce qui rend les reprises sûres. → chapitre 17
+
+ImageJ
+: Le logiciel libre de référence pour analyser des images de microscope. La vue Avancée suit ImageJ 1.54p : ses menus, ses boîtes de dialogue et son langage de macros, avec des résultats vérifiés sur ceux d'ImageJ (le chapitre 13A dit où elle diffère). → chapitres 13A et 13B
 
 .ims
 : Fichier Imaris : un conteneur HDF5 qui contient les canaux, les niveaux de résolution et les métadonnées d'une acquisition. → chapitre 4
@@ -191,6 +211,12 @@ LOD0
 Lot (de briques)
 : Ensemble de briques demandées ensemble au chargeur, qui gère son annulation et rend un bilan (livrées, échouées, écartées). → chapitre 10
 
+LUT (table de couleurs)
+: Une table qui donne une couleur à chaque valeur de gris (Gris, Feu, Vert…). Dans la vue Avancée, [Image › Tables de couleurs]{.ui} offre les tables d'ImageJ et les 34 tables de Fiji ; une LUT change les couleurs montrées, pas les valeurs. → chapitre 13A
+
+Macro
+: Un petit programme dans le langage de macros d'ImageJ (fichier `.ijm`) qui répète une suite de commandes. La vue Avancée l'exécute en arrière-plan, sans accès au réseau, aux jeux du site ni au serveur. → chapitre 13B
+
 Manifeste
 : Fichier qui décrit le contenu d'un dataset (niveaux, briques, packs). → chapitre 7
 
@@ -200,14 +226,14 @@ Marque blanche
 Masque
 : Image en noir et blanc qui dit quels pixels comptent (blanc) et lesquels sont écartés (noir). → chapitre 5
 
+Matrice (de qualité)
+: Au format 5, le tableau « résolution × compression » du panneau de qualité : une ligne par niveau, une colonne par compression ; chaque case affiche son poids et sa mémoire graphique. Au format 6, il n'a plus qu'une liste de résolutions. → chapitre 10
+
 Migration
 : Mise à jour d'un dataset déjà publié vers un format plus récent, sans repasser par le pipeline. → chapitre 17
 
 MIP (projection d'intensité maximale)
 : Image où chaque pixel prend la valeur la plus forte rencontrée le long d'un axe. → chapitres 7 et 12
-
-Matrice (de qualité)
-: Au format 5, le tableau « résolution × compression » du panneau de qualité : une ligne par niveau, une colonne par compression ; chaque case affiche son poids et sa mémoire graphique. Au format 6, il n'a plus qu'une liste de résolutions. → chapitre 10
 
 Mises à jour des données
 : Onglet d'administration qui convertit les jeux publiés vers le dernier format, sur place, avec reprise automatique après un échec. → chapitres 14 et 17
@@ -240,7 +266,10 @@ Percentile
 : Valeur sous laquelle se trouve un pourcentage donné des mesures : le 99e percentile est dépassé par 1 % des valeurs. → chapitre 5
 
 Photoblanchiment
-: Perte progressive de fluorescence d'un échantillon éclairé longtemps. Dans une série temporelle, le signal baisse alors sans que la structure change. → chapitre 5
+: Perte progressive de fluorescence d'un échantillon éclairé longtemps. Dans une série temporelle, le signal baisse alors sans que la structure change. L'outil Graphiques trace les niveaux que le pipeline a mesurés ; [Correction du photoblanchiment]{.ui} dans la vue Avancée corrige une copie. → chapitres 5, 12 et 13A
+
+Pile (C × Z × T)
+: Dans la vue Avancée, une image faite de plusieurs plans : C canaux, Z coupes et T images. ImageJ numérote les plans canal d'abord, puis coupe, puis image (en comptant c, z et t à partir de 0 : plan `t·C·Z + z·C + c + 1`). → chapitre 13A
 
 Pile Z (Z-stack)
 : L'ensemble des plans successifs d'un volume, empilés selon l'axe Z. → chapitre 12
@@ -251,17 +280,23 @@ Pivot
 Pixel
 : Plus petit élément d'une image 2D. → chapitre 4
 
+Plage temporelle visible
+: Les images d'un timelapse qu'un visiteur peut atteindre, choisies par l'administrateur. La frise ne propose que celles-là ; les données, le téléchargement `.ims` et les exports gardent toute la série (le TIFF et les MIP du téléchargement montrent la première image visible). → chapitres 12, 14 et 17
+
 Plans
 : Dossier `planes/` du format 2 : un fichier par plan z du niveau natif, pour lire une coupe XY sans charger 64 plans. → chapitre 7 (et 17)
 
 Plugin
-: Outil optionnel qui s'ajoute au viewer (mesure, capture, filtre…) ; il est installé depuis le catalogue signé. → chapitres 12 et 15
+: Outil optionnel qui s'ajoute à la plateforme (mesure, capture, filtre, graphique…), installé depuis le catalogue signé. Il se place à l'un de quatre endroits : la barre d'outils, le panneau des canaux, la liste des modes de rendu ou le Studio. → chapitres 12 et 15
 
 PNG
 : Format d'image sans perte ; les plans du format 2 sont des tuiles PNG de 512×512. → chapitre 7 (et 17)
 
 Profondeur de bits
 : Nombre de bits par valeur : 8 bits donnent 256 niveaux, 16 bits en donnent 65 536. → chapitre 4
+
+Projection Z (Z Project)
+: Aplatir les coupes d'une pile en une seule image le long de Z : maximum, moyenne, somme, écart type… Dans le Studio, c'est la boîte de dialogue qui ouvre la vue Avancée sur une figure. → chapitre 13A
 
 PSF (fonction d'étalement du point)
 : Forme floue que l'optique donne d'un point lumineux. La déconvolution cherche à la défaire ; Lumen3D ne la corrige pas. → chapitre 20
@@ -280,6 +315,9 @@ Recalage (registration)
 
 Retour arrière (rollback)
 : Retour automatique à l'ancienne version quand la nouvelle ne démarre pas. Le serveur Python le fait ; l'hébergement PHP, non. → chapitres 18 et 19
+
+ROI (région d'intérêt), Gestionnaire de ROI
+: Une région d'intérêt : une sélection tracée sur une image (rectangle, ovale, main levée…). Le Gestionnaire de ROI en garde une liste pour mesurer les mêmes régions sur chaque coupe ou chaque canal. → chapitre 13A
 
 Saturation
 : Valeur qui dépasse le maximum représentable et est écrêtée. Le pipeline sature volontairement les 0,1 % de voxels les plus brillants (`sig_max`). → chapitre 5
@@ -312,7 +350,10 @@ Streaming
 : Chargement progressif : on affiche ce qui est arrivé et on complète en continu, sans attendre tout le fichier. → chapitre 10
 
 Studio
-: Outil de figures : recadrage, annotations, barres d'échelle et export d'images pour publication. → chapitre 12
+: Outil de figures : recadrage, annotations, barres d'échelle et export d'images pour publication (sa vue [Simple]{.ui}). Avec le plugin Advanced Studio, il gagne une seconde vue, [Avancé]{.ui}, qui analyse la figure comme ImageJ. → chapitres 12, 13 et 13A
+
+Studio avancé, vue Avancée
+: La seconde vue du Studio ([Avancé]{.ui}, à côté de [Simple]{.ui}), ajoutée par le plugin du catalogue Advanced Studio : des commandes ImageJ et Fiji sur une copie de la figure ou d'un jeu quelconque du site, dans votre navigateur. Les données publiées ne changent jamais. → chapitre 13A
 
 Suivi cellulaire
 : Suivi de chaque cellule d'image en image dans un timelapse (trajectoires, lignées, divisions). → chapitre 8
@@ -329,14 +370,26 @@ Three.js
 Timelapse
 : Série d'acquisitions du même spécimen au fil du temps, chaque image étant un volume 3D. → chapitre 4
 
+Traitement par lot (macro)
+: Exécuter une macro sur chaque image d'un dossier ([Traitement › Traitement par lot › Macro…]{.ui}) et enregistrer les résultats dans un autre dossier, au format de votre choix. → chapitre 13B
+
+Traiter la pile (Process Stack)
+: La question [Traiter les N images ?]{.ui} que la vue Avancée pose avant un filtre sur une pile : [Oui]{.ui} traite toutes les coupes, [Non]{.ui} seulement celle à l'écran. → chapitre 13A
+
 Unité (de conversion)
 : Morceau de travail d'une conversion de données : une couche de 64 plans, d'un canal, pour une tuile de 512×512. → chapitre 17
+
+Version de page
+: Une copie enregistrée d'une page construite dans l'éditeur. Chaque page garde jusqu'à 50 versions ; en activer une enregistre d'abord la page en ligne comme une autre version, de sorte que rien ne se perd. → chapitres 14 et 16
 
 Voxel
 : Pixel en 3D : un petit cube de valeur d'intensité. Sa taille réelle (en µm) est la calibration. → chapitre 4
 
 VRAM
 : Mémoire de la carte graphique. Son budget limite la taille d'atlas que le viewer peut utiliser. → chapitre 10
+
+Vues orthogonales
+: Trois vues d'une pile à angle droit : la coupe (XY) et les deux coupes latérales (XZ, YZ), reliées par un réticule qui les déplace toutes les trois ([Image › Piles › Vues orthogonales]{.ui}, <kbd>Maj</kbd>+<kbd>H</kbd>). → chapitre 13A
 
 WebGL2
 : Technologie du navigateur qui donne accès à la carte graphique, notamment aux textures 3D. → chapitre 9

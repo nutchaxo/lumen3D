@@ -2,7 +2,7 @@
 
 ::: chapter-intro
 - Lumen3D se **repeint à vos couleurs sans une ligne de code** : nom, vocabulaire, thème, pages, mentions légales. Tout tient dans quelques petits fichiers JSON du dossier `config/`.
-- Le site parle **quatre langues** (anglais, français, espagnol, néerlandais) avec **2 275 textes** par langue ; ajouter une cinquième langue, c'est déposer un fichier.
+- Le site parle **quatre langues** (anglais, français, espagnol, néerlandais) avec **2 649 textes** par langue ; ajouter une cinquième langue, c'est déposer un fichier.
 - Le site respecte aussi les visiteurs : **thème clair ou sombre** sans clignotement, **simulation de daltonisme**, usage sur téléphone, et des **statistiques sans donnée personnelle**.
 :::
 
@@ -38,14 +38,14 @@ Tout ce qui est propre à *votre* site se trouve dans le dossier **`config/`** :
 | `defaults/neutral/` | les valeurs de départ neutres, livrées avec la plateforme | bouton [Réinitialiser]{.ui} |
 | `uploads/` | les images envoyées depuis l'éditeur de pages | éditeur de pages |
 
-À côté, hors de `config/` : les **brouillons** de pages vivent dans `api/page-drafts/` (privé, voir 16.6).
+À côté, hors de `config/` : les **brouillons** de pages vivent dans `api/page-drafts/` et leurs **versions** dans `api/page-versions/` (deux dossiers privés, voir 16.6).
 
 ::: tech
 **Mise à jour et valeurs de départ.** `instance.json`, `theme.json`, `theme.css`, `legal.json` et `pages/` figurent sur la liste de ce que la mise à jour de la plateforme ne touche jamais : vos réglages survivent. Les images envoyées ne font partie d'aucune version livrée, donc ne sont jamais remplacées. Les fichiers de `defaults/neutral/` voyagent, eux, avec chaque version.
 
 **Le plancher sans fichier.** Si `instance.json` est introuvable ou illisible, le navigateur retombe sur un vocabulaire neutre intégré au code (« Lumen3D », « sample »). Le serveur, lui, laisse jouer les textes de repli écrits dans les pages. Le site ne casse pas.
 
-**Images.** Elles sont limitées à 8 Mio, aux formats PNG, JPG, WebP, GIF et AVIF. Le **SVG est volontairement refusé** : servi depuis le même domaine, il pourrait contenir un script.
+**Images.** Elles sont limitées à 8 Mio, aux formats PNG, JPG, WebP, GIF et AVIF. Le **SVG est volontairement refusé** : servi depuis le même domaine, il pourrait contenir un script. L'image voyage encodée en texte dans la requête, ce qui la grossit d'un tiers environ : sur un hébergement PHP dont la limite de requête (`post_max_size`) est laissée à sa valeur par défaut de 8 Mo, le plafond pratique est donc d'**environ 6 Mo**, et une image plus lourde est refusée comme trop volumineuse.
 :::
 
 ## 16.2 `instance.json`, champ par champ
@@ -89,7 +89,7 @@ Dans la démonstration, la barre du haut affiche « **IRIBHM — ULB** » : c'es
 ### Le lien de l'organisation et les liens du pied de page
 
 ::: note
-- **`footer.links`** (*Pied de page → Liens*) : le pied de page public (accueil, Explorateur, À propos, mentions légales, pages personnalisées) affiche vos liens **avant** [Mentions légales]{.ui}. Seules les adresses `http(s)://`, `mailto:` et relatives sont acceptées ; un lien externe s'ouvre dans un nouvel onglet.
+- **`footer.links`** (*Pied de page → Liens*) : le pied de page public (accueil, Explorateur, À propos, mentions légales, pages personnalisées) affiche vos liens **avant** [Mentions légales]{.ui}. Seules les adresses `http(s)://`, `mailto:` et les adresses relatives du site sont acceptées ; tout autre schéma, et toute adresse commençant par `//` (un autre hôte), est écarté. Les caractères invisibles sont ignorés quand le schéma est vérifié, de sorte qu'ils ne peuvent pas cacher un lien `javascript:`. Un lien externe s'ouvre dans un nouvel onglet.
 - **`org.url`** (*Lien de l'organisation*) : après le copyright, le pied de page ajoute « · » suivi du nom de l'organisation, lié à cette adresse (le nom d'hôte de l'adresse si aucun nom d'organisation n'est saisi ; rien si `org.url` est vide).
 - Le copyright saisi **par langue** s'affiche dans la langue du visiteur.
 :::
@@ -100,8 +100,11 @@ Dans la démonstration, la barre du haut affiche « **IRIBHM — ULB** » : c'es
 |--------|---------------------|
 | `channelColorPresets` | la couleur de départ d'un canal d'après son nom (voir 16.8) |
 | `variables` | vos variables personnalisées `{nom}` (gérées dans l'éditeur de pages, onglet Variables) |
+| `brand.favicon` | l'icône de l'onglet du navigateur : un chemin dans l'installation ou une adresse `http(s)` (tout autre schéma est ignoré) ; sans elle, chaque page montre le `assets/favicon.svg` livré |
 
 ::: note
+**L'icône de l'onglet.** Aucun onglet du panneau ne modifie `brand.favicon` : écrivez-le à la main dans `instance.json`. Un navigateur qui demande `/favicon.ico` reçoit une réponse vide (statut 204, « pas d'icône ») plutôt qu'une erreur, sauf si vous déposez un vrai `favicon.ico` à la racine du site : il est alors servi tel quel.
+
 Chaque fichier porte son identifiant de version (`"$schema": "lumen3d-instance/1"`, `lumen3d-theme/1`, `lumen3d-legal/1`).
 :::
 
@@ -193,12 +196,12 @@ Le nom d'un spécimen, une accroche, une description SEO : ces textes dépendent
 ![Une valeur par langue : on répond avec la langue du visiteur, sinon l'anglais, sinon la première trouvée.](img/ch16/localisable.svg){width=82%}
 
 ::: example
-**Le néerlandais manquant.** Dans la démonstration, `specimen.plural` existe en anglais, français et espagnol, mais pas en néerlandais. Un visiteur néerlandais voit donc : « Verken **Embryos** » : la phrase est néerlandaise, le nom est le repli anglais, et il est en capitale car le jeton est `{SpecimenPlural}`.
+**Une ligne de langue manquante.** La configuration livrée donne le nom dans les quatre langues : un visiteur néerlandais lit « Verken **Embryo's** ». Supposez que vous ajoutiez un fichier allemand mais laissiez vide la ligne **DE** de *Terminologie*, avec `specimen.plural.en = organoids`. Un visiteur allemand voit alors « Erkunden Sie **Organoids** » : la phrase est allemande, le nom est le repli anglais, et il est en capitale car le jeton est `{SpecimenPlural}`.
 
-Ce n'est pas une panne, c'est le repli qui fonctionne : la solution est de remplir la ligne **NL** dans l'onglet [Identité]{.ui}.
+Ce n'est pas une panne, c'est le repli qui fonctionne : la solution est de remplir la ligne manquante dans l'onglet [Identité]{.ui}.
 :::
 
-![La page d'accueil dans les quatre langues. Le nom de l'objet suit la langue ; en néerlandais, il retombe sur l'anglais faute de saisie.](img/ch16/langues-accueil.png){.shot width=90%}
+![La page d'accueil dans les quatre langues. Le nom de l'objet suit la langue, néerlandais compris (*embryo's*).](img/ch16/langues-accueil.png){.shot width=80%}
 
 ## 16.4 Les écrans de personnalisation
 
@@ -212,10 +215,10 @@ Ce n'est pas une panne, c'est le repli qui fonctionne : la solution est de rempl
 | 1 | Carte **Identité** : noms, monogramme, emoji, organisation. |
 | 2 | Carte **Terminologie** : le mot qui désigne vos objets d'étude, au singulier et au pluriel. |
 | 3 | Carte **Accroche & SEO** : accroche, description et mots-clés, par langue. |
-| 4 | Carte **Pied de page** : copyright (par langue) et liens, affichés dans le pied de page public (voir 16.2). |
+| 4 | Carte **Pied de page** : copyright (par langue) et liens, affichés dans le pied de page public ; un lien doit être en `http`, `https`, `mailto` ou une adresse du site (voir 16.2). |
 | 5 | Carte **Navigation** : une case par entrée du menu public. [Mentions légales]{.ui} est cochée sur une installation neuve. |
 | 6 | [Enregistrer]{.ui} : actif seulement quand un champ a changé. |
-| 7 | Un champ **multilingue** : une ligne par langue disponible. Ici la ligne **NL** est vide. |
+| 7 | Un champ **multilingue** : une ligne par langue disponible ; une ligne laissée vide prend la valeur anglaise (16.3). |
 :::
 
 Chaque champ multilingue montre **autant de lignes que la plateforme a de langues** : si vous ajoutez une langue (16.9), une ligne apparaît toute seule.
@@ -248,7 +251,7 @@ Trois onglets écrivent dans le même fichier `instance.json` : Identité, Types
 **Un cahier partagé.** Chacun écrit **sur ses propres lignes** : le serveur n'accepte de modifier que les « chemins » annoncés (`?merge=brand,specimen,…`) sur le document **tel qu'il est maintenant**, sous un verrou. Il n'y a pas de photocopie périmée.
 :::
 
-Pour les **pages**, une protection de plus : chaque lecture porte une **révision** (une empreinte du document). Un enregistrement qui arrive avec une révision périmée est **refusé** (409 « stale ») plutôt que d'écraser une version plus récente.
+Pour les **pages**, une protection de plus : chaque lecture porte une **révision** (une empreinte du document). Un enregistrement qui arrive avec une révision périmée est **refusé** (409 « stale ») plutôt que d'écraser une version plus récente. L'éditeur affiche alors [⚠ Modifiée ailleurs — cliquez pour choisir]{.ui} : vous rechargez la version du serveur (vos changements dans cet onglet sont perdus), ou vous l'écrasez, auquel cas la version du serveur est d'abord conservée dans l'historique de la page sous le nom *Avant écrasement* (16.6).
 
 ### L'assistant de première installation
 
@@ -489,7 +492,7 @@ Les pages **Accueil** et **À propos** existent d'origine. Tant que vous n'avez 
 - ce que **voient les visiteurs** (il n'y a plus de HTML de secours caché dans `about.html`) ;
 - le **point de départ** de l'éditeur, qui l'ouvre avec la mention « Modèle de départ ».
 
-Ses phrases sont déjà écrites en anglais, français et espagnol, avec des jetons (`{brandShort}`, `{SpecimenPlural}`, `{org}`, `{year}`…) : la page porte donc **votre** nom avant que vous n'ayez changé un mot.
+Ses phrases sont déjà écrites en anglais, français, espagnol et néerlandais, avec des jetons (`{brandShort}`, `{SpecimenPlural}`, `{org}`, `{year}`…) : la page porte donc **votre** nom avant que vous n'ayez changé un mot.
 
 ### Traduire une page
 
@@ -510,7 +513,28 @@ Méthode conseillée : rédigez toute la page dans **une** langue, puis passez s
 | largeur d'une colonne | 1 à 12 douzièmes |
 | adresse d'une page (`slug`) | minuscules, chiffres, `-`, `_` ; 64 caractères au plus |
 
-Un document hors limites est **refusé en entier**, jamais enregistré à moitié (seule la largeur d'une colonne est simplement ramenée entre 1 et 12). Une page supprimée ou inconnue ramène à l'accueil plutôt que d'afficher une page vide.
+Un document hors limites est **refusé en entier**, jamais enregistré à moitié (seule la largeur d'une colonne est simplement ramenée entre 1 et 12). La limite de 2 Mo est mesurée de la même façon par le serveur Python et par le serveur PHP. Une adresse qui désigne une page supprimée ou inconnue affiche « Cette page n’existe pas. » avec un bouton [Retour à l’accueil]{.ui}, plutôt qu'une page vide ; `page.html` sans aucun nom de page renvoie directement à l'accueil.
+
+### Versions, import et export
+
+Le brouillon et la publication couvrent le travail du jour. Sur la durée, chaque page garde aussi un **historique de versions**, géré dans son propre onglet, [Import / export de pages]{.ui} (Guide de l'administrateur, sections 10.9 à 10.12).
+
+- **Jusqu'à 50 versions par page**, dans `api/page-versions/<slug>.json` : un fichier privé, jamais servi, conservé d'une mise à jour de la plateforme à l'autre.
+- **Activer** une version la met en ligne. Juste avant, le serveur range la page en ligne comme version automatique, *Avant activation*, sauf si une version identique est déjà stockée. [Activer en brouillon]{.ui} ne change que le brouillon : les visiteurs ne voient rien.
+- **Écraser après un conflit** (16.4) conserve la copie du serveur sous le nom *Avant écrasement*.
+- **Importer** un fichier de pages est vérifié **avant toute écriture** : un fichier issu d'une plateforme plus récente, d'un format plus récent ou illisible est refusé en entier ; une page qui utilise un widget que ce site n'a pas est bloquée à elle seule. Une page existante n'est jamais écrasée en silence : par défaut, l'import se contente d'**ajouter une version**, et une page que vous choisissez de remplacer garde ce qu'elle affichait sous le nom *Avant l'import*.
+- **Exporter** écrit un fichier `.json` nommé d'après le site, les pages et l'heure (`<site>_<pages>_<jjMMaaHHmm>.json`), avec les images de la médiathèque que les pages utilisent (8 Mo chacune au plus).
+- **Une page supprimée peut revenir** : supprimer retire la page et son entrée de menu, pas son historique. L'onglet l'affiche alors comme *Page supprimée — restaurable*. Une page qui n'a jamais eu de version enregistrée est perdue pour de bon : la suppression ne fait aucune copie.
+
+![Une page et ses versions : toute action qui change la page en ligne en garde d'abord une copie.](img/ch16/versions-page.svg){width=86%}
+
+::: example
+**Une refonte de printemps.** Vous enregistrez la page d'accueil actuelle comme version (« Hiver »), vous la retravaillez, vous publiez. Un mois plus tard, [Activer]{.ui} sur « Hiver » la ramène ; la mise en page de printemps est rangée automatiquement sous *Avant activation*, donc rien n'est perdu dans un sens comme dans l'autre.
+:::
+
+::: tech
+L'historique est écrit **avant** que la page en ligne ne change, sous un verrou par page. Une version contient 4 Mio de contenu au plus, un fichier d'historique 32 Mio, un nom de version 120 caractères et sa note 2 000. Un fichier d'historique illisible est mis de côté sous un autre nom plutôt qu'écrasé. Les deux serveurs gardent le même contenu (Python `dev_server.py`, PHP `api/_page_versions_lib.php`).
+:::
 
 ## 16.7 Les mentions légales
 
@@ -579,28 +603,31 @@ Ces listes ne sont pas synchronisées : elles servent à des moments différents
 
 Le site public, le viewer, l'administration et même les mots de chaque outil sont traduits. Tout repose sur un **fichier par langue** et une seule fonction, `t('clé')`, qui rend le texte dans la langue du visiteur.
 
-![Où vit chaque texte du site.](img/ch16/i18n-ou.svg){width=86%}
+![Où vit chaque texte du site.](img/ch16/i18n-ou.svg){width=78%}
 
 ### Les chiffres
 
 | | |
 |---|---|
 | langues livrées | **4** : anglais, français, espagnol, néerlandais |
-| textes par langue | **2 275** (mesuré sur les quatre fichiers `lang/*.json`, identiques en nombre de clés) |
-| dictionnaires d'outils | **28**, soit 248 textes en anglais |
+| textes par langue | **2 649** (mesuré sur les quatre fichiers `lang/*.json` : un texte par clé, le même ensemble dans les quatre) |
+| dictionnaires d'outils | **30** fichiers, soit **2 983** textes en anglais, dont **2 567** pour le seul Studio avancé |
 | langues de secours | l'**anglais**, toujours |
 
-Les 2 275 textes se répartissent ainsi :
+Les 2 649 textes se répartissent ainsi :
 
 | Famille de clés | Textes | Ce qu'elle contient |
 |--------|---|------------|
+| `admin` | 587 | le panneau d'administration |
 | `pages` | 569 | l'éditeur de pages |
-| `admin` | 393 | le panneau d'administration |
-| `viewer` | 235 | le viewer |
-| `dupd` | 139 | l'onglet Mises à jour des données |
-| `dint` | 92 | l'onglet Intégrité des données |
-| `upl` + `upload` | 107 | l'import |
-| `compare`, `about`, `studio`, `tips`… | 740 | le reste |
+| `viewer` | 224 | le viewer |
+| `pagesIo` | 183 | l'onglet Import / export de pages |
+| `dupd` | 144 | l'onglet Mises à jour des données |
+| `upl` + `upload` | 104 | l'import |
+| `dint` | 96 | l'onglet Intégrité des données |
+| `studio`, `compare`, `tips`, `download`… | 742 | le reste |
+
+**Les nombres suivent aussi la langue.** Les décimales prennent le séparateur de la langue de la page (`0.50×` en anglais, `0,50×` en français), et les tailles en octets utilisent les unités françaises en français (o, Ko, Mo, Go, To) et B, KB, MB, GB, TB ailleurs : dans le guide de qualité du viewer, la barre de chargement du Studio et le panneau d'administration.
 
 ::: remember
 Une clé d'une langue **existe dans les quatre**, avec les **mêmes jetons** `{…}`. Un test automatique le vérifie à chaque version (`tests/js/test_build_lang_parity.mjs`) : une clé manquante, vide ou dont les jetons changent fait échouer la livraison.
@@ -608,7 +635,7 @@ Une clé d'une langue **existe dans les quatre**, avec les **mêmes jetons** `{�
 
 ### Quelle langue ? Quelle phrase ?
 
-![À gauche : le choix de la langue au chargement. À droite : la recherche d'un texte.](img/ch16/i18n-choix.svg){width=86%}
+![À gauche : le choix de la langue au chargement. À droite : la recherche d'un texte.](img/ch16/i18n-choix.svg){width=72%}
 
 - **Le choix.** La clé `iribhm-lang` du navigateur (écrite quand le visiteur clique dans le menu) ; sinon la langue du navigateur (« fr-BE » devient « fr ») ; sinon l'anglais.
 - **Le chargement.** L'anglais est lu **d'abord** (toujours), puis la langue choisie. Si ce fichier échoue, l'interface reste en anglais.
@@ -683,7 +710,7 @@ Les langues qui s'écrivent de droite à gauche (l'arabe est connu du code) reç
 |----------|----------|
 | une clé manque en français | le texte **anglais** |
 | une clé manque aussi en anglais | la **clé elle-même** (« landing.heroTitle ») |
-| `specimen.plural` n'a pas de ligne `nl` | le nom **anglais** dans la phrase néerlandaise |
+| `specimen.plural` n'a pas de ligne pour la langue du visiteur | le nom **anglais** dans une phrase de cette langue |
 | la valeur d'une langue est vide | l'anglais (une ligne vide compte comme absente) |
 | le fichier d'une langue est illisible | l'interface reste en **anglais** |
 | un plugin n'a pas la langue | l'anglais **du plugin** |
@@ -703,15 +730,17 @@ Un petit script bloquant (`theme-boot.js`, quelques lignes) est placé dans l'`<
 
 ### Au clavier et avec un lecteur d'écran
 
-- Un lien d'évitement **« Aller au contenu »** est le premier élément focalisable de chaque page publique (9 pages sur 10 : seule la page de démonstration de widgets, non livrée, n'en a pas) ; il mène au `<main id="main">`.
+- Un lien d'évitement **« Aller au contenu »** est le premier élément focalisable des pages du site et du panneau d'administration (9 pages sur 11 : seules la page 404 et la page de démonstration de widgets, non livrée, n'en ont pas) ; il mène au `<main id="main">`.
 - Les boutons d'icônes portent un nom (`aria-label`, ou une infobulle traduite) ; le texte vient des fichiers de langue.
 - Les fenêtres modales (`Dialog`) sont déclarées `aria-modal` ; quand elles offrent une issue « annuler », <kbd>Échap</kbd> ou un clic sur le fond la choisit. Leur texte est écrit par `textContent`.
-- Les outils du viewer ont des raccourcis (V, C, M, I, D…) : voir le chapitre 12.
-- Les feuilles de style contiennent 31 occurrences de `:focus-visible` : l'élément qui a le focus clavier est entouré.
+- Le **Centre de téléchargement** et le sélecteur de jeux de **Comparer** prennent le focus clavier à leur ouverture, gardent <kbd>Tab</kbd> à l'intérieur et rendent le focus là où il était quand ils se ferment. Le **menu des langues** se ferme avec <kbd>Échap</kbd> et dit s'il est ouvert.
+- Les **notifications** (toasts) sont lues par les lecteurs d'écran : poliment pour une information, aussitôt pour une erreur. Un long message reste plus longtemps, environ 60 ms par caractère : de 1,8 à 8 secondes sur les pages publiques, de 3 à 8 secondes dans le panneau d'administration (en pause tant que vous le pointez), où une erreur reste jusqu'à ce que vous la fermiez.
+- La **timeline** d'une série est un curseur : <kbd>←</kbd> <kbd>→</kbd> une image, <kbd>Page préc.</kbd> <kbd>Page suiv.</kbd> dix, <kbd>Début</kbd> <kbd>Fin</kbd> la première et la dernière image visibles. Le **navigateur de z-stack** ajoute <kbd>Maj</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> et <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> pour ses deux rognages. Les outils du viewer ont des raccourcis (V, C, M, I, D…) : voir le chapitre 12.
+- Les feuilles de style contiennent 47 occurrences de `:focus-visible` : l'élément qui a le focus clavier est entouré.
 
 ### Mouvement réduit
 
-Si le système demande « réduire les animations », **toutes** les animations et transitions CSS du site sont ramenées à presque zéro, et les fonds animés des pages deviennent un dessin fixe. Les mouvements de caméra du viewer (WebGL) ne sont pas du CSS : ils ne sont pas concernés.
+Si le système demande « réduire les animations », **toutes** les animations et transitions CSS du site sont ramenées à presque zéro ; les fonds animés des pages et l'animation d'ouverture de l'accueil deviennent un dessin fixe. Les mouvements de caméra du viewer (WebGL) ne sont pas du CSS : ils ne sont pas concernés.
 
 ### Le filtre pour daltoniens
 
@@ -764,13 +793,24 @@ La simulation est un effet d'**affichage** : les exports (capture, figure) sont 
 
 Le site est **utilisable sur téléphone**, avec des limites que le viewer ne peut pas lever.
 
-![L'accueil, l'Explorateur, le viewer et son menu ☰, sur un écran de 390 pixels de large.](img/ch16/mobile.png){.shot width=90%}
+![L'accueil (menu ouvert), l'Explorateur, le viewer et le viewer avec son menu ☰ ouvert, sur un écran de 390 pixels de large. Les numéros sont sur la première image.](img/ch16/mobile.png){.shot width=90%}
+
+::: legend
+| n | ce que c'est |
+|--|----------------------|
+| 1 | Le bouton de menu (infobulle [Menu de navigation]{.ui}), qui remplace les liens de la barre ; il devient une croix quand le menu est ouvert. |
+| 2 | Les liens repliés : Accueil, Explorateur, Comparer, À propos (et vos propres pages, s'il y en a). |
+:::
+
+**Pages publiques.** Sous 900 pixels, l'accueil, l'Explorateur, À propos, les mentions légales, vos propres pages et la page 404 replient leurs liens dans un menu ouvert par un bouton de la barre. Il se ferme avec <kbd>Échap</kbd>, un clic à l'extérieur ou un lien ; le nom du site est raccourci pour que la barre tienne sur un écran de 375 pixels.
 
 - **Tactile.** Un doigt fait tourner le volume ; **deux doigts** le déplacent et le rapprochent (pincer). Aucune touche de modification n'est nécessaire.
-- **Barre d'outils repliée.** Quand les boutons ne tiennent plus sur une ligne, ils se rangent derrière un bouton ☰ (troisième et quatrième images).
+- **Barre d'outils repliée.** Quand les boutons du viewer ne tiennent plus sur une ligne, ils se rangent derrière un bouton ☰ (quatrième image).
 - **Poignées plus larges** sur les écrans tactiles : les poignées de l'histogramme passent de 12 à 22 pixels.
-- **Accueil.** Sous 900 pixels, les liens de la barre disparaissent (la barre ne garde que langue, filtre et thème) ; on passe par les boutons de la page.
 - **Studio.** Sous 720 pixels, ses panneaux s'empilent sous l'image.
+- **Comparer.** Sous 720 pixels, [Disposition Auto]{.ui} empile les panneaux dans une seule colonne défilante, chacun d'au moins 60 % de la hauteur de l'écran.
+- **Page 2D.** Sur un écran de 700 pixels ou moins, elle s'ouvre avec sa barre latérale repliée.
+- **Administration.** À 860 pixels ou moins, l'éditeur de jeu masque son aperçu (l'orientation et la vue par défaut en ont besoin, elles attendent donc une fenêtre plus large) ; sous 760 pixels, les réglages d'Apparence et le panneau latéral de l'éditeur de pages s'empilent au-dessus de l'aperçu.
 
 ::: warning
 **Les limites sont celles du matériel.** Le viewer exige WebGL2 ; la mémoire graphique d'un téléphone est comptée au plus juste (chapitre 10). Un gros jeu à qualité maximale peut y être refusé avec un message : le site passe au niveau plus grossier plutôt que de planter.
@@ -799,7 +839,7 @@ Un laboratoire veut savoir si ses jeux de données sont regardés. Lumen3D le di
 - « Une fois par session » veut dire : une clé de `sessionStorage` (`lumen_visit`, `lumen_view_<jeu>`) mémorise que c'est fait. Elle reste dans le navigateur et disparaît à la fermeture de l'onglet.
 - Les **aperçus de l'administration** (`mode=admin`) ne comptent pas : modifier un jeu ne gonfle pas ses vues. Le panneau d'administration ne compte aucune visite, pas plus qu'une page intégrée dans une autre (panneau de la page Comparer, aperçu de l'administration, éditeur de pages).
 - Un visiteur qui arrive **directement** sur un jeu (lien reçu par courrier) compte une **visite** et une **vue** : c'est un choix délibéré, la visite est comptée sur la page d'arrivée, quelle qu'elle soit.
-- Les téléchargements sont comptés **par les deux serveurs**, avec la même règle, au moment où le fichier est servi (une reprise partielle n'est pas recomptée). Sur un hébergement Apache/PHP, le `.htaccess` racine fait passer la requête par `api/download.php`, qui la compte puis redirige (302) vers le même fichier marqué `?lumen_dl=1`, qu'Apache sert lui-même (reprise, plages et en-tête « pièce jointe » inchangés) ; sous `php -S`, c'est `router.php` qui compte.
+- Les téléchargements sont comptés **par les deux serveurs**, avec la même règle, au moment où le fichier est servi (une reprise partielle n'est pas recomptée). Chaque comptage dépense un jeton d'une paire de seaux qui lui est propre (plus bas) : une boucle de téléchargements ne peut ni gonfler le chiffre sans limite, ni épuiser les balises des visiteurs. Le fichier lui-même est toujours servi ; seul le comptage est retenu. Sur un hébergement Apache/PHP, le `.htaccess` racine fait passer la requête par `api/download.php`, qui la compte puis redirige (302) vers le même fichier marqué `?lumen_dl=1`, qu'Apache sert lui-même (reprise, plages et en-tête « pièce jointe » inchangés) ; sous `php -S`, c'est `router.php` qui compte.
 :::
 
 ### Ce qui est gardé : `api/stats.json`
@@ -815,6 +855,7 @@ Rien d'autre que des **nombres** et une date :
 ::: tech
 - L'identifiant d'un jeu doit désigner un jeu qui **existe** : sinon la balise ne compte que globalement. Sans cette vérification, n'importe qui aurait pu ajouter des milliers de faux jeux au fichier.
 - Les chiffres s'accumulent en mémoire et sont écrits **au plus toutes les 5 secondes**, à la lecture par l'administration et à l'arrêt du serveur ; l'écriture est atomique (un fichier temporaire remplace l'ancien).
+- Un `stats.json` qui **ne peut pas être lu** (verrouillé, à moitié écrit par autre chose) n'est jamais écrasé : le comptage est sauté, et le serveur Python garde ses chiffres en attente pour la prochaine écriture. Un fichier dont le contenu est **invalide** est d'abord copié à part sous un nom propre (contenant `corrupt-`, à côté, dans `api/`) avant qu'un fichier neuf ne le remplace.
 :::
 
 ### Se protéger de la fraude : deux seaux à jetons
@@ -825,7 +866,9 @@ Rien d'autre que des **nombres** et une date :
 **Un guichet à tickets.** Chaque visiteur a un petit carnet de 60 tickets, qui se recharge à raison d'un par seconde. Le guichet entier a un carnet de 600, rechargé de 20 par seconde. Sans ticket dans l'un ou l'autre, on n'est pas servi.
 :::
 
-L'adresse du visiteur sert **uniquement** à choisir un emplacement parmi 4 096 d'une table en mémoire (son empreinte SHA-256 est réduite à un numéro) ; elle n'est **ni écrite sur le disque, ni dans `stats.json`**. Même la table ne grandit jamais : deux adresses qui tombent sur le même emplacement repartent simplement d'un carnet neuf.
+Les **téléchargements** ont une seconde paire de seaux aux mêmes valeurs (60 puis 1 par seconde par adresse, 600 puis 20 par seconde pour tout le monde), dans une table à part : un compteur ne peut pas vider l'autre.
+
+L'adresse du visiteur sert **uniquement** à choisir un emplacement parmi 4 096 d'une table en mémoire (son empreinte SHA-256 est réduite à un numéro) ; l'adresse elle-même n'est **ni écrite sur le disque, ni dans `stats.json`**. Un hébergement PHP, qui ne garde rien en mémoire d'une requête à l'autre, tient la table dans un fichier privé de taille fixe (`api/.telemetry/`) qui ne contient que ces nombres. Même la table ne grandit jamais : deux adresses qui tombent sur le même emplacement repartent simplement d'un carnet neuf.
 
 ::: warning
 Les compteurs ne gardent aucune donnée personnelle. Cela ne dit rien des **journaux d'accès** du serveur web lui-même (hébergeur, Apache…), qui peuvent contenir des adresses IP selon sa configuration : c'est à déclarer dans vos mentions légales (16.7).
@@ -891,6 +934,8 @@ Seule la page du viewer charge `PerfTelemetry`. La ligne de progression que vous
 | changer le vert du site, la police, les arrondis | [Apparence]{.ui} |
 | modifier l'accueil, la page À propos | [Pages]{.ui} |
 | créer une page « Protocoles » | [Pages]{.ui} › [Nouvelle page]{.ui} |
+| rétablir une version antérieure d'une page, déplacer des pages vers un autre site | [Import / export de pages]{.ui} |
+| changer l'icône de l'onglet du navigateur | `brand.favicon` dans `instance.json` |
 | rédiger les mentions légales | [Mentions légales]{.ui}, puis cocher la case dans [Identité]{.ui} |
 | ajouter une langue | déposer `lang/<code>.json` |
 | donner une couleur aux canaux d'après leur nom | `channelColorPresets` dans `instance.json` |
@@ -902,14 +947,16 @@ Seule la page du viewer charge `PerfTelemetry`. La ligne de progression que vous
 |-----------|-------------|
 | « Mon changement d'Apparence n'apparaît pas » | il n'est appliqué qu'après [Enregistrer]{.ui} ; videz le cache si le navigateur garde l'ancienne `theme.css` |
 | « Le lien Mentions légales a disparu » | la case a pu être décochée dans [Identité]{.ui} (elle est cochée sur une installation neuve) |
-| « Le néerlandais parle d'embryos » | la ligne **NL** de *Terminologie* est vide |
+| « Une langue affiche le nom en anglais » | la ligne de cette langue dans *Terminologie* est vide |
 | « Ma page est sauvée mais invisible » | le brouillon est enregistré ; il faut [Publier]{.ui} |
 | « L'éditeur dit que la page est ouverte ailleurs » | un autre onglet l'édite : reprenez la main ou fermez l'autre |
+| « Modifiée ailleurs — cliquez pour choisir » | quelqu'un a enregistré la page entre-temps : rechargez la sienne, ou écrasez-la (une copie est gardée dans l'historique) |
+| « J'ai supprimé une page par erreur » | [Import / export de pages]{.ui} : [Restaurer la page]{.ui}, si elle avait au moins une version |
 
 ### Pour aller plus loin
 
 ::: see
-- **Pas à pas** : Guide de l'administrateur, chapitres 6 (Types de données), 7 (Statistiques), 8 (Identité), 9 (Apparence), 10 (Pages), 11 (Mentions légales).
-- **Les tests** qui verrouillent ce chapitre : `tests/js/test_build_lang_parity.mjs` (parité des langues), `tests/js/test_plugin_lang.mjs` (langues des plugins), `tests/test_dev_server_site.py` (magasin de configuration, marqueurs `{{SITE:…}}`, compilation du thème), `tests/js/test_admin_pages_save.mjs` (brouillon, révision, verrou), `tests/js/test_admin_branding_merge.mjs` (enregistrement par chemins), `tests/test_v3_minor_telemetry.py` (seaux à jetons).
+- **Pas à pas** : Guide de l'administrateur, chapitres 6 (Types de données), 7 (Statistiques), 8 (Identité), 9 (Apparence), 10 (Pages, avec les versions et l'import / export aux sections 10.9 à 10.12), 11 (Mentions légales).
+- **Les tests** qui verrouillent ce chapitre : `tests/js/test_build_lang_parity.mjs` (parité des langues), `tests/js/test_plugin_lang.mjs` (langues des plugins), `tests/test_dev_server_site.py` (magasin de configuration, marqueurs `{{SITE:…}}`, compilation du thème), `tests/js/test_admin_pages_save.mjs` (brouillon, révision, verrou), `tests/js/test_admin_branding_merge.mjs` (enregistrement par chemins), `tests/test_page_versions.py` et `tests/js/test_pages_transfer.mjs` (versions, import, export), `tests/js/test_a11y_menus_toast_focus.mjs` (menus, toasts, focus), `tests/test_v3_minor_telemetry.py` (seaux à jetons).
 - **La sécurité** de ces mécanismes (listes blanches, politique de sécurité du contenu, droits des fichiers) : chapitre 19. Les **plugins** et leurs langues : chapitre 15. Les **mises à jour** qui préservent `config/` : chapitre 18.
 :::

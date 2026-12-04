@@ -1,0 +1,33 @@
+import { S, api } from './common.mjs';
+const loc = (en, fr, es, nl) => ({ en, fr, es, nl });
+const rid = () => Math.random().toString(36).slice(2, 8);
+const b = await S.launch();
+const p = await S.newPage(b, { lang: 'en' });
+let nextAnswer = null;
+p.on('dialog', async (d) => { console.log('dialog', d.type(), d.message().slice(0,60)); if (d.type() === 'prompt') await d.accept(nextAnswer ?? d.defaultValue()); else await d.accept(); });
+await S.adminLogin(p, { hash: '#pages-io' });
+await S.sleep(2500);
+const card = (slug) => p.locator(`section.pio-card[data-slug="${slug}"]`);
+// methods: activate its only version, then change the live page
+const open = await card('methods').evaluate((e) => e.classList.contains('is-open'));
+if (!open) await card('methods').locator('.pio-toggle').click();
+await S.sleep(800);
+await card('methods').locator('.pio-row [data-key$=":activate"]').first().click();
+await S.sleep(2500);
+const cur = (await api(p, '/api/site.php?action=get&doc=pages/methods', null, 'GET')).data;
+console.log(Object.keys(cur));
+const doc = JSON.parse(JSON.stringify(cur));
+const txt = loc('Confocal settings updated for 2026.', 'Réglages confocaux mis à jour pour 2026.', 'Ajustes confocales actualizados para 2026.', 'Confocale instellingen bijgewerkt voor 2026.');
+const w = (doc.published.sections[0].columns[0].widgets).find((x) => x.type === 'richtext'); w.text = txt;
+doc.draft = JSON.parse(JSON.stringify(doc.published));
+console.log('save', (await api(p, '/api/site.php?action=save&doc=pages/methods', doc)).status);
+await p.reload(); await S.sleep(3000);
+// old-page: delete it in the Pages tab
+await S.adminTab(p, '#pages', 2500);
+await p.selectOption('#pages-select', 'old-page'); await S.sleep(1500);
+await p.locator('button', { hasText: /Delete/ }).first().click();
+await S.sleep(3000);
+await S.adminTab(p, '#pages-io', 3500);
+console.log('chips', await p.locator('.pio-card').evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ').slice(0, 110))));
+await p.screenshot({ path: 'ex-pio2.png' });
+await b.close();

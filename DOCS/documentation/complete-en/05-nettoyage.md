@@ -300,7 +300,11 @@ How is the single window measured?
 In a sparse series, the signal covers only ~0.4% of the voxels: the 99.9th percentile of the whole volume would fall **inside the background** and saturate 15% of the real signal. By ranking only the voxels above the background, the saturated share falls to about 0.06% (measurements from the version 0.15.0 log).
 :::
 
-Photobleaching is **measured, never erased**: the pipeline records one signal level per image and per channel (99.9th percentile of the raw data) in `metadata.json`. No viewer setting uses these levels yet: a fading series therefore really does look darker, and nothing "catches it up" on screen.
+Photobleaching is **measured, never erased**: the pipeline records one signal level per image and per channel in `metadata.json`. No viewer setting uses these levels: a fading series therefore really does look darker, and nothing "catches it up" on screen. The **Graphs** tool plots them as a bleaching curve (chapter 12).
+
+- The level is the **99.9th percentile** of the image's raw data, ranked over the voxels **above the noise floor** when the sampled series holds at least **1,000** of them, otherwise over the whole volume.
+- The choice is made once per channel and recorded as `signalBasis` (`above-floor` or `volume`). In a sparse series, the curve then follows the brightness of the signal, not the share of the frame the specimen covers.
+- A series processed before pipeline 0.23.1 has no `signalBasis` (whole-volume percentiles): reprocess it before trusting its bleaching curve.
 
 ## 5.14 Large volumes: in tiles, without changing the result
 

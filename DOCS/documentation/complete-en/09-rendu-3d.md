@@ -97,6 +97,8 @@ An absent brick reads as **zeros**: black that costs almost nothing, not a hole 
 
 Inside a stored brick, the viewer also skips empty **8 × 8 × 8 voxel cells**. Each cell keeps the largest raw value of its voxels, so a ray jumps over a cell that cannot show anything with the current window. Moving a slider recomputes nothing. On a native test dataset (1,946 × 1,946 × 72 voxels), the maximum projection took 14.7 → 11.3 ms looking along Z and 44 → 32 ms from the side; timings vary by about ±20 % between runs (changelog 1.74.0).
 
+When Fluorescence mode marches its maxima for the cache (section 9.6), a second rule applies: a cell whose channel maxima are **all below** what the ray already holds cannot raise its maximum, so it is skipped too. The rule is exact (half a grey level of margin for rounding) and works on volumes of 1, 2 or 3 channels as well as 4.
+
 ## 9.6 The three render modes
 
 The [Render mode]{.ui} menu (left-hand panel) offers three ways of summarising the values along a ray. Here is **the same viewpoint** of the E9.5 demo dataset (DAPI, Pecam1, Sox2), rendered three times.
@@ -136,7 +138,7 @@ A ray crosses green at 0.85 and then magenta at 0.75. The pixel receives 0.85 of
 :::
 
 ::: note
-**Changing the window costs no new march.** In this mode the viewer keeps the largest **raw** value of each channel along each ray, in one pass, then recolours that buffer in a second, cheap pass. The window, gamma, opacity, colour and channel switches only recolour. On a native test dataset (screen 1,280 × 793), a slider change costs about 1.2 ms instead of about 35 ms, and the picture stays within 3 grey levels out of 255 of the direct computation (changelog 1.75.0). The march runs again only when something that changes the maxima moves: the camera, the pose, the clip box, the bricks arriving. The buffer takes 8 bytes per screen pixel. Natural Fluorescence, Structure (DVR), image exports and the depth pick keep the single pass.
+**Changing the window costs no new march.** In this mode the viewer keeps the largest **raw** value of each channel along each ray, in one pass, then recolours that buffer in a second, cheap pass. The window, gamma, opacity, colour and channel switches only recolour. On a native test dataset (screen 1,280 × 793), a slider change costs about 1.2 ms instead of about 35 ms, and the picture stays within 3 grey levels out of 255 of the direct computation (changelog 1.75.0). The march runs again only when something that changes the maxima moves: the camera, the pose, the clip box, the bricks arriving. The buffer takes 8 bytes per pixel of the march target, which is at most the size of the screen (end of this section). Natural Fluorescence, Structure (DVR), transparent exports and the depth pick keep the single pass.
 :::
 
 ### Mode 2: Natural fluorescence (emission and absorption)
@@ -168,6 +170,21 @@ For each sample of local opacity `a = max of the channels` (if `a > 0.01`):
 The exponent makes a column of matter become opaque **according to its length**, not to the number of samples: the image does not change when the viewer lightens the step during rotation.
 :::
 
+### Rays at the density the data justify
+
+A voxel seen from afar covers less than a screen pixel; seen up close, it covers several. Once each voxel already spreads over about **2 screen pixels**, more rays add no detail: the picture is limited by the voxel grid, not by the screen. In Fluorescence mode the viewer uses this.
+
+![Fluorescence mode: the maxima are marched in a smaller target and kept, then interpolated and recoloured at screen resolution.](img-en/ch09/rayons-densite.svg){width=100%}
+
+- **Stage 1, the maxima.** The rays are marched in a smaller off-screen target, sized so that each voxel footprint gets about 2 pixels. Its scale goes from 0.25 to 1 of the screen, in steps of 1/16, and depends only on the camera distance, the data size and the screen size: the same while you drag and at rest.
+- **Stage 2, the colours.** The maxima are interpolated **bilinearly** up to the screen, **before** the window and gamma are applied; window, gamma, colours and channel switches then run at full screen resolution.
+- **What stays at full resolution**: overlays, labels, and every capture (screenshot, PNG of the view, export).
+- **Where it never applies**: Natural Fluorescence, Structure (DVR), transparent exports, the depth pick, and datasets stored as bricks without a border (formats 1 to 3), which keep the scale at 1 so that voxel blocks stay sharp when zoomed in.
+
+::: tech
+On a native test dataset (4,960 × 3,082 pixel buffer), the picture at 2 pixels per voxel stays at 46 to 49 dB from the full-resolution march; 0.003 to 0.2 % of pixels differ by more than 40 grey levels, on thin silhouettes (changelog 1.77.0). A graphics card that cannot render to 16-bit floats, or that fails to build the two programs of this cache, gets the classic single pass instead: one warning in the console, the picture is drawn as before. To compare, `?renderScale=1` (or `native`) marches at screen resolution, `?renderScale=0.5` forces half, and `?rawCache=0` turns the cache off (appendix 20.B).
+:::
+
 ### One ray, three answers
 
 Imagine a ray that first meets a green cloud and then, a little further back, a magenta cloud that partly overlaps it.
@@ -196,6 +213,7 @@ Earlier versions drew a lighter picture while you dragged the view, then a sharp
 | Setting | Value | Why |
 |---|---|---|
 | Pixels per CSS pixel | the screen's density, at most **2** (`min(devicePixelRatio, 2)`) | a phone at 3× is drawn at 2×, which is already sharp |
+| Fluorescence maxima | about **2 pixels per voxel**, interpolated to the screen (section 9.6) | more rays would add no detail the voxels hold |
 | Samples per voxel | **1.0** | a structure one voxel wide is never skipped |
 | Samples per ray | the cap of section 9.9 | one frame stays well under the graphics card's time limit |
 
@@ -228,7 +246,7 @@ The cube is not drawn from the **number of voxels** but from the **real dimensio
 E9.5 dataset: 768 × 576 × 112 voxels of 1.2 × 1.2 × 3.0 µm.
 
 - X: 768 × 1.2 = **921.6 µm**; Y: 576 × 1.2 = **691.2 µm**.
-- Z: (112 − 1) × 3.0 + optical section thickness 3.0 = **336 µm**.
+- Z: n × z-step = 112 × 3.0 = **336 µm**. Each plane k covers the depth from k to k + 1 steps; the optical section thickness is reported in the calibration line but is not added (a single plane keeps it as its depth).
 - The longest side (X) is set to 1; the cube therefore measures **1 × 0.75 × 0.365** (336 / 921.6).
 :::
 

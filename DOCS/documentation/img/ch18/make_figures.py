@@ -129,7 +129,7 @@ def hebergement():
 
 # ---------------------------------------------------------------- 4
 def cache():
-    s = Svg("cache", 520, T("Le tableau de décision du cache HTTP", "The HTTP cache decision table"))
+    s = Svg("cache", 586, T("Le tableau de décision du cache HTTP", "The HTTP cache decision table"))
     xs = [24, 262, 520]
     ws = [228, 248, 256]
     heads = [(T("Quel fichier ?", "Which file?"), "grey"), (T("URL avec ?v=…", "URL with ?v=…"), "green"),
@@ -145,8 +145,9 @@ def cache():
         (T("Page HTML", "HTML page"), "no-store", "red", "no-store", "red", T("(nonce neuf à chaque fois)", "(fresh nonce every time)")),
         (T("Paquet de briques", "Brick pack"), imm_y, "green", nc, "amber", ".bin  .rgba  .gz"),
         (T("Script, style", "Script, style"), imm_w, "green", nc, "amber", ".js  .mjs  .css"),
-        (T("JSON, manifeste, catalogue", "JSON, manifest, catalogue"), nc, "amber", nc, "amber", T("le ?v= ne change rien", "?v= changes nothing")),
-        (T("Réponses de l'API", "API answers"), "no-store", "red", "no-store", "red", "/api/…"),
+        (T("Fichier de plugin", "Plugin file"), imm_w, "green", nc, "amber", T("js/modules/… (JSON compris)", "js/modules/… (JSON included)")),
+        (T("Autre JSON, manifestes", "Other JSON, manifests"), nc, "amber", nc, "amber", T("le ?v= ne change rien", "?v= changes nothing")),
+        (T("Réponses de l'API", "API answers"), "no-store", "red", "no-store", "red", T("/api/… (toutes)", "/api/… (every one)")),
     ]
     y = 98
     for lab, a, ca, b, cb, note in rows:
@@ -167,27 +168,33 @@ def cache():
 
 # ---------------------------------------------------------------- 5
 def chargement():
-    s = Svg("chargement", 500, T("Ce que le navigateur redemande, d'une visite à l'autre", "What the browser asks again, visit after visit"))
+    s = Svg("chargement", 640, T("Ce que le navigateur redemande, d'une visite à l'autre", "What the browser asks again, visit after visit"))
     xs = [24, 330, 560]
     s.text(xs[1] + 100, 66, T("1re visite", "1st visit"), 14, 800, ACC["blue"][0], anchor="middle")
     s.text(xs[2] + 108, 66, T("visites suivantes", "later visits"), 14, 800, ACC["green"][0], anchor="middle")
+    zero = (T("cache : 0 requête", "cache: 0 request"), "green")
     rows = [
-        ("viewer.html", T("page, nonce neuf", "page, fresh nonce"), (T("200 + octets", "200 + bytes"), "blue"), (T("200 + octets", "200 + bytes"), "blue")),
-        (T("scripts ?v=1.59.3", "scripts ?v=1.59.3"), T("~25 fichiers", "~25 files"), (T("200, gzip", "200, gzip"), "blue"), (T("cache : 0 requête", "cache: 0 request"), "green")),
+        ("viewer.html", T("page, nonce neuf", "page, fresh nonce"), (T("200 + octets, gzip", "200 + bytes, gzip"), "blue"), (T("200 + octets, gzip", "200 + bytes, gzip"), "blue")),
+        (T("scripts ?v=<version>", "scripts ?v=<version>"), T("scripts de la page", "the page's scripts"), (T("200, gzip", "200, gzip"), "blue"), zero),
+        (T("plugins ?v=<empreinte>", "plugins ?v=<hash>"), T("114 fichiers, 6 à la fois au plus", "114 files, at most 6 at once"), (T("200", "200"), "blue"), zero),
+        (T("plugins du Studio", "Studio plugins"), T("attendent la 1re ouverture du Studio", "wait for the first Studio opening"), (T("pas avant le Studio", "not before the Studio"), "grey"), zero),
         ("bricks/manifest.json", T("plan du jeu", "dataset plan"), (T("200, gzip", "200, gzip"), "blue"), (T("304 : 0 octet", "304: 0 bytes"), "amber")),
         ("DATA_WEB/catalog.json", T("liste des jeux", "list of datasets"), (T("200, gzip", "200, gzip"), "blue"), (T("304 : 0 octet", "304: 0 bytes"), "amber")),
-        (T("paquets ?v=<empreinte>", "packs ?v=<hash>"), T("les briques", "the bricks"), (T("200, Mo", "200, MB"), "blue"), (T("cache : 0 requête", "cache: 0 request"), "green")),
+        (T("paquets ?v=<empreinte>", "packs ?v=<hash>"), T("les briques", "the bricks"), (T("200, Mo", "200, MB"), "blue"), zero),
     ]
     y = 80
     for a, b, (c1, a1), (c2, a2) in rows:
-        s.rect(24, y, 752, 66, "#fff", LINE, rx=10)
-        s.text(38, y + 28, a, 13, 700, INK, maxw=270, mono=True)
-        s.text(38, y + 50, b, 11.5, 400, INK2, maxw=270)
-        s.pill(xs[1] + 4, y + 18, 196, 30, c1, a1, 12.5)
-        s.pill(xs[2] + 4, y + 18, 208, 30, c2, a2, 12.5)
-        s.line(xs[1] + 202, y + 33, xs[2] + 2, y + 33, INK2, 1.6, arrow=True)
-        y += 76
-    s.text(400, y + 14, T("Le ?v= d'un paquet est une empreinte de la liste des paquets : retraiter un jeu change les adresses, jamais d'anciennes briques.",
+        s.rect(24, y, 752, 62, "#fff", LINE, rx=10)
+        s.text(38, y + 26, a, 13, 700, INK, maxw=286, mono=True)
+        s.text(38, y + 47, b, 11.5, 400, INK2, maxw=286)
+        s.pill(xs[1] + 4, y + 16, 196, 30, c1, a1, 12.5)
+        s.pill(xs[2] + 4, y + 16, 208, 30, c2, a2, 12.5)
+        s.line(xs[1] + 202, y + 31, xs[2] + 2, y + 31, INK2, 1.6, arrow=True)
+        y += 70
+    s.text(400, y + 16, T("Viewer, jeu 3D (mesuré en 1.87.1) : 1re visite 191 requêtes (114 de plugins) ; ensuite ≈ 70, aucune de plugin.",
+                          "Viewer, 3D dataset (measured, 1.87.1): 1st visit 191 requests (114 plugin files); then ≈ 70, no plugin file."),
+           11.5, 600, INK, anchor="middle", maxw=770)
+    s.text(400, y + 38, T("Le ?v= d'un paquet est une empreinte de la liste des paquets : retraiter un jeu change les adresses, jamais d'anciennes briques.",
                           "A pack's ?v= is a hash of the pack list: reprocessing a dataset changes the addresses, never serves old bricks."),
            11.5, 400, INK2, anchor="middle", maxw=770)
     s.save()
@@ -401,7 +408,7 @@ def protege():
         ("api/plugin-trust.json …", T("approbations, plugins désactivés", "approvals, disabled plugins")),
         ("api/marketplace-state.json", T("numéro de série anti-retour", "anti-rollback serial")),
         ("config/instance.json  theme  legal  pages/", T("votre personnalisation", "your customisation")),
-        ("api/page-drafts/", T("brouillons non publiés", "unpublished drafts")),
+        ("api/page-drafts/  page-versions/", T("brouillons, historiques des pages", "drafts, page histories")),
         ("install.php", T("l'installeur reste verrouillé", "the installer stays locked")),
     ]
     y = 100
@@ -415,6 +422,7 @@ def protege():
         (T("Pages HTML", "HTML pages"), "index, viewer, compare, 2d, admpan …"),
         ("js/ css/ lang/", T("code, styles, traductions", "code, styles, translations")),
         ("api/*.php", T("le code PHP du serveur", "the server's PHP code")),
+        ("api/code-manifest.json", T("empreintes de ces fichiers PHP", "fingerprints of those PHP files")),
         ("dev_server.py …", T("serveur Python et moteurs", "Python server and engines")),
         ("changelog/", T("notes de version (la version = le plus récent)", "release notes (the version = the newest)")),
         (".htaccess", T("bloc LUMEN3D réécrit, vos lignes gardées", "LUMEN3D block rewritten, your lines kept")),
@@ -485,7 +493,7 @@ def release_pipeline():
     s.rect(24, 180, 752, 160, ACC["amber"][1], ACC["amber"][0])
     s.text(40, 206, T("4 · Job « test » — rien ne sort s'il échoue", "4 · “test” job — nothing ships if it fails"), 14, 800, ACC["amber"][0])
     tests = [T("étiquette = changelog le plus récent", "tag = newest changelog"), T("dev_server.py --check", "dev_server.py --check"),
-             T("201 fichiers de tests (--strict-skips --check-clean)", "201 test files (--strict-skips --check-clean)"),
+             T("683 fichiers de tests (--strict-skips --check-clean)", "683 test files (--strict-skips --check-clean)"),
              T("pas d'allow-same-origin dans un bac à sable", "no allow-same-origin in a sandbox"),
              T("pas de eval() / new Function() dans le code", "no eval() / new Function() in the code"),
              T("pas de <script src> venu d'Internet", "no <script src> from the Internet")]
@@ -507,15 +515,15 @@ def release_pipeline():
 
 # ---------------------------------------------------------------- 15
 def tests():
-    s = Svg("tests", 480, T("201 fichiers de tests : trois langages, une seule commande", "201 test files: three languages, one command"))
-    bars = [("Node (.mjs, .js)", 124, "blue", T("le viewer, les workers, les protocoles", "viewer, workers, protocols")),
-            ("Python", 55, "green", T("serveur, pipeline, import, migrations", "server, pipeline, import, migrations")),
-            ("PHP", 22, "violet", T("le serveur jumeau", "the twin server"))]
+    s = Svg("tests", 480, T("683 fichiers de tests : trois langages, une seule commande", "683 test files: three languages, one command"))
+    bars = [("Node (.mjs, .js)", 495, "blue", T("le viewer, les workers, les plugins, les protocoles", "viewer, workers, plugins, protocols")),
+            ("Python", 133, "green", T("serveur, pipeline, import, migrations", "server, pipeline, import, migrations")),
+            ("PHP", 55, "violet", T("le serveur jumeau", "the twin server"))]
     y = 70
     for lab, n, acc, note in bars:
         strong, soft = ACC[acc]
         s.text(24, y + 22, lab, 13, 700, INK)
-        w = 400 * n / 124
+        w = 400 * n / 495
         s.rect(160, y, w, 32, strong, strong, rx=8)
         s.text(160 + w + 10, y + 22, str(n), 14, 800, strong)
         s.text(160, y + 52, note, 11.5, 400, INK2)
@@ -532,7 +540,7 @@ def tests():
     s.rect(460, 290, 316, 170, ACC["teal"][1], ACC["teal"][0])
     s.text(476, 316, T("Les « jumeaux » testés ensemble", "The “twins” tested together"), 14, 800, ACC["teal"][0])
     for i, a in enumerate([T("un même vecteur de test, 3 langages :", "one test vector, 3 languages:"),
-                           T("• compatibilité de version (42 cas)", "• version compatibility (42 cases)"),
+                           T("• compatibilité de version (44 cas)", "• version compatibility (44 cases)"),
                            T("• empreinte de confiance des plugins", "• plugin trust fingerprint"),
                            T("• import, notes de version, cache", "• import, release notes, cache")]):
         s.text(476, 344 + i * 26, a, 11.5, 400, INK, maxw=292)
@@ -575,10 +583,10 @@ def hors_ligne():
 def versions():
     s = Svg("versions", 330, T("Quatre numéros, quatre rôles", "Four numbers, four roles"))
     cards = [
-        (T("Plateforme web", "Web platform"), "1.59.3", T("le plus récent changelog/changelog_X.Y.Z.md", "newest changelog/changelog_X.Y.Z.md"), "blue"),
-        (T("Pipeline", "Pipeline"), "0.21.0", "preprocess/run_preprocess.py", "green"),
+        (T("Plateforme web", "Web platform"), "1.96.1", T("le plus récent changelog/changelog_X.Y.Z.md", "newest changelog/changelog_X.Y.Z.md"), "blue"),
+        (T("Pipeline", "Pipeline"), "0.23.3", "preprocess/run_preprocess.py", "green"),
         (T("Serveur Python", "Python server"), "0.16.0", T("dev_server.py : suit l'outil, dérive volontairement", "dev_server.py: tracks the tool, drifts on purpose"), "amber"),
-        (T("Format des données", "Data format"), "4", T("metadata.json : formatVersion (écrit par le pipeline)", "metadata.json: formatVersion (written by the pipeline)"), "violet"),
+        (T("Format des données", "Data format"), "6", T("metadata.json : formatVersion (écrit par le pipeline)", "metadata.json: formatVersion (written by the pipeline)"), "violet"),
     ]
     for i, (a, n, w, acc) in enumerate(cards):
         x = 24 + i * 188
@@ -663,10 +671,54 @@ def verrou_session():
     s.save()
 
 
+# ---------------------------------------------------------------- 20
+def code_perime():
+    s = Svg("code-perime", 590, T("Pourquoi un serveur PHP peut garder l'ancien code", "Why a PHP server can keep running old code"))
+    cols = [
+        (24, T("Archives d'avant 1.84.3", "Archives before 1.84.3"), "red", [
+            (T("Entrée de l'archive", "Archive entry"), T("datée du 1er janvier 1980", "dated 1 January 1980"), "grey"),
+            (T("PHP extrait le fichier", "PHP extracts the file"), T("le fichier garde la date de 1980", "the file keeps the 1980 date"), "grey"),
+            (T("opcache : même date ?", "opcache: same date?"), T("oui → garde l'ancien code compilé", "yes → keeps the old compiled code"), "red")]),
+        (408, T("Depuis 1.84.3", "Since 1.84.3"), "green", [
+            (T("Entrée de l'archive", "Archive entry"), T("datée du commit de la version", "dated with the release's commit"), "grey"),
+            (T("Le programme de mise à jour", "The updater places the file"), T("pose le fichier, daté d'aujourd'hui", "and gives it today's date"), "grey"),
+            (T("opcache : même date ?", "opcache: same date?"), T("non → relit le nouveau code", "no → reads the new code"), "green")]),
+    ]
+    for x, head, acc, steps in cols:
+        strong, soft = ACC[acc]
+        s.rect(x, 56, 368, 34, soft, strong, rx=8)
+        s.text(x + 184, 78, head, 13.5, 800, strong, anchor="middle", maxw=356)
+        for i, (a, b, sacc) in enumerate(steps):
+            y = 106 + i * 82
+            s.card(x + 24, y, 320, 58, [a, b], sacc, 12.5)
+            if i < 2:
+                s.line(x + 184, y + 60, x + 184, y + 80, INK2, 1.6, arrow=True)
+    strong, soft = ACC["amber"]
+    s.rect(24, 362, 752, 62, soft, strong, rx=10)
+    s.text(400, 386, T("Carte d'avertissement de l'onglet Mises à jour : « Le serveur exécute un code plus ancien que ses fichiers »",
+                       "Warning card of the Updates tab: “The server runs older code than its files”"), 13, 800, strong, anchor="middle", maxw=730)
+    s.text(400, 408, T("il nomme les deux versions (code, fichiers) et le remède qui convient",
+                       "it names both versions (code, files) and the remedy that fits"), 11.5, 400, INK2, anchor="middle", maxw=730)
+    rem = [
+        (T("Serveur Python", "Python server"), T("relancer dev_server.py", "restart dev_server.py"), "blue"),
+        (T("Hébergement PHP", "PHP host"), T(["Essayer de corriger", "automatiquement"], ["Try to fix", "automatically"]), "violet"),
+        (T("Envoi par SFTP", "SFTP upload"), T("dates non préservées", "timestamps not kept"), "teal"),
+        (T("Votre hébergeur", "Your host"), T("redémarrer PHP", "restart PHP"), "grey"),
+    ]
+    for i, (a, b, acc) in enumerate(rem):
+        x = 24 + i * 190
+        s.line(400, 426, x + 89, 462, INK2, 1.4, arrow=True)
+        s.card(x, 466, 178, 62, [a] + (b if isinstance(b, list) else [b]), acc, 12.5)
+    s.text(400, 560, T("Un site dont le code est antérieur à 1.84.1 ne peut pas se diagnostiquer : envoyez une fois api/ à la main.",
+                       "A site whose code is older than 1.84.1 cannot see the problem: upload api/ once by hand."),
+           11.5, 400, INK2, anchor="middle", maxw=770)
+    s.save()
+
+
 for f in (trois_serveurs, chemin_requete, hebergement, cache, chargement, ranges, dossiers, proxy,
           maj_chaine, pivot, deux_maj, protege, signatures, release_pipeline, tests, hors_ligne,
-          versions, installeur, verrou_session):
+          versions, installeur, verrou_session, code_perime):
     f()
-print(f"[{LANG}] 19 figures -> {os.environ.get('IMG_DIR', 'img dir')}")
+print(f"[{LANG}] 20 figures -> {os.environ.get('IMG_DIR', 'img dir')}")
 for w in WARN:
     print("WARN", w)

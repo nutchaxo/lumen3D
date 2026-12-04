@@ -2,8 +2,8 @@
 title: "Lumen3D — the essentials"
 subtitle: "What happens to your Imaris file, from the microscope to the screen — and how to make good use of it"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Web platform 1.76.0 · Pipeline 0.23.0 · Data format 6"
-date: "November 2026"
+version: "Web platform 1.96.1 · Pipeline 0.23.3 · Data format 6"
+date: "December 2026"
 abstract: "The biologist's guide: prepare an acquisition, have it processed, put it online, explore it in 3D, measure, build figures, and know how to interpret what you see. Each section points to the chapter of the full documentation (“Lumen3D, from A to Z”) that gives every detail."
 lang: en
 toc-title: "Contents"
@@ -36,7 +36,7 @@ cover-image: img/cover.png
 | **2D** | a calibrated photograph (stereomicroscope) | 2D page | X-gal staining isolation |
 
 ::: note
-This document summarises the **full documentation** (“Lumen3D, from A to Z”, 21 chapters).
+This document summarises the **full documentation** (“Lumen3D, from A to Z”, 21 chapters, plus 13A and 13B on the Advanced Studio).
 The pointers **→ ch. N** lead to the chapter that explains everything in detail. The volume images come
 from **synthetic demonstration embryos**, processed by the real pipeline.
 :::
@@ -56,9 +56,10 @@ The pipeline reads the stage (`E…`) and the embryo (`Em…`) from the name. Th
 | In the name | Stage read | Embryo read |
 |---|---|---|
 | `…-E8.5-Em1-…` or `…-E8,5-…` | E8.5 | Em1 |
-| `…-E8-5-…` (dash: 25, 5 or 75 only) | E8.5 | — |
+| `…-E8-5-…` (dash: 25, 5 or 75 only) | E8.5 | the number after the stage, if any |
 | `…-E85-…` · `…-E105-…` · `…-E95-…` (compact form) | E8.5 · E10.5 · E9.5 | — |
 | `…-E8-1-DAPI…` (the “1” is not a fraction) | E8 | Em1 |
+| `…-E8-5-2-…` · `…-E85-2-…` | E8.5 | Em2 |
 | `…-E95-2-…` | E9.5 | Em2 |
 | no `E…` recognised | “Unknown” | — |
 
@@ -186,8 +187,12 @@ Last row of the figure: **without mask or median**, the noise peak and the hot p
 ![With one window per frame, a fading series would seem to keep the same intensity. Lumen3D uses a single window for the whole series (diagram, illustrative numbers).](img-en/ch05/serie_temporelle.png){width=70%}
 
 The floor and ceiling are computed over **up to 8 frames** spread across the series. The signal level of
-each frame is **recorded** in `metadata.json`, but no viewer setting uses it yet: a fading series is
-really displayed darker.
+each frame is **recorded** in `metadata.json`, measured over the voxels **above the noise floor** (when the
+series holds at least 1,000 of them), so it follows brightness, not the share of the frame the specimen fills.
+No viewer setting uses it: a fading series is really displayed darker.
+
+The **Graphs** tool plots these levels
+as a bleaching curve (§ 11.1). A series processed before pipeline 0.23.1 should be reprocessed for a reliable curve.
 
 ::: why
 An automatic thresholding method (Otsu) and a neural-network denoiser (Noise2Void) were
@@ -255,8 +260,8 @@ On the demonstration dataset: **358 bricks stored out of 777** possible.
 
 - **The border** copies the neighbouring voxel: the image can be smoothed with no visible seam between two bricks. → ch. 7
 - **The planes** (`planes/`): a full-resolution XY slice reads **94 KB instead of 5,078 KB** on the demonstration dataset.
-- **The formats**: a dataset carries a format number (1 to 6, the latest is **6**). Pipeline 0.23.0 writes
-  format 6 by default; the *Data updates* tab brings an older dataset to format 6, without reprocessing. → ch. 17
+- **The formats**: a dataset carries a format number (1 to 6, the latest is **6**). The pipeline writes
+  format 6 by default (since version 0.23.0); the *Data updates* tab brings an older dataset to format 6, without reprocessing. → ch. 17
 
 ## 6.1 Format 6: lossless for measuring, WebP Q30 for looking
 
@@ -350,6 +355,8 @@ cells). The viewer applies this displacement **to the view**, not to the voxels:
   so the dataset can be **set up within minutes**, while the rest arrives.
 - Only files produced by the pipeline are accepted. → Administrator guide, ch. 4
 - The *Data integrity* tab checks the files of every dataset (missing or extra), and the *Storage* tab shows where the disk space goes. → Administrator guide
+- On a timelapse, the administrator can narrow the **visible time range**: visitors then reach only those frames.
+  Nothing is cut: the bricks, the `.ims` download and the exports keep every frame (the download TIFF and MIPs, which show one frame, show the first visible one). → ch. 12
 
 ## 8.1 The settings that matter to you
 
@@ -363,6 +370,7 @@ cells). The viewer applies this displacement **to the view**, not to the voxels:
 | **Sample side** | “Upside down” for a stack seen from below (common for an Imaris export): the Z-stack browser will show the right face |
 | **Define orientation** | align the red / green / blue axes with the anatomy, then rename them (anterior, dorsal…) |
 | **Default view** | the pose in which the dataset opens |
+| **Visible time range** | (timelapses) the first and last frame visitors can reach |
 | **Gallery** | attach annotated figures, visible in the viewer |
 | **Visibility** | show or hide the dataset in the public explorer |
 
@@ -458,8 +466,11 @@ A progress line shows the quality, the percentage and the current step. → ch. 
 ![One ray per pixel: it enters the volume, takes one sample per voxel crossed, and combines these values.](img-en/ch09/lancer-de-rayons.svg){width=85%}
 
 The image is not a photo: it is **recomputed** by the graphics card, thousands of pixels in parallel (Three.js + WebGL2).
-The definition **does not change** while you move: a drag and a still view draw the same picture, at full
-resolution, with one sample per voxel. Empty space is skipped in cells of 8 × 8 × 8 voxels. → ch. 9
+The definition **does not change** while you move: a drag and a still view draw the same picture, with one
+sample per voxel. Empty space is skipped in cells of 8 × 8 × 8 voxels.
+
+In **Fluorescence** mode, when the screen shows more than about **2 pixels per voxel**, the maxima along the rays are computed at that density and
+interpolated, then coloured at full screen resolution; captures and exports are always computed at full resolution. → ch. 9
 
 ## 9.3 The three render modes
 
@@ -567,19 +578,59 @@ the page address (they travel in the link) or by downloading the **measurements 
 
 ![Same length, three depths: the 3D view's bar is valid for the plane through the sample's centre.](img-en/ch12/perspective.svg){width=65%}
 
-# 12. Making figures and exporting
+## 11.1 Graphs: plotting what you see {.page}
+
+The [Graphs]{.ui} button of the toolbar opens a panel over the image. Pick the [Data]{.ui}, then a
+[Quick graph]{.ui} (a ready-made question), and adjust the [X axis]{.ui}, the [Y variables (one curve each)]{.ui}
+and what to [Show]{.ui} (mean, median, maximum, count, signal volume…).
+
+:::: cols-wide-left
+::: col
+![Graphs on a volume: the quick graph “Intensity along the depth”.](img-en/ch12/graphes-volume.png){.shot width=100%}
+:::
+::: col
+::: legend
+| n | what it is |
+|---|---|
+| 1 | [Data]{.ui} |
+| 2 | [Quick graph]{.ui} |
+| 3 | [X axis]{.ui} |
+| 4 | [Y variables (one curve each)]{.ui} |
+| 5 | [Show]{.ui} |
+| 6 | [Signal voxels only (above the threshold)]{.ui} |
+| 7 | the plot |
+| 8 | PNG and CSV downloads |
+:::
+:::
+::::
+
+| Dataset | What you can plot |
+|---|---|
+| **3D, Live** (volume) | the voxels, read **losslessly**: intensity per channel against X, Y, Z; the intensity along your distance measurements |
+| **Live** with tracking or signal levels | cells over time, one row per cell, motility (MSD); the signal level of each frame (bleaching curve) |
+| **2D** (photograph) | the pixels: red, green, blue, luminance, saturation, blue excess (X-gal) |
+
+- **Two channels against each other** (*Density map*): co-localisation, with Pearson *r* and Manders **M1 / M2**.
+- [Download the plot (PNG)]{.ui} and [Download the data (CSV)]{.ui} keep the result.
+- In **Compare**, a Graphs drawer under the panels overlays the datasets, **one colour per dataset**.
+- On a timelapse, the voxel table follows the **frame on screen**; the cell and signal tables cover the
+  **whole series**, not only the visible time range. → ch. 12
+
+# 12. Making figures, analysing and exporting
 
 ::: tldr
-- The **Studio** composes an annotated figure at **full resolution** (arrows, text, distances, scale bar).
+- The **Studio** composes an annotated figure at **full resolution** (arrows, text, distances, scale bar); its **Advanced view** analyses the slice with ImageJ and Fiji tools.
 - On **format 6**, every export is **lossless at the resolution on screen**; the 3D view exports **at any size**, with a transparent background if needed.
 - **Compare** puts up to 4 datasets side by side, synchronised.
 :::
 
-![The Studio: rotated rectangle, arrow, distance, scale bar and text, on a slice of the demonstration dataset.](img-en/ch12/studio.png){.shot width=70%}
+![The Studio: rotated rectangle, arrow, distance and scale bar, on a slice of the demonstration dataset. At the top, the [Simple]{.ui} / [Advanced]{.ui} switch.](img-en/ch12/studio.png){.shot width=70%}
 
 - On **format 6**, the Studio shows the Q30 picture; the **lossless** native pass runs when you export the figure.
   On **format 5**, opening a slice reloads it at native level (XY planes or byte ranges), with a progress bar.
 - **Channel colours** can be adjusted in the Studio without touching the annotations.
+- On a **timelapse**, opening the Studio pauses playback and the figure stays on its frame: the native
+  picture is computed for that frame. Changing frame during that computation stops it and keeps the preview.
 - Export as **PNG** (the figure) or **JSON** (to resume it later); above 5 MB, the export is refused with a message.
 - **On format 6, exports are lossless at the resolution on screen:** the 3D view image, the Studio figure and
   *Decompose by channel* read the lossless copy with no question asked. On **format 5** the 3D view
@@ -587,7 +638,10 @@ the page address (they travel in the link) or by downloading the **measurements 
 - **Channel Split** (*Decompose by channel*): while the panel is open, a **red frame** on the 3D view shows exactly
   what the main picture of the figure captures.
 
-![Compare: two volumes and a photograph, shared tools and synchronisation (camera, time, slices, channels).](img-en/ch12/comparer.png){.shot width=70%}
+![Compare: two volumes and a photograph, shared tools, synchronisation (now with *Display*) and the Graphs button.](img-en/ch12/comparer.png){.shot width=70%}
+
+- In **Compare**, [Display]{.ui} also synchronises grid, axes, hidden volume and render mode; the panels share
+  your computer's graphics memory; a [Graphs]{.ui} drawer plots one question for every dataset.
 
 | To… | Use |
 |---|---|
@@ -597,17 +651,64 @@ the page address (they travel in the link) or by downloading the **measurements 
 | get the lossless voxels for napari, Fiji or Neuroglancer | **Download Center**: the OME-Zarr export |
 | get the display files as stored (WebP Q30) | **Download Center**: *Download .q30.zip* (format 6 only) |
 | compare embryos or channels | **Compare** and **Decompose by channel** |
+| plot intensities, co-localisation, cell metrics | **Graphs** (§ 11.1) |
+| segment, count, filter a slice like in Fiji | the Studio's **Advanced view** (§ 12.1) |
 | share exactly what you see | the **page address**, or the workspace saved in Compare |
+
+## 12.1 The Advanced view: ImageJ and Fiji in the Studio
+
+The Studio has two views. [Simple]{.ui} is the annotation Studio above; [Advanced]{.ui} turns the figure
+into an ImageJ image (ImageJ 1.54p, plus Fiji 2.18.0 commands rewritten from Fiji's results) that you can
+filter, segment and measure. It needs the *Advanced Studio* plugin, installed by the administrator.
+
+:::: cols-wide-left
+::: col
+![The Advanced view on a Z-stack figure, after a Z Project, with Brightness/Contrast open.](img-en/ch13a/vue-avancee.png){.shot width=100%}
+:::
+::: col
+::: legend
+| n | what it is |
+|---|---|
+| 1 | menu bar |
+| 2 | tool bar |
+| 3 | image tab |
+| 4 | channel bar |
+| 5 | status bar |
+| 6 | Brightness/Contrast window |
+:::
+:::
+::::
+
+- **When it is offered**: on a 3D or Live dataset, for a figure on an **axis-aligned plane** (inspector XY,
+  XZ, YZ or the Z-stack browser); greyed for an oblique or stabilised plane, absent in Compare and on the 2D page.
+- **Flattening the figure**: on entering, the [Z Project…]{.ui} dialog opens at once: pick the slices and the
+  projection (maximum, average, sum… or [Stack (no projection)]{.ui}). The voxels are read **losslessly**
+  (8-bit, as processed), or from the **original TIFF** of the download bundles when they exist (raw
+  intensities, its own bit depth). [Process channels separately]{.ui} also opens one image per channel.
+- **What you can do**: stacks of channels × slices × frames, threshold, [Analyze Particles…]{.ui},
+  [Find Maxima…]{.ui}, measurements with the [ROI Manager…]{.ui}, [Colocalization…]{.ui}, filters (3D ones
+  included), [Orthogonal Views]{.ui}, and Fiji tools such as [3D Objects Counter]{.ui} and [Bleach Correction]{.ui}.
+- **Macros**: written in an editor or by the Recorder as you click (*Plugins › Macros*). A macro reaches files
+  **only in the folders you grant**, and **never the network**, the site's datasets or the server.
+- **Your work is saved in this browser** as you go: reopening the figure asks [Resume your work?]{.ui}.
+  Keep a file with *File › Save As › Tiff…* (or PNG). To go back, *File › Back to Simple view*.
+- **Memory**: a quarter of the computer's memory, between 512 MiB and 2 GiB (1 GiB if the browser does not
+  say). A step that fits only without its undo copy asks first: [Run without undo]{.ui}.
+
+::: warning
+**The dataset stays read-only.** Everything the Advanced view changes is a **copy in this browser, on this
+computer**: the files on the server are never modified. → ch. 13A (the Advanced Studio) and 13B (macros)
+:::
 
 # 13. Timelapses and cell tracking
 
 ::: tldr
-- The **timeline** plays the series at 0.5 to 20 frames per second; a bar shows the time points already loaded.
+- The **timeline** plays the series (0.5 to 20 frames/s) within its **visible time range**; a bar shows the loaded frames.
 - The **cell tracking** is overlaid on the volume: cells, trajectories, embryo surface.
 - Five analysis tools: trajectories, surface, cell inspector, charts, distance between cells.
 :::
 
-![A tracked timelapse (demonstration dataset, 4 time points): the tracking layer and the timeline.](img-en/ch03/viewer-live.png){.shot width=70%}
+![A tracked timelapse (demonstration dataset, 4 time points): the tracking layer and the timeline.](img-en/ch03/viewer-live.png){.shot width=55%}
 
 :::: cols
 ::: col
@@ -619,8 +720,9 @@ the page address (they travel in the link) or by downloading the **measurements 
 ::::
 
 - Playback **waits** for frames that have not arrived yet: it never silently skips a time point.
+- With a visible time range, the counter keeps the acquisition's frame numbers. **Keys**: ← / → one frame, Page Up / Page Down 10, Home / End first / last visible frame.
 - The positions shown are the **stabilised** positions (§ 7); mitoses and fusions are marked.
-- Charts (population, speed, neighbours, mitoses) and tables can be exported. → ch. 12 and 13
+- The tracking charts and **Graphs** (population, speed, neighbours, mitoses, MSD) export with their tables. → ch. 12 and 13
 
 # 14. 2D photographs
 
@@ -648,7 +750,7 @@ pixel exact, useful if you want to quantify the blue / red ratio. The calibratio
   **shared by all time points**: a drop in intensity stays visible, as in reality.
 - **Inside the signal, nothing is changed**; **outside the signal**, the noise is smoothed (3 × 3 × 3 median).
 - **An object thinner than about 3 voxels** in one direction is erased by the cleaning, even a bright one (§ 4.4).
-- **8 bits** are enough for morphology; to **quantify**, go back to the original `.ims` (in `download/` if the option was enabled).
+- **8 bits** are enough for morphology; to **quantify**, use the original `.ims` (in `download/`) or its **original TIFF** in the Advanced view (§ 12.1).
 - **Bricks that are not stored** are areas that really are 0 after cleaning, not lost data.
 - **The display floor** (6 to 48) hides the faintest values on screen: lowering *min* will not bring them back.
 - **At most 4 channels** are displayed at the same time.
@@ -662,11 +764,11 @@ pixel exact, useful if you want to quantify the blue / red ratio. The calibratio
 
 | Not available | Why / what to do |
 |---|---|
-| Absolute intensity quantification | windowed 8-bit data: use the original `.ims` |
-| Segmentation, automatic counting | do the analysis in Imaris or Fiji |
+| Absolute intensity quantification | windowed 8-bit data: use the `.ims`, or the original TIFF (§ 12.1) |
+| Segmentation, automatic counting | Advanced view (Threshold, Analyze Particles…); tracking from Imaris |
 | Deconvolution | to be done before the Imaris export |
-| Photobleaching compensation | measured by the pipeline, but not yet applied by the viewer |
-| Editing voxels | everything is read-only; only the display can be adjusted |
+| Photobleaching compensation | not in the viewer; Bleach Correction in the Advanced view |
+| Editing voxels | read-only; the Advanced view edits a copy in your browser |
 
 → ch. 20 (appendix “What Lumen3D does not do”)
 
@@ -683,6 +785,10 @@ pixel exact, useful if you want to quantify the blue / red ratio. The calibratio
 | The dataset is not in the explorer | it is hidden, or still being imported | ask the administrator to publish / show it |
 | A measurement click is refused | nothing visible under the cursor | click on a visible structure |
 | The Gaussian blur is greyed out | the chosen quality is too large for a single texture | choose a lower quality |
+| A **Loading error** card | one sentence says what failed; the card stays | reload, or [Return to Explorer]{.ui}; if it persists, tell the administrator |
+| “This page is taking too long to load” | start-up did not finish within 20 s | click [Reload]{.ui} |
+| The Studio's [Advanced]{.ui} is greyed | the figure is an oblique plane, or a stabilised timelapse | open it from the inspector (XY, XZ, YZ) or the Z-stack browser; on a timelapse, set [Stabilisation]{.ui} to [Raw images]{.ui} first |
+| “Not enough memory to keep an undo step” | the step fits only without undo | [Run without undo]{.ui}, or a coarser resolution |
 
 → ch. 19 (more than 60 situations in detail)
 
@@ -720,7 +826,7 @@ MIP
 : Maximum intensity projection: the strongest value along an axis is kept. → ch. 7 and 9
 
 Ray casting
-: The GPU method that draws the 3D view. For each screen pixel, a ray is walked through the volume in regular steps (about one sample per voxel); each sample is read from the 3D texture and accumulated front to back, until the ray leaves the volume or, in the default Fluorescence mode, is almost opaque. → ch. 9
+: The GPU method that draws the 3D view: one ray per screen pixel, walked through the volume at about one sample per voxel and accumulated front to back. → ch. 9
 
 Gamma
 : The exponent that brightens (< 1) or darkens (> 1) the mid-tones. → ch. 11
@@ -732,7 +838,22 @@ Stabilisation
 : The rigid displacement that compensates for the embryo's drift in a timelapse. → ch. 8 and 13
 
 Studio
-: The workshop for annotated figures at full resolution. → ch. 12 and 13
+: The workshop for annotated figures; its Advanced view analyses them. → ch. 12, 13 and 13A
+
+Advanced view
+: The Studio view with ImageJ tools, on a copy in your browser. → ch. 13A
+
+Graphs
+: The tool that plots the data on screen. → ch. 12
+
+Hyperstack
+: An image of channels × slices × frames, as in ImageJ. → ch. 13A
+
+Macro
+: A small ImageJ program that repeats a series of commands. → ch. 13B
+
+Visible time range
+: The frames visitors can reach; the data keep them all. → ch. 12
 
 Data format
 : The version number of how a dataset's files are organised (1 to 6). → ch. 17
@@ -742,7 +863,7 @@ Matrix (quality)
 :::
 
 ::: see
-**Full documentation** (“Lumen3D, from A to Z”): 21 chapters, more than 350 pages, every step illustrated.
+**Full documentation** (“Lumen3D, from A to Z”): 21 chapters plus 13A and 13B on the Advanced Studio, more than 350 pages, every step illustrated.
 **Administrator guide**: every screen of the panel, step by step. Both are published in the
 *Documentation* tab of the administration panel.
 :::

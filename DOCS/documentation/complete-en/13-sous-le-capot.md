@@ -2,7 +2,7 @@
 
 ::: chapter-intro
 - Chapter 12 taught you **how to use** the tools. This one lifts the bonnet: **how they work**, with the numbers and formulas of the code.
-- Nine topics: cell tracking and stabilisation, the Studio, Compare, the 2D page and its importer, the timeline, shared state (link, browser memory), the measurement algorithms, the gallery and linked datasets, orientation.
+- Ten topics: cell tracking and stabilisation, the Studio, Compare, the 2D page and its importer, the timeline, shared state (link, browser memory), the measurement algorithms, orientation, the gallery and linked datasets, the Graphs tool. The Advanced view of the Studio has its own chapters (13A and 13B).
 - None of this is needed to use the platform. Each section reads on its own; the *For the curious* boxes can be skipped.
 :::
 
@@ -18,7 +18,7 @@ Every screenshot and every figure comes from the **demo dataset** (synthetic emb
 - Five tools share **one copy** of the data through a facade named `ctx.tracking`.
 :::
 
-Chapter 8 (§ 8.4) explained how the pipeline computes the tracking and the Kabsch rotation. Chapter 12 (§ 12.9) showed the buttons. This is **the middle part**: what the viewer does with those files, frame after frame.
+Chapter 8 (§ 8.4) explained how the pipeline computes the tracking and the Kabsch rotation. Chapter 12 (§ 12.10) showed the buttons. This is **the middle part**: what the viewer does with those files, frame after frame.
 
 ### From file to spheres
 
@@ -66,7 +66,8 @@ On the demo dataset (50 cells, 4 frames) the worker produces 8,048 bytes of arra
 ::: tech
 - **32 bits everywhere**: counters and indices are `Uint32Array` / `Int32Array`. A 16-bit array would silently overflow beyond 65,535 cells; here nothing overflows.
 - Cells are identified in the file by the text of their frame ("1", "2"…, Imaris counts from 1) whereas bricks count from 0. Rather than adding 1 by hand, the worker **builds the mapping** from the file's sorted `timepoints` list.
-- An incomplete or non-finite position is **skipped and counted** (`malformed`): one faulty row never hides the whole layer.
+- An incomplete or non-finite position is **skipped and counted** (`malformed`): one faulty row never hides the whole layer. A coordinate written `null` in the file counts as missing, never as 0: such a cell is no longer drawn at the origin.
+- The tracking importer has a `--no-gzip` option. It then **deletes** an older `tracks.json.gz` and says so: since the worker reads the compressed copy first, a stale one would hide the new tracks.
 - The `cellFrameSlot` table is the only one that grows with cells × frames. It is refused beyond 2²⁸ entries (1 GiB) with a message that says why, instead of an opaque out-of-memory error.
 - A lineage may designate a cell by its key, its `id` or its `track_id` (the exporter has used all three); the worker tries them in that order, then **makes the link symmetric** (mother ↔ daughters).
 :::
@@ -150,6 +151,12 @@ Three frames of reference are involved:
 
 The display box is what the geometric cube has to cover: without it, the window of frame 4 would stick out of the cube. The cube therefore grows, **without changing** its scale (the grid, the scale bar, the cutting plane and the camera framing keep relying on it).
 
+::: note
+**A tighter box since pipeline 0.23.1.** The figure takes each **whole** window. The tracking importer now takes, for each frame, only the box of the **bricks actually stored** (those that hold signal), read from the brick index of a format 4, 5 or 6 dataset; it falls back to whole windows when no index can be read. 
+
+The box then hugs the specimen instead of being several times larger. It is stored in `registration.imageBoxUnionUm`, with its `basis` (`occupied-bricks` or `acquisition-box`). On a dataset tracked earlier, attach the tracking again to get it.
+:::
+
 ### The shader: a chain of three changes of frame
 
 ![The point that is read goes through three frames, with the example of frame 4.](img-en/ch13/warp-chaine.svg){width=96%}
@@ -174,6 +181,9 @@ The matrix is computed **once per frame change** and passed to the shader as a c
 - **Safeguards.** A non-finite matrix, or one with a near-zero determinant (|det| ≤ 10⁻⁹), is **ignored**: the frame is shown undeformed and a warning appears in the console. A rigid rotation has a determinant of ±1: anything that strays from that is suspect.
 - **Orbit untouched.** The warp changes neither the cube's position nor its rotation: those are the mouse controls and are saved in workspaces. Mixing a per-frame matrix into them would break both.
 - **The oblique cut and the Studio** sample through the same warp (`samplingSpace`, `planeSweep`): a cut through a stabilised series shows exactly the slice of the screen.
+- **Clicks in the margin.** A point picked in the part of the display box that the drift adds is placed where it was clicked, not pinned to a face of the acquisition box. `ctx.data.screenToVoxel` reads the voxel of the frame on screen through the warp, and answers "nothing" where that frame holds no data.
+- **First visit of a frame.** It is drawn with its own matrix from its coarse preview on: no jump when the finer bricks arrive.
+- **Invalid box.** A display box that cannot be used no longer stops the viewer: stabilisation turns off, or falls back to the acquisition box.
 :::
 
 ### When is it applied?
@@ -187,7 +197,11 @@ The matrix is computed **once per frame change** and passed to the shader as a c
 The pipeline's rigidity test (chapter 8) is therefore **the only green light**. On the demo dataset the residual is 7.6 × 10⁻¹⁴ µm: stabilisation is applied.
 
 ::: note
-There is **no "stabilised / raw" button** in the interface: stabilisation is on as soon as it is applicable. The switch exists in the page's API (`ViewerApp.setVolumeStabilized`); the points layer and the tools follow the change on the next frame, because they read the displayed frame of reference from the frame-ready event, never by asking again.
+Stabilisation is on as soon as it is applicable. The [Display]{.ui} panel then shows a [Stabilisation]{.ui} list: [Stabilised]{.ui} or [Raw images]{.ui} (each frame where the microscope recorded it). 
+
+The list calls the page's own switch (`ViewerApp.setVolumeStabilized`); the points layer and the tools follow the change on the next frame, because they read the displayed frame of reference from the frame-ready event, never by asking again.
+
+[Reset the workspace]{.ui} on a series switched to [Raw images]{.ui} returns to the stabilised view.
 :::
 
 ::: warning
@@ -238,7 +252,7 @@ The document fits in one object. The Studio **copies it entirely** at each histo
 
 Opening a figure returns a **token** (a number that increases with every document). The native pass, which can last several minutes on a large volume, presents it with each of its updates. If you have closed the figure and opened another, the token no longer matches: the late image is **ignored**, and so is its progress bar.
 
-Closing the Studio frees the native image, the history and the Compare frames, and cancels the transfer in progress.
+Closing the Studio frees the native image, the history and the Compare frames, and cancels the transfer in progress. Opening a new slice checks it **before** releasing the open figure: a refused slice leaves the current figure in place, never an empty Studio.
 
 ### Rotating a layer without falsifying a measurement
 
@@ -331,7 +345,20 @@ The formats are detailed in chapter 7 (§ 7.8 and 7.9); here the Studio only **p
 - **Failure**: a chunk that fails twice keeps the preview's pixels and is counted (`missingChunks`). The final image is then labelled "partial native" and the Studio says so.
 - **Channels switched off in the viewer**: when transport is per channel, they are not downloaded; switched on later in the Studio, they appear at preview resolution rather than black.
 - **Independence**: the pass's brick batch has its own group and its own cancellation signal: a load started by the viewer does not cancel it, closing the Studio does.
+- **Graphics memory first**: before it allocates its atlas or plane texture, the pass frees the volumes the viewer keeps in its cache (`VolumeViewer.reserveGpuFor`), then sizes itself against what is left of the budget.
+- **Context loss**: a graphics-context loss cancels the pass (its texture no longer exists in the restored context). A pass that loaded nothing, or an error while opening, shows a message.
+- **Histograms** follow the native picture as its chunks arrive.
 :::
+
+### On a timelapse: the figure keeps its frame
+
+Opening the Studio **pauses playback**, and the loads of other frames still streaming are dropped. The native pass (and the lossless export pass of a format 6 dataset) runs on **the frame the figure was opened on**:
+
+- if that frame is still loading, the pass waits for it: "Waiting for frame {frame} to finish loading for its native picture…";
+- if another frame is on screen, the frame of the figure is loaded again first: "Loading frame {frame} again for its native picture…" (when it cannot be, the scrubber returns to the frame really shown);
+- if the frame changes while the pass runs, the pass stops and the preview is kept: "The timelapse is no longer on frame {frame}, the frame of this figure: its native picture was not loaded and the preview is kept."
+
+On any dataset, while the Studio is open the viewer ignores its own tool shortcuts: the Studio's letters (<kbd>V</kbd>, <kbd>D</kbd>…) and <kbd>Escape</kbd> no longer change the tool underneath (which used to close the slice inspector the figure came from).
 
 ::: warning
 **More than 256 MiB.** A thick Z-stack figure may ask for every brick of all its slices. Beyond an estimated 256 MiB, a dialogue offers three choices: load the native (with the number of MB), load the lower level (lighter), or keep the preview. The estimate goes through `planes/` and `mips/` when they exist: it can be far lower than that of the bricks, and the dialogue never offers "lighter" for more bytes.
@@ -341,7 +368,7 @@ The formats are detailed in chapter 7 (§ 7.8 and 7.9); here the Studio only **p
 
 ![The plane of a Z-stack figure is born from the screen's frame of reference.](img-en/ch13/studio-zstack.svg){width=96%}
 
-When you open the Studio from the Z-stack browser, the plane is not the oblique-slice one: it is built so that the figure **is** the screen. The viewer asks where the screen's right and up point in the volume (`getScreenFrameInVolume`), picks the nearest **+Z** or **−Z** face (hence a yaw of 0 or 180°), then the **roll** that locks the image to the screen. The cursor's `n` slices become a slab of `n` samples, one per slice; beyond one slice, it is a MIP.
+When you open the Studio from the Z-stack browser, the plane is not the oblique-slice one: it is built so that the figure **is** the screen. The viewer asks where the screen's right and up point in the volume (`getScreenFrameInVolume`), picks the nearest **+Z** or **−Z** face (hence a yaw of 0 or 180°), then the **roll** that locks the image to the screen. The cursor's `n` slices become a slab of `n` samples, one per slice; beyond one slice, it is a MIP. The slicer takes at most **1,024 samples**: a deeper slab is sampled evenly across its whole depth (before, only its central 1,024 slices were kept).
 
 ### Exporting, importing, and the limits
 
@@ -371,7 +398,7 @@ When you open the Studio from the Z-stack browser, the plane is not the oblique-
 ::: tldr
 - Compare is a **host** that drives up to four **real pages** (`viewer.html`, `2d.html`) locked in frames, by messages.
 - Each page **describes** what it can do; the host draws the buttons. It never rummages in their document.
-- A **common memory budget** of 1.5 GiB is shared between the panels by a small algorithm, and time is aligned by **fraction**.
+- The panels **share the machine**: one graphics budget derived from what the panels report, plus the decoding workers and the network slots. Time is aligned by **fraction** of each visible window.
 :::
 
 Chapter 12 (§ 12.8) described the page. Here is the protocol that holds it together.
@@ -391,22 +418,24 @@ Each panel is a **complete page** opened without its header (`hideHeader=true`) 
 ![What is said when a panel is added.](img-en/ch13/compare-sequence.svg){width=92%}
 
 1. The host gives the frame its address (with `quality=512x512` for a volume: we always start small).
-2. As soon as the page is mounted, it sends **`PANEL_READY`**: name, type, **described toolbar** (tools and toggle buttons, with their state), features (volume, photograph, timeline, number of channels, tracking), quality, and **the cost of each quality** in bytes of graphics memory.
+2. As soon as the page is mounted, it sends **`PANEL_READY`**: name, type, **described toolbar** (tools and toggle buttons, with their state), features (volume, photograph, timeline, number of channels, tracking), quality, **the cost of each quality** in bytes of graphics memory, and **the graphics budget** the page would give itself if it were alone (`gpuBudgetBytes`).
 3. The host answers with the common state: the current tool, then the catch-up of the synchronisations (see below).
 4. It sets the quality, **one panel at a time**.
 5. Later, it sends **requests** (capture, slice for the Studio, state…) that the page answers.
 
-A page that does not send `PANEL_READY` within **180 s** is declared failed; the panel shows a [Retry]{.ui} button that reloads the frame from scratch. An error after set-up never removes the "ready" state: the volume already displayed is intact. At most **two** panels load at once; the others queue.
+A page that does not send `PANEL_READY` within **180 s** is declared failed; the panel shows a [Retry]{.ui} button that reloads the frame from scratch. A page whose load failed no longer announces itself ready afterwards (it repeats `PANEL_ERROR`), so the button stays until you use it. A restored panel keeps its saved state and the catch-up of the synchronisations when retried.
+
+An error after set-up never removes the "ready" state: the volume already displayed is intact. At most **two** panels load at once; the others queue.
 
 ### The catalogue of messages
 
 | Direction | Messages |
 |---|---|
 | **panel → host** | `PANEL_READY`, `PANEL_ERROR`, `PANEL_DATASET`, `PLUGIN_STATE`, `TOOL_CHANGED`, `QUALITY_STATUS`, `SIDEBAR_CLOSED`, `REQUEST_COMPARE_STUDIO` |
-| **synchronisations** (panel → host → others) | `SYNC_CAMERA`, `SYNC_CHANNELS`, `SYNC_EXPOSURE`, `SYNC_Z`, `SYNC_TIME`, `SYNC_SLICER_SPEC`, `SYNC_ZSTACK_SLICE`, `WM_PHYSICAL_VIEW` |
-| **host → panel** | `SET_TOOL`, `PLUGIN_ACTIVATE`, `SET_QUALITY`, `TOGGLE_SIDEBAR`, `TOGGLE_ZSTACK`, `SET_CHANNEL_ACTIVE`, `APPLY_WORKSPACE_STATE`, `PANEL_HELLO`, `WM_SET_PHYSICAL_VIEW` |
-| **requests** (host → panel) | `REQUEST_CAPTURE`, `REQUEST_STUDIO_SLICE`, `REQUEST_WORKSPACE_STATE`, `REQUEST_CHANNEL_STATE` |
-| **responses** (panel → host) | `CAPTURE`, `STUDIO_SLICE`, `WORKSPACE_STATE`, `CHANNEL_STATE` |
+| **synchronisations** (panel → host → others) | `SYNC_CAMERA`, `SYNC_CHANNELS`, `SYNC_EXPOSURE`, `SYNC_Z`, `SYNC_TIME`, `SYNC_SLICER_SPEC`, `SYNC_ZSTACK_SLICE`, `SYNC_PLUGIN`, `SYNC_RENDER_MODE`, `WM_PHYSICAL_VIEW` |
+| **host → panel** | `SET_TOOL`, `PLUGIN_ACTIVATE`, `SET_QUALITY`, `PANEL_RESOURCES`, `TOGGLE_SIDEBAR`, `TOGGLE_ZSTACK`, `SET_CHANNEL_ACTIVE`, `APPLY_WORKSPACE_STATE`, `PANEL_HELLO`, `WM_SET_PHYSICAL_VIEW` |
+| **requests** (host → panel) | `REQUEST_CAPTURE`, `REQUEST_STUDIO_SLICE`, `REQUEST_WORKSPACE_STATE`, `REQUEST_CHANNEL_STATE`, `REQUEST_GRAPH_DATA` |
+| **responses** (panel → host) | `CAPTURE`, `STUDIO_SLICE`, `WORKSPACE_STATE`, `CHANNEL_STATE`, `GRAPH_DATA` |
 
 ### Who may speak
 
@@ -422,30 +451,52 @@ Each request carries a `requestId` (random prefix + counter). The response repea
 |---|---|
 | capture, workspace state, channel state | 10 s |
 | slice for the Studio (may render a native slice) | 90 s |
+| a graph computation (§ 13.11) | 180 s (8 s to describe the tables) |
 
 Images travel as **transferred** (not copied) `ImageBitmap`s: the panel renders its view and the photograph **in the same task** (its WebGL canvas does not keep its image), then transfers it. If the response arrives too late, its images are released instead of leaking.
 
-### The common memory budget
+### The shared machine budget
 
-The panels share **a single graphics processor**, but each believes it has all the memory to itself. "1024" may be worth a few hundred MB or more than a gigabyte depending on the dataset. Counting panels is therefore not enough: every volume **announces the price of each quality** (`qualityBytes`, atlas bytes), and the host shares out a **fixed budget of 1.5 GiB** (a constant in `compare.js`, not a measurement of your card).
+The panels share **a single graphics processor**, but each page believes it has all the memory to itself. "1024" may be worth a few hundred MB or more than a gigabyte depending on the dataset. Counting panels is therefore not enough.
 
-![An example in three steps with three volumes (example values).](img-en/ch13/compare-qualite.svg){width=94%}
+Every volume **announces the price of each quality** (`qualityBytes`, atlas bytes) and the budget it would allow itself alone (`gpuBudgetBytes`, the viewer's automatic budget, chapter 10). The host (`PanelResources`, `js/core/panel-resources.js`) derives one budget for all of them:
 
-The algorithm (`CompareQuality.plan`) comes down to two loops:
+1. **Total** = 70 % of the **smallest** budget reported, kept between **192 MiB** and **6 GiB**. Only when no panel reports one (an older page) does the host plan against a fixed **1.5 GiB**, and then sends no per-panel share.
+2. **The quality plan** spends the derived total divided by **1.15**: each page keeps a margin besides its atlas (slicer, staging).
+3. **Each panel's share** (only when two or more volume panels are open) = what its atlas needs × 1.15, plus an equal part of what is left, never less than **128 MiB**. A panel moving between two qualities holds both during the swap: it is given room for both. The share reaches the page by `PANEL_RESOURCES` and is a **cap**: the halving after a graphics-context loss still applies inside it.
+
+![The budget derived from the panels, then the plan in three steps (example values).](img-en/ch13/compare-qualite.svg){width=94%}
+
+The plan (`CompareQuality.plan`) comes down to two loops:
 
 1. **Lower**: as long as the total exceeds the budget, the panel that takes the most steps down one notch.
 2. **Raise**: as long as a panel can go up one notch without exceeding it, the lowest goes up (on a tie, the cheapest step), without exceeding the ceiling.
 
 ::: example
-Three volumes at 1024 cost 620 + 900 + 330 = 1,850 MiB, against a budget of 1,536. The biggest (900) drops to 512 (240): total 1,190. Raising it again would cost +660: 1,850 > 1,536, refused. Result: A and C at 1024, B at 512.
+The smallest panel budget is 2,560 MiB: total 1,792 MiB, plan budget 1,792 / 1.15 = 1,558 MiB. Three volumes at 1024 cost 620 + 900 + 330 = 1,850 MiB. The biggest (900) drops to 512 (240): total 1,190. Raising it again would cost +660: 1,850 > 1,558, refused. Result: A and C at 1024, B at 512.
 :::
 
 - The **automatic ceiling** is 1024: "native" is only obtained by choosing it by hand. **Photographs have no quality** and do not count.
-- A panel that has not yet priced its levels **reserves 256 MiB**.
-- Raises happen **one panel at a time**: the next waits for the previous one's [`QUALITY_STATUS`]{.ui}. A panel that does not settle within **180 s** is abandoned (console message), and the level it did not reach is not requested again.
+- A panel that has not yet priced its levels **reserves 256 MiB**; a failed panel reserves nothing.
+- Raises happen **one panel at a time**: the next waits for the previous one's `QUALITY_STATUS`. A panel that does not settle within **180 s** is abandoned (console message), and the level it did not reach is not requested again. The plan is computed again **each time a panel settles**: a target that moved during a load is applied afterwards.
 - If the card's memory made a panel go **lower** than requested, the requested level also counts as failed: otherwise the host would request it endlessly and reload the volume on every pass.
+- An answer names the level it answers (`requested`): a late answer to a request that timed out is not taken for the answer to the next one.
+- A resolution picked **in a panel's own sidebar** comes back with `origin: 'panel'` and becomes that panel's choice: the host no longer changes it, and spends its bytes before sharing the rest. Switching [Fast loading]{.ui} alone (Q30 ↔ lossless) does not count as a choice.
 - An older page that does not price its levels follows the old **counting** rule: 1024 up to two volumes, 512 beyond, and it only goes up.
-- Choosing 512, 1024 or Native by hand forces that level on every volume.
+- Choosing 512, 1024 or Native in the host's list forces that level on every volume.
+
+::: tech
+**The processor and the network are shared too.** The number `N` of volume panels rides on each page's address (`?panels=N`) and in `PANEL_RESOURCES`. Each page then divides what a lone viewer would use (`loaderSettings`):
+
+| Resource | Per panel |
+|---|---|
+| decoding workers | ⌊(processors − 1) / N⌋, between 1 and 8 (Studio pools: between 1 and 4) |
+| simultaneous brick loads | ⌊24 / N⌋, at least 6 |
+| pack downloads in flight | ⌊4 / N⌋, at least 1 |
+| compressed caches | ⌊192 / N⌋ MiB (≥ 48), ranges ⌊64 / N⌋ (≥ 16), prefetch ⌊32 / N⌋ (≥ 8) |
+
+The diagnostic switches `?rawCache=`, `?denseCells=` and `?perf=` given to `compare.html` are passed on to every panel.
+:::
 
 ### Keeping the panels in the same place
 
@@ -453,19 +504,40 @@ Three volumes at 1024 cost 620 + 900 + 330 = 1,850 MiB, against a budget of 1,53
 
 ![The camera is synchronised in anatomical pose, not in file pose.](img-en/ch13/compare-camera.svg){width=94%}
 
-**Time.** Two series of different lengths are aligned on the **fraction** of their duration.
+**Time.** Two series of different lengths are aligned on the **fraction** of what each one shows: its **visible time range** (§ 13.6), or the whole series when the administrator set none.
 
-![Why the fraction, and how the echo is avoided.](img-en/ch13/compare-temps.svg){width=94%}
+![Fraction of each visible window, and how the echo is avoided.](img-en/ch13/compare-temps.svg){width=94%}
 
-The rule is the same on both sides: if the lengths differ, `frame = round(fraction × (N − 1))`, otherwise the same number. It is backed by a guard: the host notes every frame it asked a panel to show (6 s window, 16 orders at most). The panel's announcement of that frame is the **response** to the order, not an operator action: it is not relayed.
+Each `SYNC_TIME` carries five fields. The receiving page applies one rule, and the host predicts the landing frame with the same one (`CompareTimeSync.frameFor`).
 
-**Channels** are synchronised **by name** ("Pecam1" with "Pecam1"), exposure included. **The Z plane, the oblique plane and the Z-stack slab** travel as normalised positions. **A photograph** exchanges a **physical** view (§ 13.5); an uncalibrated photo neither sends nor receives one.
+| Field | Meaning |
+|---|---|
+| `value` | the frame, an acquisition number |
+| `total` | frame count of the sender's window |
+| `fraction` | position in that window |
+| `start` | its first frame |
+| `active` | whether the window is narrower than the series |
 
-Each family can be set with a switch in the header (Z-Stack, Time, Camera / view, Channels).
+The rule:
+
+- **by fraction** when the two counts differ, or when either side is windowed: `frame = start + round(fraction × (count − 1))`, in the receiver's own window;
+- otherwise (same length, no window) **frame for frame**, kept inside the window.
+
+Each page avoids the echo itself: a frame it loads on the order of a `SYNC_TIME` is never reported back (it says so in `PANEL_READY`, `timeEcho: false`), so every frame it does report is an operator action and is relayed at once.
+
+For an older page that still reports every frame it loads, the host keeps a guard: it notes every frame it asked that panel to show (6 s window, 16 orders at most). The announcement of that frame is the response to the order and is not relayed.
+
+Any other frame reported is an operator action: it is relayed at once and clears the pending orders, so a frame changed by hand right after a synchronisation is never taken for an echo.
+
+**Channels** are synchronised **by name** ("Pecam1" with "Pecam1"), exposure included. **The Z plane, the oblique plane and the Z-stack slab** travel as normalised positions. **A photograph** exchanges a **physical** view (§ 13.5); an uncalibrated photo neither sends nor receives one, and a pane that switches to a calibrated photograph joins in at once.
+
+**The display.** A toggle button whose plugin declares `"compareSync": "display"` in its manifest (grid, axes, hide the volume) sends `SYNC_PLUGIN` with its own state; the render mode list sends `SYNC_RENDER_MODE`. Only volume panels receive them: photographs are left out.
+
+Each family can be set with a switch in the header ([Z-Stack]{.ui}, [Time]{.ui}, [Camera / view]{.ui}, [Channels]{.ui}, [Display]{.ui}).
 
 ### A panel that arrives late
 
-The host **remembers the last message of each family** (camera, physical view, time, each channel, exposure, Z plane, oblique plane, Z-stack) and the name of the panel that produced it. When a new panel becomes ready, `_replayLastSync` replays these messages to it: it opens where the others are, inside the stack, with the same channels switched off. If a panel is closed, what it produced is **forgotten**: a panel added later would not open on a dataset that no longer exists.
+The host **remembers the last message of each family** (camera, physical view, time, each channel, exposure, Z plane, oblique plane, Z-stack, each display toggle, render mode) and the name of the panel that produced it. When a new panel becomes ready, `_replayLastSync` replays these messages to it: it opens where the others are, inside the stack, with the same channels switched off. If a panel is closed, what it produced is **forgotten**: a panel added later would not open on a dataset that no longer exists.
 
 A workspace restoration replays nothing: the panel's saved state takes priority.
 
@@ -473,24 +545,33 @@ A workspace restoration replays nothing: the panel's saved state takes priority.
 
 The export (§ 12.8) composes **the visible grid** on a canvas of 2× the screen size, capped at **4096 px** a side. For each panel the host sends `REQUEST_CAPTURE`, draws the received image in its cell, and adds the title and a signature. A panel that does not answer is replaced by a grey frame with its name, and the number of stand-in panels is counted. The format is PNG or WebP (quality 0.95); the background follows the theme.
 
-**Compare's Studio** reuses the Studio of § 13.3: one cell per panel. In **physical scale**, every calibrated panel is drawn at **a single µm per pixel**, that of the coarsest, and is never enlarged: a scale bar is true for all of them.
+**Compare's Studio** reuses the Studio of § 13.3: one cell per panel. In **physical scale**, every calibrated panel is drawn at **a single µm per pixel**, that of the coarsest, and is never enlarged: a scale bar is true for all of them. Its canvas is limited to **8,192 px** a side and **16,777,216 pixels** in area (scaled down to fit).
+
+::: note
+While that Studio is open the panels are **hidden**. A hidden page receives no animation frame, so its streaming waits: the 180 s deadlines start over instead of running out, and no quality step is ordered. Staging resumes when the panels are shown again; a figure that fails brings them back.
+:::
+
+### The Graphs drawer
+
+The Compare page loads, besides its panels, the plugins that declare the `compare` context (chapter 15). Such a plugin receives a host context: `ctx.panels` (list the panels, send them a request, follow their arrivals and departures) and `ctx.ui.addDrawer` (a drawer under the grid). Today only **Graphs** uses it: the drawer asks every panel the same question and overlays the answers (§ 13.11).
 
 ### The workspace
 
 The [Save]{.ui} button stores, in the browser, the state of **every panel** plus that of the host:
 
-`panels` · `panelTypes` · `layoutMode` · `layoutWeights` · `sync` · `tool` · `quality` · `panelZstackStates` · `panelSoloChannels` · `iframeStates`.
+`panels` · `panelTypes` · `layoutMode` · `layoutWeights` · `sync` · `tool` · `quality` · `panelZstackStates` · `panelSoloChannels` · `hostPlugins` (the Graphs drawer) · `iframeStates`.
 
 - The host **waits for every panel to be ready**; a failed panel is kept in the list (reopening the workspace retries it) with an empty state. Before that, the state is "not yet available" and the address is not updated.
 - The **brick cache** is removed from a panel's state: it fills by itself during streaming and would change the address every second.
 - On **restoration**, a panel's state is sent as soon as its document exists (the frame's `load` event), so that the viewer skips its first camera framing. An unknown quality is refused: it would never be acknowledged and would block the quality queue.
-- The address (`#state=…`, § 13.7) is written only after an **operator change**: panels opened by the address itself (`?add=`) are the page's intact state, and the comparison point is taken again when they are all ready.
+- The address (`#state=…`, § 13.7) is written only after an **operator change**: panels opened by the address itself (`?add=`) are the page's intact state, and the comparison point is taken again when they are all ready. A `?add=` panel that fails or closes before it is ready does not count as a change.
+- On reading, invalid `layoutWeights` are cleaned (positive numbers only) and only the four layouts (automatic, columns, rows, grid) are accepted.
 
 ::: remember
 - The panels are the **real pages**; the host asks, the page answers.
 - Explicit origin, `event.source` checked, requests with `requestId` and timeout.
-- Quality: **fixed 1.5 GiB budget**, lower the biggest then raise the lowest.
-- Time: **fraction**, with an echo guard. Camera: **anatomical** pose.
+- Quality: **70 % of the smallest panel budget**, lower the biggest then raise the lowest; processor and network divided by the number of panels.
+- Time: **fraction of each visible window**, with an echo guard. Camera: **anatomical** pose.
 :::
 
 ## 13.5 The 2D page in depth
@@ -587,7 +668,7 @@ The Studio receives **one calibration rectangle per panel**: a bar placed on a p
 
 ![From the ImageJ export to the data folder.](img-en/ch13/2d-importeur.svg){width=94%}
 
-`preprocess/2d_importer.py` (version 0.18.0) turns **one TIFF into one dataset**.
+`preprocess/2d_importer.py` (version 0.18.1) turns **one TIFF into one dataset**.
 
 ```
 python 2d_importer.py --input <folder|file.tif> --output DATA_WEB \
@@ -634,7 +715,7 @@ Two TIFFs that describe themselves in the same way (same line, stage, zoom, date
 
 ::: tldr
 - The timeline is a **self-contained component** (`Timeline`): a clock, a track, a buffer. The viewer tells it when to wait.
-- The clock never **skips** a run of frames, and never **runs ahead of** a frame that has not arrived.
+- The clock never **skips** a run of frames, and never **runs ahead of** a frame that has not arrived. It only runs inside the **visible time range** the administrator may have set.
 - Real time is not displayed, but the interval between frames is used for speeds in µm/min.
 :::
 
@@ -663,21 +744,37 @@ A click on the speed moves to the **first speed strictly higher** than the curre
 A native frame may take 600 ms to stream. Without precaution, the clock would advance six frames in that time, and the loader would be sent chasing a frame nobody will see. The viewer therefore **holds the clock back** (`setStalled`) while it loads the frame it was asked for: the head no longer moves, but the loop keeps running.
 
 ::: why
-**Why the 15 s guard?** A load may never finish (a background tab freezes the display, and the loader waits for a frame to draw). Without a cap, the timeline would stay frozen for ever. The viewer does not count loads in progress either: it releases the clock at **every** end of load, which at worst may free it a little early, never block it.
+**Why the 15 s guard?** A load may never finish (a lost request, a stalled worker). Without a cap, the timeline would stay frozen for ever. A tab in the background is no longer such a case: there the loader no longer waits for a frame to be drawn, it carries on with a timer. The viewer does not count loads in progress either: it releases the clock at **every** end of load, which at worst may free it a little early, never block it.
 :::
 
-The track is drawn at `frame / (N − 1)`. When you grab it, playback **pauses** and the frame is the one under the cursor; releasing rounds to the whole frame. The Play button reacts to the press (not the release), and stays usable from the keyboard.
+### The visible time range
 
-The counter text is `current / last`, on three digits: "000 / 003" means frame 0 of a 4-frame series. The frames **already in memory** are drawn as bands under the track: a series fills up around the head and loses frames on the way, so a simple width would not suffice. Frame `i` occupies the interval `[i − ½; i + ½]` so that the head stays inside the band that represents it.
+The administrator may narrow what visitors see of a series: `metadata.timeRange = { start, end }`, the first and last frame (both included, numbered from 0 in the acquisition). One small module, `TimeRange` (`js/core/time-range.js`), applies the rule everywhere:
+
+- `normalize` accepts two whole numbers (a number written as text, "40", counts) with `0 ≤ start ≤ end ≤ N − 1`; anything else (missing, not a whole number, inverted, out of the series) means **the whole series**: a malformed value never hides a dataset;
+- a window equal to the whole series is stored as nothing;
+- `clamp` brings a frame from a link, a workspace or a Compare synchronisation back to the nearest visible frame;
+- `fractionOf` and `frameAt` convert between a frame and its position in the window.
+
+The window bounds the track, the keys, the loop, the prefetch and the buffer; the dataset opens on its first visible frame. Frames stay **absolute** for everything else (tracking, Studio, links), and bricks, `dimensions.t`, downloads and exports keep the whole series. The administration preview always plays the whole series.
+
+::: example
+A 120-frame series with `timeRange = { start: 40, end: 80 }`: 41 visible frames. The counter reads "040 / 080" at the start, the track is drawn at `(frame − 40) / 40`, and a link naming frame 100 opens on frame 80.
+:::
+
+The track is drawn at `(frame − start) / (end − start)` (`start = 0`, `end = N − 1` without a window). When you grab it, playback **pauses** and the frame is the one under the cursor; releasing rounds to the whole frame. The Play button reacts to the press (not the release) of the **left button only**, and stays usable from the keyboard. The loop gives the first and last frames of the window a full step each.
+
+The counter text is `current / last`, on three digits, with the numbers of the acquisition: "000 / 003" means frame 0 of a 4-frame series; with a window, "last" is the window's last frame. The frames **already in memory** are drawn as bands under the track: a series fills up around the head and loses frames on the way, so a simple width would not suffice. Frame `i` occupies the interval `[i − ½; i + ½]` so that the head stays inside the band that represents it.
 
 ### Real time and normalisation
 
 - `timeline.intervalMinutes` and `timeline.timestamps` are in `metadata.json`. **The timestamps are not displayed**, but the interval lets the inspector give a cell's speed in **µm/min** as well as µm/frame.
-- The pipeline also records `intensityNormalization` (the signal levels of each channel and each frame) so that photobleaching can be **measured**. **No viewer setting uses it today**: a series that fades really does display darker.
+- The pipeline also records `intensityNormalization` (the signal levels of each channel and each frame) so that photobleaching can be **measured**. Since pipeline 0.23.1 a level is ranked over the voxels **above the noise floor** when the series holds at least 1,000 of them, over every voxel otherwise; the choice is made once per channel and recorded (`signalBasis`): the curve follows brightness, not the share of the frame the specimen fills.
+- No display setting uses these levels: a series that fades really does display darker. The **Graphs** tool plots them (§ 13.11); reprocess a series built earlier for a trustworthy bleaching curve.
 - The component can also smooth (fractional positions) and display speed sliders; the viewer does not use them.
 
 ::: note
-Two series of different lengths in Compare are aligned by **fraction** of duration (§ 13.4): "half of the series" is half of each.
+Two series of different lengths in Compare are aligned by **fraction** of their visible windows (§ 13.4): "half of what is shown" is half of each.
 :::
 
 ## 13.7 What the platform remembers: link, workspace, browser
@@ -710,6 +807,10 @@ The state is **encoded** only if it has changed, according to a **fingerprint** 
 :::
 
 When a link is opened, a dialogue asks: [Open the saved view]{.ui} or [Open the dataset as new]{.ui}. Escape and the backdrop mean "open the view" (what a link did before the question). Unreadable content is cleared without asking. In a Compare panel there is no question: the host decides.
+
+A view that can be read but not applied (malformed content, a failed restoration) never leaves an error card over a loaded volume: the dataset opens as it was, framed as on a normal opening, and a message says "This saved view could not be applied: the dataset is shown as it was opened." In Compare, a workspace restore that fails says "This saved workspace could not be applied."
+
+A channel **renamed** in the sidebar is restored by name (an emptied name keeps the previous one), so that Compare keeps pairing channels by name.
 
 ### Browser workspaces
 
@@ -894,6 +995,97 @@ On the page side, `DatasetGallery` builds its DOM only with `createElement`, nev
 
 The [Reset the preview]{.ui} button asks the preview viewer for a capture. If a slice or the Z-stack is open, **that** is what is photographed (rendered at 1024 px); otherwise the 3D canvas. The image is placed at the centre of a 512 × 512 px square with a `#080a12` background **without distortion**, then encoded as WebP (quality 0.9). The server checks the magic bytes and a size of at most 5 MiB before writing `thumbnail.webp`.
 
+## 13.11 Graphs under the bonnet {.page}
+
+::: tldr
+- The data of a page is a set of **tables** (a row = one thing observed, a column = one variable). A graph is a **query** over one table.
+- Volume intensities are read **losslessly** through `ctx.data`, never from the compressed display; the computation runs in a **worker**.
+- In Compare, the host asks **every panel the same question** and overlays the answers.
+:::
+
+Chapter 12 (§ 12.9) showed the panel. Here is what happens between a click on [Graphs]{.ui} and the plot.
+
+![From the data of the page to the plot, on a page and in Compare.](img-en/ch13/graphes-chaine.svg){width=96%}
+
+### Tables and their sources
+
+Each table comes from a **source** with two parts: a cheap `schema()` (the variables, known from the metadata alone, so the lists fill at once) and an asynchronous `build()` that reads the data only when a graph needs it.
+
+| Table | Built from | Limit |
+|---|---|---|
+| `voxels` (3D, timelapse) | the lossless bricks (`ll`) through `ctx.data.readRegion`, at the finest level that fits | ≤ 6 M voxels and ≤ 18 M voxels × channels |
+| `line` (3D, timelapse) | the voxels along the visible distance measurements, trilinear | ≤ 12 lines, ≤ 400 samples per line |
+| `pixels` (photograph) | the photograph's own file, sampled | ≤ 2 M pixels |
+| `cells`, `obs`, `msd` (tracked timelapse) | the packed tracking tables of `ctx.tracking` (§ 13.1) | none |
+| `frames` (timelapse) | `intensityNormalization.signalLevels` of `metadata.json` | none |
+
+- A channel's variable is named after the **channel's name** (`ch_` + the name in lower case, letters and digits only): that is how two datasets line their channels up in Compare.
+- A line is sampled every **smallest voxel size**, more coarsely only to stay within 400 samples.
+- A voxel table belongs to the frame on screen: while a series plays, the panel checks the frame every 800 ms and reads only once the frame has stayed put for a whole tick; a read for a frame no longer shown is aborted.
+
+::: example
+**Which level is read?** (example values.) A three-channel volume whose levels are 1536 × 1536 × 40, 768 × 768 × 40 and 384 × 384 × 40 voxels, tried from the finest. The first holds 94.4 M voxels, the second 23.6 M: both too many. The third holds 5.9 M voxels and 17.7 M voxels × channels: it is read. When no level fits, the coarsest is read.
+:::
+
+### The query
+
+A query names X, the Y variables, an aggregation, an optional group (one curve per category, at most **24 curves**) and a normalisation.
+
+- **X** is cut into bins: one bin per natural step (a plane, a frame, an intensity level) when there are at most 400 of them, otherwise a whole number of steps per bin, or equal widths for a continuous variable (64 by default, 2 to 400). A category gives one bar per value; *one value per series* gives a single bin.
+- **Aggregations** inside each bin: mean; median and 95th percentile (the value of rank `⌊q × (n − 1)⌋` among the sorted values, read from a 256-level histogram for 8-bit intensities); standard deviation `√(mean(y²) − mean(y)²)`; minimum, maximum, sum; count; **signal volume** = count × the volume of one voxel (µm³, or µm² of a pixel); **share above the threshold** = count above / total × 100.
+- The **threshold** (0 to 254) counts a voxel when its value is **strictly above** it.
+- **Normalisation** divides a curve by its maximum, its sum, or its first non-zero value; a zero or negative base leaves the curve as it is.
+
+### Two variables: points and density map
+
+- **Every point** draws at most **20,000** points. Beyond that, one row in `s` is kept (`s = ⌈rows / 20,000⌉`), chosen by a multiplicative hash of the row number rather than every `s`-th row: a regular step would line up with the voxel layout and collapse a scatter into a few columns. A note says so.
+- **Density map**: a grid of 64 × 64 cells by default (8 to 128), with two co-localisation figures when both variables are intensities.
+
+::: example
+**Four voxels, threshold 20.** Channel 1 / channel 2: (100, 80), (50, 10), (30, 60), (5, 5).
+**Manders M1** = sum of channel 1 where channel 2 > 20, over the sum of channel 1 everywhere: (100 + 30) / 185 = **0.70**. **M2** = (80 + 10 + 60) / 155 = **0.97**. **Pearson r** is computed only over the voxels where either channel exceeds the threshold (the first three): the shared black background would otherwise dominate the correlation.
+:::
+
+- **Mean squared displacement**: for each cell and each time lag up to half the series, the mean of `|p(t + lag) − p(t)|²` over the pairs of frames where the cell exists. Beyond 60 million operations, a **regular sample of the cells** is used, never fewer lags (the long lags are where diffusive and directed motion part), and a note says so.
+
+### The worker
+
+The computation runs in `engine-worker.js`, a worker of the plugin that loads **the same engine** as the page (the first part of `index.js`): a query gives the same numbers in the worker and in the fallback.
+
+- A table crosses to the worker **once** per build; a freshly read column is handed over without a copy.
+- Each query sends only its description. A caller has one query in flight: the newest waiting query replaces an older one, so dragging the threshold never piles up work.
+- The worker runs the **verified bytes** of `index.js` (the ones the trust check hashed, chapter 15), handed over as a blob address. If it cannot start, the page computes itself; after a failed start it never falls back to an unverified copy.
+
+::: tech
+- **CSV**: long format, one row per point of a curve (per cell of a map). A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe: a spreadsheet would otherwise run it as a formula (dataset, channel and region names are operator text).
+- **PNG**: 1600 × 900 at scale 2. File names `graph-<table>-<YYYY-MM-DD-HH-MM-SS>.png` / `.csv` (UTC).
+- **Plotly** is downloaded once per page, with its integrity hash, and shared with Tracking charts.
+:::
+
+<div class="pagebreak"></div>
+
+### In Compare
+
+The drawer of the host and the panels talk through the same request channel as the rest of Compare (§ 13.4): `REQUEST_GRAPH_DATA` → `GRAPH_DATA`, with one of four operations.
+
+| Operation | What the panel does | Timeout |
+|---|---|---|
+| `describe` | lists its tables and variables; the host shows their union | 8 s |
+| `compute` | runs the query on its own dataset and returns the curves | 180 s |
+| `key` | says what its table depends on now (the frame on screen), without reading | 4 s |
+| `release` | forgets its tables (the drawer closed) | 5 s |
+
+- Before sending, the host rewrites the question to the **channels every panel shares** (`specForPanels`): "every channel" becomes their list.
+- A panel **refuses** a question naming a variable it lacks, rather than answering another one. The host names it under the plot ("Not drawn for: …").
+- While the drawer is open, the host asks each panel for its `key` **once a second** and recomputes when a panel's key has changed and then held for a tick (a timelapse moving on). When panels come and go, it asks for descriptions again 400 ms later.
+- A panel shares the host's thread: it runs one query at a time, the newest replacing a waiting one.
+- The drawer's state (open, table, quick graph, X, Y, aggregation) is saved in the Compare workspace and in `#state=` (`hostPlugins`).
+
+::: remember
+- **What is freed when**: closing the panel (or the drawer) frees the table, which can exceed 100 MB on a large volume; reopening reads again. Restoring a workspace with the panel closed reads nothing. After a graphics-context loss the last table is kept, not replotted from another frame.
+- The visible time range does not apply here: the tracking and signal tables cover the whole series.
+:::
+
 ::: see
 - The format of the `planes/` and `mips/` folders, and the migration journal: chapters 7 and 17.
 - The plugin system (`contexts`, `dataTypes`) and trust: chapter 15.
@@ -906,10 +1098,11 @@ This chapter on one page:
 - **Tracking**: instanced spheres, 32-bit arrays, one shared facade.
 - **Stabilisation**: `volumeWarp = toTex · M⁻¹ · toUm`; no voxel retouched.
 - **Studio**: a document without pixels, recolouring from raw values, native pass plane / atlas, token.
-- **Compare**: real pages, verified messages, 1.5 GiB budget, time by fraction.
+- **Compare**: real pages, verified messages, one machine budget shared by the panels, time by fraction of each visible window.
 - **2D**: three frames of reference, a pixel worker, an importer that guesses nothing.
-- **Timeline**: clock capped at 250 ms, held back during loading.
+- **Timeline**: clock capped at 250 ms, held back during loading, bounded by the visible time range.
 - **State**: the link is the backup; the browser only keeps preferences.
 - **Measurement**: depth read on the GPU in two one-pixel passes (position encoded on 16 bits per axis); poses by two rotations.
 - **Orientation**: Q_base, Q_anat, Q_cube; the sample side is a half-turn about the vertical.
+- **Graphs**: tables read losslessly, a query computed in a worker, the same question asked of every Compare panel.
 :::

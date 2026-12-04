@@ -2,7 +2,7 @@
 
 ::: chapter-intro
 - Le chapitre 12 vous a appris **à vous servir** des outils. Celui-ci ouvre le capot : **comment ils fonctionnent**, avec les chiffres et les formules du code.
-- Neuf sujets : le suivi cellulaire et la stabilisation, le Studio, Comparer, la page 2D et son importeur, la frise temporelle, l'état partagé (lien, mémoire du navigateur), les algorithmes de mesure, la galerie et les jeux liés, l'orientation.
+- Dix sujets : le suivi cellulaire et la stabilisation, le Studio, Comparer, la page 2D et son importeur, la frise temporelle, l'état partagé (lien, mémoire du navigateur), les algorithmes de mesure, l'orientation, la galerie et les jeux liés, l'outil Graphiques. La vue Avancée du Studio a ses propres chapitres (13A et 13B).
 - Rien ici n'est nécessaire pour utiliser la plateforme. Chaque section se lit seule ; les encadrés *Pour les curieux* peuvent être sautés.
 :::
 
@@ -18,7 +18,7 @@ Toutes les captures et tous les chiffres viennent du **jeu de démonstration** (
 - Cinq outils partagent **une seule copie** des données, par une façade nommée `ctx.tracking`.
 :::
 
-Le chapitre 8 (§ 8.4) a expliqué comment le pipeline calcule le suivi et la rotation de Kabsch. Le chapitre 12 (§ 12.9) a montré les boutons. Voici **le milieu** : ce que le viewer fait de ces fichiers, image après image.
+Le chapitre 8 (§ 8.4) a expliqué comment le pipeline calcule le suivi et la rotation de Kabsch. Le chapitre 12 (§ 12.10) a montré les boutons. Voici **le milieu** : ce que le viewer fait de ces fichiers, image après image.
 
 ### Du fichier aux sphères
 
@@ -66,7 +66,8 @@ Sur le jeu de démonstration (50 cellules, 4 images), le worker produit 8 048 oc
 ::: tech
 - **32 bits partout** : compteurs et indices sont des `Uint32Array` / `Int32Array`. Un tableau de 16 bits déborderait silencieusement au-delà de 65 535 cellules ; ici rien ne déborde.
 - Les cellules sont repérées dans le fichier par le texte de leur image (« 1 », « 2 »…, Imaris compte à partir de 1) alors que les briques comptent à partir de 0. Plutôt que d'ajouter 1 à la main, le worker **construit la correspondance** à partir de la liste triée `timepoints` du fichier.
-- Une position incomplète ou non finie est **ignorée et comptée** (`malformed`) : une ligne défectueuse ne cache jamais toute la couche.
+- Une position incomplète ou non finie est **ignorée et comptée** (`malformed`) : une ligne défectueuse ne cache jamais toute la couche. Une coordonnée écrite `null` dans le fichier compte comme manquante, jamais comme 0 : une telle cellule n'est plus dessinée à l'origine.
+- L'importeur de suivi a une option `--no-gzip`. Elle **supprime** alors une ancienne copie `tracks.json.gz` et le dit : comme le worker lit d'abord la copie compressée, une copie périmée cacherait les nouvelles trajectoires.
 - La table `cellFrameSlot` est la seule à croître avec le produit cellules × images. Elle est refusée au-delà de 2²⁸ entrées (1 Gio) avec un message qui dit pourquoi, au lieu d'une erreur opaque de mémoire.
 - Une lignée peut désigner une cellule par sa clé, son `id` ou son `track_id` (l'exportateur a utilisé les trois) ; le worker essaie dans cet ordre, puis **rend le lien symétrique** (mère ↔ filles).
 :::
@@ -150,6 +151,12 @@ Trois repères sont en jeu :
 
 La boîte d'affichage est ce que le cube géométrique doit couvrir : sans elle, la fenêtre de l'image 4 sortirait du cube. Le cube grandit donc, **sans toucher** à son échelle (la grille, la barre d'échelle, le plan de coupe et le cadrage de la caméra continuent de s'y fier).
 
+::: note
+**Une boîte plus serrée depuis le pipeline 0.23.1.** La figure prend chaque fenêtre **entière**. L'importeur de suivi prend désormais, pour chaque image, la seule boîte des **briques réellement stockées** (celles qui contiennent du signal), lue dans l'index des briques d'un jeu au format 4, 5 ou 6 ; il retombe sur les fenêtres entières quand aucun index n'est lisible.
+
+La boîte épouse alors le spécimen au lieu d'être plusieurs fois plus grande. Elle est enregistrée dans `registration.imageBoxUnionUm`, avec sa `basis` (`occupied-bricks` ou `acquisition-box`). Sur un jeu suivi plus tôt, rattachez de nouveau le suivi pour l'obtenir.
+:::
+
 ### Le shader : une chaîne de trois changements de repère
 
 ![Le point lu passe par trois repères, avec l'exemple de l'image 4.](img/ch13/warp-chaine.svg){width=96%}
@@ -174,6 +181,9 @@ La matrice est calculée **une fois par changement d'image** et passée au shade
 - **Garde-fous.** Une matrice non finie, ou de déterminant presque nul (|det| ≤ 10⁻⁹), est **ignorée** : l'image est affichée sans déformation et un avertissement apparaît en console. Une rotation rigide a un déterminant de ±1 : tout ce qui s'en écarte est suspect.
 - **Orbite intacte.** Le warp ne touche ni la position ni la rotation du cube : ce sont les contrôles de la souris, ils sont enregistrés dans les espaces de travail. Mélanger une matrice par image à eux casserait les deux.
 - **La coupe oblique et le Studio** échantillonnent par le même warp (`samplingSpace`, `planeSweep`) : une coupe d'une série stabilisée montre exactement la tranche de l'écran.
+- **Clics dans la marge.** Un point choisi d'un clic dans la part de la boîte d'affichage qu'ajoute la dérive est placé là où vous avez cliqué, et non plaqué sur une face de la boîte d'acquisition. `ctx.data.screenToVoxel` lit le voxel de l'image à l'écran à travers le warp, et répond « rien » là où cette image ne contient aucune donnée.
+- **Première visite d'une image.** Elle est dessinée avec sa propre matrice dès son aperçu grossier : pas de saut quand les briques plus fines arrivent.
+- **Boîte invalide.** Une boîte d'affichage inutilisable n'arrête plus le viewer : la stabilisation se désactive, ou retombe sur la boîte d'acquisition.
 :::
 
 ### Quand est-elle appliquée ?
@@ -187,7 +197,11 @@ La matrice est calculée **une fois par changement d'image** et passée au shade
 Le test de rigidité du pipeline (chapitre 8) est donc **le seul feu vert**. Sur le jeu de démonstration le résidu vaut 7,6 × 10⁻¹⁴ µm : la stabilisation est appliquée.
 
 ::: note
-Il n'y a **pas de bouton** « stabilisé / brut » dans l'interface : la stabilisation est active dès qu'elle est applicable. L'interrupteur existe dans l'API de la page (`ViewerApp.setVolumeStabilized`) ; la couche de points et les outils suivent le changement à l'image suivante, car ils lisent le repère affiché dans l'événement d'image prête, jamais en le redemandant.
+La stabilisation est active dès qu'elle est applicable. Le panneau [Affichage]{.ui} montre alors une liste [Stabilisation]{.ui} : [Stabilisé]{.ui} ou [Images brutes]{.ui} (chaque image là où le microscope l'a enregistrée).
+
+La liste appelle l'interrupteur propre de la page (`ViewerApp.setVolumeStabilized`) ; la couche de points et les outils suivent le changement à l'image suivante, car ils lisent le repère affiché dans l'événement d'image prête, jamais en le redemandant.
+
+[Réinitialiser l'espace de travail]{.ui} sur une série passée en [Images brutes]{.ui} revient à la vue stabilisée.
 :::
 
 ::: warning
@@ -238,7 +252,7 @@ Le document tient en un objet. Le Studio le **copie entièrement** à chaque ét
 
 L'ouverture d'une figure renvoie un **jeton** (un numéro qui augmente à chaque document). La passe native, qui peut durer plusieurs minutes sur un gros volume, le présente à chacune de ses mises à jour. Si vous avez fermé la figure et en avez ouvert une autre, le jeton ne correspond plus : l'image tardive est **ignorée**, sa barre de progression aussi.
 
-Fermer le Studio libère l'image native, l'historique et les cadres de Comparer, et annule le transfert en cours.
+Fermer le Studio libère l'image native, l'historique et les cadres de Comparer, et annule le transfert en cours. L'ouverture d'une nouvelle coupe la vérifie **avant** de libérer la figure ouverte : une coupe refusée laisse la figure en cours en place, jamais un Studio vide.
 
 ### Tourner un calque sans fausser une mesure
 
@@ -329,7 +343,20 @@ Les formats sont détaillés au chapitre 7 (§ 7.8 et 7.9) ; ici, le Studio ne f
 - **Échec** : un morceau qui échoue deux fois garde les pixels de l'aperçu et est compté (`missingChunks`). L'image finale est alors étiquetée « native partielle » et le Studio le dit.
 - **Canaux éteints dans le viewer** : quand le transport est par canal, ils ne sont pas téléchargés ; allumés ensuite dans le Studio, ils s'affichent à la résolution de l'aperçu plutôt qu'en noir.
 - **Indépendance** : le lot de briques de la passe a son propre groupe et son propre signal d'annulation : un chargement lancé par le viewer ne l'annule pas, fermer le Studio l'annule.
+- **La mémoire graphique d'abord** : avant d'allouer son atlas ou sa texture de plan, la passe libère les volumes que le viewer garde en cache (`VolumeViewer.reserveGpuFor`), puis se dimensionne sur ce qui reste du budget.
+- **Perte de contexte** : une perte du contexte graphique annule la passe (sa texture n'existe plus dans le contexte restauré). Une passe qui n'a rien chargé, ou une erreur à l'ouverture, affiche un message.
+- **Les histogrammes** suivent l'image native à mesure que ses morceaux arrivent.
 :::
+
+### Sur une série temporelle : la figure garde son image
+
+L'ouverture du Studio **met la lecture en pause**, et les chargements d'autres images encore en cours sont abandonnés. La passe native (et la passe d'export sans perte d'un jeu au format 6) travaille sur **l'image sur laquelle la figure a été ouverte** :
+
+- si cette image est encore en cours de chargement, la passe l'attend : « Attente de la fin du chargement de l'image {frame} de la série pour sa version native… » ;
+- si une autre image est à l'écran, l'image de la figure est d'abord rechargée : « Rechargement de l’image {frame} de la série pour sa version native… » (quand elle ne peut pas l'être, le curseur de la frise revient sur l'image réellement affichée) ;
+- si l'image change pendant la passe, la passe s'arrête et l'aperçu est conservé : « La série n'est plus sur l'image {frame}, celle de cette figure : sa version native n'a pas été chargée et l'aperçu est conservé. »
+
+Sur n'importe quel jeu, tant que le Studio est ouvert, le viewer ignore ses propres raccourcis d'outils : les lettres du Studio (<kbd>V</kbd>, <kbd>D</kbd>…) et <kbd>Échap</kbd> ne changent plus l'outil en dessous (ce qui fermait auparavant l'inspecteur de coupe d'où venait la figure).
 
 ::: warning
 **Plus de 256 Mio.** Une figure de Z-stack épaisse peut réclamer chaque brique de toutes ses coupes. Au-delà de 256 Mio estimés, une boîte propose trois choix : charger le natif (avec le nombre de Mo), charger le niveau inférieur (plus léger), ou garder l'aperçu. L'estimation passe par `planes/` et `mips/` quand ils existent : elle peut être très inférieure à celle des briques, et la boîte ne propose jamais « plus léger » pour plus d'octets.
@@ -339,7 +366,7 @@ Les formats sont détaillés au chapitre 7 (§ 7.8 et 7.9) ; ici, le Studio ne f
 
 ![Le plan d'une figure de Z-stack naît du repère de l'écran.](img/ch13/studio-zstack.svg){width=96%}
 
-Quand vous ouvrez le Studio depuis l'explorateur Z-stack, le plan n'est pas celui de la coupe oblique : il est construit pour que la figure **soit** l'écran. Le viewer demande où pointent la droite et le haut de l'écran dans le volume (`getScreenFrameInVolume`), choisit la face **+Z** ou **−Z** (donc un lacet de 0 ou 180°) la plus proche, puis le **roulis** qui cale l'image sur l'écran. Les `n` coupes du curseur deviennent une tranche de `n` échantillons, un par coupe ; au-delà d'une coupe, c'est un MIP.
+Quand vous ouvrez le Studio depuis l'explorateur Z-stack, le plan n'est pas celui de la coupe oblique : il est construit pour que la figure **soit** l'écran. Le viewer demande où pointent la droite et le haut de l'écran dans le volume (`getScreenFrameInVolume`), choisit la face **+Z** ou **−Z** (donc un lacet de 0 ou 180°) la plus proche, puis le **roulis** qui cale l'image sur l'écran. Les `n` coupes du curseur deviennent une tranche de `n` échantillons, un par coupe ; au-delà d'une coupe, c'est un MIP. Le slicer prend au plus **1 024 échantillons** : une tranche plus épaisse est échantillonnée régulièrement sur toute sa profondeur (avant, seules ses 1 024 coupes centrales étaient gardées).
 
 ### Exporter, importer, et les limites
 
@@ -369,7 +396,7 @@ Quand vous ouvrez le Studio depuis l'explorateur Z-stack, le plan n'est pas celu
 ::: tldr
 - Comparer est un **hôte** qui pilote jusqu'à quatre **vraies pages** (`viewer.html`, `2d.html`) enfermées dans des cadres, par des messages.
 - Chaque page **décrit** ce qu'elle sait faire ; l'hôte en dessine les boutons. Il ne fouille jamais dans leur document.
-- Un **budget mémoire commun** de 1,5 Gio est réparti entre les panneaux par un petit algorithme, et le temps est aligné par **fraction**.
+- Les panneaux **se partagent la machine** : un budget graphique dérivé de ce que les panneaux annoncent, plus les workers de décodage et les créneaux réseau. Le temps est aligné par **fraction** de chaque fenêtre visible.
 :::
 
 Le chapitre 12 (§ 12.8) a décrit la page. Voici le protocole qui la fait tenir.
@@ -389,22 +416,24 @@ Chaque panneau est une **page complète** ouverte sans son en-tête (`hideHeader
 ![Ce qui se dit quand on ajoute un panneau.](img/ch13/compare-sequence.svg){width=92%}
 
 1. L'hôte donne au cadre son adresse (avec `quality=512x512` pour un volume : on démarre toujours petit).
-2. Dès que la page est montée, elle envoie **`PANEL_READY`** : nom, type, **barre décrite** (outils et boutons à bascule, avec leur état), fonctions (volume, photographie, frise, nombre de canaux, suivi), qualité, et **le coût de chaque qualité** en octets de mémoire graphique.
+2. Dès que la page est montée, elle envoie **`PANEL_READY`** : nom, type, **barre décrite** (outils et boutons à bascule, avec leur état), fonctions (volume, photographie, frise, nombre de canaux, suivi), qualité, **le coût de chaque qualité** en octets de mémoire graphique, et **le budget graphique** que la page s'accorderait si elle était seule (`gpuBudgetBytes`).
 3. L'hôte répond par l'état commun : l'outil du moment, puis le rattrapage des synchronisations (voir plus bas).
 4. Il règle la qualité, **un panneau à la fois**.
 5. Plus tard, il envoie des **demandes** (capture, coupe pour le Studio, état…) auxquelles la page répond.
 
-Une page qui n'envoie pas `PANEL_READY` en **180 s** est déclarée en échec ; le panneau affiche un bouton [Réessayer]{.ui} qui recharge le cadre à neuf. Une erreur après la mise en place n'ôte jamais l'état « prêt » : le volume déjà affiché est intact. Au plus **deux** panneaux chargent à la fois, les suivants font la queue.
+Une page qui n'envoie pas `PANEL_READY` en **180 s** est déclarée en échec ; le panneau affiche un bouton [Réessayer]{.ui} qui recharge le cadre à neuf. Une page dont le chargement a échoué ne s'annonce plus prête ensuite (elle répète `PANEL_ERROR`) : le bouton reste jusqu'à ce que vous l'utilisiez. Un panneau restauré garde son état sauvegardé et le rattrapage des synchronisations quand on le réessaie.
+
+Une erreur après la mise en place n'ôte jamais l'état « prêt » : le volume déjà affiché est intact. Au plus **deux** panneaux chargent à la fois, les suivants font la queue.
 
 ### Le catalogue des messages
 
 | Sens | Messages |
 |---|---|
 | **panneau → hôte** | `PANEL_READY`, `PANEL_ERROR`, `PANEL_DATASET`, `PLUGIN_STATE`, `TOOL_CHANGED`, `QUALITY_STATUS`, `SIDEBAR_CLOSED`, `REQUEST_COMPARE_STUDIO` |
-| **synchronisations** (panneau → hôte → autres) | `SYNC_CAMERA`, `SYNC_CHANNELS`, `SYNC_EXPOSURE`, `SYNC_Z`, `SYNC_TIME`, `SYNC_SLICER_SPEC`, `SYNC_ZSTACK_SLICE`, `WM_PHYSICAL_VIEW` |
-| **hôte → panneau** | `SET_TOOL`, `PLUGIN_ACTIVATE`, `SET_QUALITY`, `TOGGLE_SIDEBAR`, `TOGGLE_ZSTACK`, `SET_CHANNEL_ACTIVE`, `APPLY_WORKSPACE_STATE`, `PANEL_HELLO`, `WM_SET_PHYSICAL_VIEW` |
-| **demandes** (hôte → panneau) | `REQUEST_CAPTURE`, `REQUEST_STUDIO_SLICE`, `REQUEST_WORKSPACE_STATE`, `REQUEST_CHANNEL_STATE` |
-| **réponses** (panneau → hôte) | `CAPTURE`, `STUDIO_SLICE`, `WORKSPACE_STATE`, `CHANNEL_STATE` |
+| **synchronisations** (panneau → hôte → autres) | `SYNC_CAMERA`, `SYNC_CHANNELS`, `SYNC_EXPOSURE`, `SYNC_Z`, `SYNC_TIME`, `SYNC_SLICER_SPEC`, `SYNC_ZSTACK_SLICE`, `SYNC_PLUGIN`, `SYNC_RENDER_MODE`, `WM_PHYSICAL_VIEW` |
+| **hôte → panneau** | `SET_TOOL`, `PLUGIN_ACTIVATE`, `SET_QUALITY`, `PANEL_RESOURCES`, `TOGGLE_SIDEBAR`, `TOGGLE_ZSTACK`, `SET_CHANNEL_ACTIVE`, `APPLY_WORKSPACE_STATE`, `PANEL_HELLO`, `WM_SET_PHYSICAL_VIEW` |
+| **demandes** (hôte → panneau) | `REQUEST_CAPTURE`, `REQUEST_STUDIO_SLICE`, `REQUEST_WORKSPACE_STATE`, `REQUEST_CHANNEL_STATE`, `REQUEST_GRAPH_DATA` |
+| **réponses** (panneau → hôte) | `CAPTURE`, `STUDIO_SLICE`, `WORKSPACE_STATE`, `CHANNEL_STATE`, `GRAPH_DATA` |
 
 ### Qui a le droit de parler
 
@@ -420,30 +449,52 @@ Chaque demande porte un `requestId` (préfixe aléatoire + compteur). La répons
 |---|---|
 | capture, état de l'espace de travail, état des canaux | 10 s |
 | coupe pour le Studio (peut rendre une coupe native) | 90 s |
+| un calcul de graphique (§ 13.11) | 180 s (8 s pour décrire les tables) |
 
 Les images voyagent comme `ImageBitmap` **transférés** (pas copiés) : le panneau rend sa vue et la photographie **dans la même tâche** (son canevas WebGL ne conserve pas son image), puis la transfère. Si la réponse arrive trop tard, ses images sont libérées au lieu de fuir.
 
-### Le budget mémoire commun
+### Le budget machine partagé
 
-Les panneaux partagent **un seul processeur graphique**, mais chacun croit disposer de toute la mémoire. « 1024 » peut valoir quelques centaines de Mo ou plus d'un Go selon le jeu. Compter les panneaux ne suffit donc pas : chaque volume **annonce le prix de chaque qualité** (`qualityBytes`, octets d'atlas), et l'hôte répartit un budget **fixe de 1,5 Gio** (une constante de `compare.js`, pas une mesure de votre carte).
+Les panneaux partagent **un seul processeur graphique**, mais chaque page croit disposer de toute la mémoire. « 1024 » peut valoir quelques centaines de Mo ou plus d'un Go selon le jeu. Compter les panneaux ne suffit donc pas.
 
-![Un exemple en trois temps avec trois volumes (valeurs d'exemple).](img/ch13/compare-qualite.svg){width=94%}
+Chaque volume **annonce le prix de chaque qualité** (`qualityBytes`, octets d'atlas) et le budget qu'il s'accorderait seul (`gpuBudgetBytes`, le budget automatique du viewer, chapitre 10). L'hôte (`PanelResources`, `js/core/panel-resources.js`) en dérive un budget pour tous :
 
-L'algorithme (`CompareQuality.plan`) tient en deux boucles :
+1. **Total** = 70 % du **plus petit** budget annoncé, gardé entre **192 Mio** et **6 Gio**. Ce n'est que lorsqu'aucun panneau n'en annonce (une page ancienne) que l'hôte planifie sur un budget fixe de **1,5 Gio**, sans envoyer de part par panneau.
+2. **Le plan de qualité** dépense le total dérivé divisé par **1,15** : chaque page garde une marge à côté de son atlas (slicer, tampons de transfert).
+3. **La part de chaque panneau** (seulement quand deux panneaux volume ou plus sont ouverts) = ce dont son atlas a besoin × 1,15, plus une part égale de ce qui reste, jamais moins de **128 Mio**. Un panneau qui passe d'une qualité à l'autre garde les deux pendant l'échange : on lui laisse la place des deux. La part parvient à la page par `PANEL_RESOURCES` et c'est un **plafond** : la division par deux qui suit une perte de contexte graphique s'applique toujours à l'intérieur.
+
+![Le budget dérivé des panneaux, puis le plan en trois temps (valeurs d'exemple).](img/ch13/compare-qualite.svg){width=94%}
+
+Le plan (`CompareQuality.plan`) tient en deux boucles :
 
 1. **Abaisser** : tant que le total dépasse le budget, le panneau qui occupe le plus descend d'un cran.
 2. **Remonter** : tant qu'un panneau peut monter d'un cran sans dépasser, le plus bas monte (à égalité, la marche la moins chère), sans dépasser le plafond.
 
 ::: example
-Trois volumes à 1024 coûtent 620 + 900 + 330 = 1 850 Mio, pour un budget de 1 536. Le plus gros (900) passe à 512 (240) : total 1 190. Le remonter coûterait +660 : 1 850 > 1 536, refusé. Résultat : A et C à 1024, B à 512.
+Le plus petit budget de panneau est de 2 560 Mio : total 1 792 Mio, budget du plan 1 792 / 1,15 = 1 558 Mio. Trois volumes à 1024 coûtent 620 + 900 + 330 = 1 850 Mio. Le plus gros (900) passe à 512 (240) : total 1 190. Le remonter coûterait +660 : 1 850 > 1 558, refusé. Résultat : A et C à 1024, B à 512.
 :::
 
 - Le **plafond automatique** est 1024 : « natif » ne s'obtient qu'en le choisissant à la main. Les **photographies n'ont pas de qualité** et ne comptent pas.
-- Un panneau qui n'a pas encore chiffré ses niveaux **réserve 256 Mio**.
-- Les montées se font **un panneau à la fois** : le suivant attend le [`QUALITY_STATUS`]{.ui} du précédent. Un panneau qui ne se stabilise pas en **180 s** est abandonné (message en console), et le niveau qu'il n'a pas atteint n'est plus redemandé.
+- Un panneau qui n'a pas encore chiffré ses niveaux **réserve 256 Mio** ; un panneau en échec ne réserve rien.
+- Les montées se font **un panneau à la fois** : le suivant attend le `QUALITY_STATUS` du précédent. Un panneau qui ne se stabilise pas en **180 s** est abandonné (message en console), et le niveau qu'il n'a pas atteint n'est plus redemandé. Le plan est recalculé **chaque fois qu'un panneau se stabilise** : une cible qui a bougé pendant un chargement est appliquée ensuite.
 - Si la mémoire de la carte a fait descendre un panneau **plus bas** que demandé, ce niveau demandé compte aussi comme échoué : sinon l'hôte le redemanderait sans fin et rechargerait le volume à chaque passage.
+- Une réponse nomme le niveau auquel elle répond (`requested`) : la réponse tardive à une demande expirée n'est pas prise pour celle de la suivante.
+- Une résolution choisie **dans la barre latérale d'un panneau** revient avec `origin: 'panel'` et devient le choix de ce panneau : l'hôte ne la change plus, et dépense ses octets avant de partager le reste. Basculer seul [Chargement rapide]{.ui} (Q30 ↔ sans perte) ne compte pas comme un choix.
 - Une page ancienne, qui ne chiffre pas ses niveaux, suit l'ancienne règle par **comptage** : 1024 jusqu'à deux volumes, 512 au-delà, et elle ne fait que monter.
-- Choisir 512, 1024 ou Natif à la main force ce niveau pour tous les volumes.
+- Choisir 512, 1024 ou Natif dans la liste de l'hôte force ce niveau pour tous les volumes.
+
+::: tech
+**Le processeur et le réseau se partagent aussi.** Le nombre `N` de panneaux volume voyage dans l'adresse de chaque page (`?panels=N`) et dans `PANEL_RESOURCES`. Chaque page divise alors ce qu'un viewer seul utiliserait (`loaderSettings`) :
+
+| Ressource | Par panneau |
+|---|---|
+| workers de décodage | ⌊(processeurs − 1) / N⌋, entre 1 et 8 (pools du Studio : entre 1 et 4) |
+| chargements de briques simultanés | ⌊24 / N⌋, au moins 6 |
+| téléchargements de paquets en cours | ⌊4 / N⌋, au moins 1 |
+| caches compressés | ⌊192 / N⌋ Mio (≥ 48), plages ⌊64 / N⌋ (≥ 16), préchargement ⌊32 / N⌋ (≥ 8) |
+
+Les interrupteurs de diagnostic `?rawCache=`, `?denseCells=` et `?perf=` donnés à `compare.html` sont transmis à chaque panneau.
+:::
 
 ### Garder les panneaux au même endroit
 
@@ -451,19 +502,40 @@ Trois volumes à 1024 coûtent 620 + 900 + 330 = 1 850 Mio, pour un budget de 1 
 
 ![La caméra se synchronise en pose anatomique, pas en pose de fichier.](img/ch13/compare-camera.svg){width=94%}
 
-**Le temps.** Deux séries de longueurs différentes s'alignent sur la **fraction** de leur durée.
+**Le temps.** Deux séries de longueurs différentes s'alignent sur la **fraction** de ce que chacune montre : sa **plage de temps visible** (§ 13.6), ou la série entière quand l'administrateur n'en a fixé aucune.
 
-![Pourquoi la fraction, et comment l'écho est évité.](img/ch13/compare-temps.svg){width=94%}
+![La fraction de chaque fenêtre visible, et comment l'écho est évité.](img/ch13/compare-temps.svg){width=94%}
 
-La règle est la même des deux côtés : si les longueurs diffèrent, `image = arrondi(fraction × (N − 1))`, sinon le même numéro. Elle est doublée d'une garde : l'hôte note chaque image qu'il a demandée à un panneau (fenêtre de 6 s, 16 ordres au plus). L'annonce de cette image par le panneau est la **réponse** à l'ordre, pas une action de l'opérateur : elle n'est pas relayée.
+Chaque `SYNC_TIME` porte cinq champs. La page qui reçoit applique une seule règle, et l'hôte prédit l'image d'arrivée avec la même (`CompareTimeSync.frameFor`).
 
-**Les canaux** se synchronisent **par nom** (« Pecam1 » avec « Pecam1 »), exposition comprise. **Le plan Z, le plan oblique et la tranche du Z-stack** voyagent en position normalisée. **Une photographie** échange une vue **physique** (§ 13.5) ; une photo non calibrée n'en envoie ni n'en reçoit.
+| Champ | Sens |
+|---|---|
+| `value` | l'image, un numéro d'acquisition |
+| `total` | nombre d'images de la fenêtre de l'émetteur |
+| `fraction` | position dans cette fenêtre |
+| `start` | sa première image |
+| `active` | si la fenêtre est plus étroite que la série |
 
-Chaque famille est réglable par un interrupteur de l'en-tête (Plan Z, Temps, Caméra / vue, Canaux).
+La règle :
+
+- **par fraction** quand les deux effectifs diffèrent, ou quand l'un des côtés est fenêtré : `image = start + arrondi(fraction × (effectif − 1))`, dans la propre fenêtre du récepteur ;
+- sinon (même longueur, aucune fenêtre) **image pour image**, gardée dans la fenêtre.
+
+Chaque page évite elle-même l'écho : une image qu'elle charge sur l'ordre d'un `SYNC_TIME` n'est jamais renvoyée (elle le dit dans `PANEL_READY`, `timeEcho: false`), donc toute image qu'elle annonce est une action de l'opérateur et est relayée aussitôt.
+
+Pour une page ancienne qui annonce encore chaque image qu'elle charge, l'hôte garde une protection : il note chaque image qu'il a demandée à ce panneau (fenêtre de 6 s, 16 ordres au plus). L'annonce de cette image est la réponse à l'ordre et n'est pas relayée.
+
+Toute autre image annoncée est une action de l'opérateur : elle est relayée aussitôt et efface les ordres en attente, si bien qu'une image changée à la main juste après une synchronisation n'est jamais prise pour un écho.
+
+**Les canaux** se synchronisent **par nom** (« Pecam1 » avec « Pecam1 »), exposition comprise. **Le plan Z, le plan oblique et la tranche du Z-stack** voyagent en position normalisée. **Une photographie** échange une vue **physique** (§ 13.5) ; une photo non calibrée n'en envoie ni n'en reçoit, et un panneau qui passe à une photographie calibrée s'y joint aussitôt.
+
+**L'affichage.** Un bouton à bascule dont le plugin déclare `"compareSync": "display"` dans son manifeste (grille, axes, masquer le volume) envoie `SYNC_PLUGIN` avec son propre état ; la liste du mode de rendu envoie `SYNC_RENDER_MODE`. Seuls les panneaux volume les reçoivent : les photographies sont laissées de côté.
+
+Chaque famille est réglable par un interrupteur de l'en-tête ([Plan Z]{.ui}, [Temps]{.ui}, [Caméra / vue]{.ui}, [Canaux]{.ui}, [Affichage]{.ui}).
 
 ### Un panneau qui arrive en retard
 
-L'hôte **mémorise le dernier message de chaque famille** (caméra, vue physique, temps, chaque canal, exposition, plan Z, plan oblique, Z-stack) et le nom du panneau qui l'a produit. Quand un nouveau panneau devient prêt, `_replayLastSync` lui rejoue ces messages : il s'ouvre là où sont les autres, dans la pile, avec les mêmes canaux éteints. Si un panneau est fermé, ce qu'il avait produit est **oublié** : un panneau ajouté plus tard ne s'ouvrirait pas sur un jeu qui n'existe plus.
+L'hôte **mémorise le dernier message de chaque famille** (caméra, vue physique, temps, chaque canal, exposition, plan Z, plan oblique, Z-stack, chaque bouton d'affichage, mode de rendu) et le nom du panneau qui l'a produit. Quand un nouveau panneau devient prêt, `_replayLastSync` lui rejoue ces messages : il s'ouvre là où sont les autres, dans la pile, avec les mêmes canaux éteints. Si un panneau est fermé, ce qu'il avait produit est **oublié** : un panneau ajouté plus tard ne s'ouvrirait pas sur un jeu qui n'existe plus.
 
 Une restauration d'espace de travail ne rejoue rien : l'état sauvegardé du panneau a la priorité.
 
@@ -471,24 +543,31 @@ Une restauration d'espace de travail ne rejoue rien : l'état sauvegardé du pan
 
 L'export (§ 12.8) compose **la grille visible** sur un canevas de 2× la taille d'écran, plafonné à **4096 px** de côté. Pour chaque panneau l'hôte envoie `REQUEST_CAPTURE`, dessine l'image reçue dans sa cellule, ajoute le titre et une signature. Un panneau qui ne répond pas est remplacé par un cadre gris avec son nom, et le nombre de panneaux de secours est compté. Le format est PNG ou WebP (qualité 0,95) ; le fond suit le thème.
 
-Le **Studio de Comparer** réutilise le Studio du § 13.3 : une cellule par panneau. Il exporte l'image affichée, sans passe sans perte : sur un jeu au format 6, les panneaux montrent la Q30. En **échelle physique**, tous les panneaux calibrés sont dessinés à **un seul µm par pixel**, celui du plus grossier, et ne sont jamais agrandis : une barre d'échelle est vraie pour tous.
+Le **Studio de Comparer** réutilise le Studio du § 13.3 : une cellule par panneau. Il exporte l'image affichée, sans passe sans perte : sur un jeu au format 6, les panneaux montrent la Q30. En **échelle physique**, tous les panneaux calibrés sont dessinés à **un seul µm par pixel**, celui du plus grossier, et ne sont jamais agrandis : une barre d'échelle est vraie pour tous. Son canevas est limité à **8 192 px** de côté et **16 777 216 pixels** de surface (réduit pour y tenir).
+
+Tant que ce Studio est ouvert, les panneaux sont **cachés**. Une page cachée ne reçoit aucune image d'animation, donc son streaming attend : les délais de 180 s repartent de zéro au lieu de s'écouler, et aucun palier de qualité n'est ordonné. La montée de qualité panneau par panneau reprend quand les panneaux sont de nouveau affichés ; une figure qui échoue les ramène.
+
+### Le tiroir Graphiques
+
+La page Comparer charge, en plus de ses panneaux, les plugins qui déclarent le contexte `compare` (chapitre 15). Un tel plugin reçoit un contexte d'hôte : `ctx.panels` (lister les panneaux, leur envoyer une demande, suivre leurs arrivées et leurs départs) et `ctx.ui.addDrawer` (un tiroir sous la grille). Aujourd'hui seul **Graphiques** s'en sert : le tiroir pose la même question à chaque panneau et superpose les réponses (§ 13.11).
 
 ### L'espace de travail
 
 Le bouton [Sauvegarder]{.ui} garde, dans le navigateur, l'état de **chaque panneau** plus celui de l'hôte :
 
-`panels` · `panelTypes` · `layoutMode` · `layoutWeights` · `sync` · `tool` · `quality` · `panelZstackStates` · `panelSoloChannels` · `iframeStates`.
+`panels` · `panelTypes` · `layoutMode` · `layoutWeights` · `sync` · `tool` · `quality` · `panelZstackStates` · `panelSoloChannels` · `hostPlugins` (le tiroir Graphiques) · `iframeStates`.
 
 - L'hôte **attend que tous les panneaux soient prêts** ; un panneau en échec est gardé dans la liste (rouvrir l'espace de travail le réessaie) avec un état vide. Avant cela, l'état est « pas encore disponible » et l'adresse n'est pas mise à jour.
 - Le **cache de briques** est retiré de l'état d'un panneau : il se remplit tout seul pendant le streaming et changerait l'adresse chaque seconde.
 - À la **restauration**, l'état d'un panneau est envoyé dès que son document existe (événement `load` du cadre), pour que le viewer saute son premier cadrage de caméra. Une qualité inconnue est refusée : elle ne serait jamais acquittée et bloquerait la file des qualités.
-- L'adresse (`#state=…`, § 13.7) n'est écrite qu'après un **changement de l'opérateur** : les panneaux ouverts par l'adresse elle-même (`?add=`) sont l'état intact de la page, et le point de comparaison est repris quand ils sont tous prêts.
+- L'adresse (`#state=…`, § 13.7) n'est écrite qu'après un **changement de l'opérateur** : les panneaux ouverts par l'adresse elle-même (`?add=`) sont l'état intact de la page, et le point de comparaison est repris quand ils sont tous prêts. Un panneau `?add=` qui échoue ou se ferme avant d'être prêt ne compte pas comme un changement.
+- À la lecture, les `layoutWeights` invalides sont nettoyés (nombres positifs seulement) et seules les quatre dispositions (automatique, colonnes, lignes, grille) sont acceptées.
 
 ::: remember
 - Les panneaux sont les **vraies pages** ; l'hôte demande, la page répond.
 - Origine explicite, `event.source` contrôlé, demandes avec `requestId` et délai.
-- Qualité : **budget fixe de 1,5 Gio**, on abaisse le plus gros puis on remonte le plus bas.
-- Temps : **fraction**, avec une garde contre l'écho. Caméra : pose **anatomique**.
+- Qualité : **70 % du plus petit budget de panneau**, on abaisse le plus gros puis on remonte le plus bas ; processeur et réseau divisés par le nombre de panneaux.
+- Temps : **fraction de chaque fenêtre visible**, avec une garde contre l'écho. Caméra : pose **anatomique**.
 :::
 
 ## 13.5 La page 2D en profondeur
@@ -585,7 +664,7 @@ Le Studio reçoit **un rectangle de calibration par panneau** : une barre posée
 
 ![De l'export ImageJ au dossier de données.](img/ch13/2d-importeur.svg){width=94%}
 
-`preprocess/2d_importer.py` (version 0.18.0) transforme **un TIFF en un jeu de données**. 
+`preprocess/2d_importer.py` (version 0.18.1) transforme **un TIFF en un jeu de données**. 
 
 ```
 python 2d_importer.py --input <dossier|fichier.tif> --output DATA_WEB \
@@ -632,7 +711,7 @@ Deux TIFF qui se décriraient de la même façon (même ligne, stade, zoom, date
 
 ::: tldr
 - La frise est un **composant autonome** (`Timeline`) : une horloge, une piste, un tampon. Le viewer lui dit quand attendre.
-- L'horloge ne **saute** jamais une série d'images, et ne **court pas devant** l'image qui n'est pas arrivée.
+- L'horloge ne **saute** jamais une série d'images, et ne **court pas devant** l'image qui n'est pas arrivée. Elle ne tourne qu'à l'intérieur de la **plage de temps visible** que l'administrateur a pu fixer.
 - L'heure réelle n'est pas affichée, mais l'intervalle entre images sert aux vitesses en µm/min.
 :::
 
@@ -661,21 +740,37 @@ Un clic sur la vitesse passe à la **première vitesse strictement supérieure**
 Une image native peut coûter 600 ms à streamer. Sans précaution, l'horloge avancerait de six images pendant ce temps, et le chargeur serait envoyé chasser une image que personne ne verra. Le viewer **retient donc l'horloge** (`setStalled`) pendant qu'il charge l'image qu'on lui a demandée : la tête ne bouge plus, mais la boucle continue de tourner.
 
 ::: why
-**Pourquoi la garde de 15 s ?** Un chargement peut ne jamais finir (un onglet en arrière-plan fige l'affichage, et le chargeur attend une image à dessiner). Sans plafond, la frise resterait gelée pour toujours. Le viewer ne compte pas non plus les chargements en cours : il relâche l'horloge à **chaque** fin de chargement, ce qui peut au pire la libérer un peu tôt, jamais la bloquer.
+**Pourquoi la garde de 15 s ?** Un chargement peut ne jamais finir (une requête perdue, un worker bloqué). Sans plafond, la frise resterait gelée pour toujours. Un onglet en arrière-plan n'est plus un tel cas : le chargeur n'y attend plus qu'une image soit dessinée, il continue sur une minuterie. Le viewer ne compte pas non plus les chargements en cours : il relâche l'horloge à **chaque** fin de chargement, ce qui peut au pire la libérer un peu tôt, jamais la bloquer.
 :::
 
-La piste est dessinée à `image / (N − 1)`. Quand vous la saisissez, la lecture **se met en pause** et l'image est celle sous le curseur ; relâcher arrondit à l'image entière. Le bouton Lecture réagit à l'appui (pas au relâchement), et reste utilisable au clavier.
+### La plage de temps visible
 
-Le texte du compteur est `courante / dernière`, sur trois chiffres : « 000 / 003 » veut dire image 0 sur une série de 4. Les images **déjà en mémoire** sont tracées en bandes sous la piste : une série se remplit autour de la tête et en perd en route, une simple largeur ne suffirait pas. L'image `i` occupe l'intervalle `[i − ½ ; i + ½]` pour que la tête reste dans la bande qui la représente.
+L'administrateur peut restreindre ce que les visiteurs voient d'une série : `metadata.timeRange = { start, end }`, la première et la dernière image (toutes deux incluses, numérotées à partir de 0 dans l'acquisition). Un petit module, `TimeRange` (`js/core/time-range.js`), applique la règle partout :
+
+- `normalize` accepte deux nombres entiers (un nombre écrit en texte, « 40 », compte) avec `0 ≤ start ≤ end ≤ N − 1` ; tout le reste (absent, pas un entier, inversé, hors de la série) veut dire **la série entière** : une valeur mal formée ne cache jamais un jeu de données ;
+- une fenêtre égale à la série entière est enregistrée comme rien ;
+- `clamp` ramène une image venue d'un lien, d'un espace de travail ou d'une synchronisation de Comparer à l'image visible la plus proche ;
+- `fractionOf` et `frameAt` convertissent entre une image et sa position dans la fenêtre.
+
+La fenêtre borne la piste, les repères, la boucle, le préchargement et le tampon ; le jeu s'ouvre sur sa première image visible. Les images restent **absolues** pour tout le reste (suivi, Studio, liens), et les briques, `dimensions.t`, les téléchargements et les exports gardent la série entière. L'aperçu de l'administration joue toujours la série entière.
+
+::: example
+Une série de 120 images avec `timeRange = { start: 40, end: 80 }` : 41 images visibles. Le compteur indique « 040 / 080 » au départ, la piste est dessinée à `(image − 40) / 40`, et un lien qui nomme l'image 100 s'ouvre sur l'image 80.
+:::
+
+La piste est dessinée à `(image − start) / (end − start)` (`start = 0`, `end = N − 1` sans fenêtre). Quand vous la saisissez, la lecture **se met en pause** et l'image est celle sous le curseur ; relâcher arrondit à l'image entière. Le bouton Lecture réagit à l'appui (pas au relâchement) du **seul bouton gauche**, et reste utilisable au clavier. La boucle donne à la première et à la dernière image de la fenêtre un pas entier chacune.
+
+Le texte du compteur est `courante / dernière`, sur trois chiffres, avec les numéros de l'acquisition : « 000 / 003 » veut dire image 0 sur une série de 4 ; avec une fenêtre, « dernière » est la dernière image de la fenêtre. Les images **déjà en mémoire** sont tracées en bandes sous la piste : une série se remplit autour de la tête et en perd en route, une simple largeur ne suffirait pas. L'image `i` occupe l'intervalle `[i − ½ ; i + ½]` pour que la tête reste dans la bande qui la représente.
 
 ### L'heure réelle et la normalisation
 
 - `timeline.intervalMinutes` et `timeline.timestamps` sont dans `metadata.json`. **Les horodatages ne sont pas affichés**, mais l'intervalle permet à l'inspecteur de donner la vitesse d'une cellule en **µm/min** en plus de µm/image.
-- Le pipeline enregistre aussi `intensityNormalization` (les niveaux de signal de chaque canal et de chaque image) pour pouvoir **mesurer** le photoblanchiment. **Aucun réglage du viewer ne l'utilise aujourd'hui** : une série qui s'éteint s'affiche réellement plus sombre.
+- Le pipeline enregistre aussi `intensityNormalization` (les niveaux de signal de chaque canal et de chaque image) pour pouvoir **mesurer** le photoblanchiment. Depuis le pipeline 0.23.1, un niveau est classé sur les voxels **au-dessus du plancher de bruit** quand la série en compte au moins 1 000, sur tous les voxels sinon ; le choix est fait une fois par canal et enregistré (`signalBasis`) : la courbe suit la luminosité, pas la part de l'image que remplit le spécimen.
+- **Aucun réglage d'affichage n'utilise ces niveaux** : une série qui s'éteint s'affiche réellement plus sombre. L'outil **Graphiques** les trace (§ 13.11) ; retraitez une série construite plus tôt pour obtenir une courbe de photoblanchiment fiable.
 - Le composant sait aussi lisser (des positions fractionnaires) et afficher des curseurs de vitesse ; le viewer ne s'en sert pas.
 
 ::: note
-Deux séries de longueurs différentes dans Comparer s'alignent par **fraction** de durée (§ 13.4) : « la moitié de la série » est la moitié de chacune.
+Deux séries de longueurs différentes dans Comparer s'alignent par **fraction** de leurs fenêtres visibles (§ 13.4) : « la moitié de ce qui est montré » est la moitié de chacune.
 :::
 
 ## 13.7 Ce que la plateforme retient : lien, espace de travail, navigateur
@@ -708,6 +803,10 @@ L'état n'est **encodé** que s'il a changé, d'après une **empreinte** (le JSO
 :::
 
 À l'ouverture d'un lien, une boîte demande : [Ouvrir la vue enregistrée]{.ui} ou [Ouvrir le jeu de données à neuf]{.ui}. Échap et le fond valent « ouvrir la vue » (ce que faisait un lien avant la question). Un contenu illisible est effacé sans question. Dans un panneau de Comparer, il n'y a pas de question : c'est l'hôte qui décide.
+
+Une vue lisible mais impossible à appliquer (contenu mal formé, restauration en échec) ne laisse jamais une carte d'erreur sur un volume chargé : le jeu s'ouvre tel qu'il était, cadré comme à une ouverture normale, et un message dit « Cette vue enregistrée n'a pas pu être appliquée : le jeu de données est affiché tel qu'il a été ouvert. » Dans Comparer, une restauration d'espace de travail qui échoue dit « Cet espace de travail enregistré n'a pas pu être appliqué. »
+
+Un canal **renommé** dans la barre latérale est restauré par son nom (un nom vidé garde le précédent), pour que Comparer continue d'apparier les canaux par nom.
 
 ### Les espaces de travail du navigateur
 
@@ -901,6 +1000,95 @@ Côté page, `DatasetGallery` ne construit son DOM qu'avec `createElement`, jama
 
 Le bouton [Redéfinir la preview]{.ui} demande une capture au viewer de l'aperçu. Si une coupe ou le Z-stack est ouvert, c'est **elle** qui est photographiée (rendue à 1024 px) ; sinon le canevas 3D. L'image est posée au centre d'un carré de 512 × 512 px de fond `#080a12` **sans déformation**, puis encodée en WebP (qualité 0,9). Le serveur vérifie les octets magiques et une taille d'au plus 5 Mio avant d'écrire `thumbnail.webp`.
 
+## 13.11 Graphiques sous le capot {.page}
+
+::: tldr
+- Les données d'une page forment un ensemble de **tables** (une ligne = une chose observée, une colonne = une variable). Un graphique est une **requête** posée à une table.
+- Les intensités d'un volume sont lues **sans perte** par `ctx.data`, jamais dans l'affichage compressé ; le calcul tourne dans un **worker**.
+- Dans Comparer, l'hôte pose **la même question à chaque panneau** et superpose les réponses.
+:::
+
+Le chapitre 12 (§ 12.9) a montré le panneau. Voici ce qui se passe entre un clic sur [Graphiques]{.ui} et le tracé.
+
+![Des données de la page jusqu'au tracé, sur une page et dans Comparer.](img/ch13/graphes-chaine.svg){width=96%}
+
+### Les tables et leurs sources
+
+Chaque table vient d'une **source** en deux parties : un `schema()` bon marché (les variables, connues par les seules métadonnées, si bien que les listes se remplissent aussitôt) et un `build()` asynchrone qui ne lit les données que lorsqu'un graphique en a besoin.
+
+| Table | Construite à partir de | Limite |
+|---|---|---|
+| `voxels` (3D, série temporelle) | les briques sans perte (`ll`) par `ctx.data.readRegion`, au niveau le plus fin qui tienne | ≤ 6 M voxels et ≤ 18 M voxels × canaux |
+| `line` (3D, série temporelle) | les voxels le long des mesures de distance visibles, en trilinéaire | ≤ 12 lignes, ≤ 400 échantillons par ligne |
+| `pixels` (photographie) | le fichier propre de la photographie, échantillonné | ≤ 2 M pixels |
+| `cells`, `obs`, `msd` (série suivie) | les tables de suivi empaquetées de `ctx.tracking` (§ 13.1) | aucune |
+| `frames` (série temporelle) | `intensityNormalization.signalLevels` de `metadata.json` | aucune |
+
+- La variable d'un canal porte le **nom du canal** (`ch_` + le nom en minuscules, lettres et chiffres seulement) : c'est ainsi que deux jeux alignent leurs canaux dans Comparer.
+- Une ligne est échantillonnée à un pas égal au **plus petit côté de voxel**, plus grossièrement seulement pour rester sous 400 échantillons.
+- Une table de voxels appartient à l'image affichée : pendant qu'une série joue, le panneau vérifie l'image toutes les 800 ms et ne lit qu'une fois l'image restée en place pendant un tour entier ; une lecture pour une image qui n'est plus affichée est interrompue.
+
+::: example
+**Quel niveau est lu ?** (valeurs d'exemple.) Un volume à trois canaux dont les niveaux font 1536 × 1536 × 40, 768 × 768 × 40 et 384 × 384 × 40 voxels, essayés du plus fin. Le premier compte 94,4 M voxels, le deuxième 23,6 M : trop pour l'un et l'autre. Le troisième compte 5,9 M voxels et 17,7 M voxels × canaux : il est lu. Quand aucun niveau ne tient, le plus grossier est lu.
+:::
+
+### La requête
+
+Une requête nomme X, les variables Y, une agrégation, un groupe facultatif (une courbe par catégorie, **24 courbes** au plus) et une normalisation.
+
+- **X** est découpé en classes : une classe par pas naturel (un plan, une image, un niveau d'intensité) quand il y en a 400 au plus, sinon un nombre entier de pas par classe, ou des largeurs égales pour une variable continue (64 par défaut, de 2 à 400). Une catégorie donne une barre par valeur ; [— une valeur par série —]{.ui} donne une seule classe.
+- **Agrégations** dans chaque classe : moyenne ; médiane et 95e centile (la valeur de rang `⌊q × (n − 1)⌋` parmi les valeurs triées, lue dans un histogramme à 256 niveaux pour des intensités sur 8 bits) ; écart-type `√(moyenne(y²) − moyenne(y)²)` ; minimum, maximum, somme ; nombre ; **volume de signal** = nombre × volume d'un voxel (µm³, ou µm² d'un pixel) ; **part au-dessus du seuil** = nombre au-dessus / total × 100.
+- Le **seuil** (0 à 254) compte un voxel quand sa valeur lui est **strictement supérieure**.
+- La **normalisation** divise une courbe par son maximum, sa somme, ou sa première valeur non nulle ; une base nulle ou négative laisse la courbe telle quelle.
+
+### Deux variables : points et carte de densité
+
+- **Chaque point** trace au plus **20 000** points. Au-delà, une ligne sur `s` est gardée (`s = ⌈lignes / 20 000⌉`), choisie par un hachage multiplicatif du numéro de ligne plutôt qu'une ligne sur `s` : un pas régulier s'alignerait sur la disposition des voxels et écraserait le nuage en quelques colonnes. Une note le dit.
+- **Carte de densité** : une grille de 64 × 64 cellules par défaut (de 8 à 128), avec deux chiffres de colocalisation quand les deux variables sont des intensités.
+
+::: example
+**Quatre voxels, seuil 20.** Canal 1 / canal 2 : (100, 80), (50, 10), (30, 60), (5, 5).
+**M1 de Manders** = somme du canal 1 là où le canal 2 > 20, sur la somme du canal 1 partout : (100 + 30) / 185 = **0,70**. **M2** = (80 + 10 + 60) / 155 = **0,97**. **Le r de Pearson** n'est calculé que sur les voxels où l'un des canaux dépasse le seuil (les trois premiers) : le fond noir commun dominerait sinon la corrélation.
+:::
+
+- **Déplacement quadratique moyen** : pour chaque cellule et chaque décalage de temps jusqu'à la moitié de la série, la moyenne de `|p(t + décalage) − p(t)|²` sur les paires d'images où la cellule existe. Au-delà de 60 millions d'opérations, on prend un **échantillon régulier des cellules**, jamais moins de décalages (c'est aux longs décalages que le mouvement diffusif et le mouvement dirigé se séparent), et une note le dit.
+
+### Le worker
+
+Le calcul tourne dans `engine-worker.js`, un worker du plugin qui charge **le même moteur** que la page (la première partie de `index.js`) : une requête donne les mêmes nombres dans le worker et dans le repli.
+
+- Une table passe au worker **une fois** par construction ; une colonne fraîchement lue lui est remise sans copie.
+- Chaque requête n'envoie que sa description. Un appelant n'a qu'une requête en cours : la plus récente en attente remplace une plus ancienne, si bien que tirer le seuil n'empile jamais de travail.
+- Le worker exécute les **octets vérifiés** de `index.js` (ceux que le contrôle de confiance a hachés, chapitre 15), remis sous forme d'adresse blob. S'il ne peut pas démarrer, la page calcule elle-même ; après un démarrage raté, il ne retombe jamais sur une copie non vérifiée.
+
+::: tech
+- **CSV** : format long, une ligne par point d'une courbe (par cellule d'une carte). Une cellule de texte qui commence par `=`, `+`, `-`, `@`, une tabulation ou un retour chariot reçoit une apostrophe en tête : un tableur l'exécuterait sinon comme une formule (les noms de jeu, de canal et de région sont du texte d'opérateur).
+- **PNG** : 1600 × 900 à l'échelle 2. Noms de fichier `graph-<table>-<AAAA-MM-JJ-HH-MM-SS>.png` / `.csv` (UTC).
+- **Plotly** est téléchargé une fois par page, avec son empreinte d'intégrité, et partagé avec les graphiques de suivi.
+:::
+
+### Dans Comparer
+
+Le tiroir de l'hôte et les panneaux se parlent par le même canal de demandes que le reste de Comparer (§ 13.4) : `REQUEST_GRAPH_DATA` → `GRAPH_DATA`, avec l'une de quatre opérations.
+
+| Opération | Ce que fait le panneau | Délai |
+|---|---|---|
+| `describe` | liste ses tables et ses variables ; l'hôte en montre l'union | 8 s |
+| `compute` | exécute la requête sur son propre jeu et renvoie les courbes | 180 s |
+| `key` | dit de quoi sa table dépend maintenant (l'image à l'écran), sans rien lire | 4 s |
+| `release` | oublie ses tables (le tiroir est fermé) | 5 s |
+
+- Avant d'envoyer, l'hôte réécrit la question sur les **canaux que tous les panneaux ont en commun** (`specForPanels`) : « tous les canaux » devient leur liste.
+- Un panneau **refuse** une question qui nomme une variable qu'il n'a pas, plutôt que de répondre à une autre. L'hôte le nomme sous le tracé (« Non tracé pour : … »).
+- Tant que le tiroir est ouvert, l'hôte demande à chaque panneau sa `key` **une fois par seconde** et recalcule quand la clé d'un panneau a changé puis tenu un tour (une série temporelle qui avance). Quand des panneaux arrivent ou partent, il redemande les descriptions 400 ms plus tard.
+- Un panneau partage le fil de l'hôte : il exécute une requête à la fois, la plus récente remplaçant une requête en attente.
+- L'état du tiroir (ouvert, table, graphique rapide, X, Y, agrégation) est enregistré dans l'espace de travail de Comparer et dans `#state=` (`hostPlugins`).
+
+::: remember
+- **Ce qui est libéré, et quand** : fermer le panneau (ou le tiroir) libère la table, qui peut dépasser 100 Mo sur un gros volume ; rouvrir lit de nouveau. Restaurer un espace de travail avec le panneau fermé ne lit rien. Après une perte de contexte graphique, la dernière table est gardée, pas retracée depuis une autre image.
+- La plage de temps visible ne s'applique pas ici : les tables de suivi et de signal couvrent toute la série.
+:::
+
 ::: see
 - Le format des dossiers `planes/` et `mips/`, et le journal des migrations : chapitres 7 et 17.
 - Le système de plugins (`contexts`, `dataTypes`) et la confiance : chapitre 15.
@@ -913,10 +1101,11 @@ Ce chapitre en une page :
 - **Suivi** : sphères instanciées, tableaux 32 bits, une façade partagée.
 - **Stabilisation** : `volumeWarp = toTex · M⁻¹ · toUm` ; aucun voxel retouché.
 - **Studio** : document sans pixels, recoloration depuis les valeurs brutes, passe native plan / atlas, jeton.
-- **Comparer** : vraies pages, messages vérifiés, budget 1,5 Gio, temps par fraction.
+- **Comparer** : vraies pages, messages vérifiés, un budget machine partagé entre les panneaux, temps par fraction de chaque fenêtre visible.
 - **2D** : trois repères, worker de pixels, importeur qui ne devine rien.
-- **Frise** : horloge plafonnée à 250 ms, retenue pendant le chargement.
+- **Frise** : horloge plafonnée à 250 ms, retenue pendant le chargement, bornée par la plage de temps visible.
 - **État** : le lien est la sauvegarde ; le navigateur ne retient que des préférences.
 - **Mesure** : profondeur lue sur le GPU en deux passes d'un pixel (position codée sur 16 bits par axe) ; poses par deux rotations.
 - **Orientation** : Q_base, Q_anat, Q_cube ; le sens de l'échantillon est un demi-tour de la verticale.
+- **Graphiques** : tables lues sans perte, requête calculée dans un worker, la même question posée à chaque panneau de Comparer.
 :::

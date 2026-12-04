@@ -6,13 +6,13 @@
     <rect x="20" y="46" width="372" height="226" rx="12" fill="#e8edff" stroke="#3b5bdb"/>
     <text x="34" y="68" font-size="13.5" font-weight="800" fill="#3b5bdb">What the visitor sees</text>
     <text x="34" y="92" font-family="monospace" font-weight="700">*.html</text><text x="150" y="92" fill="#4a5468">one page = one file (home, viewer…)</text>
-    <text x="34" y="114" font-family="monospace" font-weight="700">css/</text><text x="150" y="114" fill="#4a5468">16 style sheets (the look)</text>
+    <text x="34" y="114" font-family="monospace" font-weight="700">css/</text><text x="150" y="114" fill="#4a5468">15 style sheets (the look)</text>
     <text x="34" y="136" font-family="monospace" font-weight="700">js/</text><text x="150" y="136" fill="#4a5468">all the browser code:</text>
     <text x="48" y="154" font-family="monospace" font-size="12" fill="#4a5468">core/ pages/ viewers/ components/</text>
-    <text x="48" y="172" font-family="monospace" font-size="12" fill="#4a5468">workers/ modules/ (tools) vendor/</text>
+    <text x="48" y="172" font-family="monospace" font-size="12" fill="#4a5468">workers/ modules/ (plugins) vendor/</text>
     <text x="34" y="196" font-family="monospace" font-weight="700">lang/</text><text x="150" y="196" fill="#4a5468">translations: en, fr, es, nl</text>
     <text x="34" y="218" font-family="monospace" font-weight="700">config/</text><text x="150" y="218" fill="#4a5468">site name, theme, pages</text>
-    <text x="34" y="240" font-family="monospace" font-weight="700">assets/ logos/</text><text x="150" y="240" fill="#4a5468">static images</text>
+    <text x="34" y="240" font-family="monospace" font-weight="700">assets/</text><text x="150" y="240" fill="#4a5468">the site icon (favicon)</text>
     <text x="34" y="262" font-family="monospace" font-weight="700">DATA_WEB/</text><text x="150" y="262" fill="#4a5468">the published datasets</text>
 
     <!-- right column -->
@@ -30,8 +30,8 @@
 
     <rect x="408" y="288" width="372" height="130" rx="12" fill="#fff4e6" stroke="#e67700"/>
     <text x="422" y="310" font-size="13.5" font-weight="800" fill="#e67700">What guarantees quality</text>
-    <text x="422" y="334" font-family="monospace" font-weight="700">tests/</text><text x="520" y="334" fill="#4a5468">201 automatic test files</text>
-    <text x="422" y="356" font-family="monospace" font-weight="700">changelog/</text><text x="520" y="356" fill="#4a5468">one note per version (147)</text>
+    <text x="422" y="334" font-family="monospace" font-weight="700">tests/</text><text x="520" y="334" fill="#4a5468">683 automatic test files</text>
+    <text x="422" y="356" font-family="monospace" font-weight="700">changelog/</text><text x="520" y="356" fill="#4a5468">one note per version (224)</text>
     <text x="422" y="378" font-family="monospace" font-weight="700">tools/</text><text x="520" y="378" fill="#4a5468">building the signed releases</text>
     <text x="422" y="400" font-family="monospace" font-weight="700">marketplace/</text><text x="525" y="400" fill="#4a5468">signed plugin catalogue</text>
 

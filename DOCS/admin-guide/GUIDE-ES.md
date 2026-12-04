@@ -2,8 +2,8 @@
 title: "Guía del administrador"
 subtitle: "El panel de administración de Lumen3D, pestaña por pestaña"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Plataforma web 1.76.0"
-date: "Noviembre de 2026"
+version: "Plataforma web 1.96.1"
+date: "Diciembre de 2026"
 abstract: "Todo lo que se puede hacer desde el panel de administración del sitio: gestionar e importar los conjuntos de datos, llevarlos al formato actual, personalizar el sitio público, instalar funciones y actualizar la plataforma. Escrita para quien nunca ha visto este panel y no sabe programar."
 lang: es
 toc-class: compact
@@ -27,13 +27,13 @@ Está escrito para alguien que **nunca ha visto este panel** y que **no sabe pro
 
 ## El panel en cuatro grupos
 
-El menú de la izquierda reparte las 17 pestañas en **cuatro grupos**, según lo que esté haciendo. Esta guía sigue el mismo orden.
+El menú de la izquierda reparte las 18 pestañas en **cuatro grupos**, según lo que esté haciendo. Esta guía sigue el mismo orden.
 
 | Grupo | Pestañas | Capítulos |
 |---|---|---|
 | **Primeros pasos** | Conexión, recorrido del panel | 1 – 2 |
-| **Datos** | Datasets · Importar · Actualizaciones de datos · Integridad de datos · Tipos de datos · Estadísticas · «Stockage» | 3 – 7 |
-| **Sitio público** | Identidad · Apariencia · Páginas · Aviso legal | 8 – 11 |
+| **Datos** | Datasets · Importar · Actualizaciones de datos · Integridad de datos · Tipos de datos · Estadísticas · Almacenamiento | 3 – 7 |
+| **Sitio público** | Identidad · Apariencia · Páginas · Importar / exportar páginas · Aviso legal | 8 – 11 |
 | **Extensiones** | Plugins · Catálogo | 12 – 13 |
 | **Sistema** | Actualizaciones (y página *Notas de versión*) · Pipeline · Seguridad · Documentación | 14 – 17 |
 | **Anexos** | Primera instalación · Si algo va mal · Glosario | A – C |
@@ -108,7 +108,17 @@ En la versión PDF de esta guía puede imprimir esta página y escribir a mano, 
 
 Es un formulario de verdad: el gestor de contraseñas de su navegador (Chrome, Firefox…) puede memorizar y rellenar **el usuario y la contraseña**.
 
-Si las credenciales son incorrectas, aparece el mensaje «Credenciales incorrectas.» encima de los campos.
+Si la conexión falla, aparece un mensaje encima de los campos. Dice **por qué**:
+
+| Mensaje | Qué significa |
+|---|---|
+| «Credenciales incorrectas.» | El usuario o la contraseña son erróneos. |
+| «Demasiados intentos. Vuelva a intentarlo en N min.» o «Demasiados intentos. Vuelva a intentarlo más tarde.» | Demasiados fallos recientes: espere (§1.4). |
+| «No se puede contactar con el servidor. Compruebe la conexión e inténtelo de nuevo.» | El servidor no respondió: red cortada o servidor detenido. |
+| «El servidor no pudo procesar el inicio de sesión (HTTP {status}). Inténtelo de nuevo o revise los registros del servidor.» | Una avería del servidor, no una contraseña incorrecta. El número HTTP ayuda al proveedor de alojamiento. |
+| «Inicio de sesión no disponible: el servidor no puede registrar los intentos. Compruebe los permisos de la carpeta api/.» | El servidor no puede escribir su contador de intentos: un problema de permisos (capítulo 16). |
+
+Una contraseña correcta no sirve, por tanto, mientras el mensaje no sea «Credenciales incorrectas.»: resuelva primero el problema de red o de servidor.
 
 ## 1.4. Intentos repetidos y duración de la sesión
 
@@ -118,6 +128,7 @@ Si las credenciales son incorrectas, aparece el mensaje «Credenciales incorrect
 
 - Un usuario incorrecto cuesta **el mismo tiempo** que una contraseña incorrecta: no se puede adivinar qué cuentas existen.
 - La sesión dura **8 horas**; después hay que volver a iniciar sesión. También termina con cada cambio de contraseña.
+- En un servidor Python, **todas** las sesiones terminan además cuando el archivo de la contraseña se sustituye o se borra en el servidor, o cuando el proveedor de alojamiento ejecuta `python dev_server.py --set-password`. Un cambio hecho en la pestaña Seguridad conserva su sesión y cierra las demás.
 - El identificador de sesión **no** es legible por las páginas del sitio; desaparece al cerrar la sesión.
 
 ::: tech
@@ -145,8 +156,8 @@ Una vez conectado, la pantalla se divide en tres zonas que nunca cambian: el **m
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | Grupo **Datos**: Datasets, Importar, Actualizaciones de datos, Integridad de datos, Tipos de datos, Estadísticas, «Stockage». |
-| 2 | Grupo **Sitio público**: Identidad, Apariencia, Páginas, Aviso legal. |
+| 1 | Grupo **Datos**: Datasets, Importar, Actualizaciones de datos, Integridad de datos, Tipos de datos, Estadísticas, Almacenamiento. |
+| 2 | Grupo **Sitio público**: Identidad, Apariencia, Páginas, Importar / exportar páginas, Aviso legal. |
 | 3 | Grupo **Extensiones**: Plugins, Catálogo. |
 | 4 | Grupo **Sistema**: Actualizaciones, Pipeline, Seguridad, Documentación. |
 | 5 | **Ruta de navegación**: «grupo › pestaña» abierta. |
@@ -160,6 +171,10 @@ Una vez conectado, la pantalla se divide en tres zonas que nunca cambian: el **m
 El botón [Contraer]{.ui} pliega el menú en iconos solos. Aparece un **pequeño punto de color** junto a [Actualizaciones]{.ui} cuando existe una nueva versión de la plataforma. Aparece otro junto a [Importar]{.ui} cuando hay una transferencia en curso.
 
 En un teléfono, el menú se convierte en un cajón (botón [Menú]{.ui}). El panel sigue pensado para una **pantalla ancha**, en especial el editor de datasets.
+
+::: note
+**Ventana estrecha (860 px de ancho o menos).** La pestaña Datasets oculta su vista previa. Sin vista previa, [🧭 Definir la orientación]{.ui} y la vista por defecto quedan desactivados, con este recordatorio: «Amplíe la ventana para mostrar la vista previa: el sistema de referencia y la vista por defecto se definen mirando el volumen.». El lado de la muestra y los nombres de los ejes siguen siendo modificables. Al ensanchar la ventana, la vista previa vuelve.
+:::
 
 ## 2.2. La barra superior
 
@@ -181,14 +196,21 @@ En un teléfono, el menú se convierte en un cajón (botón [Menú]{.ui}). El pa
 En cuanto cambia algo sin guardarlo, aparece la pastilla naranja. Es un **recordatorio**, no un error: mientras esté ahí, sus cambios solo los ve usted.
 
 - Se calcula **pestaña por pestaña** (Datasets, Tipos de datos, Identidad, Apariencia, Aviso legal, Páginas). Ya no se enciende solo porque haya **abierto** un dataset.
-- Si cambia de pestaña con cambios pendientes: «Cambios sin guardar. ¿Continuar sin guardar?». Responder que sí **descarta de verdad** los cambios.
+- Si cambia de pestaña con cambios pendientes: «Cambios sin guardar. ¿Continuar sin guardar?». Responder que sí **descarta de verdad** los cambios. Responder que no le **deja en la pestaña**, con los cambios intactos.
 - <kbd>Ctrl</kbd> + <kbd>S</kbd> (<kbd>Cmd</kbd> + <kbd>S</kbd> en Mac) **guarda la pestaña visible**: Datasets, Tipos de datos, Identidad, Apariencia, Aviso legal.
 
 ::: note
 **¿Sesión caducada mientras trabaja?** El panel vuelve a mostrar la pantalla de conexión con el mensaje «Sesión caducada: se conservan sus cambios sin guardar. Inicie sesión de nuevo.». Las pestañas siguen en su sitio detrás: tras volver a conectarse, recupera su trabajo.
 :::
 
+::: note
+**¿Panel abierto en dos pestañas del navegador?** Si vuelve a iniciar sesión en una, la otra conserva un identificador caducado. Un guardado rechazado por ese motivo se **reintenta una vez automáticamente** con un identificador nuevo. Si no basta: «Su sesión cambió en otra pestaña. Recargue esta página e inténtelo de nuevo.». Recargue y vuelva a hacer el cambio.
+:::
+
 Cuando hay una **importación en curso**, cerrar la sesión y los enlaces que salen del panel piden confirmación (capítulo 4). Las pestañas se cargan la primera vez que se abren: una primera visita puede tardar una fracción de segundo.
+
+- Una pestaña que no se puede cargar muestra, arriba, «No se pudo cargar esta pestaña. Recargue la página.» y un botón [Reintentar]{.ui}, que vuelve a cargar la pestaña desde el principio.
+- Los **avisos** (abajo de la pantalla) permanecen entre 3 y 8 segundos según su longitud, y no desaparecen mientras el ratón esté encima. Un **aviso de error permanece** hasta que lo cierre (cruz ✕). Como máximo hay cinco avisos visibles a la vez.
 
 ## 2.4. Las pestañas de un vistazo
 
@@ -200,10 +222,11 @@ Cuando hay una **importación en curso**, cerrar la sesión y los enlaces que sa
 | **Integridad de datos** | Comprobar que cada conjunto de datos está completo y en el último formato (solo lectura) | Ocasional |
 | **Tipos de datos** | El nombre público de las tres categorías (3D, 2D, Live) | Raro |
 | **Estadísticas** | Ver la frecuentación del sitio | Ocasional |
-| **«Stockage»** | Ver qué ocupa el disco del sitio y cuánto queda libre (solo lectura) | Ocasional |
+| **Almacenamiento** | Ver qué ocupa el disco del sitio y cuánto queda libre (solo lectura) | Ocasional |
 | **Identidad** | Nombre del sitio, vocabulario, pie de página, menú | Raro |
 | **Apariencia** | Colores, fuente y esquinas redondeadas del sitio público | Raro |
 | **Páginas** | Modificar el contenido de las páginas (inicio, acerca de…) | Habitual |
+| **Importar / exportar páginas** | Trasladar páginas entre sitios, conservar varias versiones de cada página | Ocasional |
 | **Aviso legal** | Texto legal | Raro |
 | **Plugins** | Activar, desactivar y aprobar las funciones del visor | Raro |
 | **Catálogo** | Instalar, actualizar y desinstalar funciones | Raro |
@@ -284,6 +307,10 @@ Un dataset **publicado desde Importar** llega **oculto** del explorador público
 El ojo cambia la visibilidad **al instante** (aviso «Dataset ocultado del explorador.» o «Dataset visible en el explorador.»). Es la única modificación de un dataset que no pasa por [Guardar]{.ui}.
 :::
 
+::: warning
+**Insignia «⚠ Metadatos ilegibles».** El archivo de descripción (`metadata.json`) de este dataset está dañado, o aún se está copiando. El dataset sigue en la lista, con el nombre de su carpeta, pero un clic no lo abre: un mensaje dice «El archivo de descripción del conjunto de datos está dañado o se está subiendo. No se ha modificado nada; inténtelo de nuevo en un momento.». Si la insignia persiste, hay que reparar o volver a copiar el archivo en el servidor (por ejemplo, reimportando la carpeta).
+:::
+
 Una lista vacía muestra «No se encontró ningún dataset.». Si la lista no se puede cargar: «No se pudieron cargar los datasets. Compruebe que PHP esté activo.» y un botón [Reintentar]{.ui}.
 
 ## 3.3. La columna central: la vista previa
@@ -310,8 +337,10 @@ Solo se cargan en la vista previa los plugins que aceptan ser **incrustados** (c
 :::
 
 ::: tip
-**Redefinir la vista previa**: oriente el volumen como quiere que aparezca en el explorador y haga clic. El botón pasa por «Capturando…» y luego «Guardando…»; un aviso confirma «Vista previa actualizada ✓».
+**Redefinir la vista previa**: oriente el volumen como quiere que aparezca en el explorador y haga clic. El botón pasa por «Capturando…» y luego «Guardando…»; un aviso confirma «Vista previa actualizada ✓». El botón funciona también con una **fotografía 2D**: encuádrela y haga clic.
 :::
+
+Si la vista previa no ha terminado de cargarse, o no responde en **8 segundos**, el botón se libera con «La vista previa no respondió. Espere a que termine de cargarse y vuelva a intentarlo.». Si la captura falla: «No se pudo capturar la vista previa. Vuelva a intentarlo; si sigue fallando, recargue la vista previa.».
 
 ### Lo que la vista previa guarda y lo que olvida
 
@@ -397,6 +426,11 @@ Encabezado de la columna: el nombre del dataset y, debajo, «tipo · identificad
 
 ::: tech
 [Guardar]{.ui} **fusiona** el formulario en `metadata.json` (escritura atómica, bajo bloqueo). El **tipo** y el **identificador** de un dataset nunca se modifican desde el panel. Resultado: aviso «Dataset guardado ✓» o «Error al guardar.».
+
+Dos rechazos protegen sus datos:
+
+- acaba de hacer clic en otro dataset y todavía no se ha cargado: «El dataset aún se está cargando, vuelve a guardar en un momento.» (el guardado, la eliminación y la captura de la miniatura esperan; el servidor también rechaza un formulario que no apunte al dataset correcto);
+- el dataset se eliminó entretanto (desde otra pestaña, por ejemplo): «Este conjunto de datos ya no existe. Se ha actualizado la lista.». Su carpeta **no** se vuelve a crear.
 :::
 
 Un dataset mal formado se **rechaza** en lugar de montarse torcido: aviso «Dataset mal formado, montaje rechazado (motivo)», con un motivo entre: respuesta vacía, identificador faltante, tipo no válido, dimensiones faltantes o no válidas, canales faltantes, falta el bloque de imagen o bloque de imagen no válido.
@@ -445,6 +479,7 @@ Una galería permite adjuntar a un dataset **capturas anotadas, esquemas y figur
 
 - **40 imágenes como máximo** por dataset («Máximo 40 imágenes por dataset.»).
 - Los **bytes se envían de inmediato** al añadir. El **orden** y las **leyendas** se guardan con [Guardar]{.ui}.
+- Durante el envío de varias imágenes, **abrir otro dataset detiene los envíos restantes**: «Se abrió otro dataset: {count} imagen(es) sin enviar.». Vuelva al dataset y añádalas de nuevo.
 - El formato se reconoce por el **contenido real** del archivo, nunca por su nombre. El tope de 8 MB sigue el límite del servidor si este es más bajo.
 - Las miniaturas (320 px) las fabrica el servidor para que la lista siga siendo ligera.
 - Un dataset **reimportado como sustitución conserva su galería** (capítulo 4).
@@ -452,7 +487,7 @@ Una galería permite adjuntar a un dataset **capturas anotadas, esquemas y figur
 
 Errores posibles: «“X”: formato no admitido (PNG, JPEG, WebP, GIF).», «“X” supera 8 MB.», «No se pudo enviar “X”: …», «No se pudo eliminar la imagen.».
 
-## 3.6. Calibración física y visualización
+## 3.6. Calibración física, visualización y rango temporal visible
 
 :::::: cols-wide-right
 ::::: col
@@ -473,7 +508,7 @@ Errores posibles: «“X”: formato no admitido (PNG, JPEG, WebP, GIF).», «�
 **Calibración física — el campo más importante.** Los tres valores `Vóxel X / Y / Z` (paso de 0,001) dan el tamaño real de un punto de la imagen, en micrómetros. **Todas las mediciones de los visitantes dependen de ellos**: herramienta de distancia, barra de escala, dimensiones mostradas.
 
 ::: warning
-Estos valores se leen del archivo del microscopio y normalmente son correctos. **No los modifique salvo que tenga un motivo preciso para creerlos erróneos**: un valor equivocado falsea todas las mediciones publicadas, sin ningún aviso. Un valor vacío o 0 se ignora (se conserva el anterior).
+Estos valores se leen del archivo del microscopio y normalmente son correctos. **No los modifique salvo que tenga un motivo preciso para creerlos erróneos**: un valor equivocado falsea todas las mediciones publicadas, sin ningún aviso. Un campo **vacío** conserva el valor anterior. Un valor nulo, negativo o que no sea un número se **rechaza**: el campo se pone en rojo, no se guarda nada y un mensaje dice «El tamaño del vóxel debe ser un número positivo.».
 :::
 
 `Vóxel Z` suele ser mucho mayor que X e Y (por ejemplo `0,52 / 0,52 / 3,40`): es normal, la separación entre dos cortes supera la resolución en el plano.
@@ -481,6 +516,48 @@ Estos valores se leen del archivo del microscopio y normalmente son correctos. *
 **Parámetros de visualización** — el control deslizante **Visibilidad (Exposición)** (de 0,20× a 5,00×) ajusta el brillo al abrir; sigue al de la vista previa. Si un dataset parece demasiado oscuro, súbalo: los visitantes siempre podrán ajustarlo.
 
 Estas dos secciones están **ocultas para una fotografía 2D** (§3.9).
+
+### Rango temporal visible (series Live)
+
+En un dataset **Live** (una serie temporal) aparece una sección [Rango temporal visible]{.ui} entre [Parámetros de visualización]{.ui} y [Orientación 3D]{.ui}. Elige **el primer y el último punto de tiempo a los que puede llegar un visitante**: la línea de tiempo del visor solo recorre el espacio entre ambos. Es útil para ocultar el comienzo, aún borroso, de una adquisición, o un final sin interés.
+
+**Cómo hacerlo:**
+
+::: steps
+1. Abra la serie Live en la lista.
+2. Arrastre un tirador. O haga clic en la pista vacía: el tirador más cercano salta a ese punto. Con el teclado, sobre un tirador: las flechas ±1 fotograma, <kbd>Re Pág</kbd> / <kbd>Av Pág</kbd> ±10, <kbd>Inicio</kbd> = primer fotograma, <kbd>Fin</kbd> = último. También puede teclear los números en los dos campos.
+3. Mire la vista previa: **salta al fotograma** del tirador que está moviendo.
+4. Haga clic en [Guardar]{.ui}.
+:::
+
+![La sección «Rango temporal visible» de una serie Live, con un rango reducido a los fotogramas 1 → 2.](img-es/datasets-time-range.png){.shot width=95%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | La **pista**: toda la adquisición; la banda iluminada es el rango visible. |
+| 2 | El **tirador de comienzo** (el de fin está a su derecha): comienzo y fin del rango. |
+| 3 | El campo [Primer fotograma visible]{.ui} (a su derecha, [Último fotograma visible]{.ui}). |
+| 4 | La **línea de resumen**: «Fotogramas {start} → {end} · {count} de {total} puntos de tiempo visibles». |
+| 5 | [Mostrar toda la serie]{.ui}: borra el rango (solo visible cuando hay un rango definido). |
+| 6 | La **vista previa**, que muestra el fotograma del tirador que se mueve. |
+:::
+
+- Los tiradores no se cruzan: se permite un rango de **un solo fotograma**, pero no un rango invertido.
+- Un rango que cubre toda la serie no se guarda: la línea de resumen dice entonces «Toda la serie es visible ({total} puntos de tiempo)».
+
+::: warning
+**Los números de fotograma empiezan en 0**: una serie de 4 fotogramas va de 0 a 3. Son los números que muestra el contador del visor.
+:::
+
+**Lo que cambia el rango y lo que no cambia nunca.**
+
+- Cambia **solo la línea de tiempo del visor**: el visitante no puede reproducir, desplazarse ni abrir mediante un enlace un fotograma fuera del rango (un enlace compartido cae en el fotograma visible más cercano).
+- No recorta **nada**: los bloques, las descargas (`.ims`, archivo `_web.zip`) y las exportaciones conservan toda la serie.
+- La vista previa del panel, por su parte, muestra siempre toda la serie.
+
+- El rango **sobrevive al reprocesamiento** por el pipeline y a una **nueva importación** del mismo dataset: forma parte de los campos que usted rellenó.
+- El archivo TIFF y las imágenes MIP de la carpeta de descarga de una serie muestran el **primer fotograma visible** (el fotograma 0 si no hay rango). Un TIFF ya construido sobre un fotograma que ha pasado a estar oculto se rehace la próxima vez que se construyan los archivos de descarga (capítulo 15).
 
 ## 3.7. Configurar los canales
 
@@ -560,11 +637,17 @@ Los ejes **no imponen ninguna nomenclatura**: en la lista **Ejes mostrados**, de
 
 [❌ Cancelar la orientación]{.ui} sale sin cambiar nada. Sin orientación: «(Ninguna orientación definida)».
 
+::: note
+En el paso 3, el panel pide primero la orientación a la vista previa. Si la vista previa no responde a tiempo (volumen aún no mostrado), **no se guarda nada**, los ejes se quedan donde están y un mensaje dice «La vista previa no devolvió la orientación. Espera a que se muestre el volumen y vuelve a guardar.».
+:::
+
 ### Vista por defecto
 
 La lista **Vista por defecto** elige cómo **se abre** el dataset: «Ninguna — orientación bruta del volumen», o uno de los seis preajustes «frente a la cámara, arriba» que usan **sus nombres de ejes** (por ejemplo «Rojo 1 frente a la cámara, Verde 1 arriba»), o «Personalizada (vista capturada)».
 
 El botón [📌 Usar la vista actual]{.ui} captura la pose hecha en la vista previa (aviso «Vista por defecto definida — guarde para aplicarla.»). Con una vista por defecto, el dataset se abre **directamente en esa pose, sin mostrar los ejes**.
+
+Elegir una vista por defecto **mientras** define la orientación se rechaza: «Termine primero de definir la orientación (Guardar) y luego elija la vista por defecto.». Una vez guardada la orientación, la vista previa la tiene en cuenta de inmediato: la vista capturada a continuación se apoya en el nuevo sistema de referencia.
 
 ::: note
 Los ajustes de orientación dependen del plugin **Orientation Axes** (capítulo 12): si falta, el panel lo indica («El plugin “Orientation Axes” no responde — instálelo para definir una vista por defecto.»). La vista se guarda como una pose *anatómica*: afinar el marco más tarde no la deja obsoleta.
@@ -622,6 +705,8 @@ Un dataset en importación se puede **previsualizar** en la columna central, com
 
 El banner y el formulario se **actualizan solos** cuando cambia el estado. El botón [Editar]{.ui} de la pestaña Importar abre directamente el dataset correcto, aquí.
 
+Si **publica** la importación abierta aquí (desde la pestaña Importar o desde el dock), el editor la reabre enseguida como dataset publicado. Si la **elimina**, el editor se cierra. En ambos casos, los cambios sin guardar no se trasladan: el dock pregunta antes «Cambios sin guardar. ¿Continuar sin guardar?». Guarde antes de publicar.
+
 ## 3.11. Cuando no hay ningún conjunto de datos seleccionado
 
 ![Datasets, nada seleccionado.](img-es/tab-datasets-empty.png){.shot width=80%}
@@ -638,6 +723,18 @@ Eliminar un dataset publicado **no lo borra de inmediato**. El icono de papelera
 - [Restaurar]{.ui}: la devuelve. Si existe un dataset con el mismo nombre, el panel pide otro nombre.
 - [Eliminar definitivamente]{.ui}: la borra de inmediato, tras confirmar («No se puede deshacer.»).
 - [Vaciar la papelera]{.ui}: borra todas las entradas, tras confirmar.
+:::
+
+Si una restauración falla, el dataset permanece en la papelera y un mensaje da el motivo:
+
+| Mensaje | Qué hacer |
+|---|---|
+| «No se pudo restaurar: espacio en disco insuficiente» | Libere espacio en el servidor y vuelva a intentarlo. |
+| «No se pudo restaurar: la carpeta está en uso por otro proceso (¿conversión en curso?)» | Espere a que termine la conversión (capítulo 5) y vuelva a intentarlo. |
+| «No se pudo restaurar: esta entrada de la papelera está dañada» | La entrada no se puede volver a colocar: consulte con el proveedor de alojamiento. |
+
+::: tech
+Cuando la papelera y los datos están en **dos discos distintos**, una eliminación o una restauración **copia** primero la carpeta en una carpeta oculta y luego la coloca de golpe cuando la copia está completa. En ningún momento las dos copias están incompletas a la vez. Una copia interrumpida solo se limpia tras 24 horas sin escritura.
 :::
 
 ::: tip
@@ -691,8 +788,10 @@ Una carpeta soltada **al lado** de la zona se ignora: el navegador no abandona l
 :::
 
 - [Detener]{.ui} pide confirmación: «¿Detener la transferencia? Los archivos ya enviados se conservan y la transferencia se reanudará si vuelve a arrastrar la carpeta.».
-- [Reintentar]{.ui} aparece si quedan archivos con error.
+- [Detener]{.ui} funciona también mientras el panel **lee y prepara** la carpeta: la transferencia no arranca después. Una [Pausa]{.ui} solicitada en ese momento se conserva, y se propone [Reanudar]{.ui}.
+- [Reintentar]{.ui} aparece si quedan archivos con error. No reenvía un dataset que haya eliminado entretanto.
 - Si cae la red: «Conexión perdida: la transferencia se reanudará sola cuando vuelva la red.».
+- Un archivo que haya **modificado** (aunque haya quedado más pequeño) y vuelva a arrastrar se envía de nuevo y termina con normalidad. Un archivo rechazado por su contenido vuelve a empezar desde cero: corríjalo, vuelva a arrastrar la carpeta y se reenviará.
 - La mención «ya publicado» aparece si un dataset publicado lleva el mismo nombre.
 
 ## 4.3. Los cinco estados de una importación
@@ -710,7 +809,7 @@ Una importación **interrumpida** no se guarda indefinidamente: la tarjeta muest
 :::
 
 ::: why
-**¿Por qué «editable» tan pronto?** Los archivos salen por **niveles de prioridad**: primero `metadata.json`, el manifiesto y la miniatura; luego el nivel más grueso de cada canal, los niveles intermedios, el nativo y, por último, `planes/`, `mips/` y `download/`. Tras los dos primeros niveles, un dataset se puede abrir y editar **minutos** después del comienzo de una transferencia que puede durar horas. El `metadata.json` que usted edita queda entonces **bloqueado**: el resto de la transferencia no lo sobrescribe.
+**¿Por qué «editable» tan pronto?** Los archivos salen por **niveles de prioridad**: primero `metadata.json`, el manifiesto y la miniatura; luego el nivel más grueso de cada canal, los niveles intermedios, el nativo y, por último, `planes/`, `mips/` y `download/`. Tras los dos primeros niveles, un dataset se puede abrir y editar **minutos** después del comienzo de una transferencia que puede durar horas. El `metadata.json` que usted edita queda entonces **bloqueado**: el resto de la transferencia no lo sobrescribe. Una miniatura que usted haya capturado ([📸 Redefinir la vista previa]{.ui}) queda bloqueada de la misma manera: volver a arrastrar la carpeta no la sustituye por la del pipeline.
 :::
 
 ## 4.4. Cuando la transferencia ha terminado
@@ -732,11 +831,13 @@ Una importación **interrumpida** no se guarda indefinidamente: la tarjeta muest
 
 **[Publicar]{.ui}**: aviso «Dataset publicado ✓ (oculto del explorador: actívelo en la pestaña Datasets)».
 
+Un **segundo** clic en [Publicar]{.ui} (doble clic, o dos pestañas del panel) lo rechaza el servidor: el dataset recién publicado nunca se sustituye por una carpeta a medio llenar. Un rechazo se muestra como «Publicación rechazada: {reason}». Si el motivo es que ya hay un dataset publicado con ese nombre, el panel plantea la pregunta de sustitución que figura más abajo.
+
 ::: warning
 **Publicar no hace público el dataset.** Llega **oculto**. Vaya a Datasets, ábralo y active [Visibilidad]{.ui}.
 :::
 
-**Sustituir un dataset ya publicado**: si el nombre ya existe, el panel pregunta «Ya hay un dataset publicado con este nombre. ¿Reemplazarlo? Su galería y los campos que rellenó (nombre, orientación, leyendas…) se conservan si la nueva importación no los aporta.». Tras la sustitución, un aviso enumera lo que se ha conservado (la galería, etc.). Atención: un `metadata.json` producido por el pipeline siempre contiene un nombre, así que se muestra **el nuevo nombre**. La orientación y la galería sí se conservan de la versión anterior.
+**Sustituir un dataset ya publicado**: si el nombre ya existe, el panel pregunta «Ya hay un dataset publicado con este nombre. ¿Reemplazarlo? Su galería y los campos que rellenó (nombre, orientación, leyendas…) se conservan si la nueva importación no los aporta.». Tras la sustitución, un aviso enumera lo que se ha conservado (la galería, etc.). Atención: un `metadata.json` producido por el pipeline siempre contiene un nombre, así que se muestra **el nuevo nombre**. La orientación, la galería y el rango temporal visible (§3.6) sí se conservan de la versión anterior. Una modificación guardada en Datasets durante la sustitución no se pierde.
 
 **[Eliminar]{.ui}**: «¿Eliminar definitivamente los archivos ya enviados de este dataset?» y luego «Importación eliminada.». Disponible en todos los estados salvo **Publicado**.
 
@@ -808,7 +909,8 @@ Este mensaje aparece cuando hace clic en **cerrar sesión** o en un enlace que s
 ## 4.8. Bajo el capó
 
 ::: tech
-- La transferencia corre en un **Web Worker**: la interfaz sigue fluida. Bloques brutos de **8 MiB** (reducidos en un alojamiento PHP con límites estrictos: «Tamaño de bloque reducido a {n}: vuelva a soltar la carpeta para reanudar.»), **4 bloques en paralelo**.
+- La transferencia corre en un **Web Worker**: la interfaz sigue fluida. Bloques brutos de **8 MiB**, **4 bloques en paralelo**.
+- Si el servidor rechaza un bloque demasiado grande (alojamiento PHP con límites estrictos, o servidor «proxy» interpuesto, como nginx con su límite de 1 MiB por defecto), el tamaño de bloque se reduce para **toda la sesión del navegador**, sin bajar de **256 KiB**: «Tamaño de bloque reducido a {n}: vuelva a soltar la carpeta para reanudar.». Los bytes ya almacenados se conservan; [Reintentar]{.ui} reanuda.
 - Cada bloque lleva una **huella SHA-256** verificada **antes** de escribir. Un **registro del servidor** recuerda los bloques recibidos: volver a arrastrar la misma carpeta reanuda **al bloque exacto**; un archivo ya completo no se reenvía.
 - El registro es el mismo con los dos servidores (Python o PHP): una importación empezada con uno puede reanudarse con el otro.
 - Formatos aceptados: los **formatos 2 a 6** (`planes/`, `mips/`, ladrillos v3 e `index.bin`, la matriz de los formatos 5 y 6 con sus índices por columna —`ll` y `q30` en el formato 6— y sus copias de corte `xy/`, `xz/`, `yz/`, `cuts/`, enviadas al final).
@@ -825,7 +927,8 @@ Este mensaje aparece cuando hace clic en **cerrar sesión** o en un enlace que s
 | Las importaciones requieren una conexión segura (HTTPS o localhost). | Abra el panel en `https://`: las huellas SHA-256 lo exigen. |
 | Espacio en disco insuficiente en el servidor (… necesarios, … libres) | Libere espacio. El control se hace **antes** de enviar. |
 | «X» supera el tamaño que el servidor acepta para un archivo. | Límite del servidor, a consultar con el proveedor de alojamiento. |
-| Sesión expirada: vuelva a iniciar sesión y arrastre la carpeta de nuevo. | Vuelva a conectarse y arrastre de nuevo. |
+| Sesión expirada: vuelva a iniciar sesión y arrastre la carpeta de nuevo. | Vuelva a conectarse y arrastre de nuevo. El mensaje solo aparece tras unos 30 segundos de intentos de renovación (5 intentos): un corte breve no lo muestra. |
+| Publicación rechazada: {reason} | El servidor rechazó la publicación (por ejemplo, un segundo clic en [Publicar]{.ui}). Actualice la lista; véase §4.4. |
 | Fallo en {ruta} / {n} archivo(s) no se pudieron enviar. | [Reintentar]{.ui}, o vuelva a arrastrar la carpeta. |
 | El servidor no responde… / El motor de transferencia no pudo iniciarse. | Compruebe la conexión, recargue la página y vuelva a arrastrar. |
 | Todo está ya enviado: nada que transferir. | Información: el dataset ya está completo. |
@@ -844,7 +947,7 @@ Este mensaje aparece cuando hace clic en **cerrar sesión** o en un enlace que s
 
 ## 5.1. Por qué y para quién
 
-Cada dataset volumétrico (`3d`, `live`) lleva un **formato de datos** (`formatVersion`; ausente = formato 1). Un dataset producido por el pipeline **0.23.0** llega ya en **formato 6**, que es el valor por defecto del pipeline (`--format 6`). Un dataset de una versión anterior recibe los pasos que le faltan, hasta el 6. Las **fotografías 2D** nunca están afectadas.
+Cada dataset volumétrico (`3d`, `live`) lleva un **formato de datos** (`formatVersion`; ausente = formato 1). Un dataset producido por el pipeline **0.23.0 o posterior** llega ya en **formato 6**, que es el valor por defecto del pipeline (`--format 6`). Un dataset de una versión anterior recibe los pasos que le faltan, hasta el 6. Las **fotografías 2D** nunca están afectadas.
 
 ::: note
 **Las actualizaciones de datos no son necesarias para que el sitio funcione.** El visor siempre lee los formatos 1 a 6; el Studio recurre a los ladrillos (bricks) si falta `planes/`. **Aceleran** algunas operaciones del Studio y **mejoran** la calidad de visualización.
@@ -977,20 +1080,22 @@ Estados mostrados: **Esperando su turno** («siguiente en el servidor»), **En c
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | **Formatos de datos**: el formato más reciente (6) y la lista de las cinco actualizaciones («1 → 2»…). |
+| 1 | **Formatos de datos**: el formato más reciente y la lista de las actualizaciones («1 → 2»…). La captura es de la época del formato 5 y muestra cuatro; hoy el panel anuncia el formato **6** y cinco actualizaciones. |
 | 2 | **Historial**: las últimas operaciones (hasta 1000), guardadas en este navegador. |
 | 3 | [Borrar]{.ui}: vacía el historial. |
 :::
 
-Una línea del historial indica «formato {v} · {n} unidades · {duración} · {ejecutor}», o el **motivo del fallo**. El panel **Al día (n)** enumera los datasets que ya tienen el formato correcto.
+Una línea del historial indica «formato {v} · {n} unidades · {duración} · {ejecutor}», o el **motivo del fallo**. El panel **Al día (n)** enumera los datasets que ya tienen el formato correcto. Los tres paneles conservan su estado abierto o cerrado mientras la pestaña se actualiza.
 
 ## 5.9. Salvaguardas y errores
 
 - **Disco**: el panel se niega a empezar si el resultado no cabe («espacio en disco insuficiente en el servidor (necesario / libre)»).
 - **Datos de origen**: nunca se modifican antes del cambio final; el paso final es **reanudable** y se hace bajo el mismo bloqueo que el editor de datasets.
 - **Dataset reprocesado entretanto**: «el conjunto de datos se reprocesó desde que empezó la actualización» → [Reintentar]{.ui} parte de cero. Un dataset eliminado **nunca se vuelve a crear**.
-- **Servidor demasiado lento para una unidad** (alojamiento compartido): el paso pasa solo **al navegador** tras dos peticiones fallidas.
-- **Límite de tamaño por petición**: una unidad más grande de lo que admite una petición de ese alojamiento (`post_max_size` en PHP) se envía en trozos; el panel lee ese límite del propio servidor.
+- **Servidor demasiado lento para una unidad** (alojamiento compartido): el paso pasa solo **al navegador** tras dos peticiones fallidas. Solo cuentan las peticiones que el alojamiento cortó (límite de tiempo o de memoria); un error ordinario, que el servidor sí procesó, no cuenta.
+- **Límite de tamaño por petición**: una unidad más grande de lo que admite una petición de ese alojamiento (`post_max_size` en PHP) se envía en trozos; el panel lee ese límite del propio servidor. Esto vale también para los pasos 1 → 2 y 3 → 4 hechos en el navegador: un dataset en formato 1 o 3 se convierte incluso con un `post_max_size` pequeño.
+- **Bloqueo**: cada actualización trabaja bajo un archivo de bloqueo en `uploads/migrations/`. Si el servidor no puede crearlo (permisos de escritura, o una **carpeta** colocada en lugar del archivo), el paso se rechaza en vez de ejecutarse sin bloqueo.
+- **Interrumpida tras el cambio final**: una vez colocado el nuevo formato, [Reintentar]{.ui} termina el trabajo, y la cruz (cancelar) se rechaza («No se pudo descartar la tarea.») para no borrar nunca el árbol convertido. Pulse [Reintentar]{.ui}.
 
 | Mensaje | Qué hacer |
 |---|---|
@@ -998,6 +1103,10 @@ Una línea del historial indica «formato {v} · {n} unidades · {duración} · 
 | La actualización de {nombre} falló: … | Lea la causa; [Reintentar]{.ui}, o cambie de ejecutor. |
 | Ningún ejecutor puede realizar todos los pasos de: … | Pruebe [Este navegador]{.ui}, o reprocese con el pipeline. |
 | Actualización de {nombre} detenida: el servidor no puede convertir una unidad dentro de su límite de tiempo | Vuelva a lanzarla en este navegador. |
+| … El servidor no puede bloquear el archivo de registro de esta actualización. Compruebe los permisos de la carpeta uploads/migrations. | Retire una posible carpeta `uploads/migrations/<…>.lock`, o ejecute **Seguridad › [Reparar permisos]{.ui}** (§16.3), y luego [Reintentar]{.ui}. |
+| … una unidad convertida es mayor de lo que permite la memoria del servidor; aumente memory_limit en la configuración de PHP | Pida al alojamiento que aumente `memory_limit`, o convierta en este navegador. |
+| … una unidad convertida supera lo que el servidor acepta en una petición ({limit}); aumente post_max_size en la configuración de PHP | Pida al alojamiento que aumente `post_max_size`. |
+| No se pudo descartar la tarea. | Lo más probable es que la actualización ya haya pasado su cambio final: pulse [Reintentar]{.ui} para terminarla. Si no, compruebe la conexión y vuelva a intentarlo. |
 | No se pudo leer el estado de las actualizaciones. | [Actualizar]{.ui}. |
 
 ## 5.10. Convertir en un ordenador y luego importar
@@ -1071,33 +1180,34 @@ Tres pestañas del grupo **Datos** para **saber lo que ocurre**: quién consulta
 - **Vistas de dataset** — veces que se ha abierto un conjunto de datos (volumen o fotografía 2D), una vez por pestaña: el indicador más elocuente.
 - **Descargas** — descargas completas de un archivo de la carpeta `download/` de un dataset (el Download Center), contadas de la misma manera en un alojamiento Python o PHP; una reanudación parcial no se vuelve a contar. Bajo cada cifra, una línea de la pestaña recuerda su definición.
 
-La tabla «Por dataset» da vistas, descargas y última consulta. Sin datos: «Aún no hay datos de uso.». Cambiar el nombre de un tipo no altera estas cifras.
+La tabla «Por dataset» da vistas, descargas y última consulta. Sin datos: «Aún no hay datos de uso.». Cambiar el nombre de un tipo no altera estas cifras. Un dataset oculto que ha recibido vistas figura en ella con su nombre mostrado, tanto en un alojamiento PHP como en Python.
+
+- **Primera carga imposible**: la pestaña muestra «No se pudieron cargar las estadísticas.» y un botón [Reintentar]{.ui}.
+- **Actualización imposible** mientras hay cifras en pantalla: se quedan donde están, y un mensaje de error repite la misma frase.
 
 ::: note
 **No se recoge ningún dato personal.** Son simples contadores: ni cookie de seguimiento, ni dirección IP registrada, ni servicio externo. Nada sale del servidor. Además, el servidor limita el ritmo de las señales de estadísticas.
 :::
 
-## 7.2. Almacenamiento — ¿qué ocupa el disco?
+## 7.2. Almacenamiento — ¿qué ocupa el disco? {.page}
 
 ::: chapter-intro
 - Muestra la **capacidad del volumen** que aloja el sitio y cuánto queda libre.
 - Separa lo **publicado**, lo **importado** y la **papelera**, el **programa** y el resto del volumen.
-- Es de **solo lectura**. El recuento se guarda **10 minutos**; [«Recalculer»]{.ui} lo rehace.
+- Es de **solo lectura**. El recuento se guarda **10 minutos**; [Recalcular]{.ui} lo rehace.
 :::
 
-::: note
-**Nombres en la interfaz.** La pestaña se titula «Stockage» y su botón «Recalculer». La plataforma no tiene todavía una traducción española para ellos (ni en `lang/es.json` ni en los demás idiomas), así que el panel los muestra en francés. Se citan aquí tal como aparecen.
-:::
+Sus textos siguen el idioma del panel, como los de las demás pestañas.
 
-![La pestaña Almacenamiento: la barra del volumen, las tarjetas y la tabla por dataset.](img-es/tab-storage.png){.shot width=74%}
+![La pestaña Almacenamiento: la barra del volumen, las tarjetas y la tabla por dataset.](img-es/tab-storage.png){.shot width=72%}
 
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | Botón [Recalculer]{.ui} (etiqueta francesa) |
+| 1 | Botón [Recalcular]{.ui} |
 | 2 | Barra de capacidad del volumen |
-| 3 | Tarjeta **Capacidad total** (etiqueta francesa) |
-| 4 | Tarjeta **Datos publicados** (etiqueta francesa) |
+| 3 | Tarjeta **Capacidad total** |
+| 4 | Tarjeta **Datos publicados** |
 | 5 | Tabla **Por dataset** (encabezado y primeras filas) |
 :::
 
@@ -1113,7 +1223,7 @@ La barra reparte la capacidad del volumen en cinco partes:
 | **Otros en el volumen** | Lo que ocupa el mismo disco y no pertenece a la plataforma (otros servicios del alojamiento) |
 | **Disponible** | El espacio libre real del volumen |
 
-Bajo la barra, tres tarjetas detallan **Datos publicados**, **Importaciones y papelera** y **Plataforma y código**, con sus carpetas y su peso.
+Bajo la barra, las tarjetas detallan **Volumen de la plataforma** (capacidad total, ocupado, disponible), **Datos publicados**, **Importaciones y papelera** y **Plataforma y código**, con sus carpetas y su peso; después viene **Por dataset**.
 
 ::: note
 **«Disponible»** es el espacio libre **del volumen**. Si el alojamiento aplica una cuota más estricta que el volumen, la cuota no aparece aquí.
@@ -1121,16 +1231,17 @@ Bajo la barra, tres tarjetas detallan **Datos publicados**, **Importaciones y pa
 
 ### La tabla «Por dataset»
 
-Cada dataset publicado aparece con su **tipo**, su **tamaño**, su número de **archivos**, su **parte** del total y el **detalle por carpeta** (por ejemplo `bricks`, `planes`, `mips`, `download`). La lista va de mayor a menor tamaño.
+Cada dataset publicado aparece con su **tipo**, su **tamaño**, su número de **archivos**, una barra **Parte** relativa al dataset **más grande** (no al total del disco) y el **detalle por carpeta**: sus **cuatro carpetas más grandes** (por ejemplo `bricks`, `planes`, `mips`, `download`). La lista va de mayor a menor tamaño.
 
 ::: tip
 Un dataset que ocupa mucho suele deber su peso a `download/` (los originales que se ofrecen en descarga) o a una versión anterior de sus ladrillos conservada (`bricks.previous/`, §5.2). Compruébelo aquí antes de borrar nada.
 :::
 
-### «Recalculer» y plazos
+### Recalcular y plazos
 
 - El recuento del sitio se hace una vez y se **guarda 10 minutos**; la cabecera de la barra indica cuándo se midió.
-- [«Recalculer»]{.ui} fuerza un nuevo recuento. En un alojamiento grande puede tardar unos segundos.
+- [Recalcular]{.ui} fuerza un nuevo recuento. En un alojamiento grande puede tardar unos segundos («Midiendo el almacenamiento…»).
+- Si la medición falla, la pestaña muestra «No se pudo medir el almacenamiento.» y un botón [Reintentar]{.ui}.
 - El espacio **libre** se lee en cada apertura: siempre es el actual.
 - Un archivo enlazado en dos sitios (enlace duro) se cuenta **una sola vez**, como en el disco.
 
@@ -1204,7 +1315,14 @@ Los textos de cada hallazgo y de cada acción están en los **cuatro idiomas** d
 
 - [Volver a comprobar]{.ui} revisa **solo ese dataset**, en su sitio, sin rehacer toda la tabla.
 - La comprobación **no mueve, no borra y no repara** ningún archivo: solo informa.
-- Si la comprobación falla, el hallazgo dice por qué (véase el anexo B).
+
+### Si la comprobación falla
+
+- Un error de red o de servidor se muestra como un hallazgo: el mensaje da el **código HTTP** y el comienzo de la respuesta del servidor («HTTP 500: …»), tal como el servidor la escribió. Una respuesta vacía da «HTTP {status}: respuesta vacía del servidor (tiempo agotado en la pasarela o en PHP, o PHP sin memoria).»; un servidor inalcanzable, «Error de red: no se pudo contactar con el servidor.».
+- Un error durante la comprobación de un dataset (hallazgo `check_failed`) solo da el **nombre del error** (por ejemplo `OSError`); el detalle queda en el registro del servidor.
+- Un error fatal de PHP se muestra como «PHP stopped:» seguido del límite alcanzado: `memory_limit=…` (memoria), `max_execution_time=…s` (duración) o `fatal_error` (otra causa). Pida al alojamiento que aumente ese límite; el texto completo del error está en el registro de PHP del servidor, no en pantalla.
+- Una **sesión caducada** (HTTP 401) muestra «Tu sesión ha caducado: vuelve a iniciar sesión y usa «Volver a comprobar».».
+- Si no se puede cargar la **lista de datasets**, una alerta roja lo indica bajo los botones: consulte el registro del servidor y vuelva a ejecutar el diagnóstico.
 
 
 # 8. Identidad — el nombre y el vocabulario del sitio
@@ -1264,7 +1382,7 @@ Esa palabra se usa después **automáticamente** en toda la interfaz pública: t
 | n | qué es |
 |-|----------------------|
 | 1 | Tarjeta **Pie de página**: el aviso de copyright (por idioma). |
-| 2 | Un **enlace** del pie de página: [Etiqueta]{.ui} + dirección (`http(s)://`, `mailto:` o relativa), mostrado antes de «Aviso legal»; la cruz lo quita. |
+| 2 | Un **enlace** del pie de página: [Etiqueta]{.ui} + dirección (`http://`, `https://`, `mailto:` o una dirección relativa de este sitio), mostrado antes de «Aviso legal»; la cruz lo quita. |
 | 3 | [Añadir enlace]{.ui}. |
 | 4 | Tarjeta **Navegación**. |
 | 5 | Las casillas que deciden las entradas del menú público. |
@@ -1281,6 +1399,14 @@ Esa palabra se usa después **automáticamente** en toda la interfaz pública: t
 
 ::: note
 Las **páginas personalizadas** creadas en la pestaña Páginas se añaden **solas** al menú en su primera publicación (capítulo 10): ya no hay nada que marcar aquí para ellas.
+:::
+
+::: note
+**Un enlace del pie de página que no aparece.** Una dirección que empieza por otro prefijo (`javascript:`, `data:`…) o por `//` nunca se muestra en el sitio público, aunque un carácter invisible la disfrace. Corrija la dirección.
+:::
+
+::: tech
+**El icono de la pestaña del navegador** (favicon) no tiene campo en esta pestaña. Para sustituir el icono suministrado, escriba `brand.favicon` en `config/instance.json`: una ruta dentro de la instalación o una dirección `http(s)://`.
 :::
 
 Restablecer pregunta «Restablecer la identidad a los valores predeterminados? Se eliminará el contenido específico.». Avisos: «Identidad guardada.» / «Identidad restablecida.». El guardado **solo reescribe las claves de esta pestaña**: una modificación hecha entretanto en Tipos de datos o Páginas no se sobrescribe. <kbd>Ctrl</kbd> + <kbd>S</kbd> guarda; aparece una advertencia si sale con cambios sin guardar.
@@ -1331,23 +1457,25 @@ Mantenga Éxito / Error / Advertencia **cerca del verde / rojo / naranja**: son 
 
 Nada se aplica al sitio público antes de [Guardar]{.ui} («Tema guardado.» / «Error al guardar el tema.»). <kbd>Ctrl</kbd> + <kbd>S</kbd> funciona; la pestaña le avisa si sale con cambios sin guardar.
 
+Si el servidor guarda el tema pero no puede reescribir su hoja de estilos, el mensaje lo dice: «El tema se guardó, pero no se pudo actualizar la hoja de estilos. Las páginas públicas conservan el aspecto anterior hasta que se vuelva a guardar.» Compruebe los derechos de escritura de la carpeta `config/` (§16.3). Un valor que contiene `/*` o una comilla suelta ya no estropea la hoja de estilos.
+
 ::: warning
 **Compruebe el contraste.** Un color primario muy claro sobre fondo claro resulta ilegible. Tras guardar, abra el sitio público y compruebe que todo se lee, en tema claro **y** oscuro.
 :::
 
-# 10. Páginas — el editor visual
+# 10. Páginas — el editor visual, las versiones y la importación / exportación
 
 ::: chapter-intro
-- Modifique el contenido de las páginas del sitio **como en un programa de maquetación**.
+- Modifique el contenido de las páginas del sitio **como en un programa de maquetación**: 27 elementos, secciones, columnas, traducción, variables, sin escribir una línea de código.
 - Borrador guardado solo; **nada es público antes de [Publicar]{.ui}**.
-- 27 elementos, secciones, columnas, traducción, variables: sin escribir una línea de código.
+- Conserve hasta **50 versiones** de cada página, y mueva páginas de un sitio a otro (§10.9 a §10.12).
 :::
 
 Es la función más completa del panel.
 
 ## 10.1. Elegir una página
 
-![La pestaña Páginas.](img-es/tab-pages.png){.shot width=88%}
+![La pestaña Páginas.](img-es/tab-pages.png){.shot width=48%}
 
 ::: legend
 | n | qué es |
@@ -1357,13 +1485,13 @@ Es la función más completa del panel.
 | 3 | El **idioma** que está editando. |
 | 4 | [Editar con el editor]{.ui}: abre el editor a pantalla completa. |
 | 5 | [Eliminar]{.ui}: borra una página que usted ha creado. |
+| 6 | [Exportar]{.ui}: abre la pestaña **Importar / exportar páginas** (§10.11). |
+| 7 | [Importar]{.ui}: abre la misma pestaña (§10.12). |
 :::
 
 Existen dos páginas de origen: **`home`** (el inicio) y **`about`** (Acerca de). La mención *(integrada)* significa que aún usan la plantilla suministrada: desde su primera publicación, su versión toma el relevo. **No** se pueden eliminar («Las páginas integradas no se pueden eliminar (restablézcalas).»; restablézcalas desde el editor).
 
 Las plantillas de inicio y Acerca de ya no contienen tarjeta «Tracking» ni «Wholemount»: esas categorías ya no existen.
-
-**Exportar e importar páginas.** Los botones [Exportar]{.ui} e [Importar]{.ui} de la pestaña pasan las páginas a un archivo `.lumen-pages.json` y de vuelta, para moverlas de una instalación a otra o guardar una copia. La exportación incluye el contenido publicado, el borrador en curso, las imágenes de la mediateca y las variables que usan. La importación comprueba el archivo entero antes de escribir nada; el aviso dice si las páginas quedaron publicadas («… importada(s) y publicada(s).») o como borrador («… importada(s) como borrador.»).
 
 ## 10.2. El editor
 
@@ -1411,11 +1539,14 @@ El editor guarda **automáticamente el borrador**, nunca la versión publicada. 
 | ● Sin guardar | Hay modificaciones pendientes. |
 | ✓ Guardado hh:mm | El borrador está al día. |
 | ⚠ Falló el guardado automático, haga clic para reintentar | Nuevo intento automático, y al volver la red. |
-| 🔒 Abierta en otra pestaña, haga clic para tomar el control | Bloqueo entre dos pestañas de edición de la **misma página**. |
-| ⚠ Página ilegible, recargue antes de editar | No se pudo leer el contenido. |
+| 🔒 Abierta en otra pestaña, haga clic para tomar el control | Bloqueo entre dos pestañas de edición de la **misma página**, en este navegador. |
+| ⚠ Modificada en otro lugar: haga clic para elegir | La página se guardó en otro lugar (otro navegador, otro equipo) desde que usted la abrió. |
+| ⚠ Página ilegible, recargue antes de editar | No se pudo leer el contenido: el editor se niega a guardar, para no reemplazar la página por una página vacía. Recargue. |
 
 - Recuperar el control de una página abierta en otra parte pide «Esta página está abierta en otra pestaña. Guardar aquí sobrescribirá sus cambios. ¿Continuar?».
-- Un guardado procedente de una pestaña **obsoleta** se **rechaza** en lugar de sobrescribir una versión más reciente.
+- Un guardado procedente de una pestaña **obsoleta** nunca sobrescribe una versión más reciente: la pastilla pasa a «⚠ Modificada en otro lugar: haga clic para elegir». Un clic le propone dos opciones, una tras otra:
+  - **sobrescribir** («Esta página se modificó en otro lugar. Guardar aquí sobrescribirá esos cambios (se conserva una copia en el historial). ¿Continuar?»): la versión del servidor se guarda primero entre las versiones de la página, con el nombre «Antes de sobrescribir» (§10.10), y después se guarda su borrador;
+  - si no, **recargar** la versión del servidor («¿Recargar la versión del servidor? Se perderán los cambios de esta pestaña.»).
 - Cambiar de página guarda primero la anterior; si falla: «No se pudieron guardar los últimos cambios de esta página. ¿Cambiar de página de todos modos?». Salir: «Cambios sin guardar. ¿Salir sin publicar?».
 
 ## 10.3. Añadir un elemento
@@ -1522,6 +1653,10 @@ El elemento **HTML** se depura mediante **lista blanca**: se conservan enlaces, 
 :::
 ::::
 
+::: note
+**Las imágenes de la mediateca.** En la pestaña **Contenido**, [Elegir una imagen]{.ui} abre la mediateca del sitio; «Haga clic o suelte una imagen para subirla» añade una. Formatos PNG, JPG, WebP, GIF y AVIF, **8 MB** como máximo. En un alojamiento PHP con la configuración por defecto (`post_max_size` de 8 MB), el límite práctico es de unos **6 MB**, porque la imagen viaja codificada en la petición. Más allá: «Archivo vacío o demasiado grande (8 MB como máximo).». Dos imágenes con el mismo nombre no se sobrescriben.
+:::
+
 ::: tip
 Para modificar un texto más deprisa, **haga doble clic** en él dentro de la página y escriba. <kbd>Intro</kbd> valida, <kbd>Esc</kbd> cancela.
 :::
@@ -1587,7 +1722,14 @@ Ya existen algunas variables: `{brand}` (nombre del sitio), `{specimen}` (su obj
 
 Aviso: «Página creada.». La página se añade al menú **oculta**; pasa a ser **visible en la primera publicación**: **no hay nada que marcar en Identidad**. Queda entonces en la dirección `https://<su-sitio>/page.html?slug=protocolos` (para el identificador `protocolos`).
 
-Errores: «Identificador no válido.», «Esta página ya existe.». Eliminar pide «Eliminar esta página?» y borra de verdad el archivo de configuración.
+Errores:
+
+- «Identificador no válido.»: el identificador no respeta las reglas.
+- «Esta página ya existe.»: existe una página con ese nombre, aunque se haya creado o importado desde otra pestaña. No se sobrescribe nada.
+- «Error al guardar.»: el servidor rechazó la creación; no se crea ninguna página y el editor no se abre.
+- «Página guardada, pero no se pudo actualizar el menú.»: la página existe; añádala al menú desde **Identidad › Navegación**.
+
+Eliminar pide «¿Eliminar esta página?» y borra de verdad el archivo de configuración. **Las versiones de la página, en cambio, se conservan**: una página que tenía al menos una versión guardada se puede restaurar desde la pestaña **Importar / exportar páginas** (§10.12). Una página que nunca tuvo versiones se pierde: antes de eliminar, haga clic en [Guardar el estado actual como versión]{.ui} (§10.10) si quiere poder volver atrás.
 
 ## 10.8. Procedimiento recomendado
 
@@ -1598,6 +1740,153 @@ Errores: «Identificador no válido.», «Esta página ya existe.». Eliminar pi
 4. Completar la pestaña **Traducir**.
 5. **Publicar** y luego **Abrir** para comprobar el resultado en línea.
 :::
+
+## 10.9. La pestaña Importar / exportar páginas
+
+Esta pestaña del grupo **Sitio público** guarda el **historial** de cada página y hace pasar páginas de un sitio a otro. Los botones [Exportar]{.ui} e [Importar]{.ui} de la pestaña Páginas también llevan a ella.
+
+![La pestaña Importar / exportar páginas: una tarjeta por página, con su estado.](img-es/tab-pages-io.png){.shot width=88%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | La entrada **Importar / exportar páginas** del menú, entre Páginas y Aviso legal. |
+| 2 | [Actualizar]{.ui}: vuelve a leer las páginas y sus versiones. |
+| 3 | [Importar un archivo…]{.ui} (§10.12). |
+| 4 | [Exportar…]{.ui} (§10.11). |
+| 5 | La versión de este sitio: «Este sitio: v1.96.1». |
+| 6 | La **zona de depósito**: suelte un archivo de páginas, o haga clic para elegir uno. |
+| 7 | Una tarjeta «Sincronizada con “…”»: la página en línea es idéntica a esa versión. |
+| 8 | Una tarjeta «Modificada desde “…”»: la página ha cambiado desde esa versión. |
+| 9 | Una tarjeta «Página eliminada — restaurable». |
+:::
+
+Hay una tarjeta por página: el **Inicio** y **Acerca de**, cada página personalizada del menú, y las páginas eliminadas cuyo historial se conservó. Cada tarjeta da el nombre de la página, su número de versiones («Ninguna versión», «1 versión», «{n} versiones») y una pastilla de estado:
+
+| Pastilla | Qué significa |
+|---|---|
+| Sincronizada con “{nombre}” | Lo que ven los visitantes es exactamente esa versión. |
+| Modificada desde “{nombre}” | La página se modificó después de esa versión: piense en guardar su estado. |
+| Sin versiones | La página tiene contenido, pero no se conserva ninguna versión. |
+| Página predeterminada — nada guardado | Inicio o Acerca de siguen en la plantilla suministrada. |
+| Página eliminada — restaurable | La página ya no existe, su historial sí (§10.12). |
+| No se puede leer | No se pudo leer el contenido de la página. |
+
+::: note
+**Un servidor demasiado antiguo.** Si la pestaña muestra «Este servidor aún no conoce las versiones de páginas: actualice la plataforma (pestaña Actualizaciones) y recargue esta página.», el código del servidor es anterior a la 1.87.0: actualice (capítulo 14).
+:::
+
+## 10.10. Las versiones de una página
+
+Una **versión** es una copia completa de una página (texto publicado, borrador, título), con un nombre y una nota. Haga clic en el nombre de una tarjeta para desplegar sus versiones.
+
+![Una tarjeta abierta: tres versiones y el menú Más acciones.](img-es/pages-io-versions.png){.shot width=60%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | El **nombre** de la versión y su **origen**: *automática*, *importada*, *guardada* o *copia*. |
+| 2 | Las insignias *activa* (la última versión activada) y *en el sitio* (idéntica a la página en línea). |
+| 3 | ✓ [Activar]{.ui}: pone esa versión en línea. Los botones de fila son iconos; su nombre aparece al pasar el cursor. |
+| 4 | [Editar en el editor de páginas]{.ui}. |
+| 5 | El lápiz: [Renombrar]{.ui}. |
+| 6 | La flecha: [Exportar esta versión]{.ui}. |
+| 7 | El menú «…» [Más acciones]{.ui}: [Activar como borrador]{.ui}, [Editar la nota]{.ui}, [Actualizar desde la página en vivo]{.ui}, [Duplicar]{.ui}, [Eliminar]{.ui}. |
+| 8 | Las acciones de la tarjeta: [Guardar el estado actual como versión]{.ui}, [Abrir en el editor]{.ui}, [Exportar la página]{.ui}, [Exportar con todas las versiones]{.ui}, [Eliminar el historial]{.ui}. |
+:::
+
+**Conservar el estado actual.** [Guardar el estado actual como versión]{.ui} pide «Nombre de esta versión:» (por defecto «Guardada el {fecha}»). Hágalo antes de una modificación importante: es su punto de retorno.
+
+**Activar o activar como borrador.**
+
+- [Activar]{.ui} pone la versión **en línea**: los visitantes la ven enseguida («“{nombre}” está ahora en vivo.»).
+- [Activar como borrador]{.ui} la coloca solo en el **borrador** de la página: los visitantes no ven ningún cambio; usted la publica después desde el editor.
+- Antes de cambiar la página, el servidor guarda la página en línea como versión **automática** llamada «Antes de la activación», salvo que ya sea idéntica a una versión conservada. El mensaje añade entonces «El estado anterior se conservó como versión.».
+
+**Modificar una versión antigua.** [Editar en el editor de páginas]{.ui} coloca la versión en el borrador (el estado anterior se conserva del mismo modo) y abre el editor **en una pestaña nueva**. Si el navegador bloquea esa pestaña, permita las ventanas emergentes para este sitio. Esa pestaña nueva guarda con normalidad; una pestaña antigua del editor abierta sobre la misma página le cede el control sin guardar nada.
+
+::: warning
+**50 versiones como máximo por página.** Más allá: «Esta página ya conserva el número máximo de versiones. Elimine algunas primero.». Una activación que debe conservar una copia «Antes de la activación» se rechaza igual cuando el historial está lleno. La versión activa no se puede eliminar: active primero otra versión.
+:::
+
+- El **nombre** de una versión tiene 120 caracteres como máximo, y la **nota** 2 000. <kbd>Intro</kbd> valida un nombre, <kbd>Esc</kbd> cancela.
+- Una versión creada por una plataforma **más reciente** que este sitio lleva un ⚠ delante de su número de versión; activarla pide antes una confirmación.
+- [Eliminar el historial]{.ui} borra todas las versiones de la página; la página en sí queda como está.
+
+## 10.11. Exportar páginas
+
+::: steps
+1. Haga clic en [Exportar…]{.ui}: se abre la ventana «Exportar páginas».
+2. Marque las páginas que quiere llevarse.
+3. Marque [Incluir todas las versiones de cada página]{.ui} para una copia de seguridad completa; si no, solo sale el estado actual.
+4. Deje marcada la casilla [Incluir las imágenes de la mediateca que usan estas páginas]{.ui} y haga clic en [Descargar]{.ui}.
+:::
+
+Una sola página también se exporta desde su tarjeta ([Exportar la página]{.ui}, [Exportar con todas las versiones]{.ui}) o desde una versión ([Exportar esta versión]{.ui}).
+
+El nombre del archivo dice de dónde viene: `<sitio>_<páginas>_<ddMMyyHHmm>.json`, en hora local. Ejemplo: `bemine.be_about_1911261445.json` es la página `about` del sitio `bemine.be`, exportada el 19/11/2026 a las 14:45. Varias páginas se escriben `home+about`, o `5-pages` cuando la lista sería demasiado larga.
+
+- Las imágenes de la mediateca que usan las páginas viajan **dentro del archivo**. Una imagen ausente o de más de **8 MB** se deja fuera, con un mensaje que la nombra.
+- Un archivo sin versiones múltiples tiene el formato `lumen-pages/1`, legible por un sitio más antiguo; con todas las versiones, es `lumen-pages/2`. Este sitio lee ambos.
+
+## 10.12. Importar páginas
+
+Suelte el archivo en la zona de depósito, o haga clic en [Importar un archivo…]{.ui}. Un archivo de más de **128 MB** se rechaza. El archivo se **verifica** primero: no se escribe nada hasta que haga clic en el botón de importación.
+
+**La verificación.** Cada línea tiene un nivel: **Correcto** (✓), **Aviso** (⚠) o **Error**. Controla la estructura del archivo, su formato, la versión de la plataforma que lo creó, los elementos usados, los límites de tamaño, las imágenes (8 MB cada una como máximo), las variables y las páginas que ya existen. Las variables de marca (`{brand}`, `{brandShort}`, `{org}`, `{specimen}`) nunca se señalan.
+
+**El veredicto.**
+
+- **Se rechaza todo el archivo** («Este archivo no se puede importar. No se escribió nada.») si viene de una plataforma **más reciente** que este sitio, si tiene un formato más reciente, o si es ilegible. Actualice primero este sitio.
+- **Se bloquea una sola página** si usa un elemento que este sitio no tiene, o un formato de página más reciente: «{n} versión(es) no se pueden importar en este sitio; las demás sí.».
+- Si no: «El archivo se puede importar. {n} punto(s) que revisar.» o «Todas las comprobaciones se superaron: el archivo es compatible con este sitio.».
+
+![Un archivo verificado: un aviso, el veredicto y lo que se importará.](img-es/pages-io-import.png){.shot width=70%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | La lista **Verificación**: un control por línea. |
+| 2 | Una línea **Aviso** (aquí, imágenes ausentes del archivo). |
+| 3 | El **veredicto**, a la cabeza del panel. |
+| 4 | La casilla «Importar “…”» de una versión. |
+| 5 | El campo **Página de destino**: importar con otro nombre. |
+| 6 | La elección **Acción** (por defecto «Añadir solo como versión»). |
+| 7 | Poner en línea ahora, o solo en el borrador. |
+| 8 | [Importar {n} versión(es)]{.ui}. |
+:::
+
+**Elegir, versión por versión.** Bajo **Lo que se importará**, cada versión tiene su casilla, su **Página de destino** y su **Acción**:
+
+| Página de destino | Acciones posibles |
+|---|---|
+| Una página que existe | «Añadir solo como versión (la página en vivo no se toca)», **la opción por defecto**; o «Reemplazar la página en vivo (se conserva el estado actual)» |
+| Una página nueva | «Crear la página y poner en vivo esta versión»; o «Añadir solo como versión (la página en vivo no se toca)» |
+
+Abajo, elija [Poner en vivo ahora la versión importada]{.ui} o [Ponerla solo en el borrador (los visitantes siguen viendo la versión actual)]{.ui}. Con el borrador, las etiquetas pasan a «Crear la página con esta versión como borrador» y «Reemplazar el borrador (la página en vivo no cambia; se conserva el estado actual)».
+
+::: steps
+1. Lea la verificación y el veredicto.
+2. Desmarque lo que no quiera, cambie el destino o la acción si hace falta.
+3. Haga clic en [Importar {n} versión(es)]{.ui}. Si una página debe reemplazarse, una confirmación recuerda que lo que muestra se conserva en su historial.
+4. Lea el **Resultado de la importación**: una línea por versión y un mensaje de resumen.
+:::
+
+::: remember
+**Una importación no destruye nada.** Una página reemplazada conserva lo que mostraba como versión automática «Antes de la importación», que puede reactivar en cualquier momento (§10.10).
+:::
+
+- Una **página nueva** se añade al menú; solo aparece en él una vez publicada. Si el menú no se puede actualizar, el resultado lo dice: añádala desde **Identidad › Navegación**.
+- Una variable ya definida en este sitio conserva **el valor de este sitio**; una variable desconocida se mostrará tal cual.
+- Una imagen ya presente de forma idéntica se reutiliza, no se copia por segunda vez.
+
+### Restaurar una página eliminada
+
+Una página eliminada en la pestaña Páginas conserva su historial. Su tarjeta lleva la pastilla «Página eliminada — restaurable» y la frase «Esta página ya no existe en el sitio; se conservó su historial. Active una versión para recuperarla.».
+
+- Haga clic en [Restaurar la página]{.ui}: la versión activa (a falta de ella, la primera de la lista) vuelve a estar en línea, y la página recupera su sitio en el menú.
+- O active otra de sus versiones (§10.10).
+- [Eliminar el historial]{.ui} de una página eliminada la hace desaparecer **para siempre**: la confirmación lo recuerda.
 
 # 11. Aviso legal
 
@@ -1612,7 +1901,7 @@ Errores: «Identificador no válido.», «Esta página ya existe.». Eliminar pi
 | 4 | [Restablecer]{.ui}. |
 :::
 
-Un editor sencillo, de diseño fijo, para el texto legal. Las secciones se muestran en el orden en que las crea; cada una tiene un «Título de la sección», un «Texto…» y un botón [Eliminar]{.ui}. Sin secciones: «Sin secciones. Añada una.». Resultado: «Aviso legal guardado.». <kbd>Ctrl</kbd> + <kbd>S</kbd> guarda.
+Un editor sencillo, de diseño fijo, para el texto legal. Las secciones se muestran en el orden en que las crea; cada una tiene un «Título de la sección», un «Texto…» y un botón [Eliminar]{.ui}. Sin secciones: «Sin secciones. Añada una.». Resultado: «Aviso legal guardado.». <kbd>Ctrl</kbd> + <kbd>S</kbd> guarda. [Guardar]{.ui} se activa en cuanto se añade, modifica o elimina una sección, y sigue activo hasta que se guarda, aunque cambie el idioma de edición.
 
 **Secciones habituales:** editor del sitio, proveedor de alojamiento, propiedad intelectual, datos personales, contacto.
 
@@ -1644,28 +1933,34 @@ Es el capítulo más técnico, pero también el que da más control. Dedique tie
 **Un banco de trabajo y sus herramientas.** El visor es un banco de trabajo mínimo. Medir una distancia, hacer una captura, ajustar un histograma, elegir un modo de renderizado: cada función es **una herramienta guardada en el banco**. Usted decide cuáles están encima.
 :::
 
-Cada plugin ocupa uno de los **tres emplazamientos**:
+Cada plugin ocupa uno de los **cuatro emplazamientos**:
 
 | Emplazamiento | Dónde aparece para el visitante | Ejemplos |
 |---|---|---|
-| **Herramientas** (barra de herramientas) | Los botones en la parte superior del visor | Medida de distancia, captura de pantalla, modo presentación |
+| **Herramientas** (barra de herramientas) | Los botones en la parte superior del visor | Medida de distancia, captura de pantalla, modo presentación, gráficos |
 | **Canales** (por canal) | Los ajustes bajo cada canal de fluorescencia | Histograma, desenfoque gaussiano |
 | **Modos de renderizado** (shaders) | El menú desplegable que elige cómo se dibuja el volumen | Fluorescence, Fluorescencia natural (profundidad), Structure (DVR) |
+| **Vistas del Studio** | Una vista más en el Studio de figura, junto a la vista Simple | Advanced Studio (la vista [Avanzado]{.ui}) |
 
 ## 12.2. La pantalla
 
-![La pestaña Plugins: 28 plugins instalados, todos «dev» en esta máquina de desarrollo.](img-es/tab-plugins.png){.shot width=88%}
-
+:::::: cols-wide-right
+::::: col
+![La pestaña Plugins: 30 plugins instalados, todos «dev» en esta máquina de demostración.](img-es/tab-plugins.png){.shot width=100%}
+:::::
+::::: col
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | Una **tarjeta por emplazamiento** (Herramientas, Canales, Modos de renderizado). |
+| 1 | Una **tarjeta por emplazamiento**, cuatro en total: «Herramientas (barra de herramientas)», «Canales (por canal)», «Modos de renderizado (shaders)», «Vistas del Studio». |
 | 2 | El contador `activos / total` de la tarjeta. |
 | 3 | Una **línea por plugin**. |
 | 4 | El **nombre** y el **nivel de confianza**. |
 | 5 | El **interruptor** activo / inactivo. |
 | 6 | **Revocar** (en un plugin que usted ha aprobado). |
 :::
+:::::
+::::::
 
 ![Zoom sobre una línea de plugin.](img-es/plugins-row.png){.shot width=88%}
 
@@ -1692,6 +1987,8 @@ Pulse el interruptor. El cambio se guarda de inmediato y surte efecto **en la pr
 ::: note
 **Una sola protección**: siempre debe quedar **al menos un modo de renderizado activo**. Si intenta desactivar el último: «Al menos un modo de renderizado debe permanecer activo.».
 :::
+
+**Una operación a la vez.** Mientras se esté ejecutando una instalación, una actualización o una desinstalación de plugin (en Plugins, Catálogo o Actualizaciones), se rechaza una segunda: «Ya hay una operación de plugins en curso.». Espere a que termine la primera.
 
 ## 12.4. Los niveles de confianza — por qué existen
 
@@ -1736,10 +2033,12 @@ Verá este caso si alguien deposita un plugin en el servidor (por FTP) en lugar 
 :::
 
 ::: warning
-**¿«En página» en lugar de «aislado»?** Casi nunca, salvo que haya leído el código o venga de una persona de confianza. Los plugins de **canal** y de **modo de renderizado** técnicamente no pueden ejecutarse aislados: dialogan directamente con la tarjeta gráfica.
+**¿«En página» en lugar de «aislado»?** Casi nunca, salvo que haya leído el código o venga de una persona de confianza. Los plugins de **canal** y de **modo de renderizado** técnicamente no pueden ejecutarse aislados: dialogan directamente con la tarjeta gráfica. Las **vistas del Studio** (Advanced Studio) tampoco: se ejecutan siempre en la página.
 :::
 
 Mensajes: «Contraseña incorrecta.», «El contenido del plugin cambió — recargue la lista y vuelva a verificar.» (la huella cambió entretanto), «Aprobación revocada ✓» tras [Revocar]{.ui}.
+
+Si el servidor no puede escribir su registro de autorizaciones: «No se pudo guardar la aprobación del plugin. Compruebe que el servidor puede escribir en su carpeta de datos e inténtelo de nuevo.». No se aprueba nada; pruebe **Seguridad › [Reparar permisos]{.ui}** (§16.3) y vuelva a empezar.
 
 ## 12.6. Actualizar un plugin
 
@@ -1755,19 +2054,23 @@ Mensajes: «Contraseña incorrecta.», «El contenido del plugin cambió — rec
 
 El botón solo aparece si **existe una versión más reciente Y se declara compatible** con su plataforma. Si no, se muestra el motivo: actualice primero la plataforma (capítulo 14).
 
-La copia que funciona se **aparta, no se borra**: si algo falla después, se vuelve a colocar. La misma acción existe en el **Catálogo** y en **Actualizaciones**: las tres pestañas leen la misma fuente.
+La copia que funciona se **aparta, no se borra**: si algo falla después, se vuelve a colocar. Ocurre también cuando no se puede guardar la autorización de la nueva versión: vuelve la versión anterior y la actualización se señala como fallida. La misma acción existe en el **Catálogo** y en **Actualizaciones**: las tres pestañas leen la misma fuente.
+
+Un lote [Actualizar todo]{.ui} se detiene con una frase clara tras una contraseña errónea, un bloqueo por intentos repetidos o un catálogo rechazado (§13.1).
 
 ## 12.7. En un panel, una vista dividida, la vista previa
 
 Un plugin debe declarar que sabe **ser dirigido desde fuera** para cargarse cuando la página está **incrustada**: vista previa de la pestaña Datasets, paneles de la página *Comparar*, paneles de la vista dividida. Si no, solo se carga en la página completa.
 
-Los plugins **«solo página»** —Presentation Mode, Download Center, Decompose by Channel, Screenshot, Chunk Debug, Split View, Figure Panel Builder, Tracking Charts, Cell Distance— no aparecen, por tanto, en la vista previa. **No es un error.**
+Los once plugins **«solo página»** —Presentation Mode, Download Center, Decompose by Channel, Screenshot, Screenshot (sandboxed), Chunk Debug, Split View, Figure Panel Builder, Tracking Charts, Cell Distance, Advanced Studio— no aparecen, por tanto, en la vista previa. **No es un error.**
 
-Un plugin también puede estar **limitado a ciertos tipos** de datos: los cinco plugins 2D solo se cargan en una fotografía; los cinco plugins de seguimiento, únicamente en un dataset Live que tenga seguimiento.
+**Graphs** hace lo contrario: se carga en la página completa, en la vista previa, en cada panel de *Comparar* **y en la propia página Comparar**, donde abre un cajón bajo los paneles que superpone los datos de todos los conjuntos mostrados.
 
-## 12.8. Los 28 plugins del catálogo
+Un plugin también puede estar **limitado a ciertos tipos** de datos: los cinco plugins 2D solo se cargan en una fotografía; los cinco plugins de seguimiento, únicamente en un dataset Live que tenga seguimiento; Advanced Studio, únicamente en un volumen 3D o Live.
 
-Estos plugins **no** se entregan con el sitio: se instalan bajo demanda (asistente de primera instalación, paso 5, o pestaña Catálogo). Una instalación nueva en la que se hubiera desmarcado todo no tendría ninguno.
+## 12.8. Los 30 plugins del catálogo
+
+El catálogo cuenta con **30**: 24 herramientas, 2 ajustes de canales, 3 modos de renderizado y 1 vista del Studio. Una instalación nueva no contiene **ninguno**: se instalan bajo demanda, con el asistente (paso 5) o desde la pestaña Catálogo. El asistente marca de oficio los **23** plugins señalados como «recomendados»; los **7** restantes (Calibrated Grid, Chunk Debug, Display Adjustments, Figure Panel Builder, Orientation 2D, Screenshot (sandboxed), Split View) se marcan a mano.
 
 **Modos de renderizado**
 
@@ -1800,6 +2103,12 @@ Estos plugins **no** se entregan con el sitio: se instalan bajo demanda (asisten
 | **Toggle Grid**, **Toggle Axes**, **Hide / Show 3D Volume** | Mostrar u ocultar la cuadrícula, los ejes, el volumen |
 | **Chunk Debug** | Diagnóstico técnico. **Se puede desactivar sin riesgo** en producción |
 
+**Herramienta común a los volúmenes, las series y las fotografías**
+
+| Plugin | Qué hace |
+|---|---|
+| **Graphs** (botón [Gráficos]{.ui} para el visitante) | Gráficos en directo de los datos mostrados: perfiles de intensidad, histogramas, colocalización, medidas del seguimiento celular. Exportación PNG y CSV. Funciona también en *Comparar*, un color por conjunto de datos |
+
 **Herramientas de las fotografías 2D**
 
 | Plugin | Qué hace |
@@ -1820,8 +2129,18 @@ Estos plugins **no** se entregan con el sitio: se instalan bajo demanda (asisten
 | **Tracking Charts** | Gráficos de población, velocidad, mitosis |
 | **Cell Distance** | Distancias entre células |
 
+**Vistas del Studio**
+
+| Plugin | Qué hace |
+|---|---|
+| **Advanced Studio** | Un editor de tipo ImageJ / Fiji para la figura del Studio (la vista [Avanzado]{.ui}): pilas, mediciones, filtros, macros. Requiere la plataforma **1.88.0 o posterior**; solo en un volumen 3D o Live, en página completa |
+
 ::: note
 **Slice through Volume** y **Z-Stack Browser** son **exclusivos**: abrir uno cierra el otro.
+:::
+
+::: note
+**Advanced Studio no pesa nada al cargar la página.** Sus archivos solo se piden la primera vez que un visitante abre el Studio. Trabaja sobre una **copia** en el navegador del visitante: los datos del servidor nunca se modifican. Lee el **TIFF original** de un conjunto de datos cuando su carpeta `download/` contiene uno (§15.3). Su manual de uso está en la documentación completa, capítulos 13A y 13B.
 :::
 
 # 13. Catálogo — instalar nuevos plugins
@@ -1832,19 +2151,23 @@ Estos plugins **no** se entregan con el sitio: se instalan bajo demanda (asisten
 - Una instalación se **cancela** ante la menor diferencia con lo que anuncia el catálogo.
 :::
 
-![La pestaña Catálogo (28 plugins instalados).](img-es/tab-marketplace.png){.shot width=88%}
-
+:::::: cols-wide-right
+::::: col
+![La pestaña Catálogo (30 plugins instalados), sobre las tarjetas de Advanced Studio y de Graphs.](img-es/tab-marketplace.png){.shot width=100%}
+:::::
+::::: col
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | **Firma verificada**: el catálogo está autenticado. |
-| 2 | [Actualizar]{.ui}. |
-| 3 | Una **tarjeta de plugin** (nombre, emplazamiento, versión, descripción). |
-| 4 | Las **capacidades** solicitadas. |
-| 5 | [Desinstalar]{.ui}. |
+| 1 | La **tarjeta de Advanced Studio**: autor, emplazamiento `studio`, versión 1.8.2, descripción. |
+| 2 | La **tarjeta de Graphs**: emplazamiento `tools` (barra de herramientas), versión 1.1.1. |
+| 3 | La **etiqueta de confianza** `confianza total` de Advanced Studio; la de Graphs es `sandbox` (§13.3). |
+| 4 | [Desinstalar]{.ui} (al lado, [Actualizar]{.ui} cuando existe una versión más reciente). |
 :::
+:::::
+::::::
 
-Los plugins se reparten en secciones: **Para actualizar** (primero, si los hay), **Instalados**, **Disponibles** y, eventualmente, **Incompatibles**.
+En la parte superior de la página, la etiqueta **firma verificada** y el botón [Actualizar]{.ui}. Los plugins se reparten en secciones: **Para actualizar** (primero, si los hay), **Instalados**, **Disponibles** y, eventualmente, **Incompatibles**. Durante la primera lectura: «Cargando el catálogo…»; si falla: «No se pudo cargar el catálogo. Inténtelo de nuevo.» y [Actualizar]{.ui}.
 
 ## 13.1. Instalar un plugin
 
@@ -1856,6 +2179,13 @@ Los plugins se reparten en secciones: **Para actualizar** (primero, si los hay),
 :::
 
 El servidor comprueba que el archivo coincide **bit a bit** con lo que anuncia el catálogo. Ante la menor diferencia, la instalación se **cancela** («Error de instalación (verificación fallida).»). Otros mensajes: «Contraseña incorrecta.», «Ya instalado.».
+
+| Rechazo | Qué significa |
+|---|---|
+| «El servidor sigue ejecutando el código de la versión … mientras que sus archivos son de la versión …. Reinícielo, o pida al proveedor que vacíe opcache, antes de instalar plugins.» | El servidor funciona con un código más antiguo que sus archivos: no se instala nada hasta que se resuelva. Véase §14.6. |
+| «Este plugin apunta a la ubicación «…», que esta plataforma no admite.» | El plugin apunta a un emplazamiento que su versión no conoce: su botón [Instalar]{.ui} está en gris. Actualice la plataforma (capítulo 14). |
+| «No se pudo guardar la aprobación del plugin…» | No se pudo aprobar el plugin: véase §12.5. |
+| «Ya hay una operación de plugins en curso.» | Hay otra instalación o actualización en marcha (aquí o en la pestaña Plugins): espere a que termine. |
 
 En la parte superior de la página, **«firma verificada»** (catálogo autenticado) o **«sin firmar»** (ninguna clave configurada: solo se controla la huella sha256).
 
@@ -1869,12 +2199,14 @@ Un plugin instalado para el que existe una versión más reciente **y** compatib
 
 [🗑 Desinstalar]{.ui} pide «¿Desinstalar este plugin?» y luego «Plugin desinstalado.»; los archivos se retiran del servidor y puede reinstalarlo después. **Una sola negativa**: el **último modo de renderizado** («No se puede: último modo de render.»).
 
+Si el servidor no consigue retirar toda la carpeta del plugin (permisos de acceso, por ejemplo), no finge haberlo logrado: «Error al desinstalar.». El plugin conserva entonces su aprobación. Ejecute **Seguridad › [Reparar permisos]{.ui}** (§16.3) y vuelva a intentarlo.
+
 ## 13.3. Las etiquetas de las tarjetas
 
 | Etiqueta | Significado |
 |---|---|
-| **`sandbox`** | «Se ejecuta aislado (sandbox)»: es el caso de los plugins de la barra de herramientas. |
-| **`confianza total`** | «Confianza total en página (shaders/canales)»: inevitable para los modos de renderizado y los ajustes de canales, que dirigen la tarjeta gráfica. |
+| **`sandbox`** | «Se ejecuta aislado (sandbox)»: es el caso de los plugins de la barra de herramientas, Graphs incluido. |
+| **`confianza total`** | El plugin se ejecuta en la página, con todos sus derechos: inevitable para los modos de renderizado y los ajustes de canales, que dirigen la tarjeta gráfica, y para las vistas del Studio (Advanced Studio), que ocupan todo el Studio. |
 | **`actualización disponible`** | Existe una versión más reciente y compatible. |
 | **`incompatible`** | Solo aparece en un plugin **no instalado**: pide otra versión de la plataforma. El botón de instalación está en gris: actualice la plataforma (capítulo 14). |
 
@@ -1945,7 +2277,9 @@ Si su sitio **se ha saltado varias versiones**, cada una tiene su pastilla («4 
 | 3 | [Cancelar]{.ui}. |
 :::
 
-El informe indica, **antes** de instalar nada: cuántos plugins seguirán siendo compatibles; cuáles se **pondrán en cuarentena** porque aún no funcionan con la nueva versión (no se eliminan y **se reactivan solos** en cuanto una actualización los hace compatibles); y si algo bloquea.
+El informe indica, **antes** de instalar nada: cuántos plugins seguirán siendo compatibles; cuáles se **pondrán en cuarentena** porque aún no funcionan con la nueva versión (no se eliminan y **se reactivan solos** en cuanto una actualización los hace compatibles); y si algo bloquea. Si la propia comprobación falla, no se muestra ningún informe: aparece un mensaje de error («Error al iniciar la actualización.» seguido del motivo) y el botón [Actualizar ahora]{.ui} vuelve a poder pulsarse.
+
+Durante la instalación, la tarjeta de progreso sigue visible aunque cambie el idioma del panel o pulse [Comprobar]{.ui}: simplemente se vuelve a dibujar en el nuevo idioma, y no se puede iniciar una segunda actualización. Los botones solo vuelven en caso de fallo o de rechazo.
 
 Las etapas que avanzan: **Comprobaciones → Copia de seguridad → Descarga → Integridad → Preparación → Control de arranque → Plan de cambio → Conmutación → Reinicio del servidor**. El servidor se reinicia: **vuelva a iniciar sesión**. El éxito solo se anuncia cuando la **nueva versión responde de verdad**.
 
@@ -1971,6 +2305,21 @@ La **primera** actualización a una versión ≥ 1.57 se verifica solo por suma 
 | Actualización completada. El servidor se reinició — vuelva a iniciar sesión. | Éxito; [Entendido]{.ui} cierra la tarjeta «Última actualización». |
 | La nueva versión no arrancó — restauración automática realizada. La versión anterior está en funcionamiento. | El sitio ha vuelto a la versión anterior; no hay nada que reparar. |
 | El servidor no responde. Revise logs/update-pivot-*.log y recargue la página. | Recargue; comuníquelo si persiste. |
+| Error al iniciar la actualización. (motivo) | La actualización no ha empezado, o se ha detenido; el motivo entre paréntesis está traducido (el detalle técnico queda en el registro del servidor). Véanse los motivos habituales más abajo. |
+| El servidor ejecuta un código más antiguo que sus archivos | Banner en la parte superior de la pestaña: véase §14.6. |
+
+Los motivos más habituales de «Error al iniciar la actualización.»:
+
+| Motivo mostrado | Qué hacer |
+|---|---|
+| las comprobaciones previas han fallado | Vuelva a pulsar [Comprobar]{.ui} y reintente. |
+| la descarga ha fallado · no se pudo contactar con GitHub · no se pudo descargar el archivo de la versión | Problema de red en el lado del servidor: inténtelo de nuevo más tarde. |
+| no se pudo verificar la versión descargada · la firma de la versión falta o no es válida · el archivo descargado no coincide con su huella | El archivo se rechaza por seguridad: no se ha instalado nada. Inténtelo más tarde; si persiste, comuníquelo. |
+| espacio en disco insuficiente | Libere espacio en el servidor y vuelva a lanzar la actualización. |
+| no se pudo escribir un archivo: compruebe los permisos de la carpeta del sitio (la actualización se puede repetir) | Ejecute **Seguridad › [Reparar permisos]{.ui}** (§16.3) y vuelva a lanzarla. |
+| ya hay otra actualización en curso | Espere a que termine la primera. |
+| la nueva versión no superó la comprobación de arranque | Nada que reparar: la versión instalada sigue sirviendo el sitio. Comunique el mensaje. |
+| error inesperado: consulte el registro del servidor | Transmita el registro a la persona que gestiona el servidor. |
 
 ## 14.3. La página «Notas de versión»
 
@@ -1991,7 +2340,7 @@ Si está al día: «Nada que instalar: está al día.». Cada versión, cada sec
 
 ## 14.4. Actualizar los plugins
 
-Una tarjeta **Actualizaciones de complementos** responde a la misma pregunta para los módulos: «{n} complemento(s) por actualizar», con [Actualizar todo]{.ui} (una sola contraseña). Un plugin cuya nueva versión exige una plataforma más reciente aparece en una segunda lista, **«Actualizaciones a la espera de la plataforma»**, con el motivo: no se oculta.
+Una tarjeta **Actualizaciones de complementos** responde a la misma pregunta para los módulos: «{n} complemento(s) por actualizar», con [Actualizar todo]{.ui} (una sola contraseña). Un plugin cuya nueva versión exige una plataforma más reciente aparece en una segunda lista, **«Actualizaciones a la espera de la plataforma»**, con el motivo: no se oculta. Es el caso de **Advanced Studio** en un sitio anterior a la 1.88.0: actualice primero la plataforma y luego el plugin.
 
 ![Actualizaciones de plugins.](img-es/updates-plugins.png){.shot width=88%}
 
@@ -2005,9 +2354,57 @@ Una tarjeta **Actualizaciones de complementos** responde a la misma pregunta par
 
 ## 14.5. El paquete de procesamiento
 
-La tarjeta **Paquete de procesamiento** compara el paquete Pipeline **instalado aquí** con el adjunto a la **última versión de GitHub**. Estados: «El paquete de procesamiento está al día.» (v0.23.0) o «Nuevo paquete de procesamiento: vX (aquí: vY)» con [Descargar el paquete]{.ui}.
+La tarjeta **Paquete de procesamiento** compara el paquete Pipeline **instalado aquí** con el adjunto a la **última versión de GitHub**. Estados: «El paquete de procesamiento está al día.» (v0.23.3) o «Nuevo paquete de procesamiento: vX (aquí: vY)» con [Descargar el paquete]{.ui}.
 
 Se instala **en el puesto de procesamiento, no en este servidor**: descárguelo y sustituya la carpeta que se usa allí. **No hace falta actualizar la plataforma** para obtener un paquete más reciente. Si GitHub es inalcanzable: «No se ha podido contactar con GitHub para comprobar el paquete de procesamiento.».
+
+## 14.6. Cuando el servidor ejecuta un código más antiguo que sus archivos
+
+Después de una actualización o de un envío de archivos por SFTP, puede ocurrir que el servidor conserve **el código antiguo en memoria**: los archivos del disco son nuevos, pero no son ellos los que responden. El panel lo detecta y muestra un banner amarillo en la parte superior de la pestaña **Actualizaciones**.
+
+::: analogy
+**Un libro ya aprendido de memoria.** PHP guarda una copia «compilada» de cada archivo (el *opcache*) para ir más rápido. Si usted cambia el libro en la estantería sin que se dé cuenta, sigue recitando la edición antigua.
+:::
+
+![El banner «código más antiguo que sus archivos» (servidor Python).](img-es/updates-stale-code.png){.shot width=88%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | El título: «El servidor ejecuta un código más antiguo que sus archivos». |
+| 2 | Las **dos versiones**: la del código que responde y la de los archivos. |
+| 3 | El **remedio** adaptado a su servidor (aquí: reiniciar `dev_server.py`). |
+| 4 | [Volver a comprobar]{.ui}. |
+:::
+
+El banner dice, por ejemplo: «El servidor sigue ejecutando el código de la versión 1.95.0 mientras que sus archivos son de la versión 1.96.1. Se rechaza la instalación de plugins hasta corregirlo.». En un alojamiento PHP, una línea «Detalles para su proveedor: …» añade los datos en bruto que hay que transmitirle. El banner desaparece durante una actualización y se recalcula en cada [Comprobar]{.ui}.
+
+### Qué hacer, según el servidor
+
+| Situación | Qué hace el panel | Qué hace usted |
+|---|---|---|
+| **Servidor Python** (`dev_server.py`) | Solo avisa: nunca se reinicia solo. | Detenga y vuelva a lanzar `dev_server.py`, y luego [Volver a comprobar]{.ui}. |
+| **Alojamiento PHP**, caso habitual | El servidor se repara solo: coloca los archivos que habían quedado pendientes y vacía su copia en memoria. La pestaña vuelve a comprobar sola, hasta 4 veces con 1,5 s de intervalo. Se ofrece el botón [Intentar corregir automáticamente]{.ui}. | Nada, si el banner desaparece; si no, pulse el botón (más abajo). |
+| PHP, otros procesos conservan el código antiguo | «… Si el aviso persiste, pida a su proveedor que reinicie PHP.» | Espere un poco; si no, pida al proveedor que reinicie PHP. |
+| PHP no puede modificar algunos archivos (pertenecen a otra cuenta) | Los enumera, con «PHP se ejecuta como …». | Súbalos de nuevo por SFTP, o pida al proveedor que conceda al usuario de PHP permiso de escritura. |
+| Una actualización se detuvo a medias (código más reciente que los archivos) | «Ejecute de nuevo la actualización (Verificar y luego actualizar)…» | [Comprobar]{.ui} y luego [Actualizar ahora]{.ui}. |
+
+### El botón «Intentar corregir automáticamente»
+
+::: steps
+1. Pulse [Intentar corregir automáticamente]{.ui} (solo alojamiento PHP). El botón muestra «Corrigiendo…».
+2. El servidor coloca los archivos pendientes, vacía el opcache donde el proveedor lo permite, renueva la fecha de los archivos correctos y, si algún archivo no se escribió, repara los permisos y **reinstala la versión presente** (descargada y verificada como una actualización).
+3. La tarjeta enumera lo que se ha hecho, una línea por acción (por ejemplo «Opcache: 12 archivos vaciados»), y vuelve a comprobar. Si PHP debe releer sus archivos tras un plazo, la tarjeta lo anuncia («Comprobación automática a las 14:32.») y la pestaña vuelve a comprobar sola.
+4. Éxito: «El servidor ya ejecuta el código nuevo.». Si no: «No se ha podido corregir nada desde aquí.»; pase al remedio mostrado.
+:::
+
+::: warning
+**Envío por SFTP: desactive «conservar marcas de tiempo».** PHP solo vuelve a leer un archivo si su **fecha** ha cambiado. Un archivo enviado con su fecha antigua no se vuelve a leer nunca: el código antiguo sigue en servicio. En su cliente SFTP, desactive la opción que conserva las fechas de los archivos (o abra y vuelva a guardar el archivo en el administrador de archivos del proveedor).
+:::
+
+::: note
+**Un sitio que se quedó en una versión anterior a la 1.84.1 no puede detectarse a sí mismo**: esa comprobación aún no existía. Si un sitio así parece ignorar una actualización, envíe **una vez** a mano la carpeta `api/` de la nueva versión (sin conservar las fechas), o pida al proveedor que vacíe el opcache. Después, cada actualización se hace con un clic.
+:::
 
 # 15. Pipeline — preparar datos nuevos
 
@@ -2043,10 +2440,12 @@ Se instala **en el puesto de procesamiento, no en este servidor**: descárguelo 
 El paquete contiene **dos pipelines** (volúmenes con tracking, análisis de tracking), la **importación de fotografías 2D**, ejemplos de entrada (utilizables de inmediato para familiarizarse) y un lanzador que **verifica su propia integridad** (SHA-256).
 
 ::: note
-**Dos números, y es normal.** El encabezado muestra `pipeline v0.23.0`: la versión **del paquete**, no la del sitio. El pipeline 0.23.0 escribe **el formato 6** por defecto (`--format 6`); los formatos 4 y 5 siguen disponibles con `--format 4` y `--format 5`, **conserva la curación** hecha en el panel cuando se reprocesa un dataset (oculto, nombre, orientación…) y **publica todo o nada**.
+**Dos números, y es normal.** La insignia de la pestaña muestra `pipeline v0.23.3` y el lanzador `pack v0.23.3`: es la versión **del paquete**, no la del sitio. Desde la 0.23.0, el pipeline escribe **el formato 6** por defecto (`--format 6`); los formatos 4 y 5 siguen disponibles con `--format 4` y `--format 5`, **conserva la curación** hecha en el panel cuando se reprocesa un dataset (oculto, nombre, orientación…) y **publica todo o nada**.
 :::
 
 Cuando se publica una versión más reciente del paquete, aparece un **banner** en la parte superior: «Nueva versión del paquete: v… — Este servidor ofrece la v…. Descargue la nueva más abajo: no hace falta actualizar la plataforma para esto.» con [Descargar la v…]{.ui}; para la edición ligera, [Versión instalada]{.ui} mantiene accesible el paquete del servidor.
+
+Mientras la pestaña lee el estado de los paquetes, el botón de descarga muestra «Comprobando…». Si esa lectura falla: «No se ha podido leer el estado de los paquetes de procesamiento.» con un botón [Reintentar]{.ui}. No es que falten las ediciones: solo ha fallado la lectura.
 
 ## 15.2. Qué edición elegir
 
@@ -2087,6 +2486,18 @@ La edición completa se adjunta a la versión publicada en GitHub, no al sitio. 
 :::
 
 El menú del lanzador ofrece: **[1]** Preprocesamiento de volúmenes Imaris (`.ims` → `output\`, tracking incluido); **[2]** Análisis de tracking Imaris (Excel → `tracking\OUTPUT\`); **[3]** Importación de fotografías 2D (`.tif` → `output\2d\`); **[4]** Adjuntar un tracking a un dataset ya procesado; **[5]** Solo verificar el entorno; **[0]** Salir.
+
+::: warning
+**Paquete anterior a la 0.23.3: el seguimiento de las series Live se omitía.** Con un paquete antiguo, la opción **[1]** producía series temporales **sin su seguimiento celular**, sin ningún mensaje. Descargue el paquete actual y reprocese la serie, o adjunte su seguimiento con la opción **[4]**.
+:::
+
+::: tip
+**Para que los biólogos analicen las intensidades brutas.** En la opción **[1]**, el lanzador pregunta «Generer aussi les archives de telechargement (plus long) ? [o/N]» (su texto está en francés). Responda `o`: la carpeta `download/` del conjunto de datos recibe entonces, entre otras cosas, un **TIFF original** (intensidades brutas, sin sustracción del fondo). Además del Download Center, la vista Avanzada del Studio (plugin Advanced Studio) lee ese TIFF: sus tarjetas llevan la etiqueta **TIFF** en «Abrir desde la biblioteca…», y solo se descargan los cortes necesarios. Sin ese TIFF, trabaja sobre el volumen procesado (fondo sustraído, 8 bits).
+:::
+
+::: note
+**Un dataset ocupado en el momento de la publicación.** Si el servidor mantiene abiertos archivos del dataset en el momento de la publicación, el pipeline espera hasta **2 minutos**. Pasado ese plazo, el dataset publicado queda intacto y la preparación terminada se conserva en `DATA_WEB\.unpublished_<type>__<carpeta>`; la consola muestra el comando que la publica sin reprocesarlo todo: `run_preprocess.py --publish-staged "<esta carpeta>"`.
+:::
 
 ::: see
 El detalle de lo que hace cada etapa (limpieza del ruido, pirámide, ladrillos, seguimiento) está en la **documentación completa**, capítulos 4 a 8.
@@ -2135,7 +2546,7 @@ Procure usar **12 caracteres o más**. Una frase fácil de recordar vale más qu
 
 Útil en algunos alojamientos compartidos, donde el sitio funciona con una cuenta del sistema distinta de la del FTP: los archivos creados por el sitio pasan a ser ilegibles o no modificables. **Síntoma:** un guardado falla sin motivo aparente.
 
-La línea de estado dice, por ejemplo, «PHP (www-data) ≠ propietario del sitio (…)» o «PHP se ejecuta como el propietario del sitio (…)». En el primer caso, haga clic en [Reparar permisos]{.ui}: la operación es inofensiva y vuelve a aplicar los derechos correctos (aviso «{n} entradas corregidas ({failed} fallos).»). En un servidor Windows: «Host Windows: los permisos POSIX no se aplican.»: nada que hacer.
+La línea de estado dice, por ejemplo, «PHP (www-data) ≠ propietario del sitio (…)» o «PHP se ejecuta como el propietario del sitio (…)». En el primer caso, haga clic en [Reparar permisos]{.ui}: la operación es inofensiva y vuelve a aplicar los derechos correctos (aviso «{n} entradas corregidas ({failed} fallos).»). Si quedan fallos, el mensaje nombra hasta **tres** de las rutas afectadas (seguidas de «…» si hay más): transmítalas al proveedor de alojamiento. Las reservas privadas del servidor (sesiones, contadores de intentos, bloqueos, secretos) reciben derechos reservados solo al propietario (`0700` para las carpetas, `0600` para los archivos): es intencionado. En un servidor Windows: «Host Windows: los permisos POSIX no se aplican.»: nada que hacer.
 
 # 17. Documentación — las guías de la plataforma
 
@@ -2161,7 +2572,7 @@ La línea de estado dice, por ejemplo, «PHP (www-data) ≠ propietario del siti
 
 No de esta instalación: se publican en el repositorio y se recuperan al mostrar la pestaña. Si el servidor no puede contactar con GitHub, la lista no se muestra y un banner le dice por qué («No se puede contactar con GitHub para leer la lista de documentos.»); no es una avería del sitio, solo de esa lista. Otros mensajes: «Límite de la API de GitHub alcanzado. Reinténtelo en unos minutos.», «La carpeta DOCS/ todavía no existe en el repositorio.».
 
-La lista se guarda en memoria **diez minutos**: un documento recién publicado puede tardar un momento en aparecer. [Actualizar]{.ui} fuerza la relectura.
+La lista se guarda en memoria **diez minutos**: un documento recién publicado puede tardar un momento en aparecer. [Actualizar]{.ui} fuerza la relectura. Tras un error de GitHub, el servidor reintenta al cabo de **un minuto** (**cinco minutos** si se alcanza el límite de GitHub) y, mientras tanto, sigue mostrando la última lista leída correctamente, si la tiene.
 
 ## 17.2. Elegir el idioma y leer
 
@@ -2244,9 +2655,25 @@ El **lema** y el **pie de página**. Modificables después en **Identidad**.
 
 ## Paso 5 — Plugins
 
-![Asistente, paso 5.](img-es/wizard-5-plugins.png){.shot width=75%}
+:::::: cols-wide-right
+::::: col
+![Asistente, paso 5.](img-es/wizard-5-plugins.png){.shot width=100%}
+:::::
+::::: col
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | El grupo **Renderizado** (los modos de renderizado). |
+| 2 | El grupo **Canales**. |
+| 3 | El grupo **Herramientas**. |
+| 4 | El grupo **Studio** (Advanced Studio). |
+| 5 | Un plugin recomendado, **ya marcado**. |
+| 6 | [Finalizar]{.ui}. |
+:::
+:::::
+::::::
 
-La lista, agrupada en **Renderizado / Canales / Herramientas**, procede del catálogo firmado («Cargando el catálogo…»). Los plugins recomendados ya están **marcados**; desmarque los que no necesite. Un plugin incompatible aparece en gris «(incompatible)». Si el catálogo es inalcanzable: «Catálogo no disponible — podrá instalar plugins más tarde desde la pestaña Catálogo.».
+La lista, agrupada en **Renderizado / Canales / Herramientas / Studio**, procede del catálogo firmado («Cargando el catálogo…»). Los plugins recomendados ya están **marcados**; desmarque los que no necesite. Un plugin incompatible aparece en gris «(incompatible)». Si el catálogo es inalcanzable: «Catálogo no disponible — podrá instalar plugins más tarde desde la pestaña Catálogo.».
 
 [Finalizar]{.ui} instala la selección («Instalando plugins…», «{n} plugin(s) instalado(s).») y abre el panel. **La contraseña del paso 1 autoriza estas instalaciones**: no se pide nada dos veces.
 
@@ -2302,6 +2729,10 @@ Tras 10 fallos en 15 minutos, el acceso queda bloqueado 15 minutos; el mensaje i
 
 En un alojamiento PHP, si la pestaña está totalmente vacía, es que la respuesta de la lista no se pudo leer: pida a la persona que gestiona el servidor que compruebe `api/datasets.php?action=list`.
 
+### «⚠ Metadatos ilegibles» en una línea de Datasets
+
+**Causa:** el archivo `metadata.json` de ese dataset está dañado, o aún se está copiando. Un clic no lo abre, y no se modifica nada. **Solución:** espere a que termine una copia en curso y recargue. Si la insignia sigue ahí, vuelva a copiar la carpeta en el servidor o reimpórtela (§3.2).
+
 ### «Mi importación se detuvo» / «Conexión perdida»
 
 - **Conexión perdida**: nada que hacer, la transferencia se reanuda sola cuando vuelve la red.
@@ -2316,6 +2747,18 @@ El alojamiento no sabe decodificar (o codificar) WebP sin pérdida, no tiene Num
 ### «Mi dirección ha sido bloqueada por el proveedor de alojamiento durante una actualización de datos»
 
 Deje **una sola pestaña** abierta, no relance en bucle y espere: el regulador de red reduce el ritmo solo (6 peticiones en vuelo como máximo) y reanuda. Si el bloqueo persiste, contacte con el proveedor de alojamiento.
+
+### «Mi dirección ha sido bloqueada al abrir el visor»
+
+**Causa:** la versión **1.87.0** de la plataforma enviaba una ráfaga de peticiones al abrir el visor (247 para un volumen 3D), que un proveedor que bloquea los picos toma por un ataque. **Solución:** actualice la plataforma a la **1.87.1 o posterior** (capítulo 14): los archivos de los plugins quedan entonces en el navegador una semana, se piden de seis en seis como máximo, y los del Studio solo en su primera apertura. Una segunda visita ya no pide ningún archivo de plugin. Si su dirección sigue bloqueada, pida al proveedor que la desbloquee.
+
+### «El servidor ejecuta un código más antiguo que sus archivos»
+
+**Causa:** tras una actualización o un envío por SFTP, el servidor conserva el código antiguo en memoria. Se rechazan las instalaciones de plugins mientras dure. **Solución:** siga el remedio que muestra el banner de la pestaña Actualizaciones (§14.6).
+
+### «El servidor no puede bloquear el archivo de registro de esta actualización»
+
+O «El servidor no pudo bloquear esta actualización…». **Causa:** el servidor no puede crear el bloqueo de la actualización de datos en `uploads/migrations/`, por falta de permisos de escritura o porque una **carpeta** ocupa el lugar del archivo `<…>.lock`. Por seguridad, la actualización no arranca sin bloqueo. **Solución:** retire esa carpeta si existe, o ejecute **Seguridad › [Reparar permisos]{.ui}** (§16.3), y luego [Reintentar]{.ui} (§5.9).
 
 ### «Una función ha desaparecido del visor»
 
@@ -2333,7 +2776,21 @@ Si el mensaje dice «restauración automática realizada», **no hay nada que ha
 
 Haga una **recarga forzada**: <kbd>Ctrl</kbd> + <kbd>Mayús</kbd> + <kbd>R</kbd> (Windows) o <kbd>Cmd</kbd> + <kbd>Mayús</kbd> + <kbd>R</kbd> (Mac). El navegador a veces conserva archivos antiguos en memoria.
 
-Una pestaña que no carga muestra «No se pudo cargar esta pestaña. Recargue la página.».
+### «La vista Avanzada no aparece en el Studio»
+
+**Causas posibles:** el plugin **Advanced Studio** no está instalado o está desactivado (pestañas Catálogo y Plugins); la plataforma es anterior a la **1.88.0** (el Catálogo lo marca `incompatible`); el Studio está abierto sobre una **fotografía 2D**, en un panel de *Comparar* o en la vista previa de Datasets, donde ese plugin no se carga (§12.7). **Botón [Avanzado]{.ui} presente pero en gris:** la figura no es un corte alineado con un eje (plano oblicuo), es una figura de *Comparar*, o es un corte de una serie estabilizada; una información emergente da el motivo. **Solución:** instale o active el plugin, actualice la plataforma, o abra la figura desde el visor en página completa, con un corte XY, XZ o YZ o el explorador de pila Z.
+
+### «Este archivo no se puede importar. No se escribió nada.» (Importar / exportar páginas)
+
+**Causa:** el archivo de páginas procede de una plataforma **más reciente** que este sitio, usa un formato de archivo más reciente, o es ilegible. La lista de comprobación dice cuál («… actualice primero este sitio.»). **Solución:** actualice este sitio (capítulo 14) y vuelva a importar (§10.12). Si solo están bloqueadas algunas páginas, las demás se pueden importar.
+
+### «No se pudo cargar esta pestaña. Recargue la página.»
+
+**Causa:** el código de la pestaña no se pudo cargar o se detuvo al abrirse (por ejemplo, tras un corte de red). **Solución:** pulse [Reintentar]{.ui} en la parte superior de la pestaña; si el mensaje vuelve, haga una recarga forzada (entrada anterior).
+
+### «Su sesión cambió en otra pestaña. Recargue esta página e inténtelo de nuevo.»
+
+**Causa:** volvió a iniciar sesión en otra pestaña del navegador; esta conserva un token de seguridad caducado, y el nuevo intento automático no bastó (§2.3). **Solución:** recargue la página y vuelva a hacer la modificación.
 
 ### «La propia comprobación ha fallado» (Integridad de datos)
 
@@ -2387,6 +2844,7 @@ Causa: la memoria de la tarjeta gráfica no admite el nivel elegido. El visor mu
 | **Presupuesto GPU** | La memoria de la tarjeta gráfica que el visor se permite ocupar. Lo calcula el visor solo (véase §3.3); ya no se elige a mano. |
 | **Lado de la muestra** | Ajuste que dice si el archivo muestra la muestra vista desde arriba («al derecho») o desde abajo («al revés»). |
 | **Vista por defecto** | La pose en la que se abre un dataset, guardada desde la vista previa. |
+| **Rango temporal visible** | En una serie Live, el primer y el último punto temporal a los que puede llegar el visitante en la línea de tiempo del visor. Nunca recorta los datos: las descargas y las exportaciones conservan toda la serie (§3.6). |
 
 ### Las transferencias y las actualizaciones de datos
 
@@ -2401,7 +2859,7 @@ Causa: la memoria de la tarjeta gráfica no admite el nivel elegido. El visor mu
 
 | Término | Qué significa aquí |
 |---|---|
-| **«Stockage»** | Pestaña que muestra qué ocupa el disco del sitio (datos publicados, importaciones y papelera, programa, otros archivos) y cuánto queda libre (capítulo 7). |
+| **Almacenamiento** | Pestaña que muestra qué ocupa el disco del sitio (datos publicados, importaciones y papelera, programa, otros archivos) y cuánto queda libre (capítulo 7). |
 | **Integridad de datos** | Pestaña de solo lectura que comprueba que cada dataset tiene todos sus archivos, sin sobrantes, y que está en el último formato (capítulo 7). |
 | **Papelera** | Donde van los datasets eliminados: se conservan 60 días y pueden restaurarse (§3.4). |
 | **En otra pestaña** | Estado de un dataset que se actualiza en otra pestaña del mismo navegador: se sigue allí, y no se procesa dos veces. |
@@ -2412,12 +2870,19 @@ Causa: la memoria de la tarjeta gráfica no admite el nivel elegido. El visor mu
 |---|---|
 | **Plugin** | Un módulo que añade una función al visor (§12.1). |
 | **Sandbox (entorno aislado)** | Un modo de ejecución aislado: el plugin funciona, pero no puede acceder al resto de la página. |
+| **Vista del Studio** (emplazamiento `studio`) | El cuarto emplazamiento de plugin: una vista más en el Studio de figura. Hoy solo hay una, la vista Avanzada de Advanced Studio (§12.8). |
+| **Vista Avanzada** | La vista de tipo ImageJ / Fiji del Studio, aportada por Advanced Studio. Trabaja sobre una copia en el navegador del visitante. |
+| **Gráficos** (plugin Graphs) | La herramienta que traza en directo los datos mostrados (intensidades, colocalización, seguimiento), también en *Comparar* (§12.8). |
+| **Código obsoleto** (banner) | El servidor sigue ejecutando el código antiguo aunque sus archivos son más recientes. Se señala en la parte superior de la pestaña Actualizaciones (§14.6). |
+| **Opcache** | La copia compilada que PHP guarda de cada archivo para ir más rápido; puede retrasar que se tenga en cuenta una actualización (§14.6). |
 | **Huella** | Una firma del contenido exacto de un archivo: si el archivo cambia un solo carácter, la huella cambia. |
 | **Slug** | La dirección corta de una página (`protocolos` en `page.html?slug=protocolos`). |
 | **Sección / Columna / Elemento** | Los tres niveles de construcción de una página (§10.5). |
 | **Borrador** | Una versión guardada pero **aún no visible** para el público. |
+| **Versión de página** | Una copia guardada de una página, conservada en su historial (50 como máximo por página). Se puede reactivar; antes se toma una copia de seguridad «Antes de la activación» (§10.10). |
+| **Importación / exportación de páginas** | La pestaña que guarda páginas en un archivo y las vuelve a importar, en este sitio o en otro, tras una comprobación (§10.9). |
 | **SEO** | Los textos que muestran los buscadores y las redes sociales. |
 
 ---
 
-*Documento escrito para la versión **1.76.0** de la plataforma (pipeline 0.23.0, formato de datos 6). Las capturas de pantalla muestran un conjunto de datos de demostración (embriones sintéticos); los colores pueden diferir si se ha modificado el tema.*
+*Documento escrito para la versión **1.96.1** de la plataforma (pipeline 0.23.3, formato de datos 6). Las capturas de pantalla muestran un conjunto de datos de demostración (embriones sintéticos); los colores pueden diferir si se ha modificado el tema.*

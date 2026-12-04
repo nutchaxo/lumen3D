@@ -251,15 +251,15 @@ def fig_localisable():
                                       "A “per-language” value: who answers what?"))
     s.rect(24, 56, 752, 70, "#fff")
     s.text(40, 82, L("config/instance.json  →  specimen.plural", "config/instance.json  →  specimen.plural"), 12.5, True, ACC["blue"][0])
-    s.text(40, 108, '{ "en": "embryos",  "fr": "embryons",  "es": "embriones" }', 14, False, INK, mono=True, maxw=720)
+    s.text(40, 108, """{ "en": "embryos",  "fr": "embryons",  "es": "embriones",  "nl": "embryo's" }""", 14, False, INK, mono=True, maxw=720)
     heads = [L("Langue du visiteur", "Visitor's language"), L("Réponse", "Answer"), L("Pourquoi", "Why")]
     s.text(40, 156, heads[0], 12, True, INK2)
     s.text(240, 156, heads[1], 12, True, INK2)
     s.text(430, 156, heads[2], 12, True, INK2)
     rows = [("fr", "embryons", L("la langue existe dans l'objet", "the language exists in the object"), "green"),
-            ("nl", "embryos", L("absente → on prend « en »", "missing → falls back to “en”"), "amber"),
+            ("de", "embryos", L("absente → on prend « en »", "missing → falls back to “en”"), "amber"),
             ("ja", "embryos", L("absente → on prend « en »", "missing → falls back to “en”"), "amber"),
-            ("(sans «en»)", L("1re valeur trouvée", "first value found"), L("dernier recours : ni la langue ni « en »", "last resort: neither the language nor “en”"), "grey")]
+            (L("(sans « en »)", "(no “en”)"), L("1re valeur trouvée", "first value found"), L("dernier recours : ni la langue ni « en »", "last resort: neither the language nor “en”"), "grey")]
     y = 168
     for lg, ans, why, c in rows:
         s.pill(40, y, 150, 34, lg, c, 13)
@@ -498,6 +498,44 @@ def fig_brouillon():
     s.save()
 
 
+# ═════════════════════════ 6b. page versions ═════════════════════════
+def fig_versions():
+    s = Svg("versions-page.svg", 420, L("Une page et ses versions", "A page and its versions"))
+    s.text(400, 58, L("L'historique est privé ; chaque geste qui change la page en ligne en garde d'abord une copie.",
+                      "The history is private; every action that changes the live page first keeps a copy of it."),
+           12.5, False, INK2, "middle", maxw=770)
+    s.card(16, 78, 230, 150, L("Page en ligne (publique)", "Live page (public)"), "green",
+           ["config/pages/<slug>.json", L("ce que voient les visiteurs", "what visitors see")], 12)
+    s.card(330, 78, 454, 150, L("Historique (privé, 50 versions au plus)", "History (private, at most 50 versions)"), "amber")
+    s.text(557, 128, "api/page-versions/<slug>.json", 11.5, False, INK2, "middle", mono=True)
+    rows = [(L("Hiver", "Winter"), L("enregistrée", "saved"), L("active · sur le site", "active · on the site"), "green"),
+            (L("Avant activation", "Before activation"), L("automatique", "automatic"), "", "grey"),
+            (L("Accueil 2026", "Home 2026"), L("importée", "imported"), "", "grey")]
+    y = 140
+    for name, origin, badge, col in rows:
+        s.rect(344, y, 426, 24, "#fff", LINE, 6, 1)
+        s.text(354, y + 16, name, 12, True, INK, maxw=180)
+        s.pill(540, y + 3, 92, 18, origin, "amber", 10.5, False)
+        if badge:
+            s.pill(638, y + 3, 124, 18, badge, col, 10.5, False)
+        y += 28
+    s.arrow(328, 118, 250, 118)
+    s.text(289, 108, L("Activer", "Activate"), 11, True, INK2, "middle")
+    s.arrow(250, 196, 328, 196, dash="5 4")
+    s.text(289, 214, L("copie", "safety copy"), 11, True, INK2, "middle")
+    g = [("blue", L("Activer", "Activate"), [L("la page en ligne est", "the live page is first"), L("d'abord gardée comme", "kept as a version"), L("« Avant activation »", "“Before activation”"), L("sauf si déjà gardée", "unless already stored")]),
+         ("violet", L("Importer", "Import"), [L("rien n'est écrit avant", "nothing is written"), L("la vérification ; une page", "before the check; a page"), L("remplacée est gardée", "that is replaced is kept"), L("« Avant l'import »", "as “Before import”")]),
+         ("teal", L("Écraser (conflit)", "Overwrite (conflict)"), [L("la version du serveur", "the server's version"), L("est gardée comme", "is kept as"), L("« Avant écrasement »", "“Before overwrite”"), ""]),
+         ("red", L("Supprimer la page", "Delete the page"), [L("l'historique reste :", "the history stays:"), L("« Restaurer la page »", "“Restore the page”"), L("la ramène (s'il y avait", "brings it back (if it"), L("au moins une version)", "had a version)")])]
+    x = 16
+    for c, h, ls in g:
+        s.card(x, 248, 186, 124, h, c, ls, 12, 11.5)
+        x += 195
+    s.text(400, 400, L("Supprimer une page ne fait pas de copie : une page jamais versionnée est perdue pour de bon.",
+                       "Deleting a page takes no copy: a page that was never versioned is gone for good."), 12, False, INK2, "middle", maxw=770)
+    s.save()
+
+
 # ═════════════════════════ 10. channel colour ═════════════════════════
 def fig_couleur_canal():
     s = Svg("couleur-canal.svg", 450, L("D'où vient la couleur de départ d'un canal ?", "Where does a channel's starting colour come from?"))
@@ -573,9 +611,9 @@ def fig_i18n_ou():
     s = Svg("i18n-ou.svg", 460, L("Où vit chaque texte du site ?", "Where does each text of the site live?"))
     rows = [
         ("lang/<code>.json", L("l'interface (boutons, messages, panneau d'admin)", "the interface (buttons, messages, admin panel)"),
-         L("1 943 clés × 4 langues, parité testée", "1,943 keys × 4 languages, parity tested"), "blue"),
+         L("2 649 clés × 4 langues, parité testée", "2,649 keys × 4 languages, parity tested"), "blue"),
         ("plugins/…/lang/<code>.json", L("les mots de chaque outil", "each tool's own words"),
-         L("28 dictionnaires (240 clés) ; manque → anglais", "28 dictionaries (240 keys); missing → English"), "violet"),
+         L("30 dictionnaires (2 983 clés) ; manque → anglais", "30 dictionaries (2,983 keys); missing → English"), "violet"),
         ("config/instance.json", L("nom, accroche, spécimen, pied de page, SEO, types", "name, tagline, specimen, footer, SEO, types"),
          L("valeurs « par langue » : { en, fr, es, nl }", "“per-language” values: { en, fr, es, nl }"), "green"),
         ("config/pages/<slug>.json", L("le texte des pages que vous construisez", "the text of the pages you build"),
@@ -734,7 +772,7 @@ def fig_perf():
 
 if __name__ == "__main__":
     for fn in (fig_config_carte, fig_trois_canaux, fig_localisable, fig_theme_pipeline, fig_theme_derives, fig_contraste,
-               fig_page_modele, fig_widgets, fig_brouillon, fig_couleur_canal, fig_i18n_choix, fig_i18n_ou, fig_debit,
+               fig_page_modele, fig_widgets, fig_brouillon, fig_versions, fig_couleur_canal, fig_i18n_choix, fig_i18n_ou, fig_debit,
                fig_stats_stockage, fig_daltonisme, fig_theme_boot, fig_perf):
         fn()
     for w in WARN:

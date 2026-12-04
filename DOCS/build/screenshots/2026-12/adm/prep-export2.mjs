@@ -1,0 +1,14 @@
+import { S, SCRATCH } from './common.mjs';
+const b = await S.launch();
+const ctx = await S.newPage(b, { lang: 'en' });
+await S.adminLogin(ctx, { hash: '#pages-io' });
+await S.sleep(2500);
+await ctx.locator('button', { hasText: /^\s*Export…/ }).first().click();
+await S.sleep(1000);
+await ctx.locator('input[data-slug="old-page"]').uncheck();
+await ctx.locator('#pio-exp-history').check();
+const [dl] = await Promise.all([ctx.waitForEvent('download'), ctx.locator('button[data-act="go"]').click()]);
+console.log(dl.suggestedFilename());
+await dl.saveAs(`${SCRATCH}/shots/adm/pages-export.lumen-pages.json`);
+await S.sleep(1500);
+await b.close();

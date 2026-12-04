@@ -300,7 +300,11 @@ Comment la fenêtre unique est-elle mesurée ?
 Dans une série éparse, le signal ne couvre que ~0,4 % des voxels : le 99,9e percentile du volume entier tomberait **dans le fond** et ferait saturer 15 % du vrai signal. En ne classant que les voxels au-dessus du fond, la part saturée tombe à environ 0,06 % (mesures du journal de version 0.15.0).
 :::
 
-Le photoblanchiment est **mesuré, jamais effacé** : le pipeline enregistre un niveau de signal par image et par canal (99,9e percentile du brut) dans `metadata.json`. Aucun réglage du viewer n'utilise encore ces niveaux : une série qui s'éteint s'affiche donc réellement plus sombre, et rien ne la « rattrape » à l'écran.
+Le photoblanchiment est **mesuré, jamais effacé** : le pipeline enregistre un niveau de signal par image et par canal dans `metadata.json`. Aucun réglage du viewer n'utilise ces niveaux : une série qui s'éteint s'affiche donc réellement plus sombre, et rien ne la « rattrape » à l'écran. L'outil **Graphiques** les trace sous forme de courbe de blanchiment (chapitre 12).
+
+- Le niveau est le **99,9e percentile** du brut de l'image, classé sur les voxels **au-dessus du fond** quand la série échantillonnée en compte au moins **1 000**, sinon sur le volume entier.
+- Le choix est fait une fois par canal et enregistré sous le nom `signalBasis` (`above-floor` ou `volume`). Dans une série éparse, la courbe suit alors la luminosité du signal, et non la part du cadre que couvre le spécimen.
+- Une série traitée avant le pipeline 0.23.1 n'a pas de `signalBasis` (percentiles du volume entier) : retraitez-la avant de vous fier à sa courbe de blanchiment.
 
 ## 5.14 Gros volumes : par tuiles, sans changer le résultat
 

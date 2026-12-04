@@ -33,9 +33,9 @@ Fait bouger les choses : clic sur un bouton, téléchargement des briques, calcu
 
 Le « client », c'est votre navigateur. Il reçoit les fichiers HTML, CSS et JavaScript, puis fait tout le travail visible.
 
-- **JavaScript « vanilla »** : du JavaScript pur, organisé en petits modules, sans framework. Environ **77 000 lignes** (mesure du dépôt, hors bibliothèques et tests).
-- **Web Workers** : des « employés de l'ombre » du navigateur. Ils décodent les images WebP et font les calculs lourds pour que l'écran ne se fige jamais.
-- **Bibliothèques** : Three.js (scène 3D), Lucide (icônes), Plotly (graphiques de suivi). Elles sont copiées dans le dossier `js/vendor/`.
+- **JavaScript « vanilla »** : du JavaScript pur, organisé en petits modules, sans framework. Environ **92 000 lignes** (mesure du dépôt, hors bibliothèques et tests) ; le plugin Studio avancé (chapitre 13A) en ajoute environ **93 000** qui lui sont propres.
+- **Web Workers** : des « employés de l'ombre » du navigateur. Ils décodent les images WebP et font les calculs lourds pour que l'écran ne se fige jamais. Le Studio avancé a son propre worker de calcul : chaque commande ImageJ et chaque macro y est calculée, jamais sur la page.
+- **Bibliothèques** : Three.js (scène 3D), Lucide (icônes), Plotly (graphiques de suivi et outil Graphiques). Elles sont copiées dans le dossier `js/vendor/`.
 
 ![Les langages, par volume de code (la barre « shaders » est comprise dans le JavaScript).](img/ch02/loc-bars.svg){width=92%}
 
@@ -148,7 +148,7 @@ Three.js, Lucide et Plotly ne sont pas chargés depuis Internet : leurs fichiers
 |---|---|---|
 | Three.js | 0.147.0 | scène 3D, caméra, cube de départ des rayons |
 | Lucide | 0.344.0 | icônes des boutons |
-| Plotly | 2.27.0 | graphiques de suivi (chargée seulement à l'ouverture d'un graphique) |
+| Plotly | 2.27.0 | graphiques de suivi et outil Graphiques (chargée seulement à l'ouverture de l'un d'eux) |
 
 ::: why
 **Pourquoi une version de Three.js aussi ancienne ?** La 0.147.0 est figée à dessein : un seul fichier stable, qui ne change pas sous les pieds de la plateforme. Le calcul du volume, lui, est écrit sur mesure (le « lanceur de rayons » du chapitre 9) ; Three.js ne fournit que le cadre.
@@ -178,11 +178,17 @@ La plateforme **mesure** la mémoire disponible et s'y adapte :
 Si la qualité demandée dépasse le budget, la plateforme choisit le niveau plus petit et vous le dit : elle ne plante pas (chapitre 10).
 :::
 
+Le Studio avancé (chapitres 13A et 13B) utilise aussi :
+
+- **IndexedDB**, la base de données du navigateur, pour garder sur cet ordinateur votre travail, les dossiers accordés et les macros installées ;
+- le **système de fichiers privé** du navigateur et les **Web Locks** pour le dossier `/tmp/` des macros, un par Studio ouvert ;
+- sur Chrome et Edge, **File System Access**, pour qu'une macro écrive directement dans un dossier que vous avez accordé. Firefox et Safari ne peuvent pas écrire dans un dossier de votre ordinateur : ce qu'une macro écrit reste dans un espace de travail du navigateur et revient sous forme de téléchargements.
+
 ## 2.9 Le dossier du projet
 
 À quoi servent les dossiers que vous verrez si vous ouvrez le projet ? Un coup d'œil sur les deux premiers niveaux :
 
-![Le projet vu de haut : visiteur, serveur, préparation, qualité.](img/ch02/arbo.svg){width=100%}
+![Le projet vu de haut : visiteur, serveur, préparation, qualité.](img/ch02/arbo.svg){width=76%}
 
 ::: see
 Les dossiers `DATA_WEB/` (données publiées) et `uploads/` (imports en attente) sont décrits au chapitre 7 et au chapitre 17. Les règles qui empêchent de les atteindre depuis une adresse web sont au chapitre 19.

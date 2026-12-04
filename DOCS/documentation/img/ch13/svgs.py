@@ -5,7 +5,7 @@
 """
 import importlib
 
-for mod in ["svgs_tracking", "svgs_studio", "svgs_compare", "svgs_2d", "svgs_state"]:
+for mod in ["svgs_tracking", "svgs_studio", "svgs_compare", "svgs_2d", "svgs_state", "svgs_graphs"]:
     try:
         m = importlib.import_module(mod)
     except ModuleNotFoundError as e:

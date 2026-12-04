@@ -60,7 +60,7 @@ C'est le seul endroit où sont écrits les faits sur un jeu de données ; le cat
 | `volumeSources` | où le viewer trouve les briques |
 
 ::: note
-Pour une série temporelle (`live`), le fichier contient aussi `timeline` (nombre d'images, intervalle, horodatages) et `intensityNormalization` (la fenêtre de normalisation commune à toute la série, et un niveau de signal par image pour mesurer le photoblanchiment ; le viewer ne l'exploite pas encore, voir chapitre 5).
+Pour une série temporelle (`live`), le fichier contient aussi `timeline` (nombre d'images, intervalle, horodatages) et `intensityNormalization` (la fenêtre de normalisation commune à toute la série, et un niveau de signal par image pour mesurer le photoblanchiment ; le viewer ne s'en sert pas pour corriger, l'outil Graphiques le trace, voir chapitre 5).
 :::
 
 ::: note
@@ -69,7 +69,7 @@ Le pipeline écrit **tous** les canaux du fichier d'origine ; le viewer, lui, n'
 
 ### Stade et embryon, lus dans le nom du fichier
 
-Le nom du fichier `.ims` est **interprété**. Le stade est un jeton `E…` encadré de tirets, de soulignés ou d'espaces ; l'embryon est un jeton `Em<n>`, ou, à défaut, le nombre qui suit directement un stade entier.
+Le nom du fichier `.ims` est **interprété**. Le stade est un jeton `E…` encadré de tirets, de soulignés ou d'espaces ; l'embryon est un jeton `Em<n>`, ou, à défaut, le nombre qui suit directement le **jeton de stade entier**, quelle que soit son écriture.
 
 | nom (extrait) | stade | embryon | à remarquer |
 |---|---|---|---|
@@ -80,6 +80,7 @@ Le nom du fichier `.ims` est **interprété**. Le stade est un jeton `E…` enca
 | `…-E95-Em2-…` | E9.5 | Em2 | embryon explicite |
 | `…-E8-1-DAPI-…` | E8 | Em1 | `-1` n'est **pas** une fraction : après un tiret, seules .25, .5 et .75 en sont |
 | `…-E95-1-…` | E9.5 | Em1 | le nombre après le stade |
+| `…-E8-5-2-…`, `…-E8.5-2-…`, `…-E85-2-…` | E8.5 | Em2 | le même embryon, quelle que soit l'écriture du stade |
 | `Embryo-Pecam1` | inconnu | — | aucun jeton `E…` |
 
 ::: warning
@@ -139,6 +140,16 @@ Le suivi est stabilisé, mais **pas les images**. Comme le mouvement est rigide,
 **Test de rigidité.** Le pipeline vérifie que la transformation est bien rigide : le plus grand résidu doit rester **≤ 0,05 µm**. Ici il vaut 7,6 × 10⁻¹⁴ µm (zéro, à l'erreur d'arrondi près), donc la stabilisation est appliquée aux images. Si le test échouait, un avertissement l'indiquerait et elle ne serait pas appliquée.
 :::
 
+La boîte d'affichage stabilisée (`registration.imageBoxUnionUm`) est l'union des boîtes des briques que chaque image **stocke réellement**, lue dans l'index des briques : le cube stabilisé épouse le spécimen. Les jeux rattachés avant le pipeline 0.23.1 retombaient sur la boîte de toute l'acquisition ; rattachez à nouveau leur suivi (menu `[4]`) pour obtenir la boîte serrée.
+
+::: note
+**Rattacher un suivi à nouveau.** Si une nouvelle analyse ne déclare aucune transformation et n'a pas de coordonnées brutes, le bloc `registration` est vidé : le viewer montre alors la série sans stabilisation, au lieu de garder les transformations de l'analyse précédente sous des trajectoires qui ne leur correspondent plus.
+:::
+
+::: warning
+Les packs de pipeline antérieurs à la **0.23.3** ignoraient en silence le suivi d'une série traitée par le menu `[1]`. Relancez le jeu de données avec un pack à jour, ou rattachez le suivi avec le menu `[4]`.
+:::
+
 ## 8.5 Publier « tout ou rien »
 
 Un traitement dure parfois des heures. Pendant ce temps, **le jeu de données déjà en ligne continue de fonctionner** : tout est construit dans un dossier de travail privé, au même endroit du disque que `DATA_WEB`, et n'est installé qu'à la fin.
@@ -151,12 +162,24 @@ Un traitement dure parfois des heures. Pendant ce temps, **le jeu de données d�
 
 Un **nouveau** jeu de données arrive en un seul renommage de dossier. Pour un jeu **existant**, seuls les éléments du pipeline sont remplacés (`bricks/`, `planes/`, `mips/`, la vignette, et `tracks.json`, `tracks.json.gz`, `model.glb` si un nouveau suivi existe). Tout le reste du dossier, comme `download/` ou `gallery/`, n'est jamais touché.
 
+### Quand le jeu de données est occupé
+
+Sous Windows, un dossier ne peut pas être renommé tant que le serveur web a un de ses fichiers ouvert. Le pipeline **attend alors jusqu'à 2 minutes**, en réessayant avec des pauses de plus en plus longues ; pendant ce temps, le dossier publié reste entier, si bien qu'un visiteur ne trouve jamais `bricks/` manquant.
+
+- Toujours occupé après 2 minutes : le jeu en ligne reste inchangé, et la préparation terminée est conservée dans `DATA_WEB/.unpublished_<type>__<dossier>`.
+- Le passage affiche la commande qui termine le travail sans tout retraiter : `run_preprocess.py --publish-staged "<ce dossier>"`.
+- Le prochain passage réussi de ce jeu supprime le dossier `.unpublished_`.
+
+::: warning
+Si le `metadata.json` publié ne peut pas être lu (fichier verrouillé par un autre programme), la publication s'arrête et la préparation est conservée : la curation que vous avez saisie n'est jamais remplacée par des valeurs par défaut. Un fichier abîmé au point de ne plus se lire comme du JSON ne contient aucune curation : le passage avertit et publie sans elle.
+:::
+
 ## 8.6 Ce que le pipeline conserve quand on retraite un jeu de données
 
 Vous avez corrigé un nom, orienté l'embryon, ajouté des légendes dans l'administration ? Un nouveau passage du pipeline **ne l'écrase pas** : il fusionne, juste avant l'installation, les champs saisis à la main dans le nouveau `metadata.json`.
 
 - **Identité** : `name`, `description`, `stage`, `stageNumeric`, `embryo`, `line`, `staining`, `reporter`, `tags`, `notes`, `created` ;
-- **Affichage** : `hidden`, `orientation`, `orientationAxes`, `upsideDown`, `defaultView`, `exposure` ;
+- **Affichage** : `hidden`, `orientation`, `orientationAxes`, `upsideDown`, `defaultView`, `exposure`, `timeRange` (la plage temporelle visible d'une série) ;
 - **Liens et images** : `gallery`, `linkedTrackingId`, `relatedIds`, et tout champ que le nouveau passage ne produit pas (par exemple `tracking`).
 
 Les couleurs et réglages des canaux sont aussi conservés, tant que le **nombre de canaux** n'a pas changé. À l'inverse, `formatVersion` n'est **jamais** repris : il reflète toujours la structure réellement écrite sur le disque.
@@ -180,12 +203,18 @@ download/
 ```
 
 - **L'original `.ims`** est un **lien physique** (« hard link ») : il apparaît dans `download/` sans occuper de place en plus ; il n'est jamais modifié.
-- **Le `.tif`** est un composite pour ImageJ/Fiji au **format natif** (8 ou 16 bits, valeurs brutes), calibré en µm, avec les couleurs et la plage d'affichage de chaque canal. Il est tiré du niveau de résolution Imaris le plus proche de 2048 pixels.
+- **Le `.tif`** est un composite pour ImageJ/Fiji au **format natif** (8 ou 16 bits, valeurs brutes), calibré en µm (l'étendue Imaris est convertie depuis son unité déclarée), avec les couleurs et la plage d'affichage de chaque canal. Il est tiré du niveau de résolution Imaris le plus proche de 2048 pixels. Si le `.ims` ne donne ni étendue ni unité utilisable, le TIFF est écrit **sans calibration** (en pixels) et le README le dit.
 - **Les MIP en PNG** donnent un aperçu par canal (normalisation entre les 1<sup>er</sup> et 99,9<sup>e</sup> centiles).
 - **Le `_web.zip`** archive le dossier servi, sans recompression (WebP et PNG le sont déjà).
 - **Le `README.txt`** rappelle dimensions, tailles de voxel, canaux et comment citer le jeu de données.
 
-Pour une série temporelle, le `.tif` et les MIP ne montrent qu'**une image** (la première) ; le `.ims` les contient toutes.
+Pour une série temporelle, le `.tif` et les MIP ne montrent qu'**une image** : la première image **visible** (l'image 0 quand la série n'a pas de plage temporelle visible). Le `.ims` et le `_web.zip` les contiennent toutes.
+
+Quand vous retraitez un jeu avec `--with-downloads`, le `_web.zip` et le `README.txt` sont reconstruits à partir du jeu qui vient d'être publié ; le lien vers le `.ims`, le TIFF et les MIP ne sont reconstruits que si le `.ims` source a changé.
+
+::: note
+Le TIFF de `download/` est aussi lu par le **Studio avancé** (chapitre 13A) : [Ouvrir depuis la bibliothèque…]{.ui} et la projection Z d'une figure ([Projection Z…]{.ui}) peuvent travailler sur les intensités brutes d'origine, à la profondeur de bits du TIFF, en ne téléchargeant que les plans dont ils ont besoin.
+:::
 
 ## 8.8 Les photographies 2D, en une demi-page
 
@@ -232,8 +261,10 @@ python run_preprocess.py --input input --output DATA_WEB --only "*E95*" --with-d
 | `--only` | filtre sur le nom des fichiers (ex. `"*E8*"`) |
 | `--with-downloads` | prépare aussi le dossier `download/` (plus long) |
 | `--tracking` | `auto` (défaut), `off`, ou le chemin d'un fichier de suivi |
+| `--format` | `6` (défaut, le format actuel), `5` ou `4` : les anciennes organisations, que l'onglet [Mises à jour des données]{.ui} saura convertir ensuite (chapitre 7) |
+| `--publish-staged` | publie une préparation terminée qu'un jeu occupé a retenue (section 8.5), sans tout retraiter ; `--input` et `--output` ne sont alors pas nécessaires |
 
-Le type est décidé tout seul : plus d'une image dans le fichier, c'est `live`, sinon `3d`. `Ctrl+C` demande confirmation avant d'arrêter, et nettoie les fichiers temporaires.
+Le type est décidé tout seul : plus d'une image dans le fichier, c'est `live`, sinon `3d`. `Ctrl+C` demande confirmation avant d'arrêter, et ne supprime que le dossier temporaire du jeu qu'il a interrompu : un autre passage qui écrit dans le même `DATA_WEB` n'est pas touché.
 
 ### Comment le résultat arrive sur le serveur
 

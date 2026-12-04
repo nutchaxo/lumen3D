@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" font-family="Inter, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5468"/></marker></defs><rect width="800" height="420" rx="16" fill="#f8f9fd"/>
+<text x="400" y="34" font-family="Inter, sans-serif" font-size="18" font-weight="800" fill="#1c2333" text-anchor="middle" xml:space="preserve">Une page et ses versions</text>
+<text x="400" y="58" font-family="Inter, sans-serif" font-size="12.5" font-weight="400" fill="#4a5468" text-anchor="middle" xml:space="preserve">L'historique est privé ; chaque geste qui change la page en ligne en garde d'abord une copie.</text>
+<rect x="16" y="78" width="230" height="150" rx="12" fill="#fff" stroke="#c5cbd8" stroke-width="1.2"/>
+<path d="M16,112 L16,90 Q16,78 28,78 L234,78 Q246,78 246,90 L246,112 Z" fill="#ebfbee"/>
+<text x="131.0" y="100" font-family="Inter, sans-serif" font-size="12" font-weight="800" fill="#2b8a3e" text-anchor="middle" xml:space="preserve">Page en ligne (publique)</text>
+<text x="28" y="134.0" font-family="Inter, sans-serif" font-size="12" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">config/pages/&lt;slug&gt;.json</text>
+<text x="28" y="150.2" font-family="Inter, sans-serif" font-size="12" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">ce que voient les visiteurs</text>
+<rect x="330" y="78" width="454" height="150" rx="12" fill="#fff" stroke="#c5cbd8" stroke-width="1.2"/>
+<path d="M330,112 L330,90 Q330,78 342,78 L772,78 Q784,78 784,90 L784,112 Z" fill="#fff4e6"/>
+<text x="557.0" y="100" font-family="Inter, sans-serif" font-size="12.5" font-weight="800" fill="#e67700" text-anchor="middle" xml:space="preserve">Historique (privé, 50 versions au plus)</text>
+<text x="557" y="128" font-family="JetBrains Mono, Consolas, monospace" font-size="11.5" font-weight="400" fill="#4a5468" text-anchor="middle" xml:space="preserve">api/page-versions/&lt;slug&gt;.json</text>
+<rect x="344" y="140" width="426" height="24" rx="6" fill="#fff" stroke="#c5cbd8" stroke-width="1"/>
+<text x="354" y="156" font-family="Inter, sans-serif" font-size="12" font-weight="800" fill="#1c2333" text-anchor="start" xml:space="preserve">Hiver</text>
+<rect x="540" y="143" width="92" height="18" rx="9.0" fill="#fff4e6" stroke="#e67700" stroke-width="1"/>
+<text x="586.0" y="155.675" font-family="Inter, sans-serif" font-size="10.5" font-weight="400" fill="#e67700" text-anchor="middle" xml:space="preserve">enregistrée</text>
+<rect x="638" y="143" width="124" height="18" rx="9.0" fill="#ebfbee" stroke="#2b8a3e" stroke-width="1"/>
+<text x="700.0" y="155.675" font-family="Inter, sans-serif" font-size="10.5" font-weight="400" fill="#2b8a3e" text-anchor="middle" xml:space="preserve">active · sur le site</text>
+<rect x="344" y="168" width="426" height="24" rx="6" fill="#fff" stroke="#c5cbd8" stroke-width="1"/>
+<text x="354" y="184" font-family="Inter, sans-serif" font-size="12" font-weight="800" fill="#1c2333" text-anchor="start" xml:space="preserve">Avant activation</text>
+<rect x="540" y="171" width="92" height="18" rx="9.0" fill="#fff4e6" stroke="#e67700" stroke-width="1"/>
+<text x="586.0" y="183.675" font-family="Inter, sans-serif" font-size="10.5" font-weight="400" fill="#e67700" text-anchor="middle" xml:space="preserve">automatique</text>
+<rect x="344" y="196" width="426" height="24" rx="6" fill="#fff" stroke="#c5cbd8" stroke-width="1"/>
+<text x="354" y="212" font-family="Inter, sans-serif" font-size="12" font-weight="800" fill="#1c2333" text-anchor="start" xml:space="preserve">Accueil 2026</text>
+<rect x="540" y="199" width="92" height="18" rx="9.0" fill="#fff4e6" stroke="#e67700" stroke-width="1"/>
+<text x="586.0" y="211.675" font-family="Inter, sans-serif" font-size="10.5" font-weight="400" fill="#e67700" text-anchor="middle" xml:space="preserve">importée</text>
+<line x1="328" y1="118" x2="250" y2="118" stroke="#4a5468" stroke-width="2.2" marker-end="url(#arr)"/>
+<text x="289" y="108" font-family="Inter, sans-serif" font-size="11" font-weight="800" fill="#4a5468" text-anchor="middle" xml:space="preserve">Activer</text>
+<line x1="250" y1="196" x2="328" y2="196" stroke="#4a5468" stroke-width="2.2" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+<text x="289" y="214" font-family="Inter, sans-serif" font-size="11" font-weight="800" fill="#4a5468" text-anchor="middle" xml:space="preserve">copie</text>
+<rect x="16" y="248" width="186" height="124" rx="12" fill="#fff" stroke="#c5cbd8" stroke-width="1.2"/>
+<path d="M16,282 L16,260 Q16,248 28,248 L190,248 Q202,248 202,260 L202,282 Z" fill="#e8edff"/>
+<text x="109.0" y="270" font-family="Inter, sans-serif" font-size="12" font-weight="800" fill="#3b5bdb" text-anchor="middle" xml:space="preserve">Activer</text>
+<text x="28" y="304.0" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">la page en ligne est</text>
+<text x="28" y="319.525" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">d'abord gardée comme</text>
+<text x="28" y="335.05" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">« Avant activation »</text>
+<text x="28" y="350.575" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">sauf si déjà gardée</text>
+<rect x="211" y="248" width="186" height="124" rx="12" fill="#fff" stroke="#c5cbd8" stroke-width="1.2"/>
+<path d="M211,282 L211,260 Q211,248 223,248 L385,248 Q397,248 397,260 L397,282 Z" fill="#f3f0ff"/>
+<text x="304.0" y="270" font-family="Inter, sans-serif" font-size="12" font-weight="800" fill="#7048e8" text-anchor="middle" xml:space="preserve">Importer</text>
+<text x="223" y="304.0" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">rien n'est écrit avant</text>
+<text x="223" y="319.525" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">la vérification ; une page</text>
+<text x="223" y="335.05" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">remplacée est gardée</text>
+<text x="223" y="350.575" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">« Avant l'import »</text>
+<rect x="406" y="248" width="186" height="124" rx="12" fill="#fff" stroke="#c5cbd8" stroke-width="1.2"/>
+<path d="M406,282 L406,260 Q406,248 418,248 L580,248 Q592,248 592,260 L592,282 Z" fill="#e3fafc"/>
+<text x="499.0" y="270" font-family="Inter, sans-serif" font-size="12" font-weight="800" fill="#0c8599" text-anchor="middle" xml:space="preserve">Écraser (conflit)</text>
+<text x="418" y="304.0" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">la version du serveur</text>
+<text x="418" y="319.525" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">est gardée comme</text>
+<text x="418" y="335.05" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">« Avant écrasement »</text>
+<text x="418" y="350.575" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve"></text>
+<rect x="601" y="248" width="186" height="124" rx="12" fill="#fff" stroke="#c5cbd8" stroke-width="1.2"/>
+<path d="M601,282 L601,260 Q601,248 613,248 L775,248 Q787,248 787,260 L787,282 Z" fill="#fff0f0"/>
+<text x="694.0" y="270" font-family="Inter, sans-serif" font-size="12" font-weight="800" fill="#c92a2a" text-anchor="middle" xml:space="preserve">Supprimer la page</text>
+<text x="613" y="304.0" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">l'historique reste :</text>
+<text x="613" y="319.525" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">« Restaurer la page »</text>
+<text x="613" y="335.05" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">la ramène (s'il y avait</text>
+<text x="613" y="350.575" font-family="Inter, sans-serif" font-size="11.5" font-weight="400" fill="#1c2333" text-anchor="start" xml:space="preserve">au moins une version)</text>
+<text x="400" y="400" font-family="Inter, sans-serif" font-size="12" font-weight="400" fill="#4a5468" text-anchor="middle" xml:space="preserve">Supprimer une page ne fait pas de copie : une page jamais versionnée est perdue pour de bon.</text>
+</svg>

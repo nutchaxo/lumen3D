@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" font-family="Inter, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a5468"/>
+    </marker>
+    <linearGradient id="smooth" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1c2333"/>
+      <stop offset="0.45" stop-color="#9aa4b8"/>
+      <stop offset="1" stop-color="#f1f3f5"/>
+    </linearGradient>
+    <linearGradient id="colour" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b3d17"/>
+      <stop offset="0.45" stop-color="#2b8a3e"/>
+      <stop offset="0.75" stop-color="#d6336c"/>
+      <stop offset="1" stop-color="#fff0f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="400" rx="16" fill="#f8f9fd"/>
+  <text x="400" y="34" text-anchor="middle" font-size="17" font-weight="800" fill="#1c2333">Mode Fluorescence : des rayons à la densité que justifient les données</text>
+
+  <!-- 1 march -->
+  <g transform="translate(24,58)">
+    <rect width="172" height="222" rx="14" fill="#fff" stroke="#c5cbd8"/>
+    <rect width="172" height="36" rx="14" fill="#e8edff"/><rect y="20" width="172" height="16" fill="#e8edff"/>
+    <text x="86" y="24" text-anchor="middle" font-size="12" font-weight="800" fill="#3b5bdb">1 · LES MAXIMA</text>
+    <g stroke="#3b5bdb" stroke-width="1.2">
+      <rect x="46" y="50" width="80" height="60" fill="#e8edff"/>
+      <line x1="66" y1="50" x2="66" y2="110"/><line x1="86" y1="50" x2="86" y2="110"/><line x1="106" y1="50" x2="106" y2="110"/>
+      <line x1="46" y1="70" x2="126" y2="70"/><line x1="46" y1="90" x2="126" y2="90"/>
+    </g>
+    <text x="86" y="134" text-anchor="middle" font-size="13" font-weight="700" fill="#1c2333">une cible plus petite</text>
+    <text x="86" y="154" text-anchor="middle" font-size="12" fill="#4a5468">≈ 2 pixels par voxel</text>
+    <text x="86" y="171" text-anchor="middle" font-size="12" fill="#4a5468">échelle de 0,25 à 1,</text>
+    <text x="86" y="188" text-anchor="middle" font-size="12" fill="#4a5468">par pas de 1/16</text>
+    <text x="86" y="208" text-anchor="middle" font-size="11" fill="#4a5468">idem en mouvement et au repos</text>
+  </g>
+  <line x1="200" y1="169" x2="218" y2="169" stroke="#4a5468" stroke-width="2.4" marker-end="url(#arr)"/>
+
+  <!-- 2 cache -->
+  <g transform="translate(220,58)">
+    <rect width="172" height="222" rx="14" fill="#fff" stroke="#c5cbd8"/>
+    <rect width="172" height="36" rx="14" fill="#f3f0ff"/><rect y="20" width="172" height="16" fill="#f3f0ff"/>
+    <text x="86" y="24" text-anchor="middle" font-size="12" font-weight="800" fill="#7048e8">2 · CONSERVER</text>
+    <rect x="36" y="52" width="30" height="24" rx="4" fill="#ebfbee" stroke="#2b8a3e"/>
+    <text x="51" y="69" text-anchor="middle" font-size="11" font-weight="700" fill="#2b8a3e">0,82</text>
+    <rect x="71" y="52" width="30" height="24" rx="4" fill="#fff0f6" stroke="#d6336c"/>
+    <text x="86" y="69" text-anchor="middle" font-size="11" font-weight="700" fill="#d6336c">0,35</text>
+    <rect x="106" y="52" width="30" height="24" rx="4" fill="#e8edff" stroke="#3b5bdb"/>
+    <text x="121" y="69" text-anchor="middle" font-size="11" font-weight="700" fill="#3b5bdb">0,07</text>
+    <text x="86" y="96" text-anchor="middle" font-size="11" fill="#4a5468">un maximum brut par canal</text>
+    <text x="86" y="134" text-anchor="middle" font-size="13" font-weight="700" fill="#1c2333">tampon flottant 16 bits</text>
+    <text x="86" y="154" text-anchor="middle" font-size="12" fill="#4a5468">8 octets par pixel</text>
+    <text x="86" y="171" text-anchor="middle" font-size="12" fill="#4a5468">recalculé seulement si</text>
+    <text x="86" y="188" text-anchor="middle" font-size="12" fill="#4a5468">caméra, boîte de coupe ou</text>
+    <text x="86" y="205" text-anchor="middle" font-size="12" fill="#4a5468">briques changent</text>
+  </g>
+  <line x1="396" y1="169" x2="414" y2="169" stroke="#4a5468" stroke-width="2.4" marker-end="url(#arr)"/>
+
+  <!-- 3 interpolate -->
+  <g transform="translate(416,58)">
+    <rect width="172" height="222" rx="14" fill="#fff" stroke="#c5cbd8"/>
+    <rect width="172" height="36" rx="14" fill="#e3fafc"/><rect y="20" width="172" height="16" fill="#e3fafc"/>
+    <text x="86" y="24" text-anchor="middle" font-size="12" font-weight="800" fill="#0c8599">3 · INTERPOLER</text>
+    <rect x="46" y="50" width="80" height="60" fill="url(#smooth)" stroke="#0c8599" stroke-width="1.2"/>
+    <text x="86" y="134" text-anchor="middle" font-size="13" font-weight="700" fill="#1c2333">bilinéaire, jusqu'à</text>
+    <text x="86" y="151" text-anchor="middle" font-size="13" font-weight="700" fill="#1c2333">la taille de l'écran</text>
+    <text x="86" y="171" text-anchor="middle" font-size="12" fill="#4a5468">avant la fenêtre</text>
+    <text x="86" y="188" text-anchor="middle" font-size="12" fill="#4a5468">et le gamma</text>
+  </g>
+  <line x1="592" y1="169" x2="610" y2="169" stroke="#4a5468" stroke-width="2.4" marker-end="url(#arr)"/>
+
+  <!-- 4 recolour -->
+  <g transform="translate(612,58)">
+    <rect width="164" height="222" rx="14" fill="#fff" stroke="#c5cbd8"/>
+    <rect width="164" height="36" rx="14" fill="#ebfbee"/><rect y="20" width="164" height="16" fill="#ebfbee"/>
+    <text x="82" y="24" text-anchor="middle" font-size="12" font-weight="800" fill="#2b8a3e">4 · RECOLORER</text>
+    <rect x="42" y="50" width="80" height="60" fill="url(#colour)" stroke="#2b8a3e" stroke-width="1.2"/>
+    <text x="82" y="134" text-anchor="middle" font-size="13" font-weight="700" fill="#1c2333">à la pleine</text>
+    <text x="82" y="151" text-anchor="middle" font-size="13" font-weight="700" fill="#1c2333">résolution d'écran</text>
+    <text x="82" y="171" text-anchor="middle" font-size="12" fill="#4a5468">fenêtre, gamma,</text>
+    <text x="82" y="188" text-anchor="middle" font-size="12" fill="#4a5468">couleurs, canaux :</text>
+    <text x="82" y="205" text-anchor="middle" font-size="12" fill="#4a5468">pas de nouveau calcul</text>
+  </g>
+
+  <!-- notes -->
+  <rect x="24" y="296" width="370" height="84" rx="12" fill="#fff4e6" stroke="#e67700"/>
+  <text x="40" y="320" font-size="13" font-weight="800" fill="#e67700">Captures et exports</text>
+  <text x="40" y="341" font-size="12" fill="#1c2333">capture d'écran, PNG de la vue, export :</text>
+  <text x="40" y="359" font-size="12" fill="#1c2333">calculés en pleine résolution.</text>
+
+  <rect x="406" y="296" width="370" height="84" rx="12" fill="#fff" stroke="#c5cbd8"/>
+  <text x="422" y="320" font-size="13" font-weight="800" fill="#4a5468">Commutateurs pour comparer</text>
+  <text x="422" y="341" font-size="12" fill="#1c2333"><tspan font-family="monospace">?renderScale=1</tspan> résolution de l'écran</text>
+  <text x="422" y="359" font-size="12" fill="#1c2333"><tspan font-family="monospace">?rawCache=0</tspan> passe unique classique</text>
+</svg>

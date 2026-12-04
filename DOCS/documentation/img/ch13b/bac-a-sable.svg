@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" font-family="Inter, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2b8a3e"/>
+    </marker>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c92a2a"/>
+    </marker>
+  </defs>
+  <rect width="800" height="420" rx="16" fill="#f8f9fd"/>
+  <text x="400" y="34" text-anchor="middle" font-size="18" font-weight="800" fill="#1c2333">Ce qu’une macro peut atteindre</text>
+
+  <!-- the browser frame -->
+  <rect x="24" y="56" width="500" height="340" rx="14" fill="#fff" stroke="#c5cbd8" stroke-dasharray="6 4"/>
+  <text x="40" y="78" font-size="12.5" font-weight="800" fill="#4a5468">VOTRE NAVIGATEUR, SUR VOTRE ORDINATEUR</text>
+
+  <!-- the worker -->
+  <g transform="translate(44,96)">
+    <rect width="170" height="150" rx="14" fill="#f3f0ff" stroke="#7048e8"/>
+    <text x="85" y="26" text-anchor="middle" font-size="12.5" font-weight="800" fill="#7048e8">MOTEUR DU STUDIO</text>
+    <text x="85" y="72" text-anchor="middle" font-size="36">📜</text>
+    <text x="85" y="104" text-anchor="middle" font-size="14" font-weight="700" fill="#1c2333">votre macro</text>
+    <text x="85" y="124" text-anchor="middle" font-size="12" fill="#4a5468">s’exécute dans un worker,</text>
+    <text x="85" y="140" text-anchor="middle" font-size="12" fill="#4a5468">à côté de la page</text>
+  </g>
+
+  <!-- allowed targets -->
+  <g transform="translate(300,92)">
+    <rect width="204" height="62" rx="12" fill="#ebfbee" stroke="#2b8a3e"/>
+    <text x="14" y="25" font-size="13.5" font-weight="700" fill="#1c2333">📁 Dossiers autorisés</text>
+    <text x="14" y="45" font-size="12" fill="#4a5468">/Embryos/… (un mode par dossier)</text>
+  </g>
+  <g transform="translate(300,166)">
+    <rect width="204" height="62" rx="12" fill="#ebfbee" stroke="#2b8a3e"/>
+    <text x="14" y="25" font-size="13.5" font-weight="700" fill="#1c2333">🗂️ /tmp/</text>
+    <text x="14" y="45" font-size="12" fill="#4a5468">brouillon, un par ouverture</text>
+  </g>
+  <g transform="translate(300,240)">
+    <rect width="204" height="62" rx="12" fill="#ebfbee" stroke="#2b8a3e"/>
+    <text x="14" y="25" font-size="13.5" font-weight="700" fill="#1c2333">⬇️ /Downloads/</text>
+    <text x="14" y="45" font-size="12" fill="#4a5468">revient en téléchargement</text>
+  </g>
+  <line x1="218" y1="150" x2="294" y2="123" stroke="#2b8a3e" stroke-width="2.4" marker-end="url(#arr)"/>
+  <line x1="218" y1="172" x2="294" y2="197" stroke="#2b8a3e" stroke-width="2.4" marker-end="url(#arr)"/>
+  <line x1="200" y1="248" x2="294" y2="271" stroke="#2b8a3e" stroke-width="2.4" marker-end="url(#arr)"/>
+
+  <!-- the images of the Studio -->
+  <g transform="translate(44,268)">
+    <rect width="170" height="108" rx="14" fill="#e8edff" stroke="#3b5bdb"/>
+    <text x="85" y="26" text-anchor="middle" font-size="12.5" font-weight="800" fill="#3b5bdb">IMAGES OUVERTES</text>
+    <text x="85" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#1c2333">les copies du Studio</text>
+    <text x="85" y="76" text-anchor="middle" font-size="12" fill="#4a5468">lues et modifiées,</text>
+    <text x="85" y="92" text-anchor="middle" font-size="12" fill="#4a5468">annulable en une étape</text>
+  </g>
+  <line x1="129" y1="248" x2="129" y2="262" stroke="#2b8a3e" stroke-width="2.4" marker-end="url(#arr)"/>
+  <text x="414" y="336" text-anchor="middle" font-size="12" fill="#2b8a3e" font-weight="700">✓ autorisé</text>
+
+  <!-- refused targets -->
+  <g transform="translate(580,72)">
+    <rect width="196" height="86" rx="12" fill="#fff0f0" stroke="#c92a2a"/>
+    <text x="98" y="30" text-anchor="middle" font-size="14" font-weight="700" fill="#1c2333">🌐 Le réseau</text>
+    <text x="98" y="52" text-anchor="middle" font-size="12" fill="#4a5468">URL, autres sites,</text>
+    <text x="98" y="68" text-anchor="middle" font-size="12" fill="#4a5468">chemins réseau</text>
+  </g>
+  <g transform="translate(580,174)">
+    <rect width="196" height="86" rx="12" fill="#fff0f0" stroke="#c92a2a"/>
+    <text x="98" y="30" text-anchor="middle" font-size="14" font-weight="700" fill="#1c2333">🧬 Données du site</text>
+    <text x="98" y="52" text-anchor="middle" font-size="12" fill="#4a5468">ni bibliothèque, ni</text>
+    <text x="98" y="68" text-anchor="middle" font-size="12" fill="#4a5468">téléchargement en boucle</text>
+  </g>
+  <g transform="translate(580,276)">
+    <rect width="196" height="86" rx="12" fill="#fff0f0" stroke="#c92a2a"/>
+    <text x="98" y="30" text-anchor="middle" font-size="13" font-weight="700" fill="#1c2333">🗄️ Fichiers du serveur</text>
+    <text x="98" y="52" text-anchor="middle" font-size="12" fill="#4a5468">et autres dossiers de</text>
+    <text x="98" y="68" text-anchor="middle" font-size="12" fill="#4a5468">votre disque, exec()</text>
+  </g>
+  <g stroke="#c92a2a" stroke-width="2.4" stroke-dasharray="6 4">
+    <line x1="508" y1="118" x2="572" y2="114" marker-end="url(#arrRed)"/>
+    <line x1="508" y1="200" x2="572" y2="216" marker-end="url(#arrRed)"/>
+    <line x1="508" y1="282" x2="572" y2="318" marker-end="url(#arrRed)"/>
+  </g>
+  <g font-size="20" font-weight="800" fill="#c92a2a" text-anchor="middle">
+    <text x="545" y="124">✕</text>
+    <text x="545" y="216">✕</text>
+    <text x="545" y="308">✕</text>
+  </g>
+  <text x="678" y="392" text-anchor="middle" font-size="12" fill="#c92a2a" font-weight="700">✕ refusé, avec un message</text>
+</svg>

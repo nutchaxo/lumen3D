@@ -2,7 +2,7 @@
 
 ::: chapter-intro
 - Le panneau d'administration est la **salle des machines** de Lumen3D : c'est là que l'on met des données en ligne, que l'on vérifie leur état, que l'on règle l'apparence du site et que l'on met la plateforme à jour.
-- Il compte **17 onglets en 4 groupes**. Vous n'en utiliserez que quelques-uns au quotidien.
+- Il compte **18 onglets en 4 groupes**. Vous n'en utiliserez que quelques-uns au quotidien.
 - Ce chapitre est un **survol**. Le mode d'emploi pas à pas est le « **Guide de l'administrateur** », publié dans l'onglet [Documentation]{.ui} du panneau lui-même.
 :::
 
@@ -20,7 +20,7 @@ Le site public est la vitrine : les visiteurs regardent des embryons. Le panneau
 Le panneau n'a **aucun lien public**. On l'ouvre en tapant l'adresse `admpan.html` à la suite de celle du site (par exemple `https://votre-site/admpan.html`). Il demande un identifiant et un mot de passe. Le mot de passe est créé lors de la toute première visite, grâce à un assistant en 5 étapes (compte, identité, thème, textes, plugins).
 :::
 
-## 14.2 Les 17 onglets, en 4 groupes
+## 14.2 Les 18 onglets, en 4 groupes
 
 La barre latérale de gauche range les onglets en quatre groupes. Le fil d'Ariane en haut rappelle où vous êtes (par exemple [Données › Datasets]{.ui}).
 
@@ -38,6 +38,7 @@ La barre latérale de gauche range les onglets en quatre groupes. Le fil d'Arian
 | [Identité]{.ui} | Nom, vocabulaire, SEO, menu | à l'installation |
 | [Apparence]{.ui} | Couleurs, police, arrondis | à l'installation |
 | [Pages]{.ui} | Éditeur visuel de pages | parfois |
+| [Import / export de pages]{.ui} | Déplacer des pages d'un site à l'autre, garder jusqu'à 50 versions de chaque page | parfois |
 | [Mentions légales]{.ui} | Textes légaux, par langue | une fois |
 | **Extensions** | | |
 | [Plugins]{.ui} | Activer, approuver | parfois |
@@ -48,21 +49,22 @@ La barre latérale de gauche range les onglets en quatre groupes. Le fil d'Arian
 | [Sécurité]{.ui} | Mot de passe, permissions | rarement |
 | [Documentation]{.ui} | Lire les guides publiés | à la demande |
 
-:::: cols-wide-right
-::: col
-![Barre latérale du panneau (jeu de démonstration).](img/ch14/admin-overview.png){.shot width=100%}
-:::
-::: col
-- [1]{.callout-num} Groupe [Données]{.ui} : les jeux de données, leur contrôle et leur stockage
-- [2]{.callout-num} Groupe [Site public]{.ui} : apparence et textes vus par les visiteurs
-- [3]{.callout-num} Groupe [Extensions]{.ui} : les plugins
-- [4]{.callout-num} Groupe [Système]{.ui} : mises à jour, sécurité, documentation
-- [5]{.callout-num} Fil d'Ariane : groupe puis onglet courant
-- [6]{.callout-num} Lien vers le site public (nouvel onglet)
+![Le panneau d'administration, onglet Datasets ouvert (jeu de démonstration).](img/ch14/admin-overview.png){.shot width=70%}
 
-En haut à droite : thème clair/sombre du panneau, langue (français, anglais, espagnol, néerlandais) et déconnexion.
+::: legend
+| n | ce que c'est |
+|---|---|
+| 1 | Groupe [Données]{.ui} : les jeux de données, leur contrôle et leur stockage |
+| 2 | Groupe [Site public]{.ui} : apparence, textes et pages vus par les visiteurs, y compris [Import / export de pages]{.ui} |
+| 3 | Groupe [Extensions]{.ui} : les plugins |
+| 4 | Groupe [Système]{.ui} : mises à jour, sécurité, documentation |
+| 5 | Fil d'Ariane : groupe puis onglet courant |
+| 6 | Thème clair / sombre du panneau |
+| 7 | Langue : français, anglais, espagnol, néerlandais |
+| 8 | Déconnexion |
+| 9 | [Réduire]{.ui} : replier le menu sur ses icônes |
+| 10 | [← Explorer]{.ui} : le site public, dans un nouvel onglet |
 :::
-::::
 
 ::: remember
 Deux onglets commencent par « Mises à jour » : [Mises à jour des données]{.ui} (groupe Données : remettre **vos datasets** au format actuel) et [Mises à jour]{.ui} (groupe Système : mettre à jour **la plateforme**). Ne les confondez pas.
@@ -71,6 +73,7 @@ Deux onglets commencent par « Mises à jour » : [Mises à jour des données]{.
 ::: tip
 Une pastille orange « Modifications non sauvegardées » s'allume en haut dès qu'un onglet contient des changements pas encore enregistrés. <kbd>Ctrl</kbd>+<kbd>S</kbd> enregistre l'onglet visible parmi cinq : [Datasets]{.ui}, [Types de données]{.ui}, [Identité]{.ui}, [Apparence]{.ui} et [Mentions légales]{.ui}.
 :::
+
 
 
 ## 14.3 Mettre un dataset en ligne
@@ -98,7 +101,7 @@ Les états d'un dataset en cours d'import :
 | [Envoyé — à publier]{.pill .green} | transfert complet et vérifié ; il reste à publier |
 | [Interrompu]{.pill .grey} | redéposez le même dossier pour reprendre ; sans reprise, le transfert est purgé au bout de 7 jours |
 
-L'import accepte les arbres au **format 6** (ceux que produit le pipeline 0.23.0, ou l'outil `tools/convert_dataset.py`) comme au format 5. Un fichier qui n'appartient pas au format de l'arbre (une copie de qualité d'un autre format, par exemple) est refusé. Le bouton [Éditer]{.ui} ouvre l'aperçu d'un dataset encore en cours d'import, qui s'affiche comme un dataset publié.
+L'import accepte les arbres au **format 6** (ceux que produit le pipeline 0.23.0 ou une version plus récente, ou l'outil `tools/convert_dataset.py`) comme au format 5. Un fichier qui n'appartient pas au format de l'arbre (une copie de qualité d'un autre format, par exemple) est refusé. Le bouton [Éditer]{.ui} ouvre l'aperçu d'un dataset encore en cours d'import, qui s'affiche comme un dataset publié.
 
 ::: analogy
 **Un déménagement par camion-navette.** Le dossier part en petits cartons numérotés (blocs de 8 Mio) vers un entrepôt privé. Si le camion tombe en panne, on repart au dernier carton livré. Les cartons les plus utiles (fiche, plan, vue grossière) partent en premier : on peut commencer à décorer avant que tout soit arrivé.
@@ -106,6 +109,13 @@ L'import accepte les arbres au **format 6** (ceux que produit le pipeline 0.23.0
 
 ::: warning
 Un dataset publié par l'Import est **masqué par défaut**. Allez dans [Datasets]{.ui} puis activez l'œil (ou l'interrupteur [Visibilité]{.ui}) pour le montrer au public.
+:::
+
+::: note
+**Deux garde-fous du transfert.**
+
+- Un bloc refusé comme trop gros par un proxy ou un pare-feu (HTTP 413) réduit la taille des blocs pour le reste de la session du navigateur, jusqu'à 256 Kio au minimum. Les octets déjà stockés sont conservés : redéposez le dossier pour reprendre (« Taille de bloc réduite à {n} — relancez le dossier pour reprendre. »).
+- Un second [Publier]{.ui} du même import (un double clic, deux onglets) est refusé. Si le dataset existe déjà, le panneau demande s'il faut le remplacer ; sinon il dit « Publication refusée : {reason} ».
 :::
 
 ::: tip
@@ -123,6 +133,7 @@ Cliquez un dataset dans la liste de l'onglet [Datasets]{.ui} : l'aperçu s'ouvre
 | [Galerie d'images]{.ui} | jusqu'à 40 images (8 Mo max) avec légendes, affichées dans le viewer |
 | [Calibration physique]{.ui} | taille du voxel X, Y, Z en µm |
 | [Paramètres d'affichage]{.ui} | exposition par défaut |
+| [Plage temporelle visible]{.ui} (Live seulement) | la première et la dernière image qu'un visiteur peut atteindre ; l'acquisition et ses téléchargements restent entiers (chapitre 12) |
 | [Orientation]{.ui} | sens de l'échantillon, repère de référence, axes affichés, vue par défaut |
 | Canaux (dans l'aperçu) | nom, couleur, min, max, gamma de chaque canal |
 
@@ -131,6 +142,15 @@ Ce que l'éditeur enregistre est un **réglage** : il est fusionné dans le `met
 :::
 
 Le bouton [Redéfinir la preview]{.ui} (sous l'aperçu) fait de la vue actuelle la vignette de l'explorateur. L'orientation 3D (axes, vue par défaut) est expliquée au chapitre 12.
+
+L'éditeur refuse ce qui abîmerait un dataset, avec un message plutôt qu'un changement silencieux :
+
+| Situation | Ce que fait le panneau |
+|---|---|
+| Une taille de voxel égale à 0, négative ou qui n'est pas un nombre | refusée à [Sauvegarder]{.ui} : « La taille du voxel doit être un nombre positif. » (un champ vide garde la valeur précédente) |
+| [Sauvegarder]{.ui} pressé pendant que le dataset suivant se charge encore | refusé : « Le dataset est encore en cours de chargement, réessayez dans un instant. » (les réglages d'un dataset n'atterrissent jamais dans un autre) |
+| Un `metadata.json` abîmé | la ligne affiche [⚠ Métadonnées illisibles]{.pill .amber} ; l'éditeur ne s'ouvre pas et le fichier n'est pas touché |
+| Une fenêtre de 860 px de large ou moins | la colonne d'aperçu est masquée ; l'orientation et la vue par défaut, qui se règlent en regardant le volume, attendent une fenêtre plus large |
 
 ## 14.5 Mises à jour des données
 
@@ -152,11 +172,11 @@ Au format 6, chaque niveau est stocké **deux fois** : en WebP qualité 30, ce q
 Le niveau natif est conservé voxel pour voxel dans la version sans perte : rien de vos mesures n'est perdu. La nouvelle version s'écrit **à côté** de l'ancienne, et l'ancienne n'est retirée qu'une fois la nouvelle complète. Une mise à jour interrompue reprend là où elle s'est arrêtée.
 :::
 
-- Un dataset produit par le pipeline **0.23.0** est déjà au format 6 : cette page ne lui propose rien.
+- Un dataset produit par le pipeline **0.23.0 ou une version plus récente** est déjà au format 6 : cette page ne lui propose rien.
 - Un dataset au format 4 ou 5 est converti **étape par étape** jusqu'au format 6 (la carte indique « étape 2 sur 3 », par exemple).
 - Sur un hébergement PHP, les étapes 4 → 5 et 5 → 6 se font **dans le navigateur** : le serveur PHP n'a pas de convertisseur pour elles.
 
-![L'onglet Mises à jour des données pendant une conversion (capture antérieure à la version 1.73, jeu de démonstration).](../admin-guide/img/dupd-running.png){.shot width=80%}
+![L'onglet Mises à jour des données pendant une conversion (capture antérieure à la version 1.73, jeu de démonstration).](../admin-guide/img/dupd-running.png){.shot width=65%}
 
 [1]{.callout-num} [Pause]{.ui} · [2]{.callout-num} Les deux files : ce navigateur et le serveur, chacune avec son dataset en cours · [3]{.callout-num} La carte d'un dataset, avec son chemin de formats et ses étapes · [4]{.callout-num} Choix de l'exécutant, dataset par dataset (verrouillé pendant l'exécution) · [5]{.callout-num} La progression · [6]{.callout-num} Annuler. Le détail est dans le *Guide de l'administrateur*, chapitre 5.
 
@@ -185,6 +205,10 @@ Un échec (un worker qui plante, une unité qui échoue encore et encore, un lie
 - Elle **s'arrête** après cinq tentatives sans aucune unité terminée entre-temps. Le bouton [Réessayer]{.ui} la relance à la main.
 - Elle **ne se relance pas** dans trois cas : une unité que le serveur ne peut pas convertir dans son délai, l'absence d'exécutant capable, une préparation qui échoue. Une session expirée demande de vous reconnecter.
 
+::: tech
+**Après le point de non-retour.** Dès que la dernière étape d'une conversion a mis le nouvel arbre en place, la tâche ne peut plus qu'avancer : [Réessayer]{.ui} la termine et [Annuler]{.ui} est refusé (`finalize_in_progress`), si bien qu'un dataset n'est jamais laissé à moitié converti. Deux autres refus nomment leur cause : le serveur ne peut pas verrouiller le fichier journal de la tâche (`lock_unavailable` : vérifiez les permissions de `uploads/migrations`) ou, sur PHP, une unité convertie dépasse la mémoire du serveur (relevez `memory_limit`).
+:::
+
 ::: warning
 **Gardez l'onglet ouvert** pendant une mise à jour. Le quitter la met en pause ; rien n'est perdu, vous reprenez plus tard. Un autre onglet du même navigateur ne peut pas mettre le **même** dataset à jour : il affiche « Dans un autre onglet ». N'ouvrez pas non plus plusieurs onglets pour accélérer : un hébergeur a déjà bloqué l'adresse d'un opérateur qui lançait trop de requêtes.
 :::
@@ -203,11 +227,13 @@ Les plugins sont les outils du viewer (chapitre 12). Ils **ne sont pas livrés a
 
 - Le catalogue est **signé** : un plugin non vérifié n'est jamais installé (chapitre 19).
 - L'installation demande votre **mot de passe**, puis le plugin est installé et approuvé.
-- L'onglet [Plugins]{.ui} affiche trois cartes (Outils, Canaux, Modes de rendu) : un interrupteur par plugin et une étiquette de confiance (`intégré`, `approuvé`, `sandbox`, `non fiable`…).
-- Certains plugins n'apparaissent pas dans l'aperçu de l'onglet Datasets, ni dans la page Comparer : ils ne se déclarent compatibles qu'avec la page complète. Ce n'est pas une panne.
+- L'onglet [Plugins]{.ui} affiche quatre cartes (Outils, Canaux, Modes de rendu, [Vues du Studio]{.ui}) : un interrupteur par plugin et une étiquette de confiance (`intégré`, `approuvé`, `sandbox`, `non fiable`…).
+- Le catalogue compte **30 plugins**. Deux se distinguent : **Graphs** (graphiques du dataset affiché, aussi dans la page Comparer) et **Advanced Studio**, la seule vue du Studio (traitement de style ImageJ d'une figure du Studio, chapitre 13A ; il exige la plateforme 1.88.0 ou plus récente).
+- Certains plugins n'apparaissent pas dans l'aperçu de l'onglet Datasets, ni dans la page Comparer : ils ne se déclarent compatibles qu'avec la page complète. Advanced Studio en fait partie. Ce n'est pas une panne.
+- Une seule opération sur les plugins à la fois : pendant une installation ou une mise à jour, une seconde est refusée avec « Une opération sur les plugins est déjà en cours. » (chapitre 15).
 
 
-## 14.7 Mettre à jour la plateforme
+## 14.7 Mettre à jour la plateforme {.page}
 
 Depuis [Système › Mises à jour]{.ui}, un bouton lance la mise à jour. Ce qui se passe derrière a été pensé pour qu'**un site ne reste jamais cassé**.
 
@@ -224,6 +250,7 @@ Ce filet de sécurité complet (bascule vérifiée par une sonde de santé, **re
 :::
 
 - Il montre aussi la version du **pack Pipeline** (onglet [Pipeline]{.ui}) : c'est un autre logiciel, qui s'installe sur le poste de traitement, pas sur le serveur.
+- Une carte d'avertissement, « Le serveur exécute un code plus ancien que ses fichiers », apparaît quand le serveur fait encore tourner le code d'une version antérieure à celle des fichiers de son disque (un cache de l'hébergeur a gardé l'ancien code). Elle nomme les deux versions et le remède qui convient ; les installations de plugins sont refusées tant que ce n'est pas corrigé. → chapitre 18 et *Guide de l'administrateur*, §14.6.
 
 ## 14.8 Personnaliser le site (marque blanche)
 
@@ -234,6 +261,7 @@ Lumen3D n'est pas lié à un laboratoire : tout ce que le public voit se règle 
 | [Identité]{.ui} | nom de l'instance, nom du « spécimen » (embryon, organe…), accroche, pied de page, liens du menu |
 | [Apparence]{.ui} | couleur de marque, police, arrondis, avec aperçu en direct |
 | [Pages]{.ui} | éditeur visuel : sections, colonnes, widgets ; sauvegarde automatique du brouillon |
+| [Import / export de pages]{.ui} | les **versions** de chaque page (jusqu'à 50 ; en activer une garde d'abord une copie de la page en ligne) et le transfert de pages entre sites, vérifié avant toute écriture (chapitre 16) |
 | [Mentions légales]{.ui} | sections de texte, une langue à la fois |
 | [Types de données]{.ui} | le **nom** donné à « 3d », « 2d » et « live » dans les badges et les filtres |
 
@@ -260,9 +288,9 @@ Rien ne se lance à l'ouverture de l'onglet : cliquez [Lancer le diagnostic]{.ui
 | [Sains]{.ui} | datasets sans constat |
 | [Avertissements]{.ui} | datasets à corriger sans urgence : vignette absente, format ancien, fichiers en trop, mise à jour interrompue |
 | [Erreurs]{.ui} | datasets dont un élément indispensable manque ou est abîmé (`metadata.json`, manifest, pack, index, image de galerie listée) |
+| [Dernier format]{.ui} | le numéro du format le plus récent (6) |
 
 Un dataset est « en erreur » dès qu'un de ses constats est une erreur ; les simples **informations** (par exemple un ancien arbre de briques conservé) ne comptent pas.
-| [Dernier format]{.ui} | le numéro du format le plus récent (6) |
 
 Une case [Seulement les datasets avec des constats]{.ui} masque les datasets sains.
 
@@ -296,7 +324,19 @@ Si le contrôle lui-même échoue, la ligne le dit : le code HTTP et le début d
 
 ## 14.10 Surveiller le stockage
 
-L'onglet [Stockage]{.ui} répond à une question simple : **où part le disque** ? Ses textes restent en français dans toutes les langues, faute de clés de traduction dans `lang/*.json`.
+L'onglet [Stockage]{.ui} répond à une question simple : **où part le disque** ?
+
+![L'onglet Stockage : la barre du volume, les cartes et le tableau par dataset.](../admin-guide/img/tab-storage.png){.shot width=70%}
+
+::: legend
+| n | ce que c'est |
+|---|---|
+| 1 | [Recalculer]{.ui} : nouvelle mesure tout de suite |
+| 2 | La barre de répartition du volume, segment par segment |
+| 3 | La carte [Capacité totale]{.ui} (à côté : [Occupé]{.ui} et [Disponible]{.ui}) |
+| 4 | La carte [Données publiées]{.ui} (une ligne par type) |
+| 5 | Le tableau [Par dataset]{.ui} |
+:::
 
 ::: tldr
 - Trois chiffres au sommet : capacité totale, occupé, disponible.

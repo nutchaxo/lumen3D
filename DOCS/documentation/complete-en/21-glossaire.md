@@ -7,6 +7,9 @@
 :::
 
 ::: glossary
+Advanced view, Advanced Studio
+: The second view of the Studio ([Advanced]{.ui}, next to [Simple]{.ui}), added by the Advanced Studio plugin: ImageJ and Fiji commands on a copy of the figure or of any dataset of the site, in your browser. The published data never changes. → chapter 13A
+
 Apron (border)
 : An extra voxel around a brick, copied from its neighbours, so that filtering leaves no seam between two bricks. Bricks of formats 4 to 6 are 66³ for 64³ of useful data. → chapter 7
 
@@ -21,6 +24,9 @@ Background noise
 
 Batch (of bricks)
 : A set of bricks requested together from the loader, which handles its cancellation and returns a summary (delivered, failed, skipped). → chapter 10
+
+Batch (macro)
+: Running one macro on every image of a folder ([Process › Batch › Macro…]{.ui}) and saving the results in another folder, in the format you choose. → chapter 13B
 
 Bit depth
 : The number of bits per value: 8 bits give 256 levels, 16 bits give 65,536. → chapter 4
@@ -52,6 +58,9 @@ Channel
 Channel Split
 : The panel of the [Decompose by channel]{.ui} tool: one picture per channel next to the 3D view. Its main picture carries a red frame that shows what the export captures. → chapter 12
 
+Colocalization (Pearson, Manders)
+: How much two channels light up the same places. Pearson's *r* measures how their intensities rise together (from −1 to 1); Manders' M1 and M2 give the share of each channel's signal that lies where the other has signal. The Graphs density map shows *r*, M1 and M2; [Analyze › Colocalization…]{.ui} of the Advanced view adds Costes' automatic thresholds. → chapters 12 and 13A
+
 Column (compression)
 : In format 5, one of the five ways to store a level: lossless, ±2, ±4, light (WebP 80), very light (WebP 50). Format 6 keeps only two: lossless (`ll`) and WebP Q30. Chosen in the quality matrix. → chapters 7 and 10
 
@@ -74,7 +83,7 @@ DAPI, Pecam1, Sox2
 : The three channels of the demonstration dataset: DAPI stains DNA (the nuclei), Pecam1 marks the vessels, Sox2 the neural tissue. → chapter 4
 
 Data format
-: The way a dataset is laid out on disk; numbered 1 to 6. The current format is **6** (pipeline 0.23.0 writes it). Older datasets are converted in place. → chapters 7 and 17
+: The way a dataset is laid out on disk; numbered 1 to 6. The current format is **6** (the pipeline writes it by default since 0.23.0). Older datasets are converted in place. → chapters 7 and 17
 
 Data integrity
 : The [Data integrity]{.ui} tab of the administration panel: a read-only check of every dataset, published or still importing, for missing or extra files and for the latest format. → chapter 14
@@ -109,6 +118,9 @@ Exposure
 Fast loading
 : The [Fast loading]{.ui} switch under the resolution list of a format 6 dataset. On (the default): the display comes from the WebP Q30 bricks, which download quickly. Off: it comes from the lossless bricks, which are larger. It is remembered in the browser. → chapter 10
 
+Fiji
+: A distribution of ImageJ with many extra tools, widely used in biology. The Advanced view offers some of them (Skeletonize, 3D Objects Counter, Bleach Correction…), written without Fiji's code and checked against Fiji 2.18.0's results. → chapter 13A
+
 Finalisation
 : The last step of a data conversion: the new files replace the old ones in a single move, then the format number is updated. → chapter 17
 
@@ -127,6 +139,12 @@ GPU
 GPU budget
 : The amount of graphics memory the viewer may fill with the volume's data. It is **detected** from the card's name (60 % of its memory), or estimated from the class of the card; it halves after each graphics-context loss of the week. There is no setting for it any more. → chapter 10
 
+Granted folder
+: A folder of your computer that you allow macros to use, in the [Files]{.ui} section of the Macro Editor, with a mode: [Read-only]{.ui}, [Ask]{.ui} or [Allow]{.ui}. A macro sees it as `/<Folder>/…` and can never go above it. → chapter 13B
+
+Graphs
+: The [Graphs]{.ui} tool: a live graph of the data on screen. You choose what goes on X, which variables go on Y and how they are summarised (mean, maximum, count…); the plot follows every choice. In Compare, the curves of every dataset share one plot. → chapters 12 and 13
+
 HDF5
 : A scientific file format that stores large arrays of numbers, like a filing cabinet with drawers. Imaris files are one. → chapter 4
 
@@ -136,11 +154,17 @@ Health probe
 Histogram
 : A graph that counts how many voxels have each intensity value; it helps set min and max. → chapter 11
 
+Hyperstack
+: An ImageJ image with several channels, slices and frames (C × Z × T). Every image of the Advanced view is one, even a single plane (1 × 1 × 1). → chapter 13A
+
 i18n (internationalisation)
 : The mechanism that lets the interface be shown in several languages (English, French, Spanish, Dutch…) and lets more be added. → chapter 16
 
 Idempotent
 : Said of an operation that can be repeated without harm: the result is the same as doing it once. This is what makes resumptions safe. → chapter 17
+
+ImageJ
+: The reference free software for analysing microscope images. The Advanced view follows ImageJ 1.54p: its menus, its dialogs and its macro language, with results checked against ImageJ's own (chapter 13A.13 lists where it differs). → chapters 13A and 13B
 
 .ims file
 : An Imaris file: an HDF5 container that holds the channels, the resolution levels and the metadata of an acquisition. → chapter 4
@@ -175,6 +199,12 @@ Lossless WebP
 Lossy, lossless compression
 : With loss, the file is smaller but the values are slightly modified; lossless, the original values are recovered exactly. Bricks are stored losslessly; format 5 adds, for display only, ±2, ±4 and lossy columns; format 6 keeps only the lossless copy and the WebP Q30 copy. → chapters 6 and 7
 
+LUT (lookup table)
+: A table that gives each grey value a colour (Grays, Fire, Green…). In the Advanced view, [Image › Lookup Tables]{.ui} offers ImageJ's tables and the 34 tables of Fiji; a LUT changes the colours shown, not the values. → chapter 13A
+
+Macro
+: A small program in ImageJ's macro language (`.ijm` file) that repeats a series of commands. The Advanced view runs it in the background, with no access to the network, the site's datasets or the server. → chapter 13B
+
 Manifest
 : A file that describes the content of a dataset (levels, bricks, packs). → chapter 7
 
@@ -208,11 +238,17 @@ Opacity
 Optical section, focal plane
 : The image of a thin slice of the specimen, sharp at a given depth. The section thickness is the distance between two planes (3.0 µm in the demonstration dataset). → chapter 4
 
+Orthogonal views
+: Three views of a stack at right angles: the slice (XY) and the two side cuts (XZ, YZ), joined by a crosshair that moves all three ([Image › Stacks › Orthogonal Views]{.ui}, <kbd>Shift</kbd>+<kbd>H</kbd>). → chapter 13A
+
 Pack
 : A `.bin` file that groups many bricks to limit the number of downloads. → chapter 7
 
 Page table
 : A table that says where each brick is in the atlas, like a plan of the lockers. → chapter 10
+
+Page version
+: A saved copy of a page built in the editor. Each page keeps up to 50 versions; activating one first saves the live page as another version, so nothing is lost. → chapters 14 and 16
 
 PBKDF2
 : A method that turns a password into a fingerprint that is deliberately slow to compute (the server sets the number of rounds), to discourage mass guessing. → chapter 19
@@ -221,7 +257,7 @@ Percentile
 : The value below which a given percentage of the measurements lie: the 99th percentile is exceeded by 1 % of the values. → chapter 5
 
 Photobleaching
-: Progressive loss of fluorescence of a sample lit for a long time. In a time series, the signal then drops without the structure changing. → chapter 5
+: Progressive loss of fluorescence of a sample lit for a long time. In a time series, the signal then drops without the structure changing. The Graphs tool plots the levels the pipeline measured; [Bleach Correction]{.ui} in the Advanced view corrects a copy. → chapters 5, 12 and 13A
 
 Pivot
 : The moment of the update when a supervisor replaces the old site folder with the new one, restarts the server and checks that it answers; otherwise it goes back. → chapter 18
@@ -233,13 +269,16 @@ Planes
 : The `planes/` folder of format 2: one file per z plane of the native level, to read an XY slice without loading 64 planes. → chapter 7 (and 17)
 
 Plugin
-: An optional tool added to the viewer (measurement, capture, filter…); it is installed from the signed catalogue. → chapters 12 and 15
+: An optional tool added to the platform (measurement, capture, filter, graph…), installed from the signed catalogue. It lands in one of four places: the toolbar, the channel panel, the list of render modes or the Studio. → chapters 12 and 15
 
 PNG
 : A lossless image format; the planes of format 2 are 512×512 PNG tiles. → chapter 7 (and 17)
 
 Poisson noise
 : Random variation of a weak signal, due to the limited number of photons received: the weaker the signal, the grainier it looks. Camera noise is added to it. → chapter 5
+
+Process Stack
+: The question [Process all N images?]{.ui} that the Advanced view asks before a filter on a stack: [Yes]{.ui} treats every slice, [No]{.ui} only the one on screen. → chapter 13A
 
 PSF (point spread function)
 : The blurred shape that optics give to a point of light. Deconvolution tries to undo it; Lumen3D does not correct it. → chapter 20
@@ -256,8 +295,14 @@ Quaternion
 Ray marching
 : For each pixel of the screen, a ray is followed through the volume, accumulating colour and opacity. → chapter 9
 
+Recorder
+: The window that writes, as macro lines, what you do in the Advanced view ([Plugins › Macros › Record…]{.ui}); [Create]{.ui} turns the lines into a macro you can run again. → chapter 13B
+
 Registration
 : Aligning the successive frames of a time-lapse to compensate for the embryo's movement (Kabsch algorithm). → chapter 8
+
+ROI, ROI Manager
+: A region of interest: a selection drawn on an image (rectangle, oval, freehand…). The ROI Manager keeps a list of them so that the same regions can be measured on every slice or channel. → chapter 13A
 
 Rollback
 : Automatic return to the old version when the new one does not start. The Python server does it; PHP hosting does not. → chapters 18 and 19
@@ -283,20 +328,23 @@ Specimen
 SRI (Subresource Integrity)
 : The expected fingerprint of a script or style sheet, written into the page: if the loaded file differs, the browser refuses it. → chapter 19
 
+Stack (C × Z × T)
+: In the Advanced view, an image made of several planes: C channels, Z slices and T frames. ImageJ numbers the planes channel first, then slice, then frame (counting c, z and t from 0: plane `t·C·Z + z·C + c + 1`). → chapter 13A
+
 Staging
 : A private area where imported files arrive before publication; it is never reachable by URL. → chapters 17 and 19
 
 Stereomicroscope
 : A low-magnification microscope that gives a colour image of the whole embryo; it produces the 2D-type photographs. → chapter 12
 
-Stockage (Storage)
-: The [Stockage]{.ui} tab of the administration panel: how the disk of the platform is used (published data, imports and trash, code, other files, free space), per dataset. → chapter 14
+Storage
+: The [Storage]{.ui} tab of the administration panel: how the disk of the platform is used (published data, imports and trash, code, other files, free space), per dataset. → chapter 14
 
 Streaming
 : Progressive loading: what has arrived is displayed and completed continuously, without waiting for the whole file. → chapter 10
 
 Studio
-: The figure tool: cropping, annotations, scale bars and image export for publication. → chapter 12
+: The figure tool: cropping, annotations, scale bars and image export for publication (its [Simple]{.ui} view). With the Advanced Studio plugin it gains a second view, [Advanced]{.ui}, that analyses the figure like ImageJ. → chapters 12, 13 and 13A
 
 Super-block
 : A group of 4×4×4 neighbouring bricks that a pack stores together so that a region is read in one piece. → chapter 7
@@ -321,6 +369,9 @@ Trilinear interpolation
 
 Unit (of conversion)
 : A piece of work in a data conversion: a layer of 64 planes, of one channel, for one 512×512 tile. → chapter 17
+
+Visible time range
+: The frames of a timelapse that a visitor can reach, chosen by the administrator. The timeline offers only these frames; the data, the `.ims` download and the exports keep the whole series (the download TIFF and MIPs show the first visible frame). → chapters 12, 14 and 17
 
 Voxel
 : A pixel in 3D: a small cube with an intensity value. Its real size (in µm) is the calibration. → chapter 4
@@ -348,6 +399,9 @@ Worker (Web Worker)
 
 X-gal
 : A stain that turns cells expressing a reporter gene blue; the 2D viewer can isolate this stain. → chapter 12
+
+Z Project
+: Flattening the slices of a stack into one image along Z: maximum, average, sum, standard deviation… In the Studio it is the dialog that opens the Advanced view on a figure. → chapter 13A
 
 Z-stack
 : The set of successive planes of a volume, stacked along the Z axis. → chapter 12

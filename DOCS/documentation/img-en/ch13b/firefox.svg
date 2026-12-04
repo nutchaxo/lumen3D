@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 380" font-family="Inter, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a5468"/>
+    </marker>
+  </defs>
+  <rect width="800" height="380" rx="16" fill="#f8f9fd"/>
+  <text x="400" y="34" text-anchor="middle" font-size="18" font-weight="800" fill="#1c2333">Firefox and Safari: the folder is read as a copy</text>
+
+  <!-- 1 the folder -->
+  <g transform="translate(24,64)">
+    <rect width="176" height="210" rx="14" fill="#fff" stroke="#c5cbd8"/>
+    <rect width="176" height="36" rx="14" fill="#e8edff"/><rect y="20" width="176" height="16" fill="#e8edff"/>
+    <text x="88" y="24" text-anchor="middle" font-size="12.5" font-weight="800" fill="#3b5bdb">1 · YOUR FOLDER</text>
+    <text x="88" y="84" text-anchor="middle" font-size="40">📁</text>
+    <text x="88" y="118" text-anchor="middle" font-size="14" font-weight="700" fill="#1c2333">Embryos</text>
+    <text x="88" y="140" text-anchor="middle" font-size="12" fill="#4a5468">on your disk,</text>
+    <text x="88" y="156" text-anchor="middle" font-size="12" fill="#4a5468">never written</text>
+    <rect x="28" y="172" width="120" height="24" rx="12" fill="#e8edff"/>
+    <text x="88" y="188" text-anchor="middle" font-size="12" font-weight="700" fill="#3b5bdb">read as a snapshot</text>
+  </g>
+  <line x1="204" y1="168" x2="232" y2="168" stroke="#4a5468" stroke-width="2.4" marker-end="url(#arr)"/>
+
+  <!-- 2 the overlay -->
+  <g transform="translate(236,64)">
+    <rect width="196" height="210" rx="14" fill="#fff" stroke="#c5cbd8"/>
+    <rect width="196" height="36" rx="14" fill="#f3f0ff"/><rect y="20" width="196" height="16" fill="#f3f0ff"/>
+    <text x="98" y="24" text-anchor="middle" font-size="12.5" font-weight="800" fill="#7048e8">2 · IN THE BROWSER</text>
+    <rect x="24" y="56" width="148" height="34" rx="8" fill="#f8f9fd" stroke="#c5cbd8"/>
+    <text x="98" y="78" text-anchor="middle" font-size="12" fill="#4a5468">snapshot of the folder</text>
+    <rect x="24" y="98" width="148" height="34" rx="8" fill="#f3f0ff" stroke="#7048e8"/>
+    <text x="98" y="120" text-anchor="middle" font-size="12" font-weight="700" fill="#7048e8">+ what macros wrote</text>
+    <text x="98" y="160" text-anchor="middle" font-size="12" fill="#4a5468">browser workspace</text>
+    <text x="98" y="176" text-anchor="middle" font-size="12" fill="#4a5468">laid over the copy</text>
+    <text x="98" y="198" text-anchor="middle" font-size="12" font-weight="700" fill="#1c2333">"3 changed files"</text>
+  </g>
+  <line x1="436" y1="168" x2="464" y2="168" stroke="#4a5468" stroke-width="2.4" marker-end="url(#arr)"/>
+
+  <!-- 3 the button -->
+  <g transform="translate(468,128)">
+    <rect width="120" height="80" rx="14" fill="#ebfbee" stroke="#2b8a3e"/>
+    <text x="60" y="34" text-anchor="middle" font-size="13" font-weight="800" fill="#2b8a3e">Download</text>
+    <text x="60" y="54" text-anchor="middle" font-size="13" font-weight="800" fill="#2b8a3e">results</text>
+  </g>
+  <line x1="592" y1="150" x2="616" y2="112" stroke="#4a5468" stroke-width="2.4" marker-end="url(#arr)"/>
+  <line x1="592" y1="186" x2="616" y2="226" stroke="#4a5468" stroke-width="2.4" marker-end="url(#arr)"/>
+
+  <!-- 4a links -->
+  <g transform="translate(620,58)">
+    <rect width="160" height="96" rx="12" fill="#fff" stroke="#c5cbd8"/>
+    <text x="80" y="24" text-anchor="middle" font-size="12.5" font-weight="800" fill="#0c8599">≤ 3 FILES</text>
+    <text x="80" y="44" text-anchor="middle" font-size="12" fill="#4a5468">nothing deleted</text>
+    <text x="80" y="60" text-anchor="middle" font-size="12" fill="#4a5468">or renamed</text>
+    <text x="80" y="84" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1c2333">🔗 one link per file</text>
+  </g>
+  <!-- 4b zip -->
+  <g transform="translate(620,176)">
+    <rect width="160" height="118" rx="12" fill="#fff" stroke="#c5cbd8"/>
+    <text x="80" y="24" text-anchor="middle" font-size="12.5" font-weight="800" fill="#e67700">OTHERWISE</text>
+    <text x="80" y="50" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1c2333">🗜️ one ZIP</text>
+    <text x="80" y="70" text-anchor="middle" font-size="11.5" fill="#4a5468">Embryos-results.zip</text>
+    <rect x="16" y="82" width="128" height="24" rx="12" fill="#fff4e6"/>
+    <text x="80" y="98" text-anchor="middle" font-size="11.5" font-weight="700" fill="#e67700">+ README.txt</text>
+  </g>
+  <text x="700" y="312" text-anchor="middle" font-size="11.5" fill="#4a5468">README only if files were</text>
+  <text x="700" y="328" text-anchor="middle" font-size="11.5" fill="#4a5468">deleted or renamed</text>
+
+  <text x="300" y="316" text-anchor="middle" font-size="12.5" font-style="italic" fill="#4a5468">Unzip the archive where the folder is: every file goes back to its place.</text>
+  <text x="300" y="340" text-anchor="middle" font-size="12.5" font-style="italic" fill="#4a5468">On Chrome and Edge, a granted folder is written in place.</text>
+</svg>

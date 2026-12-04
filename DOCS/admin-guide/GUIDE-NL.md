@@ -2,8 +2,8 @@
 title: "Handleiding voor de beheerder"
 subtitle: "Het beheerpaneel van Lumen3D, tabblad voor tabblad"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Webplatform 1.76.0"
-date: "November 2026"
+version: "Webplatform 1.96.1"
+date: "December 2026"
 abstract: "Alles wat u kunt doen vanuit het beheerpaneel van de site: datasets beheren en importeren, ze naar het huidige formaat brengen, de publieke site aanpassen, functies installeren en het platform bijwerken. Geschreven voor iemand die dit paneel nog nooit heeft gezien en niet kan programmeren."
 lang: nl
 toc-class: compact
@@ -27,13 +27,13 @@ Het is geschreven voor iemand die **dit paneel nog nooit heeft gezien** en die *
 
 ## Het paneel in vier groepen
 
-Het linkermenu ordent de 17 tabbladen in **vier groepen**, afhankelijk van wat u aan het doen bent. Deze handleiding volgt dezelfde volgorde.
+Het linkermenu ordent de 18 tabbladen in **vier groepen**, afhankelijk van wat u aan het doen bent. Deze handleiding volgt dezelfde volgorde.
 
 | Groep | Tabbladen | Hoofdstukken |
 |---|---|---|
 | **Aan de slag** | Inloggen, rondleiding door het paneel | 1 – 2 |
 | **Gegevens** | Datasets · Importeren · Data-updates · Soorten data · Statistieken, opslag en integriteit | 3 – 7 |
-| **Publieke site** | Identiteit · Vormgeving · Pagina's · Juridisch | 8 – 11 |
+| **Publieke site** | Identiteit · Vormgeving · Pagina's · Pagina’s importeren / exporteren · Juridisch | 8 – 11 |
 | **Extensies** | Plug-ins · Catalogus | 12 – 13 |
 | **Systeem** | Updates (en de pagina *Versienotities*) · Verwerkingsketen · Beveiliging · Documentatie | 14 – 17 |
 | **Bijlagen** | Eerste installatie · Als er iets misgaat · Woordenlijst | A – C |
@@ -108,7 +108,17 @@ In de pdf-versie van deze handleiding kunt u deze pagina afdrukken en met de han
 
 Het is een echt formulier: de wachtwoordbeheerder van uw browser (Chrome, Firefox…) kan **de gebruikersnaam en het wachtwoord** onthouden en invullen.
 
-Zijn de gegevens onjuist, dan verschijnt boven de velden het bericht “Onjuiste inloggegevens.”.
+Mislukt het inloggen, dan verschijnt boven de velden een bericht. Het zegt **waarom**:
+
+| Bericht | Wat het betekent |
+|---|---|
+| “Onjuiste inloggegevens.” | De gebruikersnaam of het wachtwoord is fout. |
+| “Te veel pogingen. Probeer het over N min opnieuw.” of “Te veel pogingen. Probeer het later opnieuw.” | Te veel recente mislukte pogingen: wacht even (§1.4). |
+| “De server is niet bereikbaar. Controleer de verbinding en probeer het opnieuw.” | De server antwoordde niet: netwerk onderbroken, of server gestopt. |
+| “De server kon de aanmelding niet verwerken (HTTP {status}). Probeer het opnieuw of controleer de serverlogboeken.” | Een storing van de server, geen fout wachtwoord. Het HTTP-nummer helpt de hoster. |
+| “Aanmelden is niet beschikbaar: de server kan de pogingen niet registreren. Controleer de rechten van de map api/.” | De server kan zijn teller van pogingen niet wegschrijven: een probleem met rechten (hoofdstuk 16). |
+
+Een juist wachtwoord helpt dus niets zolang het bericht niet “Onjuiste inloggegevens.” is: los eerst het netwerk- of serverprobleem op.
 
 ## 1.4. Herhaalde pogingen en duur van de sessie
 
@@ -118,6 +128,7 @@ Zijn de gegevens onjuist, dan verschijnt boven de velden het bericht “Onjuiste
 
 - Een verkeerde gebruikersnaam kost **evenveel tijd** als een verkeerd wachtwoord: niemand kan raden welke accounts bestaan.
 - De sessie duurt **8 uur**, daarna moet u opnieuw inloggen. Ze eindigt ook bij elke wijziging van het wachtwoord.
+- Op een Python-server eindigen **alle** sessies ook wanneer het wachtwoordbestand op de server wordt vervangen of gewist, of wanneer de hoster `python dev_server.py --set-password` uitvoert. Een wijziging in het tabblad Beveiliging houdt uw sessie in stand en sluit de andere.
 - Het sessietoken is **niet** leesbaar voor de pagina's van de site; het verdwijnt bij het uitloggen.
 
 ::: tech
@@ -145,8 +156,8 @@ Na het inloggen is het scherm verdeeld in drie zones die nooit veranderen: het *
 ::: legend
 | n | wat het is |
 |-|----------------------|
-| 1 | Groep **Gegevens**: Datasets, Importeren, Data-updates, Soorten data, Statistieken, Opslag en Data-integriteit (hoofdstuk 7). |
-| 2 | Groep **Publieke site**: Identiteit, Vormgeving, Pagina's, Juridisch. |
+| 1 | Groep **Gegevens**: Datasets, Importeren, Data-updates, Data-integriteit, Soorten data, Statistieken, Opslag (hoofdstuk 7). |
+| 2 | Groep **Publieke site**: Identiteit, Vormgeving, Pagina's, Pagina’s importeren / exporteren, Juridisch. |
 | 3 | Groep **Extensies**: Plug-ins, Catalogus. |
 | 4 | Groep **Systeem**: Updates, Verwerkingsketen, Beveiliging, Documentatie. |
 | 5 | **Kruimelpad**: “groep › tabblad” dat open is. |
@@ -160,6 +171,10 @@ Na het inloggen is het scherm verdeeld in drie zones die nooit veranderen: het *
 De knop [Inklappen]{.ui} klapt het menu in tot alleen pictogrammen. Een **klein gekleurd stipje** verschijnt naast [Updates]{.ui} wanneer er een nieuwe versie van het platform bestaat. Een ander verschijnt naast [Importeren]{.ui} wanneer er een overdracht bezig is.
 
 Op een telefoon wordt het menu een lade (knop [Menu]{.ui}). Het paneel is bedoeld voor een **breed scherm**, vooral de datasetbewerker.
+
+::: note
+**Smal venster (860 px breed of minder).** Het tabblad Datasets verbergt zijn voorbeeld. Zonder voorbeeld zijn [🧭 Oriëntatie bepalen]{.ui} en de standaardweergave uitgeschakeld, met deze herinnering: “Maak het venster breder om de voorvertoning te tonen: het referentiekader en de standaardweergave stel je in terwijl je naar het volume kijkt.”. De zijde van het monster en de asnamen blijven bewerkbaar. Maakt u het venster weer breder, dan komt het voorbeeld terug.
+:::
 
 ## 2.2. De bovenbalk
 
@@ -181,14 +196,21 @@ Op een telefoon wordt het menu een lade (knop [Menu]{.ui}). Het paneel is bedoel
 Zodra u iets wijzigt zonder op te slaan, verschijnt de oranje stip. Het is een **herinnering**, geen fout: zolang hij er staat, zijn uw wijzigingen alleen voor u zichtbaar.
 
 - Hij wordt **per tabblad** berekend (Datasets, Soorten data, Identiteit, Vormgeving, Juridisch, Pagina's). Hij gaat niet meer branden alleen omdat u een dataset hebt **geopend**.
-- Wisselt u van tabblad met wijzigingen in behandeling, dan verschijnt “Niet-opgeslagen wijzigingen. Doorgaan zonder op te slaan?”. Ja antwoorden **gooit de wijzigingen echt weg**.
+- Wisselt u van tabblad met wijzigingen in behandeling, dan verschijnt “Niet-opgeslagen wijzigingen. Doorgaan zonder op te slaan?”. Ja antwoorden **gooit de wijzigingen echt weg**. Nee antwoorden **laat u op het tabblad**, met de wijzigingen intact.
 - <kbd>Ctrl</kbd> + <kbd>S</kbd> (<kbd>Cmd</kbd> + <kbd>S</kbd> op Mac) **slaat het zichtbare tabblad op**: Datasets, Soorten data, Identiteit, Vormgeving, Juridisch.
 
 ::: note
 **Sessie verlopen terwijl u werkt?** Het paneel toont het inlogscherm weer met het bericht “Sessie verlopen: uw niet-opgeslagen wijzigingen blijven bewaard. Meld u opnieuw aan.”. De tabbladen blijven erachter staan: na het opnieuw inloggen vindt u uw werk terug.
 :::
 
+::: note
+**Paneel geopend in twee browsertabbladen?** Logt u in het ene opnieuw in, dan houdt het andere een verlopen token. Een opslag die daarom wordt geweigerd, wordt **één keer vanzelf opnieuw geprobeerd** met een nieuw token. Volstaat dat niet: “Uw sessie is in een ander tabblad gewijzigd. Herlaad deze pagina en probeer het opnieuw.”. Herlaad en voer de wijziging opnieuw uit.
+:::
+
 Is er een **import bezig**, dan vragen uitloggen en links die het paneel verlaten om bevestiging (hoofdstuk 4). De tabbladen worden bij het eerste openen geladen: een eerste bezoek kan een fractie van een seconde duren.
+
+- Een tabblad dat niet kan laden, toont bovenaan “Dit tabblad kon niet worden geladen. Herlaad de pagina.” en een knop [Opnieuw proberen]{.ui}, die het tabblad van voren af aan herlaadt.
+- De **berichten** (onderaan het scherm) blijven 3 tot 8 seconden staan, afhankelijk van hun lengte, en verdwijnen niet zolang de muis erop staat. Een **foutmelding blijft staan** tot u haar sluit (kruisje ✕). Er zijn nooit meer dan vijf berichten tegelijk zichtbaar.
 
 ## 2.4. De tabbladen in één oogopslag
 
@@ -204,6 +226,7 @@ Is er een **import bezig**, dan vragen uitloggen en links die het paneel verlate
 | **Identiteit** | Naam van de site, vocabulaire, voettekst, menu | Zelden |
 | **Vormgeving** | Kleuren, lettertype en hoeken van de publieke site | Zelden |
 | **Pagina's** | De inhoud van de pagina's wijzigen (start, over…) | Vaak |
+| **Pagina’s importeren / exporteren** | Pagina's tussen sites verplaatsen, meerdere versies per pagina bewaren | Af en toe |
 | **Juridisch** | Juridische tekst | Zelden |
 | **Plug-ins** | De functies van de viewer in- en uitschakelen, goedkeuren | Zelden |
 | **Catalogus** | Functies installeren, bijwerken, verwijderen | Zelden |
@@ -284,6 +307,10 @@ Een dataset die **via Importeren is gepubliceerd**, komt **verborgen** voor de p
 Het oogje wijzigt de zichtbaarheid **meteen** (toast “Dataset verborgen in de verkenner.” of “Dataset zichtbaar in de verkenner.”). Het is de enige wijziging van een dataset die niet via [Opslaan]{.ui} loopt.
 :::
 
+::: warning
+**Badge “⚠ Metadata onleesbaar”.** Het beschrijvingsbestand (`metadata.json`) van deze dataset is beschadigd, of wordt nog gekopieerd. De dataset blijft in de lijst staan, onder zijn mapnaam, maar een klik opent hem niet: een bericht zegt “Het beschrijvingsbestand van de dataset is beschadigd of wordt nog geüpload. Er is niets gewijzigd; probeer het zo opnieuw.”. Blijft de badge staan, dan moet het bestand op de server worden hersteld of opnieuw gekopieerd (bijvoorbeeld door de map opnieuw te importeren).
+:::
+
 Een lege lijst toont “Geen dataset gevonden.”. Kan de lijst niet worden geladen: “Kan de datasets niet laden. Controleer of PHP draait.” en een knop [Opnieuw proberen]{.ui}.
 
 ## 3.3. De middelste kolom: het voorbeeld
@@ -310,8 +337,10 @@ Alleen de plug-ins die **ingebed** mogen draaien (context “panel”) worden in
 :::
 
 ::: tip
-**Voorbeeld opnieuw instellen**: oriënteer het volume zoals u het in de verkenner wilt laten verschijnen en klik dan. De knop toont achtereenvolgens “Vastleggen…” en “Opslaan…”; een toast bevestigt “Voorbeeld bijgewerkt ✓”.
+**Voorbeeld opnieuw instellen**: oriënteer het volume zoals u het in de verkenner wilt laten verschijnen en klik dan. De knop toont achtereenvolgens “Vastleggen…” en “Opslaan…”; een toast bevestigt “Voorbeeld bijgewerkt ✓”. De knop werkt ook voor een **2D-foto**: kader hem in en klik.
 :::
+
+Is het voorbeeld nog niet klaar met laden, of reageert het niet binnen **8 seconden**, dan komt de knop vrij met “Het voorbeeld reageerde niet. Wacht tot het volledig geladen is en probeer het opnieuw.”. Mislukt het vastleggen: “Het voorbeeld kon niet worden vastgelegd. Probeer het opnieuw; blijft het mislukken, laad het voorbeeld dan opnieuw.”.
 
 ### Wat het voorbeeld bewaart, en wat het vergeet
 
@@ -408,6 +437,11 @@ Kop van de kolom: de naam van de dataset en daaronder “soort · id” (bijvoor
 
 ::: tech
 [Opslaan]{.ui} **voegt** het formulier **samen** met `metadata.json` (atomisch schrijven, onder een slot). De **soort** en de **id** van een dataset worden nooit vanuit het paneel gewijzigd. Resultaat: toast “Dataset opgeslagen ✓” of “Fout bij het opslaan.”.
+
+Twee weigeringen beschermen uw gegevens:
+
+- u hebt zojuist op een andere dataset geklikt en die is nog niet geladen: “De dataset wordt nog geladen, probeer het zo opnieuw op te slaan.” (opslaan, verwijderen en het vastleggen van een miniatuur wachten; de server weigert ook een formulier dat niet voor de juiste dataset bedoeld is);
+- de dataset is intussen verwijderd (bijvoorbeeld vanuit een ander tabblad): “Deze dataset bestaat niet meer. De lijst is vernieuwd.”. Zijn map wordt **niet** opnieuw aangemaakt.
 :::
 
 Een onjuist opgebouwde dataset wordt **geweigerd** in plaats van scheef geladen: toast “Onjuist opgebouwde dataset, laden geweigerd (reden)”, met een van deze redenen: leeg antwoord, identificatie ontbreekt, ongeldig type, afmetingen ontbreken of ongeldige afmetingen, kanalen ontbreken, afbeeldingsblok ontbreekt of ongeldig afbeeldingsblok.
@@ -435,6 +469,7 @@ Met een galerij kunt u aan een dataset **geannoteerde opnames, schema's en figur
 
 - **Maximaal 40 afbeeldingen** per dataset (“Maximaal 40 afbeeldingen per dataset.”).
 - De **bytes worden meteen verstuurd** bij het toevoegen. De **volgorde** en de **bijschriften** worden bewaard door [Opslaan]{.ui}.
+- Tijdens het versturen van meerdere afbeeldingen **stopt het openen van een andere dataset de resterende verzendingen**: “Er is een andere dataset geopend: {count} afbeelding(en) niet verzonden.”. Ga terug naar de dataset en voeg ze opnieuw toe.
 - Het formaat wordt herkend aan de **werkelijke inhoud** van het bestand, nooit aan de naam. De grens van 8 MB volgt de limiet van de server als die lager is.
 - De miniaturen (320 px) worden door de server gemaakt zodat de lijst licht blijft.
 - Een dataset die **als vervanger opnieuw wordt geïmporteerd, behoudt zijn galerij** (hoofdstuk 4).
@@ -442,7 +477,7 @@ Met een galerij kunt u aan een dataset **geannoteerde opnames, schema's en figur
 
 Mogelijke fouten: ““X”: niet-ondersteund formaat (PNG, JPEG, WebP, GIF).”, ““X” is groter dan 8 MB.”, “Kan “X” niet uploaden: …”, “Kan de afbeelding niet verwijderen.”.
 
-## 3.6. Fysieke kalibratie en weergave
+## 3.6. Fysieke kalibratie, weergave en zichtbaar tijdbereik
 
 :::::: cols-wide-right
 ::::: col
@@ -463,7 +498,7 @@ Mogelijke fouten: ““X”: niet-ondersteund formaat (PNG, JPEG, WebP, GIF).�
 **Fysieke kalibratie — het belangrijkste veld.** De drie waarden `Voxel X / Y / Z` (stappen van 0,001) geven de werkelijke grootte van een punt van het beeld, in micrometer. **Alle metingen van de bezoekers hangen ervan af**: afstandsmeting, schaalbalk, getoonde afmetingen.
 
 ::: warning
-Deze waarden worden uit het microscoopbestand gelezen en zijn normaal juist. **Wijzig ze alleen als u een precieze reden hebt om ze onjuist te vinden**: een foute waarde vervalst alle gepubliceerde metingen, zonder enige waarschuwing. Een lege waarde of 0 wordt genegeerd (de oude blijft behouden).
+Deze waarden worden uit het microscoopbestand gelezen en zijn normaal juist. **Wijzig ze alleen als u een precieze reden hebt om ze onjuist te vinden**: een foute waarde vervalst alle gepubliceerde metingen, zonder enige waarschuwing. Een **leeg** veld behoudt de oude waarde. Een waarde die nul, negatief of geen getal is, wordt **geweigerd**: het veld wordt rood, er wordt niets opgeslagen en een bericht zegt “De voxelgrootte moet een positief getal zijn.”.
 :::
 
 `Voxel Z` is vaak veel groter dan X en Y (bijvoorbeeld `0,52 / 0,52 / 3,40`): dat is normaal, de afstand tussen twee doorsneden is groter dan de resolutie in het vlak.
@@ -471,6 +506,46 @@ Deze waarden worden uit het microscoopbestand gelezen en zijn normaal juist. **W
 **Weergave-instellingen** — de schuifregelaar **Zichtbaarheid (belichting)** (van 0,20× tot 5,00×) stelt de helderheid bij het openen in; hij volgt die van het voorbeeld. Lijkt een dataset te donker, verhoog hem dan: bezoekers kunnen hem altijd nog bijstellen.
 
 Deze twee secties zijn **verborgen bij een 2D-foto** (§3.9).
+
+### Zichtbaar tijdbereik (Live-reeksen)
+
+Bij een **Live**-dataset (een tijdreeks) verschijnt tussen [Weergave-instellingen]{.ui} en [3D-oriëntatie]{.ui} een sectie [Zichtbaar tijdbereik]{.ui}. Ze kiest **het eerste en het laatste tijdpunt dat een bezoeker kan bereiken**: de tijdlijn van de viewer loopt dan alleen nog tussen die twee. Handig om het nog wazige begin van een opname te verbergen, of een oninteressant einde.
+
+![De sectie “Zichtbaar tijdbereik” van een Live-reeks, met een bereik beperkt tot de beelden 1 → 2.](img-nl/datasets-time-range.png){.shot width=95%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | Het **spoor**: de hele opname; de verlichte band is het zichtbare bereik. |
+| 2 | De **twee handvatten**: begin en einde van het bereik. |
+| 3 | De velden [Eerste zichtbare beeld]{.ui} en [Laatste zichtbare beeld]{.ui}. |
+| 4 | De **samenvattingsregel**: “Beelden {start} → {end} · {count} van {total} tijdpunten zichtbaar”. |
+| 5 | [Toon de hele reeks]{.ui}: wist het bereik (alleen zichtbaar als er een bereik is ingesteld). |
+| 6 | Het **voorbeeld**, dat het beeld van het verplaatste handvat toont. |
+:::
+
+::: steps
+1. Open de Live-reeks in de lijst.
+2. Sleep een handvat. Of klik op het kale spoor: het dichtstbijzijnde handvat springt daarheen. Met het toetsenbord, op een handvat: pijltjes ±1 beeld, <kbd>Pg. omhoog</kbd> / <kbd>Pg. omlaag</kbd> ±10, <kbd>Home</kbd> = eerste beeld, <kbd>End</kbd> = laatste. U kunt de nummers ook in de twee velden typen.
+3. Kijk naar het voorbeeld: het **springt naar het beeld** van het handvat dat u verplaatst.
+4. Klik op [Opslaan]{.ui}.
+:::
+
+- De handvatten kruisen elkaar niet: een bereik van **één enkel beeld** is toegestaan, een omgekeerd bereik niet.
+- Een bereik dat de hele reeks beslaat, wordt niet opgeslagen: de samenvattingsregel zegt dan “De hele reeks is zichtbaar ({total} tijdpunten)”.
+
+::: warning
+**De beeldnummers beginnen bij 0**: een reeks van 4 beelden loopt van 0 tot 3. Dat zijn de nummers die de teller van de viewer toont.
+:::
+
+**Wat het bereik verandert, en wat het nooit verandert.**
+
+- Het verandert **alleen de tijdlijn van de viewer**: de bezoeker kan een beeld buiten het bereik niet afspelen, niet doorlopen en niet via een link openen (een gedeelde link komt uit op het dichtstbijzijnde zichtbare beeld).
+- Het snijdt **niets** af: de bricks, de downloads (`.ims`, archief `_web.zip`) en de exports behouden de hele reeks.
+- Het voorbeeld van het paneel toont altijd de hele reeks.
+
+- Het bereik **overleeft een nieuwe verwerking** door de verwerkingsketen en een **nieuwe import** van dezelfde dataset: het hoort bij de velden die u zelf hebt ingevuld.
+- Het TIFF-bestand en de MIP-beelden in de downloadmap van een reeks tonen het **eerste zichtbare beeld** (beeld 0 zonder bereik). Een TIFF die al is opgebouwd op een inmiddels verborgen beeld, wordt opnieuw gemaakt de eerstvolgende keer dat de downloadbestanden worden opgebouwd (hoofdstuk 15).
 
 ## 3.7. De kanalen instellen
 
@@ -550,11 +625,17 @@ De assen **leggen geen enkele nomenclatuur op**: vink in de lijst **Getoonde ass
 
 [❌ Oriëntatie annuleren]{.ui} sluit af zonder iets te wijzigen. Zonder oriëntatie: “(Geen oriëntatie ingesteld)”.
 
+::: note
+Bij stap 3 vraagt het paneel eerst de oriëntatie aan het voorbeeld. Antwoordt het voorbeeld niet op tijd (volume nog niet getoond), dan wordt **niets opgeslagen**, blijven de assen staan en zegt een bericht “De voorvertoning gaf de oriëntatie niet terug. Wacht tot het volume getoond wordt en sla daarna opnieuw op.”.
+:::
+
 ### Standaardweergave
 
 De lijst **Standaardweergave** kiest hoe de dataset **opent**: “Geen — ruwe oriëntatie van het volume”, of een van de zes voorinstellingen “naar de camera, boven” die **uw asnamen** overnemen (bijvoorbeeld “Rood 1 naar de camera, Groen 1 boven”), of “Aangepast (vastgelegde weergave)”.
 
 De knop [📌 Huidige weergave gebruiken]{.ui} legt de stand vast die u in het voorbeeld hebt gemaakt (toast “Standaardweergave ingesteld — sla op om die toe te passen.”). Met een standaardweergave opent de dataset **meteen in die stand, zonder de assen te tonen**.
+
+Een standaardweergave kiezen **terwijl** u de oriëntatie bepaalt, wordt geweigerd: “Rond eerst het instellen van de oriëntatie af (Opslaan) en kies daarna de standaardweergave.”. Is de oriëntatie opgeslagen, dan houdt het voorbeeld er meteen rekening mee: de weergave die u daarna vastlegt, steunt op het nieuwe referentiekader.
 
 ::: note
 De oriëntatie-instellingen hangen af van de plug-in **Orientation Axes** (hoofdstuk 12): ontbreekt die, dan meldt het paneel dat (“De plug-in “Orientation Axes” reageert niet — installeer die om een standaardweergave in te stellen.”). De weergave wordt bewaard als een *anatomische* stand: het referentiekader later verfijnen maakt haar niet ongeldig.
@@ -612,6 +693,8 @@ De banner en het formulier **werken zichzelf bij** wanneer de status verandert. 
 
 Het **voorbeeld** laadt zodra de dataset bewerkbaar is, ook terwijl de rest nog binnenkomt. Tot dan toont het paneel een plaatsaanduiding in plaats van een foutmelding.
 
+Publiceert u de import die hier open staat (vanuit het tabblad Importeren of de dock), dan heropent de bewerker hem meteen als gepubliceerde dataset. Verwijdert u hem, dan sluit de bewerker. In beide gevallen volgen niet-opgeslagen wijzigingen niet: de dock vraagt eerst “Niet-opgeslagen wijzigingen. Doorgaan zonder op te slaan?”. Sla op vóór u publiceert.
+
 ## 3.11. Als er geen dataset is geselecteerd
 
 ![Datasets, niets geselecteerd.](img-nl/tab-datasets-empty.png){.shot width=80%}
@@ -628,6 +711,20 @@ Een gepubliceerde dataset verwijderen **wist hem niet meteen**. Het prullenbakpi
 - [Herstellen]{.ui}: zet hem terug. Bestaat er al een dataset met dezelfde naam, dan vraagt het paneel om een andere naam.
 - [Definitief verwijderen]{.ui}: wist hem meteen, na bevestiging (“Dit kan niet ongedaan worden gemaakt.”).
 - [Prullenbak legen]{.ui}: wist alle items, na bevestiging.
+:::
+
+<div class="pagebreak"></div>
+
+Mislukt een herstel, dan blijft de dataset in de prullenbak en geeft een bericht de reden:
+
+| Bericht | Wat te doen |
+|---|---|
+| “Herstellen mislukt: onvoldoende schijfruimte” | Maak ruimte vrij op de server en probeer opnieuw. |
+| “Herstellen mislukt: de map wordt door een ander proces gebruikt (conversie bezig?)” | Wacht tot de conversie klaar is (hoofdstuk 5) en probeer opnieuw. |
+| “Herstellen mislukt: dit item in de prullenbak is beschadigd” | Het item kan niet worden teruggezet: overleg met de hoster. |
+
+::: tech
+Staan de prullenbak en de data op **twee verschillende schijven**, dan **kopieert** een verwijdering of herstel de map eerst naar een verborgen map en zet haar daarna in één keer op haar plaats zodra de kopie compleet is. Op geen enkel moment zijn beide kopieën tegelijk onvolledig. Een onderbroken kopie wordt pas na 24 uur zonder schrijfactiviteit opgeruimd.
 :::
 
 ::: tip
@@ -681,8 +778,10 @@ Een map die u **naast** de zone loslaat, wordt genegeerd: de browser verlaat de 
 :::
 
 - [Stoppen]{.ui} vraagt bevestiging: “Overdracht stoppen? Al verzonden bestanden blijven bewaard en de overdracht hervat zodra u de map opnieuw sleept.”.
-- [Opnieuw proberen]{.ui} verschijnt als er nog mislukte bestanden zijn.
+- [Stoppen]{.ui} werkt ook terwijl het paneel de map **leest en voorbereidt**: de overdracht start daarna niet. Een [Pauze]{.ui} die u op dat moment vraagt, blijft bewaard en [Hervatten]{.ui} wordt aangeboden.
+- [Opnieuw proberen]{.ui} verschijnt als er nog mislukte bestanden zijn. Het verstuurt geen dataset opnieuw die u intussen hebt verwijderd.
 - Valt het netwerk weg: “Verbinding verbroken: de overdracht hervat vanzelf zodra het netwerk terug is.”.
+- Een bestand dat u hebt **gewijzigd** (ook als het kleiner is geworden) en daarna opnieuw sleept, wordt opnieuw verstuurd en rondt normaal af. Een bestand dat om zijn inhoud is geweigerd, begint opnieuw van nul: corrigeer het, sleep de map opnieuw, en het wordt opnieuw verstuurd.
 - De vermelding “al gepubliceerd” verschijnt als een gepubliceerde dataset dezelfde naam draagt.
 
 ## 4.3. De vijf toestanden van een import
@@ -700,7 +799,7 @@ Een **onderbroken** import wordt niet eeuwig bewaard: de kaart toont “wordt ge
 :::
 
 ::: why
-**Waarom zo vroeg “bewerkbaar”?** De bestanden vertrekken in **stappen**: eerst `metadata.json`, het manifest en de miniatuur, dan het grofste niveau van elk kanaal, de tussenliggende niveaus, het native niveau, ten slotte `planes/`, `mips/` en `download/`. Na de eerste twee stappen is een dataset te openen en te bewerken, **minuten** na het begin van een overdracht die uren kan duren. De `metadata.json` die u bewerkt, wordt dan **vergrendeld**: de rest van de overdracht overschrijft hem niet.
+**Waarom zo vroeg “bewerkbaar”?** De bestanden vertrekken in **stappen**: eerst `metadata.json`, het manifest en de miniatuur, dan het grofste niveau van elk kanaal, de tussenliggende niveaus, het native niveau, ten slotte `planes/`, `mips/` en `download/`. Na de eerste twee stappen is een dataset te openen en te bewerken, **minuten** na het begin van een overdracht die uren kan duren. De `metadata.json` die u bewerkt, wordt dan **vergrendeld**: de rest van de overdracht overschrijft hem niet. Een miniatuur die u zelf hebt vastgelegd ([📸 Voorbeeld opnieuw instellen]{.ui}) wordt op dezelfde manier vergrendeld: de map opnieuw slepen vervangt haar niet door die van de verwerkingsketen.
 :::
 
 ## 4.4. Wanneer de overdracht klaar is
@@ -722,11 +821,13 @@ Een **onderbroken** import wordt niet eeuwig bewaard: de kaart toont “wordt ge
 
 **[Publiceren]{.ui}**: toast “Dataset gepubliceerd ✓ (verborgen in de verkenner — schakel hem in via het tabblad Datasets)”.
 
+Een **tweede** klik op [Publiceren]{.ui} (dubbelklik, of twee tabbladen van het paneel) wordt door de server geweigerd: de zojuist gepubliceerde dataset wordt nooit vervangen door een halfleeg gebleven map. Een weigering verschijnt als “Publicatie geweigerd: {reason}”. Is de reden dat een gepubliceerde dataset al die naam draagt, dan stelt het paneel de vervangingsvraag hieronder.
+
 ::: warning
 **Publiceren maakt de dataset niet openbaar.** Hij komt **verborgen** aan. Ga naar Datasets, open hem en zet [Zichtbaarheid]{.ui} aan.
 :::
 
-**Een reeds gepubliceerde dataset vervangen**: bestaat de naam al, dan vraagt het paneel “Er bestaat al een gepubliceerde dataset met deze naam. Vervangen? De afbeeldingengalerij en de velden die u invulde (naam, oriëntatie, bijschriften…) blijven behouden als de nieuwe import ze niet levert.”. Na de vervanging somt een toast op wat behouden bleef (de galerij, enz.). Let op: een `metadata.json` die door de verwerkingsketen is gemaakt, bevat altijd een naam; daarom wordt **de nieuwe naam** getoond. De oriëntatie en de galerij worden wel overgenomen van de oude versie.
+**Een reeds gepubliceerde dataset vervangen**: bestaat de naam al, dan vraagt het paneel “Er bestaat al een gepubliceerde dataset met deze naam. Vervangen? De afbeeldingengalerij en de velden die u invulde (naam, oriëntatie, bijschriften…) blijven behouden als de nieuwe import ze niet levert.”. Na de vervanging somt een toast op wat behouden bleef (de galerij, enz.). Let op: een `metadata.json` die door de verwerkingsketen is gemaakt, bevat altijd een naam; daarom wordt **de nieuwe naam** getoond. De oriëntatie, de galerij en het zichtbare tijdbereik (§3.6) worden wel overgenomen van de oude versie. Een wijziging die tijdens de vervanging in Datasets is opgeslagen, gaat niet verloren.
 
 **[Verwijderen]{.ui}**: “De al verzonden bestanden van deze dataset definitief verwijderen?”, daarna “Import verwijderd.”. Beschikbaar in alle statussen behalve **Gepubliceerd**.
 
@@ -798,7 +899,8 @@ Dit bericht verschijnt wanneer u op **uitloggen** klikt of op een link die het p
 ## 4.8. Onder de motorkap
 
 ::: tech
-- De overdracht draait in een **Web Worker**: de interface blijft vloeiend. Ruwe blokken van **8 MiB** (kleiner op een PHP-host met strenge limieten: “Blokgrootte verlaagd naar {n} — sleep de map opnieuw om te hervatten.”), **4 blokken tegelijk**.
+- De overdracht draait in een **Web Worker**: de interface blijft vloeiend. Ruwe blokken van **8 MiB**, **4 blokken tegelijk**.
+- Weigert de server een te groot blok (een PHP-host met strenge limieten, of een “proxy”-server ervoor, zoals nginx met zijn standaardlimiet van 1 MiB), dan wordt de blokgrootte verlaagd voor **de hele browsersessie**, zonder onder **256 KiB** te komen: “Blokgrootte verlaagd naar {n} — sleep de map opnieuw om te hervatten.”. De al opgeslagen bytes blijven bewaard; [Opnieuw proberen]{.ui} hervat.
 - Elk blok draagt een **SHA-256-vingerafdruk** die **vóór** het schrijven wordt gecontroleerd. Een **serverjournaal** onthoudt de ontvangen blokken: dezelfde map opnieuw slepen hervat **tot op het blok nauwkeurig**; een al volledig bestand wordt niet opnieuw verstuurd.
 - Het journaal is hetzelfde onder beide servers (Python of PHP): een import die onder de ene is begonnen, kan onder de andere hervat worden.
 - Aanvaarde formaten: **formaten 2 tot 6** (`planes/`, `mips/`, bricks v3 en `index.bin`, de matrix van formaat 5 en 6 met zijn indexen per kolom en zijn snijkopieën `xy/`, `xz/`, `yz/`, `cuts/`, als laatste verzonden). Formaat 6 heeft de kolommen `ll` en `q30`; een kolom die het formaat van de boom niet heeft, wordt geweigerd.
@@ -815,7 +917,8 @@ Dit bericht verschijnt wanneer u op **uitloggen** klikt of op een link die het p
 | Imports vereisen een beveiligde verbinding (HTTPS of localhost). | Open het paneel via `https://`: de SHA-256-vingerafdrukken vereisen dat. |
 | Onvoldoende schijfruimte op de server ({needed} nodig, {free} vrij) | Maak ruimte vrij. De controle gebeurt **vóór** het versturen. |
 | “X” is groter dan de server voor één bestand accepteert. | Limiet van de server, te bespreken met de hoster. |
-| Sessie verlopen — meld u opnieuw aan en sleep de map nogmaals. | Log opnieuw in en sleep opnieuw. |
+| Sessie verlopen — meld u opnieuw aan en sleep de map nogmaals. | Log opnieuw in en sleep opnieuw. Het bericht komt pas na ongeveer 30 seconden vernieuwingspogingen (5 pogingen): een korte onderbreking toont het niet. |
+| Publicatie geweigerd: {reason} | De server heeft de publicatie geweigerd (bijvoorbeeld een tweede klik op [Publiceren]{.ui}). Vernieuw de lijst; zie §4.4. |
 | Mislukt bij {pad} ({reden}) / {n} bestand(en) konden niet worden verzonden. | [Opnieuw proberen]{.ui}, of sleep de map opnieuw. |
 | De server reageert niet… / De overdrachtsmotor kon niet starten. | Controleer de verbinding, herlaad de pagina, sleep opnieuw. |
 | Alles is al verzonden — niets over te dragen. | Informatie: de dataset is al volledig. |
@@ -834,7 +937,7 @@ Dit bericht verschijnt wanneer u op **uitloggen** klikt of op een link die het p
 
 ## 5.1. Waarom en voor wie
 
-Elke volumedataset (`3d`, `live`) heeft een **gegevensformaat** (`formatVersion`, afwezig = formaat 1). De huidige versie is **formaat 6**. Een dataset die de verwerkingsketen **0.23.0** maakt, is al in formaat 6 en heeft geen stap nodig. Een oudere dataset krijgt de ontbrekende stappen, in volgorde: een dataset in formaat 4 krijgt **4 → 5** en **5 → 6**, een dataset in formaat 5 alleen **5 → 6**. De **2D-foto's** worden nooit geraakt.
+Elke volumedataset (`3d`, `live`) heeft een **gegevensformaat** (`formatVersion`, afwezig = formaat 1). De huidige versie is **formaat 6**. Een dataset die de verwerkingsketen **0.23.0** of nieuwer maakt, is al in formaat 6 en heeft geen stap nodig. Een oudere dataset krijgt de ontbrekende stappen, in volgorde: een dataset in formaat 4 krijgt **4 → 5** en **5 → 6**, een dataset in formaat 5 alleen **5 → 6**. De **2D-foto's** worden nooit geraakt.
 
 ::: note
 **Data-updates zijn niet nodig om de site te laten werken.** De viewer leest altijd de formaten 1 tot 6; de Studio valt terug op de bricks als `planes/` ontbreekt. Ze **versnellen** bepaalde bewerkingen van de Studio en **verbeteren** de weergavekwaliteit.
@@ -990,14 +1093,17 @@ Mislukt een update door een tijdelijke oorzaak (een werker die vastloopt, een ve
 | 3 | [Wissen]{.ui}: maakt de geschiedenis leeg. |
 :::
 
-Een geschiedenisregel toont “formaat {v} · {n} eenheden · {duur} · {uitvoerder}”, of de **reden van de mislukking**. Het blok **Up-to-date (n)** somt de datasets op die al het juiste formaat hebben.
+Een geschiedenisregel toont “formaat {v} · {n} eenheden · {duur} · {uitvoerder}”, of de **reden van de mislukking**. Het blok **Up-to-date (n)** somt de datasets op die al het juiste formaat hebben. De drie blokken blijven open of dicht staan terwijl het tabblad zichzelf bijwerkt.
 
 ## 5.9. Beveiligingen en fouten
 
 - **Schijf**: het paneel weigert te starten als het resultaat niet past (“onvoldoende schijfruimte op de server (nodig / vrij)”).
 - **Oorspronkelijke data**: nooit gewijzigd vóór de laatste omschakeling; de eindstap is **hervatbaar** en gebeurt onder hetzelfde slot als de datasetbewerker.
 - **Intussen opnieuw verwerkte dataset**: “de dataset is opnieuw verwerkt sinds de update begon” → [Opnieuw proberen]{.ui} begint van nul. Een verwijderde dataset wordt **nooit opnieuw aangemaakt**.
-- **Server te traag voor een eenheid** (gedeelde hosting): de stap schakelt vanzelf **over naar de browser** na twee dode verzoeken.
+- **Server te traag voor een eenheid** (gedeelde hosting): de stap schakelt vanzelf **over naar de browser** na twee dode verzoeken. Alleen verzoeken die de hoster heeft afgebroken (tijds- of geheugenlimiet) tellen mee; een gewone fout, die de server zelf heeft afgehandeld, telt niet.
+- **Grootte van de verzendingen (PHP-hosting)**: een verzoek is nooit groter dan het kleinste van **32 MiB** en `post_max_size` − 64 KiB (minstens 1 MiB). Een groter resultaat wordt **in stukken** verstuurd en door de server weer samengevoegd; een samengestelde eenheid mag tot **256 MiB** wegen. Dat geldt ook voor de stappen 1 → 2 en 3 → 4 die in de browser worden uitgevoerd: een dataset in formaat 1 of 3 wordt zelfs met een kleine `post_max_size` geconverteerd.
+- **Slot**: elke update werkt onder een vergrendelbestand in `uploads/migrations/`. Kan de server het niet nemen (schrijfrechten, of een **map** op de plaats van het bestand), dan wordt de stap geweigerd in plaats van zonder slot te draaien.
+- **Onderbroken na de laatste omschakeling**: zodra het nieuwe formaat op zijn plaats staat, maakt [Opnieuw proberen]{.ui} het werk af, en het kruisje (annuleren) wordt geweigerd (“De taak kon niet worden verwijderd.”) zodat de geconverteerde boom nooit wordt gewist. Klik op [Opnieuw proberen]{.ui}.
 
 | Bericht | Wat te doen |
 |---|---|
@@ -1005,6 +1111,10 @@ Een geschiedenisregel toont “formaat {v} · {n} eenheden · {duur} · {uitvoer
 | Update van {naam} mislukt: … | Lees de oorzaak; [Opnieuw proberen]{.ui}, of wissel van uitvoerder. |
 | Geen enkele uitvoerder kan alle stappen uitvoeren van: … | Probeer [Deze browser]{.ui}, of verwerk opnieuw met de verwerkingsketen. |
 | Update van {naam} gestopt: de server kan een eenheid niet binnen zijn tijdslimiet converteren. | Start hem opnieuw in deze browser. |
+| … De server kan het journaalbestand van deze update niet vergrendelen. Controleer de rechten van de map uploads/migrations. | Verwijder een eventuele map `uploads/migrations/<…>.lock`, of start **Beveiliging › [Rechten herstellen]{.ui}** (§16.3), en klik daarna op [Opnieuw proberen]{.ui}. |
+| … een geconverteerde eenheid is groter dan het geheugen van de server toelaat; verhoog memory_limit in de PHP-instellingen | Vraag de hoster `memory_limit` te verhogen, of converteer in deze browser. |
+| … een geconverteerde eenheid is groter dan wat de server in één verzoek aanneemt ({limit}); verhoog post_max_size in de PHP-instellingen | Vraag de hoster `post_max_size` te verhogen. |
+| De taak kon niet worden verwijderd. | Meestal is de update al voorbij zijn laatste omschakeling: klik op [Opnieuw proberen]{.ui} om hem af te ronden. Controleer anders de verbinding en probeer opnieuw. |
 | De updatestatus kon niet worden gelezen. | [Vernieuwen]{.ui}. |
 
 ## 5.10. Op een computer converteren en daarna importeren
@@ -1081,7 +1191,10 @@ De paginavariabelen `{type3d}`, `{type2d}` en `{typeLive}` (hoofdstuk 10) nemen 
 - **Datasetweergaven** — keren dat een dataset (volume of 2D-foto) is geopend, één keer per tabblad: de meest veelzeggende indicator.
 - **Downloads** — volledige downloads van een bestand uit de map `download/` van een dataset (het Download Center), op dezelfde manier geteld op een Python- of PHP-host; een gedeeltelijke hervatting wordt niet opnieuw geteld. Onder elk cijfer herinnert een regel van het tabblad aan de definitie.
 
-De tabel “Per dataset” geeft weergaven, downloads en laatste raadpleging. Zonder gegevens: “Nog geen gebruiksgegevens.”. Een soort hernoemen verandert deze cijfers niet.
+De tabel “Per dataset” geeft weergaven, downloads en laatste raadpleging. Zonder gegevens: “Nog geen gebruiksgegevens.”. Een soort hernoemen verandert deze cijfers niet. Een verborgen dataset die weergaven heeft ontvangen, staat er onder zijn weergegeven naam, op een PHP-host net als op Python.
+
+- **Eerste keer laden mislukt**: het tabblad toont “De statistieken konden niet worden geladen.” en een knop [Opnieuw proberen]{.ui}.
+- **Vernieuwen mislukt** terwijl er cijfers worden getoond: ze blijven op het scherm staan en een foutmelding herhaalt dezelfde zin.
 
 ::: note
 **Er worden geen persoonsgegevens verzameld.** Het zijn gewone tellers: geen trackingcookie, geen opgeslagen IP-adres, geen externe dienst. Er verlaat niets de server. De server beperkt bovendien de snelheid van de statistiekbakens.
@@ -1089,11 +1202,7 @@ De tabel “Per dataset” geeft weergaven, downloads en laatste raadpleging. Zo
 
 ## 7.2. Opslag — waar de schijfruimte naartoe gaat
 
-Dit tabblad beantwoordt één vraag: **waar gaat de schijfruimte naartoe?** Het wijzigt geen enkel bestand.
-
-::: note
-**De teksten van dit tabblad zijn nog Frans, in elke taal.** Ze hebben nog geen sleutels in de taalbestanden (ook niet in het Nederlands), dus het paneel toont de namen van de kaarten, de balk en de knoppen in het Frans. Hieronder staat de Nederlandse uitleg, naast de Franse naam die u op het scherm ziet. De getallen zijn wel juist.
-:::
+Dit tabblad beantwoordt één vraag: **waar gaat de schijfruimte naartoe?** Het wijzigt geen enkel bestand. De teksten volgen de taal van het paneel, zoals de andere tabbladen.
 
 ::: analogy
 **Een opslagkast.** U ziet hoeveel van de kast vol is, hoeveel de gepubliceerde boeken innemen, hoeveel de dozen van de verhuizing innemen, en hoeveel er nog vrij is. Alleen die laatste ruimte kunt u echt gebruiken.
@@ -1101,44 +1210,45 @@ Dit tabblad beantwoordt één vraag: **waar gaat de schijfruimte naartoe?** Het 
 
 ### De vijf delen van de balk
 
-![Het tabblad Opslag: de balk van het volume, de kaarten en de tabel per dataset.](img-nl/tab-storage.png){.shot width=74%}
+![Het tabblad Opslag: de balk van het volume, de kaarten en de tabel per dataset.](img-nl/tab-storage.png){.shot width=75%}
 
 ::: legend
 | n | wat het is |
 |-|----------------------|
-| 1 | Knop [Recalculer]{.ui} (Franse tekst) |
+| 1 | Knop [Opnieuw berekenen]{.ui} |
 | 2 | Capaciteitsbalk van het volume |
-| 3 | Kaart **Totale capaciteit** (Franse tekst) |
-| 4 | Kaart **Gepubliceerde gegevens** (Franse tekst) |
+| 3 | Kaart **Totale capaciteit** |
+| 4 | Kaart **Gepubliceerde gegevens** |
 | 5 | Tabel **Per dataset** (kop en eerste rijen) |
 :::
 
-De bovenste kaart toont het volume waarop de installatie staat: de **totale capaciteit**, de **bezette** ruimte en de **vrije** ruimte. Eronder verdeelt een balk de ruimte in vijf delen:
+De bovenste kaart, **Volume van het platform**, toont het volume waarop de installatie staat: de **totale capaciteit**, de **bezette** ruimte en de **vrije** ruimte. Eronder verdeelt een balk de ruimte in vijf delen:
 
 | Naam op het scherm | Wat het is |
 |---|---|
-| **Données publiées** | De gepubliceerde datasets: bricks, planes, mips, downloads en miniaturen (map `DATA_WEB`). |
-| **Imports & corbeille** | Imports die nog binnenkomen of wachten, de prullenbak en de resten van data-updates (map `uploads`). |
-| **Plateforme & code** | De programmabestanden: plug-ins, bibliotheken, scripts, vertalingen, configuratie en documentatie. |
-| **Autres sur le volume** | Wat op hetzelfde volume staat zonder bij de installatie te horen, bijvoorbeeld de bestanden van een andere dienst. |
-| **Disponible** | De werkelijk vrije ruimte van het volume. |
+| **Gepubliceerde gegevens** | De gepubliceerde datasets: bricks, planes, mips, downloads en miniaturen (map `DATA_WEB`). |
+| **Imports & prullenbak** | Imports die nog binnenkomen of wachten, de prullenbak en de resten van data-updates (map `uploads`). |
+| **Platform & code** | De programmabestanden: plug-ins, bibliotheken, scripts, vertalingen, configuratie en documentatie. |
+| **Overig op het volume** | Wat op hetzelfde volume staat zonder bij de installatie te horen, bijvoorbeeld de bestanden van een andere dienst. |
+| **Beschikbaar** | De werkelijk vrije ruimte van het volume. |
 
 ::: note
-Het volume is dat van de installatie. Wordt het gedeeld met andere diensten, dan groepeert **Autres sur le volume** hun ruimte. **Disponible** is de echte vrije ruimte van het volume: een strenger quotum van de hoster verschijnt er niet in. Een bestand dat op twee plaatsen tegelijk staat (een harde koppeling) telt één keer, zoals op de schijf zelf.
+Het volume is dat van de installatie. Wordt het gedeeld met andere diensten, dan groepeert **Overig op het volume** hun ruimte. **Beschikbaar** is de echte vrije ruimte van het volume: een strenger quotum van de hoster verschijnt er niet in. Een bestand dat op twee plaatsen tegelijk staat (een harde koppeling) telt één keer, zoals op de schijf zelf.
 :::
 
-### De kaarten en de tabel « Per dataset »
+### De kaarten en de tabel “Per dataset”
 
-- **Données publiées**: het volume per soort data (3D, 2D, Live, en “Autres fichiers” voor de rest), met het aantal datasets. De namen zijn die u zelf hebt gekozen in Soorten data (hoofdstuk 6).
-- **Imports & corbeille**: de imports die nog binnenkomen (*Imports en cours*), de prullenbak (*Corbeille (60 jours)*), de migraties (*Migrations de données*), de importjournalen (*Journaux d’import*) en de rest, elk met het aantal bestanden.
-- **Plateforme & code**: de programmamappen, zoals plug-ins, bibliotheken, scripts, vertalingen, configuratie, de documentatie en het pipelinepakket.
-- **Par dataset** (de tabel): per dataset de grootte, het aantal bestanden, het aandeel en de vier grootste mappen (bijvoorbeeld `bricks`, `planes`). Van groot naar klein gesorteerd.
+- **Gepubliceerde gegevens**: het volume per soort data (3D, 2D, Live, en “Overige bestanden” voor de rest), met het aantal datasets. De namen zijn die u zelf hebt gekozen in Soorten data (hoofdstuk 6).
+- **Imports & prullenbak**: de imports die nog binnenkomen (*Lopende imports*), de prullenbak (*Prullenbak (60 dagen)*), de migraties (*Datamigraties*), de importjournalen (*Importlogboeken*) en de rest, elk met het aantal bestanden.
+- **Platform & code**: de programmamappen, zoals plug-ins, bibliotheken, scripts, vertalingen, configuratie, de documentatie en het pipelinepakket.
+- **Per dataset** (de tabel): per dataset de grootte, het aantal bestanden, het aandeel en de vier grootste mappen (bijvoorbeeld `bricks`, `planes`). Van groot naar klein gesorteerd.
 
 ### Herberekenen
 
 - Het meten van de mappen duurt enkele seconden. Het resultaat blijft **tien minuten** op de server bewaard: opnieuw openen is dan meteen klaar. De kop van de kaart zegt wanneer er gemeten is.
-- **Disponible** wordt elke keer dat u het tabblad opent opnieuw gelezen, zodat die waarde altijd actueel is.
-- [Recalculer]{.ui} dwingt een nieuwe meting af.
+- **Beschikbaar** wordt elke keer dat u het tabblad opent opnieuw gelezen, zodat die waarde altijd actueel is.
+- [Opnieuw berekenen]{.ui} dwingt een nieuwe meting af (“Opslag wordt gemeten…”).
+- Mislukt de meting, dan toont het tabblad “De opslag kon niet worden gemeten.” en een knop [Opnieuw proberen]{.ui}.
 
 ### Als de schijf vol raakt
 
@@ -1232,10 +1342,12 @@ Een bevinding is een **waarschuwing** of een **fout**. Begin met de fouten. Een 
 
 De bevinding **“De controle zelf is mislukt”** betekent dat de controle van die dataset **niet** is uitgevoerd. De dataset kan in orde zijn. Het detail zegt wat de server antwoordde:
 
-- **HTTP 401**: uw sessie is verlopen. Meld u opnieuw aan en controleer opnieuw.
-- **HTTP met een tekst** (bijvoorbeeld HTTP 500): de server heeft de controle afgebroken; het begin van het antwoord staat erbij.
-- **PHP stopped**: PHP heeft de controle afgebroken, bijvoorbeeld door de geheugen- of tijdslimiet. Het detail noemt die limieten.
-- **Leeg antwoord**: meestal een time-out van de hoster.
+- **HTTP 401**: uw sessie is verlopen. Het tabblad meldt “Je sessie is verlopen: meld je opnieuw aan en gebruik daarna «Opnieuw controleren».”. Meld u opnieuw aan en controleer opnieuw.
+- **HTTP met een tekst** (bijvoorbeeld HTTP 500): de server heeft de controle afgebroken; het begin van het antwoord staat erbij, zoals de server het zelf heeft geschreven.
+- **Leeg antwoord**: “HTTP {status}: leeg antwoord van de server (time-out van een gateway of van PHP, of PHP had geen geheugen meer).”. Is de server onbereikbaar, dan staat er “Netwerkfout: de server is niet bereikbaar.”.
+- **Een fout tijdens de controle van een dataset** (bevinding `check_failed`): alleen de **naam van de fout** (bijvoorbeeld `OSError`); het detail staat in het logboek van de server.
+- **PHP stopped**: PHP heeft de controle afgebroken. Na “PHP stopped:” staat de bereikte limiet: `memory_limit=…` (geheugen), `max_execution_time=…s` (duur) of `fatal_error` (andere oorzaak). Vraag de hoster die limiet te verhogen; de volledige tekst van de fout staat in het PHP-logboek van de server, niet op het scherm.
+- **De lijst van datasets kon niet worden geladen**: een rode melding zegt het onder de knoppen. Raadpleeg het logboek van de server en start de diagnose opnieuw.
 
 Gebruik dan [Opnieuw controleren]{.ui} op deze dataset, niet de hele controle opnieuw. Komt de fout terug, dan kan de persoon die de server beheert de PHP-limieten verhogen (`memory_limit` en `max_execution_time`).
 
@@ -1300,7 +1412,7 @@ Dit woord wordt daarna **automatisch** overgenomen in de hele publieke interface
 | n | wat het is |
 |-|----------------------|
 | 1 | Kaart **Voettekst**: de copyrightvermelding (per taal). |
-| 2 | Een **link** van de voettekst: [Label]{.ui} + adres (`http(s)://`, `mailto:` of relatief), getoond vóór “Juridisch”; het kruisje verwijdert hem. |
+| 2 | Een **link** van de voettekst: [Label]{.ui} + adres (`http://`, `https://`, `mailto:` of een relatief adres van deze site), getoond vóór “Juridisch”; het kruisje verwijdert hem. |
 | 3 | [Link toevoegen]{.ui}. |
 | 4 | Kaart **Navigatie**. |
 | 5 | De vakjes die de ingangen van het publieke menu bepalen. |
@@ -1317,6 +1429,14 @@ Dit woord wordt daarna **automatisch** overgenomen in de hele publieke interface
 
 ::: note
 De **eigen pagina's** die u in het tabblad Pagina's maakt, worden bij hun eerste publicatie **vanzelf** aan het menu toegevoegd (hoofdstuk 10): hier hoeft u er niets meer voor aan te vinken.
+:::
+
+::: note
+**Een link van de voettekst die niet verschijnt.** Een adres dat met een ander voorvoegsel begint (`javascript:`, `data:`…) of met `//` wordt nooit op de publieke site getoond, ook niet als een onzichtbaar teken het verbergt. Corrigeer het adres.
+:::
+
+::: tech
+**Het pictogram van het browsertabblad** (favicon) heeft geen veld in dit tabblad. Om het meegeleverde pictogram te vervangen, schrijft u `brand.favicon` in `config/instance.json`: een pad binnen de installatie of een `http(s)://`-adres.
 :::
 
 Herstellen vraagt “Identiteit terugzetten op de standaardwaarden? De eigen inhoud gaat verloren.”. Toasts: “Identiteit opgeslagen.” / “Identiteit hersteld.”. Het opslaan herschrijft **alleen de sleutels van dit tabblad**: een intussen gedane wijziging in Soorten data of Pagina's wordt niet overschreven. <kbd>Ctrl</kbd> + <kbd>S</kbd> slaat op; een waarschuwing verschijnt als u weggaat met wijzigingen.
@@ -1367,16 +1487,18 @@ Houd Geslaagd / Fout / Waarschuwing **dicht bij groen / rood / oranje**: het zij
 
 Niets wordt op de publieke site toegepast vóór [Opslaan]{.ui} (“Thema opgeslagen.” / “Opslaan van het thema mislukt.”). <kbd>Ctrl</kbd> + <kbd>S</kbd> werkt; het tabblad waarschuwt u als u het verlaat met wijzigingen.
 
+Slaat de server het thema op maar kan hij het stijlblad niet herschrijven, dan zegt het bericht het: “Het thema is opgeslagen, maar het stijlblad kon niet worden bijgewerkt. Openbare pagina's behouden de vorige weergave tot het opnieuw wordt opgeslagen.” Controleer de schrijfrechten van de map `config/` (§16.3). Een waarde met `/*` of een alleenstaand aanhalingsteken breekt het stijlblad niet meer.
+
 ::: warning
 **Controleer het contrast.** Een zeer lichte primaire kleur op een lichte achtergrond wordt onleesbaar. Open na het opslaan de publieke site en controleer of alles leesbaar is, in het lichte **én** het donkere thema.
 :::
 
-# 10. Pagina's — de visuele editor
+# 10. Pagina's — de visuele editor, de versies en importeren / exporteren
 
 ::: chapter-intro
-- De inhoud van de pagina's van de site wijzigen **zoals in opmaaksoftware**.
+- De inhoud van de pagina's van de site wijzigen **zoals in opmaaksoftware**: 27 elementen, secties, kolommen, vertaling, variabelen, zonder één regel code te schrijven.
 - Concept wordt vanzelf opgeslagen; **niets is openbaar vóór [Publiceren]{.ui}**.
-- 27 elementen, secties, kolommen, vertaling, variabelen: zonder één regel code te schrijven.
+- Tot **50 versies** van elke pagina bewaren, en pagina's van de ene site naar de andere brengen (§10.9 tot §10.12).
 :::
 
 Dit is de rijkste functie van het paneel.
@@ -1393,6 +1515,8 @@ Dit is de rijkste functie van het paneel.
 | 3 | De **taal** die u bewerkt. |
 | 4 | [Bewerken met de editor]{.ui}: opent de editor op volledig scherm. |
 | 5 | [Verwijderen]{.ui}: wist een pagina die u zelf hebt gemaakt. |
+| 6 | [Exporteren]{.ui}: opent het tabblad **Pagina’s importeren / exporteren** (§10.11). |
+| 7 | [Importeren]{.ui}: opent hetzelfde tabblad (§10.12). |
 :::
 
 Er bestaan twee pagina's van het begin af: **`home`** (de startpagina) en **`about`** (Over). De vermelding *(ingebouwd)* betekent dat ze nog het meegeleverde sjabloon gebruiken: vanaf uw eerste publicatie neemt uw versie het over. Ze kunnen **niet** worden verwijderd (“zet ze terug op standaard” vanuit de editor).
@@ -1445,11 +1569,14 @@ De editor slaat **automatisch het concept** op, nooit de gepubliceerde versie. E
 | ● Niet opgeslagen | Er wachten wijzigingen. |
 | ✓ Opgeslagen uu:mm | Het concept is bijgewerkt. |
 | ⚠ Automatisch opslaan mislukt, klik om opnieuw te proberen | Automatische nieuwe poging, ook zodra het netwerk terug is. |
-| 🔒 Open in een ander tabblad, klik om over te nemen | Slot tussen twee bewerkingstabbladen van **dezelfde pagina**. |
-| ⚠ Pagina onleesbaar, herlaad voor het bewerken | De inhoud kon niet worden gelezen. |
+| 🔒 Open in een ander tabblad, klik om over te nemen | Slot tussen twee bewerkingstabbladen van **dezelfde pagina**, in deze browser. |
+| ⚠ Elders gewijzigd - klik om te kiezen | De pagina is elders (in een andere browser, op een ander toestel) opgeslagen sinds u haar opende. |
+| ⚠ Pagina onleesbaar, herlaad voor het bewerken | De inhoud kon niet worden gelezen: de editor weigert op te slaan, om de pagina niet door een lege pagina te vervangen. Herlaad. |
 
 - De controle terugnemen over een elders geopende pagina vraagt “Deze pagina is open in een ander tabblad. Hier opslaan overschrijft de wijzigingen daar. Doorgaan?”.
-- Een opslag vanuit een **verouderd** tabblad wordt **geweigerd** in plaats van een recentere versie te overschrijven.
+- Een opslag vanuit een **verouderd** tabblad overschrijft nooit een recentere versie: de badge wordt “⚠ Elders gewijzigd - klik om te kiezen”. Een klik biedt u twee keuzes, de ene na de andere:
+  - **overschrijven** (“Deze pagina is elders gewijzigd. Hier opslaan overschrijft die wijzigingen (een kopie blijft in de geschiedenis). Doorgaan?”): de versie van de server wordt eerst bij de versies van de pagina bewaard, onder de naam “Vóór overschrijven” (§10.10), daarna wordt uw concept opgeslagen;
+  - anders de versie van de server **opnieuw laden** (“De serverversie opnieuw laden? Wijzigingen in dit tabblad gaan verloren.”).
 - Van pagina wisselen slaat eerst de oude op; mislukt dat: “De laatste wijzigingen aan deze pagina konden niet worden opgeslagen. Toch van pagina wisselen?”. Weggaan: “Niet-opgeslagen wijzigingen. Sluiten zonder te publiceren?”.
 
 ## 10.3. Een element toevoegen
@@ -1556,6 +1683,10 @@ Het element **HTML** wordt gezuiverd via een **witte lijst**: links, video/audio
 :::
 ::::
 
+::: note
+**De afbeeldingen van de mediabibliotheek.** In het tabblad **Inhoud** opent [Een afbeelding kiezen]{.ui} de mediabibliotheek van de site; “Klik of sleep een afbeelding om te uploaden” voegt er een toe. Formaten PNG, JPG, WebP, GIF en AVIF, hoogstens **8 MB**. Op een PHP-host met de standaardinstelling (`post_max_size` van 8 MB) ligt de praktische grens rond **6 MB**, omdat de afbeelding gecodeerd in het verzoek reist. Daarboven: “Leeg of te groot bestand (maximaal 8 MB).”. Twee afbeeldingen met dezelfde naam overschrijven elkaar niet.
+:::
+
 ::: tip
 Om een tekst sneller te wijzigen, **dubbelklikt** u erop in de pagina en typt. <kbd>Enter</kbd> bevestigt, <kbd>Esc</kbd> annuleert.
 :::
@@ -1621,7 +1752,14 @@ Er bestaan al variabelen: `{brand}` (naam van de site), `{specimen}` (uw studieo
 
 Toast: “Pagina aangemaakt. Ze verschijnt na publicatie in het menu.”. De pagina wordt **verborgen** aan het menu toegevoegd; ze wordt **zichtbaar bij de eerste publicatie**: **er hoeft niets te worden aangevinkt in Identiteit**. Ze staat dan op het adres `https://<uw-site>/page.html?slug=protocollen` (voor de id `protocollen`).
 
-Fouten: “Ongeldige identificatie.”, “Deze pagina bestaat al.”. Verwijderen vraagt “Deze pagina verwijderen?” en wist echt het configuratiebestand.
+Fouten:
+
+- “Ongeldige identificatie.”: de identificatie volgt de regels niet.
+- “Deze pagina bestaat al.”: er bestaat een pagina met die naam, ook als ze vanuit een ander tabblad is gemaakt of geïmporteerd. Er wordt niets overschreven.
+- “Opslaan mislukt.”: de server weigerde het aanmaken; er wordt geen pagina gemaakt en de editor opent niet.
+- “Pagina opgeslagen, maar het menu kon niet worden bijgewerkt.”: de pagina bestaat; voeg haar toe aan het menu via **Identiteit › Navigatie**.
+
+Verwijderen vraagt “Deze pagina verwijderen?” en wist echt het configuratiebestand. **De versies van de pagina blijven wel bewaard**: een pagina die minstens één opgeslagen versie had, kan worden hersteld via het tabblad **Pagina’s importeren / exporteren** (§10.12). Een pagina die nooit een versie had, is verloren: klik vóór het verwijderen op [Huidige staat als versie opslaan]{.ui} (§10.10) als u terug wilt kunnen.
 
 ## 10.8. Aanbevolen werkwijze
 
@@ -1632,6 +1770,153 @@ Fouten: “Ongeldige identificatie.”, “Deze pagina bestaat al.”. Verwijder
 4. Het tabblad **Vertalen** aanvullen.
 5. **Publiceren**, daarna **Openen** om het resultaat online te controleren.
 :::
+
+## 10.9. Het tabblad Pagina’s importeren / exporteren {.page}
+
+Dit tabblad uit de groep **Publieke site** bewaart de **geschiedenis** van elke pagina en brengt pagina's van de ene site naar de andere. De knoppen [Exporteren]{.ui} en [Importeren]{.ui} van het tabblad Pagina's leiden er ook heen.
+
+![Het tabblad Pagina’s importeren / exporteren: een kaart per pagina, met haar status.](img-nl/tab-pages-io.png){.shot width=88%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | De ingang **Pagina’s importeren / exporteren** van het menu, tussen Pagina's en Juridisch. |
+| 2 | [Vernieuwen]{.ui}: leest de pagina's en hun versies opnieuw. |
+| 3 | [Bestand importeren…]{.ui} (§10.12). |
+| 4 | [Exporteren…]{.ui} (§10.11). |
+| 5 | De versie van deze site: “Deze site: v1.96.1”. |
+| 6 | De **dropzone**: zet een paginabestand neer, of klik om er een te kiezen. |
+| 7 | Een kaart “Gelijk aan “…””: de live pagina is identiek aan die versie. |
+| 8 | Een kaart “Gewijzigd sinds “…””: de pagina is veranderd sinds die versie. |
+| 9 | Een kaart “Verwijderde pagina — herstelbaar”. |
+:::
+
+Een kaart per pagina: **Home** en **Over**, elke eigen pagina van het menu, en de verwijderde pagina's waarvan de geschiedenis is bewaard. Elke kaart geeft de naam van de pagina, het aantal versies (“Geen versie”, “1 versie”, “{n} versies”) en een statusbadge:
+
+| Badge | Wat ze betekent |
+|---|---|
+| Gelijk aan “{naam}” | Wat bezoekers zien is precies deze versie. |
+| Gewijzigd sinds “{naam}” | De pagina is na deze versie gewijzigd: denk eraan haar staat op te slaan. |
+| Geen versie | De pagina heeft inhoud, maar er wordt geen versie bewaard. |
+| Standaardpagina — niets opgeslagen | Home of Over staat nog op het meegeleverde sjabloon. |
+| Verwijderde pagina — herstelbaar | De pagina bestaat niet meer, haar geschiedenis wel (§10.12). |
+| Niet leesbaar | De inhoud van de pagina kon niet worden gelezen. |
+
+::: note
+**Een te oude server.** Toont het tabblad “Deze server kent paginaversies nog niet: werk het platform bij (tabblad Updates) en laad deze pagina opnieuw.”, dan dateert de servercode van vóór 1.87.0: werk bij (hoofdstuk 14).
+:::
+
+## 10.10. De versies van een pagina
+
+Een **versie** is een volledige kopie van een pagina (gepubliceerde tekst, concept, titel), met een naam en een notitie. Klik op de naam van een kaart om haar versies uit te klappen.
+
+![Een geopende kaart: drie versies en het menu Meer acties.](img-nl/pages-io-versions.png){.shot width=52%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | De **naam** van de versie en haar **oorsprong**: *automatisch*, *geïmporteerd*, *opgeslagen* of *kopie*. |
+| 2 | De badges *actief* (de laatst geactiveerde versie) en *op de site* (identiek aan de live pagina). |
+| 3 | ✓ [Activeren]{.ui}: zet deze versie live. De knoppen van een rij zijn pictogrammen; hun naam verschijnt als u erover beweegt. |
+| 4 | [Bewerken in de pagina-editor]{.ui}. |
+| 5 | Het potlood: [Hernoemen]{.ui}. |
+| 6 | De pijl: [Deze versie exporteren]{.ui}. |
+| 7 | Het menu “…” [Meer acties]{.ui}: [Activeren als concept]{.ui}, [Notitie bewerken]{.ui}, [Bijwerken vanaf de live pagina]{.ui}, [Dupliceren]{.ui}, [Verwijderen]{.ui}. |
+| 8 | De acties van de kaart: [Huidige staat als versie opslaan]{.ui}, [Openen in de editor]{.ui}, [Pagina exporteren]{.ui}, [Exporteren met alle versies]{.ui}, [Geschiedenis verwijderen]{.ui}. |
+:::
+
+**De huidige staat bewaren.** [Huidige staat als versie opslaan]{.ui} vraagt “Naam van deze versie:” (standaard “Opgeslagen op {datum}”). Doe dit vóór een grote wijziging: het is uw terugkeerpunt.
+
+**Activeren of als concept activeren.**
+
+- [Activeren]{.ui} zet de versie **live**: bezoekers zien haar meteen (“{naam}” staat nu live.).
+- [Activeren als concept]{.ui} zet haar alleen in het **concept** van de pagina: bezoekers zien niets veranderen; u publiceert haar daarna vanuit de editor.
+- Voordat de pagina verandert, bewaart de server de live pagina als **automatische** versie met de naam “Vóór activering”, tenzij ze al identiek is aan een bewaarde versie. Het bericht voegt er dan “De vorige staat is als versie bewaard.” aan toe.
+
+**Een oude versie bewerken.** [Bewerken in de pagina-editor]{.ui} zet de versie in het concept (de vorige staat wordt op dezelfde manier bewaard) en opent de editor **in een nieuw tabblad**. Blokkeert de browser dat nieuwe tabblad, sta dan pop-ups toe voor deze site. Dat nieuwe tabblad slaat gewoon op; een oud editortabblad dat op dezelfde pagina openstaat, draagt de controle aan hem over zonder iets op te slaan.
+
+::: warning
+**Hoogstens 50 versies per pagina.** Daarboven: “Deze pagina bewaart al het maximale aantal versies. Verwijder er eerst enkele.”. Een activering die een kopie “Vóór activering” moet bewaren, wordt op dezelfde manier geweigerd zodra de geschiedenis vol is. De actieve versie kan niet worden verwijderd: activeer eerst een andere versie.
+:::
+
+- De **naam** van een versie telt hoogstens 120 tekens, een **notitie** 2 000. <kbd>Enter</kbd> bevestigt een naam, <kbd>Esc</kbd> annuleert.
+- Een versie die door een **nieuwer** platform dan deze site is gemaakt, draagt een ⚠ voor haar versienummer; activeren vraagt eerst om bevestiging.
+- [Geschiedenis verwijderen]{.ui} wist alle versies van de pagina; de pagina zelf blijft zoals ze is.
+
+## 10.11. Pagina's exporteren
+
+::: steps
+1. Klik op [Exporteren…]{.ui}: het venster “Pagina’s exporteren” opent.
+2. Vink de pagina's aan die u meeneemt.
+3. Vink [Alle versies van elke pagina opnemen]{.ui} aan voor een volledige reservekopie; anders vertrekt alleen de huidige staat.
+4. Laat het vakje [De afbeeldingen uit de mediabibliotheek meenemen die deze pagina’s gebruiken]{.ui} aangevinkt en klik op [Downloaden]{.ui}.
+:::
+
+Eén enkele pagina exporteert u ook vanaf haar kaart ([Pagina exporteren]{.ui}, [Exporteren met alle versies]{.ui}) of vanaf een versie ([Deze versie exporteren]{.ui}).
+
+De bestandsnaam zegt waar het vandaan komt: `<site>_<pagina's>_<ddMMjjuumm>.json`, in lokale tijd. Voorbeeld: `bemine.be_about_1911261445.json` is de pagina `about` van de site `bemine.be`, geëxporteerd op 19-11-2026 om 14.45 u. Meerdere pagina's worden `home+about`, of `5-pages` wanneer de lijst te lang zou worden.
+
+- De afbeeldingen uit de mediabibliotheek die de pagina's gebruiken, reizen **in het bestand** mee. Een ontbrekende afbeelding, of een van meer dan **8 MB**, blijft achter, met een bericht dat haar noemt.
+- Een bestand zonder meerdere versies heeft het formaat `lumen-pages/1`, leesbaar voor een oudere site; met alle versies is het `lumen-pages/2`. Deze site leest beide.
+
+## 10.12. Pagina's importeren
+
+Zet het bestand op de dropzone neer, of klik op [Bestand importeren…]{.ui}. Een bestand van meer dan **128 MB** wordt geweigerd. Het bestand wordt eerst **gecontroleerd**: er wordt niets geschreven voordat u op de importknop klikt.
+
+**De controle.** Elke regel heeft een niveau: **OK** (✓), **Waarschuwing** (⚠) of **Fout**. Ze controleert de structuur van het bestand, het formaat, de platformversie die het heeft gemaakt, de gebruikte elementen, de groottegrenzen, de afbeeldingen (elk hoogstens 8 MB), de variabelen en de pagina's die al bestaan. De merkvariabelen (`{brand}`, `{brandShort}`, `{org}`, `{specimen}`) worden nooit gemeld.
+
+**Het oordeel.**
+
+- **Het hele bestand wordt geweigerd** (“Dit bestand kan niet worden geïmporteerd. Er is niets geschreven.”) als het van een **nieuwer** platform dan deze site komt, een nieuwer formaat heeft of onleesbaar is. Werk deze site eerst bij.
+- **Eén enkele pagina wordt geblokkeerd** als ze een element gebruikt dat deze site niet heeft, of een nieuwer paginaformaat: “{n} versie(s) kunnen niet op deze site worden geïmporteerd; de andere wel.”.
+- Anders: “Het bestand kan worden geïmporteerd. {n} punt(en) om te controleren.” of “Alle controles zijn geslaagd: het bestand is compatibel met deze site.”.
+
+![Een gecontroleerd bestand: een waarschuwing, het oordeel, daarna wat er wordt geïmporteerd.](img-nl/pages-io-import.png){.shot width=55%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | De lijst **Controle**: één controle per regel. |
+| 2 | Een regel **Waarschuwing** (hier afbeeldingen die niet in het bestand zitten). |
+| 3 | Het **oordeel**, bovenaan het paneel. |
+| 4 | Het vakje “… importeren” van een versie. |
+| 5 | Het veld **Doelpagina**: onder een andere naam importeren. |
+| 6 | De keuze **Actie** (standaard “Alleen als versie toevoegen”). |
+| 7 | Nu live zetten, of alleen in het concept. |
+| 8 | [{n} versie(s) importeren]{.ui}. |
+:::
+
+**Versie per versie kiezen.** Onder **Wat er wordt geïmporteerd** heeft elke versie haar vakje, haar **Doelpagina** en haar **Actie**:
+
+| Doelpagina | Mogelijke acties |
+|---|---|
+| Een bestaande pagina | “Alleen als versie toevoegen (de live pagina blijft ongemoeid)”, **de standaardkeuze**; of “De live pagina vervangen (de huidige staat blijft bewaard)” |
+| Een nieuwe pagina | “De pagina maken en deze versie live zetten”; of “Alleen als versie toevoegen (de live pagina blijft ongemoeid)” |
+
+Kies onderaan [De geïmporteerde versie nu live zetten]{.ui} of [Alleen in het concept zetten (bezoekers blijven de huidige versie zien)]{.ui}. Met het concept worden de labels “De pagina maken met deze versie als concept” en “Het concept vervangen (…)”.
+
+::: steps
+1. Lees de controle en het oordeel.
+2. Vink af wat u niet wilt, wijzig zo nodig de bestemming of de actie.
+3. Klik op [{n} versie(s) importeren]{.ui}. Moet een pagina worden vervangen, dan herinnert een bevestiging eraan dat wat ze toont in haar geschiedenis wordt bewaard.
+4. Lees het **Resultaat van de import**: een regel per versie, daarna een samenvattend bericht.
+:::
+
+::: remember
+**Een import vernietigt niets.** Een vervangen pagina bewaart wat ze toonde als automatische versie “Vóór de import”, die u op elk moment opnieuw kunt activeren (§10.10).
+:::
+
+- Een **nieuwe pagina** wordt aan het menu toegevoegd; ze verschijnt er pas zodra ze is gepubliceerd. Kan het menu niet worden bijgewerkt, dan zegt het resultaat het: voeg haar toe via **Identiteit › Navigatie**.
+- Een variabele die op deze site al is gedefinieerd, behoudt **de waarde van deze site**; een onbekende variabele wordt letterlijk getoond.
+- Een afbeelding die al identiek aanwezig is, wordt hergebruikt, niet een tweede keer gekopieerd.
+
+### Een verwijderde pagina herstellen
+
+Een pagina die u in het tabblad Pagina's hebt verwijderd, behoudt haar geschiedenis. Haar kaart draagt de badge “Verwijderde pagina — herstelbaar” en de zin “Deze pagina bestaat niet meer op de site; de geschiedenis is bewaard. Activeer een versie om haar terug te brengen.”.
+
+- Klik op [Pagina herstellen]{.ui}: de actieve versie (anders de eerste van de lijst) komt weer live, en de pagina krijgt haar plaats in het menu terug.
+- Of activeer een andere van haar versies (§10.10).
+- [Geschiedenis verwijderen]{.ui} van een verwijderde pagina laat haar **definitief** verdwijnen: de bevestiging herinnert eraan.
 
 # 11. Juridisch
 
@@ -1646,7 +1931,7 @@ Fouten: “Ongeldige identificatie.”, “Deze pagina bestaat al.”. Verwijder
 | 4 | [Herstellen]{.ui}. |
 :::
 
-Een eenvoudige editor met vaste opmaak voor de juridische tekst. De secties worden getoond in de volgorde waarin u ze maakt; elk heeft een “Titel van de sectie”, een “Tekst…” en een knop [Verwijderen]{.ui}. Zonder sectie: “Geen secties. Voeg er een toe.”. Resultaat: “Juridische informatie opgeslagen.”. <kbd>Ctrl</kbd> + <kbd>S</kbd> slaat op. De titel van het tabblad is “Juridische informatie”.
+Een eenvoudige editor met vaste opmaak voor de juridische tekst. De secties worden getoond in de volgorde waarin u ze maakt; elk heeft een “Titel van de sectie”, een “Tekst…” en een knop [Verwijderen]{.ui}. Zonder sectie: “Geen secties. Voeg er een toe.”. Resultaat: “Juridische informatie opgeslagen.”. <kbd>Ctrl</kbd> + <kbd>S</kbd> slaat op. [Opslaan]{.ui} wordt actief zodra een sectie wordt toegevoegd, gewijzigd of verwijderd, en blijft actief tot het opslaan, ook als u van bewerkingstaal wisselt. De titel van het tabblad is “Juridische informatie”.
 
 **Op een nieuwe installatie** staat het vakje “Juridisch” tonen aangevinkt (de link staat in de voettekst) en toont de juridische pagina zes sjabloonsecties — Uitgever, Gegevensbescherming & privacy, Cookies & lokale opslag, Intellectuele eigendom, Disclaimer & aansprakelijkheid, Contact — waarvan u de [tussen haken] geplaatste velden vervangt door uw gegevens.
 
@@ -1672,22 +1957,23 @@ Dit is het technischste hoofdstuk, maar ook dat met de meeste controle. Neem de 
 **Een werkbank en haar gereedschap.** De viewer is een minimale werkbank. Een afstand meten, een opname maken, een histogram instellen, een weergavemodus kiezen: elke functie is **een stuk gereedschap op de werkbank**. U beslist welke erop liggen.
 :::
 
-Elke plug-in neemt een van de **drie plaatsen** in:
+Elke plug-in neemt een van de **vier plaatsen** in:
 
 | Plaats | Waar het voor de bezoeker verschijnt | Voorbeelden |
 |---|---|---|
-| **Gereedschap** (werkbalk) | De knoppen bovenaan de viewer | Afstandsmeting, schermopname, presentatiemodus |
+| **Gereedschap** (werkbalk) | De knoppen bovenaan de viewer | Afstandsmeting, schermopname, presentatiemodus, grafieken |
 | **Kanalen** (per kanaal) | De instellingen onder elk fluorescentiekanaal | Histogram, gaussiaans filter |
 | **Weergavemodi** (shaders) | Het keuzemenu dat bepaalt hoe het volume wordt getekend | Fluorescentie (Imaris-achtig), Natuurlijke fluorescentie (diepte), Structuur (DVR) |
+| **Studio-weergaven** | Een extra weergave in de figuurstudio, naast de weergave Eenvoudig | Advanced Studio (de weergave [Geavanceerd]{.ui}) |
 
 ## 12.2. Het scherm
 
-![Het tabblad Plug-ins: 28 geïnstalleerde plug-ins, alle “dev” op deze ontwikkelmachine.](img-nl/tab-plugins.png){.shot width=88%}
+![Het tabblad Plug-ins: 30 geïnstalleerde plug-ins, alle “dev” op deze demonstratiemachine.](img-nl/tab-plugins.png){.shot width=88%}
 
 ::: legend
 | n | wat het is |
 |-|----------------------|
-| 1 | Een **kaart per plaats** (Gereedschap, Kanalen, Weergavemodi). |
+| 1 | Een **kaart per plaats**, vier in totaal: “Gereedschap (werkbalk)”, “Kanalen (per kanaal)”, “Weergavemodi (shaders)”, “Studio-weergaven”. |
 | 2 | De teller `actief / totaal` van de kaart. |
 | 3 | Een **regel per plug-in**. |
 | 4 | De **naam** en het **vertrouwensniveau**. |
@@ -1720,6 +2006,8 @@ Zet de schakelaar om. De wijziging wordt meteen opgeslagen en gaat in **bij de e
 ::: note
 **Eén enkele bescherming**: er moet altijd **minstens één weergavemodus actief** blijven. Probeert u de laatste uit te schakelen: “Er moet minstens één weergavemodus actief blijven.”
 :::
+
+**Eén bewerking tegelijk.** Zolang een installatie, een update of een verwijdering van een plug-in loopt (in Plug-ins, Catalogus of Updates), wordt een tweede geweigerd: “Er is al een pluginbewerking bezig.”. Wacht tot de eerste klaar is.
 
 ## 12.4. De vertrouwensniveaus — waarom ze bestaan
 
@@ -1764,10 +2052,12 @@ U ziet dit geval als iemand een plug-in op de server zet (via FTP) in plaats van
 :::
 
 ::: warning
-**“In de pagina” in plaats van “sandbox”?** Bijna nooit, behalve als u de code hebt gelezen of ze van een vertrouwd persoon komt. Plug-ins voor **kanalen** en **weergavemodi** kunnen technisch niet in een zandbak draaien: ze praten rechtstreeks met de grafische kaart.
+**“In de pagina” in plaats van “sandbox”?** Bijna nooit, behalve als u de code hebt gelezen of ze van een vertrouwd persoon komt. Plug-ins voor **kanalen** en **weergavemodi** kunnen technisch niet in een zandbak draaien: ze praten rechtstreeks met de grafische kaart. De **Studio-weergaven** (Advanced Studio) ook niet: ze draaien altijd in de pagina.
 :::
 
 Berichten: “Onjuist wachtwoord.”, “De inhoud van de plug-in is gewijzigd — herlaad de lijst en controleer opnieuw.” (de vingerafdruk is intussen veranderd), “Goedkeuring ingetrokken ✓” na [Intrekken]{.ui}.
+
+Kan de server zijn register van toestemmingen niet wegschrijven: “De goedkeuring van de plugin kon niet worden opgeslagen. Controleer of de server naar zijn gegevensmap kan schrijven en probeer het opnieuw.”. Er is niets goedgekeurd; probeer **Beveiliging › [Rechten herstellen]{.ui}** (§16.3) en begin dan opnieuw.
 
 ## 12.6. Een plug-in bijwerken
 
@@ -1783,19 +2073,23 @@ Berichten: “Onjuist wachtwoord.”, “De inhoud van de plug-in is gewijzigd �
 
 De knop verschijnt alleen als **er een nieuwere versie bestaat EN die zich compatibel verklaart** met uw platform. Anders wordt de reden getoond: werk eerst het platform bij (hoofdstuk 14).
 
-Het exemplaar dat werkt, wordt **opzij gezet, niet verwijderd**: mislukt er daarna iets, dan wordt het teruggezet. Dezelfde actie bestaat in de **Catalogus** en in **Updates**: de drie tabbladen lezen dezelfde bron.
+Het exemplaar dat werkt, wordt **opzij gezet, niet verwijderd**: mislukt er daarna iets, dan wordt het teruggezet. Dat geldt ook als de goedkeuring van de nieuwe versie niet kan worden opgeslagen: de oude versie komt terug en de update wordt als mislukt gemeld. Dezelfde actie bestaat in de **Catalogus** en in **Updates**: de drie tabbladen lezen dezelfde bron.
+
+Een reeks [Alles bijwerken]{.ui} stopt met een duidelijke zin na een verkeerd wachtwoord, een blokkade wegens herhaalde pogingen of een geweigerde catalogus (§13.1).
 
 ## 12.7. In een paneel, een gesplitste weergave, het voorbeeld
 
 Een plug-in moet verklaren dat hij **van buitenaf kan worden aangestuurd** om te worden geladen wanneer de pagina **ingebed** is: voorbeeld van het tabblad Datasets, panelen van de pagina *Vergelijken*, vlakken van de gesplitste weergave. Anders wordt hij alleen op de volledige pagina geladen.
 
-De plug-ins **“alleen pagina”** — Presentation Mode, Download Center, Decompose by Channel, Screenshot, Chunk Debug, Split View, Figure Panel Builder, Tracking Charts, Cell Distance — verschijnen dus niet in het voorbeeld. **Dit is geen bug.**
+De elf plug-ins **“alleen pagina”** — Presentation Mode, Download Center, Decompose by Channel, Screenshot, Screenshot (sandboxed), Chunk Debug, Split View, Figure Panel Builder, Tracking Charts, Cell Distance, Advanced Studio — verschijnen dus niet in het voorbeeld. **Dit is geen bug.**
 
-Een plug-in kan ook **beperkt zijn tot bepaalde soorten** data: de vijf 2D-plug-ins worden alleen op een foto geladen; de vijf trackingplug-ins alleen op een Live-dataset die tracking heeft.
+**Graphs** doet het omgekeerde: hij wordt geladen op de volledige pagina, in het voorbeeld, in elk paneel van *Vergelijken* **en op de pagina Vergelijken zelf**, waar hij onder de panelen een lade opent die de data van alle getoonde datasets over elkaar legt.
 
-## 12.8. De 28 plug-ins van de catalogus
+Een plug-in kan ook **beperkt zijn tot bepaalde soorten** data: de vijf 2D-plug-ins worden alleen op een foto geladen; de vijf trackingplug-ins alleen op een Live-dataset die tracking heeft; Advanced Studio alleen op een 3D-volume of een Live-dataset.
 
-Deze plug-ins worden **niet** met de site meegeleverd: ze worden op aanvraag geïnstalleerd (wizard voor de eerste installatie, stap 5, of tabblad Catalogus). Een nieuwe installatie waarbij alles is uitgevinkt, zou er geen hebben.
+## 12.8. De 30 plug-ins van de catalogus
+
+De catalogus telt er **30**: 24 gereedschappen, 2 kanaalinstellingen, 3 weergavemodi en 1 Studio-weergave. Een nieuwe installatie bevat er **geen enkele**: ze worden op aanvraag geïnstalleerd, via de wizard (stap 5) of het tabblad Catalogus. De wizard vinkt vanzelf de **23** plug-ins aan die als “aanbevolen” zijn gemarkeerd; de **7** andere (Calibrated Grid, Chunk Debug, Display Adjustments, Figure Panel Builder, Orientation 2D, Screenshot (sandboxed), Split View) vinkt u zelf aan.
 
 **Weergavemodi**
 
@@ -1828,6 +2122,12 @@ Deze plug-ins worden **niet** met de site meegeleverd: ze worden op aanvraag ge�
 | **Toggle Grid**, **Toggle Axes**, **Hide / Show 3D Volume** | Het raster, de assen, het volume tonen of verbergen |
 | **Chunk Debug** | Technische diagnose. **In productie zonder risico uit te schakelen** |
 
+**Gereedschap voor volumes, reeksen en foto's samen**
+
+| Plug-in | Wat het doet |
+|---|---|
+| **Graphs** (voor de bezoeker de knop [Graphs]{.ui}) | Live grafieken van de getoonde data: intensiteitsprofielen, histogrammen, colocalisatie, metingen van de celtracking. Export als PNG en CSV. Werkt ook in *Vergelijken*, met één kleur per dataset |
+
 **Gereedschap voor 2D-foto's**
 
 | Plug-in | Wat het doet |
@@ -1837,6 +2137,8 @@ Deze plug-ins worden **niet** met de site meegeleverd: ze worden op aanvraag ge�
 | **Orientation 2D** | Rotatie en spiegeling van de foto |
 | **Split View** | Twee weergaven naast elkaar |
 | **Figure Panel Builder** | Meerdere foto's tot één figuur samenstellen met een gemeenschappelijke schaal |
+
+<div class="pagebreak"></div>
 
 **Gereedschap voor celtracking (Live-reeksen met tracking)**
 
@@ -1848,8 +2150,18 @@ Deze plug-ins worden **niet** met de site meegeleverd: ze worden op aanvraag ge�
 | **Tracking Charts** | Grafieken van populatie, snelheid, mitosen |
 | **Cell Distance** | Afstanden tussen cellen |
 
+**Studio-weergaven**
+
+| Plug-in | Wat het doet |
+|---|---|
+| **Advanced Studio** | Een editor in de stijl van ImageJ / Fiji voor de figuur van de Studio (de weergave [Geavanceerd]{.ui}): stapels, metingen, filters, macro's. Vraagt platform **1.88.0 of hoger**; alleen op een 3D-volume of Live-dataset, op de volledige pagina |
+
 ::: note
 **Slice through Volume** en **Z-Stack Browser** sluiten elkaar **uit**: de een openen sluit de ander.
+:::
+
+::: note
+**Advanced Studio weegt niets bij het laden van de pagina.** Zijn bestanden worden pas opgevraagd wanneer een bezoeker de Studio voor het eerst opent. Hij werkt op een **kopie** in de browser van de bezoeker: de data op de server worden nooit gewijzigd. Hij leest de **originele TIFF** van een dataset wanneer de map `download/` er een bevat (§15.3). Zijn gebruiksaanwijzing staat in de volledige documentatie, hoofdstukken 13A en 13B.
 :::
 
 # 13. Catalogus — nieuwe plug-ins installeren
@@ -1860,19 +2172,18 @@ Deze plug-ins worden **niet** met de site meegeleverd: ze worden op aanvraag ge�
 - Een installatie wordt **afgebroken** bij het minste verschil met wat de catalogus aankondigt.
 :::
 
-![Het tabblad Catalogus (28 geïnstalleerde plug-ins).](img-nl/tab-marketplace.png){.shot width=88%}
+![Het tabblad Catalogus (30 geïnstalleerde plug-ins), bij de kaarten van Advanced Studio en Graphs.](img-nl/tab-marketplace.png){.shot width=46%}
 
 ::: legend
 | n | wat het is |
 |-|----------------------|
-| 1 | **Handtekening geverifieerd**: de catalogus is geauthenticeerd. |
-| 2 | [Vernieuwen]{.ui}. |
-| 3 | Een **plug-inkaart** (naam, plaats, versie, beschrijving). |
-| 4 | De gevraagde **rechten**. |
-| 5 | [Verwijderen]{.ui}. |
+| 1 | De **kaart van Advanced Studio**: auteur, plaats `studio`, versie 1.8.2, beschrijving. |
+| 2 | De **kaart van Graphs**: plaats `tools` (werkbalk), versie 1.1.1. |
+| 3 | Het **vertrouwenslabel** `volledig vertrouwen` van Advanced Studio; dat van Graphs is `sandbox` (§13.3). |
+| 4 | [Verwijderen]{.ui} (ernaast [Bijwerken]{.ui} wanneer er een nieuwere versie bestaat). |
 :::
 
-De plug-ins zijn verdeeld in secties: **Bij te werken** (eerst, indien aanwezig), **Geïnstalleerd**, **Beschikbaar**, eventueel **Niet compatibel**.
+Bovenaan de pagina staan het label **handtekening geverifieerd** en de knop [Vernieuwen]{.ui}. De plug-ins zijn verdeeld in secties: **Bij te werken** (eerst, indien aanwezig), **Geïnstalleerd**, **Beschikbaar**, eventueel **Niet compatibel**. Tijdens de eerste lading: “Catalogus laden…”; mislukt die: “De catalogus kon niet worden geladen. Probeer het opnieuw.” en [Vernieuwen]{.ui}.
 
 ## 13.1. Een plug-in installeren
 
@@ -1884,6 +2195,13 @@ De plug-ins zijn verdeeld in secties: **Bij te werken** (eerst, indien aanwezig)
 :::
 
 De server controleert of het bestand **tot op de bit** overeenkomt met wat de catalogus aankondigt. Bij het minste verschil wordt de installatie **afgebroken** (“Installatie mislukt (verificatie mislukt).”). Andere berichten: “Verkeerd wachtwoord.”, “Al geïnstalleerd.”.
+
+| Weigering | Wat het betekent |
+|---|---|
+| “De server draait nog de code van versie …, terwijl zijn bestanden versie … zijn. Herstart hem, of vraag de host de opcache te legen, voordat u plugins installeert.” | De server draait op oudere code dan zijn bestanden: er wordt niets geïnstalleerd zolang dit niet is opgelost. Zie §14.6. |
+| “Deze plugin richt zich op de plaatsing "…", die dit platform niet ondersteunt.” | De plug-in mikt op een plaats die uw versie niet kent: zijn knop [Installeren]{.ui} is grijs. Werk het platform bij (hoofdstuk 14). |
+| “De goedkeuring van de plugin kon niet worden opgeslagen…” | De plug-in kon niet worden goedgekeurd: zie §12.5. |
+| “Er is al een pluginbewerking bezig.” | Er loopt al een andere installatie of update (hier of in het tabblad Plug-ins): wacht tot ze klaar is. |
 
 Bovenaan de pagina staat **“handtekening geverifieerd”** (catalogus geauthenticeerd) of **“niet ondertekend”** (geen sleutel geconfigureerd: alleen de sha256-vingerafdruk wordt gecontroleerd).
 
@@ -1897,12 +2215,14 @@ Een geïnstalleerde plug-in waarvoor een nieuwere **én** compatibele versie bes
 
 [Verwijderen]{.ui} vraagt “Deze plug-in verwijderen?” en daarna “Plug-in verwijderd.”; de bestanden worden van de server gehaald en u kunt daarna opnieuw installeren. **Eén enkele weigering**: de **laatste weergavemodus** (“Niet mogelijk: laatste weergavemodus.”).
 
+Lukt het de server niet de hele map van de plug-in te verwijderen (bijvoorbeeld door bestandsrechten), dan doet hij niet alsof het gelukt is: “Verwijderen mislukt.”. De plug-in behoudt dan zijn goedkeuring. Start **Beveiliging › [Rechten herstellen]{.ui}** (§16.3) en begin dan opnieuw.
+
 ## 13.3. De labels op de kaarten
 
 | Label | Betekenis |
 |---|---|
-| **`sandbox`** | “Draait geïsoleerd (sandbox)”: dat is het geval bij de plug-ins van de werkbalk. |
-| **`volledig vertrouwen`** | “Volledig vertrouwen in de pagina (shaders/kanalen)”: onvermijdelijk voor weergavemodi en kanaalinstellingen, die de grafische kaart aansturen. |
+| **`sandbox`** | “Draait geïsoleerd (sandbox)”: dat is het geval bij de plug-ins van de werkbalk, Graphs inbegrepen. |
+| **`volledig vertrouwen`** | De plug-in draait in de pagina, met al zijn rechten: onvermijdelijk voor weergavemodi en kanaalinstellingen, die de grafische kaart aansturen, en voor Studio-weergaven (Advanced Studio), die de hele Studio innemen. |
 | **`update beschikbaar`** | Er bestaat een nieuwere, compatibele versie. |
 | **`niet compatibel`** | Verschijnt alleen bij een **niet-geïnstalleerde** plug-in: hij vraagt een andere versie van het platform. De installatieknop is grijs: werk het platform bij (hoofdstuk 14). |
 
@@ -1973,7 +2293,9 @@ Heeft uw site **meerdere versies overgeslagen**, dan heeft elke zijn label (“4
 | 3 | [Annuleren]{.ui}. |
 :::
 
-Het rapport vermeldt, **voordat** er iets is geïnstalleerd: hoeveel plug-ins compatibel blijven; welke **in quarantaine** gaan omdat ze nog niet met de nieuwe versie werken (ze worden niet verwijderd en **worden vanzelf weer ingeschakeld** zodra een update ze compatibel maakt); of er iets blokkeert.
+Het rapport vermeldt, **voordat** er iets is geïnstalleerd: hoeveel plug-ins compatibel blijven; welke **in quarantaine** gaan omdat ze nog niet met de nieuwe versie werken (ze worden niet verwijderd en **worden vanzelf weer ingeschakeld** zodra een update ze compatibel maakt); of er iets blokkeert. Mislukt de controle zelf, dan verschijnt er geen rapport: een foutmelding (“Starten van de update mislukt.” gevolgd door de reden) en de knop [Nu bijwerken]{.ui} is weer klikbaar.
+
+Tijdens de installatie blijft de voortgangskaart zichtbaar, ook als u de taal van het paneel wijzigt of op [Controleren]{.ui} klikt: ze wordt gewoon in de nieuwe taal opnieuw getekend, en een tweede update kan niet worden gestart. De knoppen komen alleen terug bij een mislukking of weigering.
 
 De stappen die voorbijkomen: **Controles → Back-up → Downloaden → Integriteit → Voorbereiding → Opstartcontrole → Omschakelplan → Omschakelen → Server opnieuw opstarten**. De server herstart: **log opnieuw in**. Het succes wordt pas gemeld wanneer de **nieuwe versie echt antwoordt**.
 
@@ -1999,6 +2321,21 @@ De **eerste** update naar een versie ≥ 1.57 wordt alleen met een controlesom g
 | Update met succes voltooid. De server is opnieuw opgestart — log opnieuw in. | Succes; [Begrepen]{.ui} sluit de kaart “Laatste update”. |
 | De nieuwe versie startte niet — automatisch teruggezet. | De site is teruggekeerd naar de oude versie; er valt niets te herstellen. |
 | De server antwoordt niet. Bekijk logs/update-pivot-*.log. | Herlaad; melden als het blijft duren. |
+| Starten van de update mislukt. (reden) | De update is niet gestart of is gestopt; de reden tussen haakjes is vertaald (de technische details staan in het logboek van de server). Zie de veelvoorkomende redenen hieronder. |
+| De server draait oudere code dan zijn bestanden | Banner bovenaan het tabblad: zie §14.6. |
+
+De meest voorkomende redenen bij “Starten van de update mislukt.”:
+
+| Getoonde reden | Wat te doen |
+|---|---|
+| de controles vooraf zijn mislukt | Start [Controleren]{.ui} opnieuw en probeer het dan nog eens. |
+| het downloaden is mislukt · GitHub is niet bereikbaar · het archief van de versie kon niet worden gedownload | Netwerkprobleem aan serverzijde: probeer het later opnieuw. |
+| de gedownloade versie kon niet worden geverifieerd · de handtekening van de versie ontbreekt of is ongeldig · het gedownloade archief komt niet overeen met zijn controlegetal | Het archief wordt uit veiligheid geweigerd: er is niets geïnstalleerd. Probeer het later opnieuw; blijft het zo, meld het dan. |
+| onvoldoende vrije schijfruimte | Maak ruimte vrij op de server en start opnieuw. |
+| een bestand kon niet worden geschreven: controleer de rechten van de map van de site (de update kan opnieuw worden uitgevoerd) | Start **Beveiliging › [Rechten herstellen]{.ui}** (§16.3) en start daarna opnieuw. |
+| er loopt al een andere update | Wacht tot de eerste klaar is. |
+| de nieuwe versie faalde bij de opstartcontrole | Niets te herstellen: de huidige versie blijft de site bedienen. Meld het bericht. |
+| onverwachte fout: zie het serverlogboek | Geef het logboek door aan de persoon die de server beheert. |
 
 ## 14.3. De pagina “Release notes”
 
@@ -2019,7 +2356,7 @@ Bent u bij: “Niets te installeren: u bent up-to-date.”. Elke versie, elke se
 
 ## 14.4. De plug-ins bijwerken
 
-Een kaart **Plug-in-updates** beantwoordt dezelfde vraag voor de modules: “{n} plug-in(s) bij te werken”, met [Alles bijwerken]{.ui} (één wachtwoord). Een plug-in waarvan de nieuwe versie een recenter platform vereist, staat in een tweede lijst, **“Updates die op het platform wachten”**, met de reden: hij wordt niet weggemoffeld.
+Een kaart **Plug-in-updates** beantwoordt dezelfde vraag voor de modules: “{n} plug-in(s) bij te werken”, met [Alles bijwerken]{.ui} (één wachtwoord). Een plug-in waarvan de nieuwe versie een recenter platform vereist, staat in een tweede lijst, **“Updates die op het platform wachten”**, met de reden: hij wordt niet weggemoffeld. Dat is het geval voor **Advanced Studio** op een site van vóór 1.88.0: werk eerst het platform bij, daarna de plug-in.
 
 ![Plug-in-updates.](img-nl/updates-plugins.png){.shot width=88%}
 
@@ -2033,9 +2370,57 @@ Een kaart **Plug-in-updates** beantwoordt dezelfde vraag voor de modules: “{n}
 
 ## 14.5. Het verwerkingspakket
 
-De kaart **Verwerkingspakket** vergelijkt het pakket van de verwerkingsketen dat **hier is geïnstalleerd** met dat bij de **laatste GitHub-release**. Toestanden: “Het verwerkingspakket is up-to-date. (v0.23.0)” of “Nieuw verwerkingspakket: vX (hier: vY)” met [Het pakket downloaden]{.ui}.
+De kaart **Verwerkingspakket** vergelijkt het pakket van de verwerkingsketen dat **hier is geïnstalleerd** met dat bij de **laatste GitHub-release**. Toestanden: “Het verwerkingspakket is up-to-date. (v0.23.3)” of “Nieuw verwerkingspakket: vX (hier: vY)” met [Het pakket downloaden]{.ui}.
 
 Het wordt **op het verwerkingswerkstation geïnstalleerd, niet op deze server**: download het en vervang de map die daar wordt gebruikt. **Het platform hoeft niet te worden bijgewerkt** om een nieuwer pakket te krijgen. Is GitHub onbereikbaar: “GitHub kon niet worden bereikt om het verwerkingspakket te controleren.”.
+
+## 14.6. Wanneer de server oudere code draait dan zijn bestanden
+
+Na een update of een upload via SFTP gebeurt het dat de server **de oude code in het geheugen houdt**: de bestanden op schijf zijn nieuw, maar zij zijn het niet die antwoorden. Het paneel merkt dat en toont een gele banner bovenaan het tabblad **Updates**.
+
+::: analogy
+**Een boek dat al van buiten is geleerd.** PHP bewaart een “gecompileerde” kopie van elk bestand (de *opcache*) om sneller te zijn. Vervangt u het boek op de plank zonder dat het dit merkt, dan blijft het de oude uitgave opzeggen.
+:::
+
+![De banner “oudere code dan zijn bestanden” (Python-server).](img-nl/updates-stale-code.png){.shot width=88%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | De titel: “De server draait oudere code dan zijn bestanden”. |
+| 2 | De **twee versies**: die van de code die antwoordt, die van de bestanden. |
+| 3 | De **oplossing** die bij uw server past (hier: `dev_server.py` herstarten). |
+| 4 | [Opnieuw controleren]{.ui}. |
+:::
+
+De banner zegt bijvoorbeeld: “De server draait nog de code van versie 1.95.0, terwijl zijn bestanden versie 1.96.1 zijn. Plugins installeren wordt geweigerd tot dit is opgelost.”. Op een PHP-hosting voegt een regel “Details voor uw host: …” de ruwe feiten toe die u aan de host kunt doorgeven. De banner verdwijnt tijdens een update en wordt bij elke [Controleren]{.ui} opnieuw berekend.
+
+### Wat te doen, naargelang de server
+
+| Situatie | Wat het paneel doet | Wat u doet |
+|---|---|---|
+| **Python-server** (`dev_server.py`) | Hij meldt het alleen: hij herstart nooit vanzelf. | Stop `dev_server.py` en start hem opnieuw, en klik dan op [Opnieuw controleren]{.ui}. |
+| **PHP-hosting**, gewoonlijk geval | De server herstelt zichzelf: hij zet de wachtende bestanden op hun plaats en leegt zijn kopie in het geheugen. Het tabblad controleert vanzelf opnieuw, tot 4 keer met 1,5 s ertussen. De knop [Automatisch proberen te herstellen]{.ui} wordt aangeboden. | Niets, als de banner verdwijnt; anders klikt u op de knop (hieronder). |
+| PHP, andere processen houden de oude code vast | “PHP heeft zijn gecachete kopie losgelaten, maar andere PHP-processen van de host houden nog de oude vast. … Blijft de waarschuwing staan, vraag uw host dan PHP te herstarten.” | Wacht even; anders vraagt u de host PHP te herstarten. |
+| PHP kan sommige bestanden niet wijzigen (ze horen bij een ander account) | Hij somt ze op, met “PHP draait als …”. | Upload ze opnieuw via SFTP, of vraag de host de PHP-gebruiker schrijfrechten te geven. |
+| Een update is halverwege gestopt (code nieuwer dan de bestanden) | “Voer de update opnieuw uit (Controleren, dan updaten) …” | [Controleren]{.ui}, daarna [Nu bijwerken]{.ui}. |
+
+### De knop “Automatisch proberen te herstellen”
+
+::: steps
+1. Klik op [Automatisch proberen te herstellen]{.ui} (alleen bij PHP-hosting). De knop toont “Bezig met herstellen…”.
+2. De server zet de wachtende bestanden op hun plaats, leegt de opcache waar de host dat toestaat, vernieuwt de datum van de juiste bestanden en, als een bestand niet is geschreven, herstelt hij de rechten en **installeert hij de aanwezige versie opnieuw** (gedownload en geverifieerd als een update).
+3. De kaart noemt wat er is gedaan, één regel per actie (bijvoorbeeld “Opcache: 12 bestanden geleegd”), en controleert dan opnieuw. Moet PHP zijn bestanden na enige tijd opnieuw inlezen, dan meldt de kaart dat (“Automatische controle om 14:32.”) en controleert het tabblad vanzelf opnieuw.
+4. Succes: “De server draait nu de nieuwe code.”. Anders: “Er kon vanaf hier niets worden hersteld.”; ga dan naar de getoonde oplossing.
+:::
+
+::: warning
+**Upload via SFTP: schakel “tijdstempels behouden” uit.** PHP leest een bestand alleen opnieuw in als de **datum** is gewijzigd. Een bestand dat met zijn oude datum is geüpload, wordt nooit opnieuw ingelezen: de oude code blijft in dienst. Schakel in uw SFTP-client de optie uit die de datum van de bestanden behoudt (of open het bestand in de bestandsbeheerder van uw host en sla het opnieuw op).
+:::
+
+::: note
+**Een site die op een versie van vóór 1.84.1 is gebleven, kan zichzelf niet opsporen**: die controle bestond nog niet. Lijkt zo'n site een update te negeren, upload dan **eenmalig** met de hand de map `api/` van de nieuwe versie (datums niet behouden), of vraag de host de opcache te legen. Daarna verloopt elke update met één klik.
+:::
 
 # 15. Verwerkingsketen — nieuwe data voorbereiden
 
@@ -2071,10 +2456,12 @@ Het wordt **op het verwerkingswerkstation geïnstalleerd, niet op deze server**:
 Het pakket bevat **twee pipelines** (volumes met tracking, trackinganalyse), de **import van 2D-foto's**, voorbeeldinvoer (meteen bruikbaar om te oefenen) en een starter die **zijn eigen integriteit controleert** (SHA-256).
 
 ::: note
-**Twee nummers, en dat is normaal.** De kop toont `pipeline v0.23.0`: de versie **van het pakket**, niet die van de site. De pipeline 0.23.0 schrijft standaard **formaat 6** en kan ook formaat 4 of 5 maken (optie `--format`). Een dataset die hij maakt, heeft geen stap nodig in **Data-updates**. Hij **behoudt de curatie** die in het paneel is gedaan wanneer een dataset opnieuw wordt verwerkt (verborgen, naam, oriëntatie…) en **publiceert alles of niets**.
+**Twee nummers, en dat is normaal.** De kop van het tabblad toont `pipeline v0.23.3` en de starter `pack v0.23.3`: de versie **van het pakket**, niet die van de site. Sinds 0.23.0 schrijft de pipeline standaard **formaat 6** en kan hij ook formaat 4 of 5 maken (optie `--format`). Een dataset die hij maakt, heeft geen stap nodig in **Data-updates**. Hij **behoudt de curatie** die in het paneel is gedaan wanneer een dataset opnieuw wordt verwerkt (verborgen, naam, oriëntatie…) en **publiceert alles of niets**.
 :::
 
 Wanneer een nieuwere versie van het pakket wordt gepubliceerd, verschijnt bovenaan een **banner**: “Nieuwe versie van het pakket: v… — Deze server biedt v… aan. Download hieronder de nieuwe versie; het platform zelf hoeft hiervoor niet te worden bijgewerkt.” met [Download v…]{.ui}; voor de lichte editie houdt [Geïnstalleerde versie]{.ui} het pakket van de server bereikbaar.
+
+Terwijl het tabblad de status van de pakketten uitleest, toont de downloadknop “Controleren…”. Mislukt dat uitlezen: “Kan de status van de verwerkingspakketten niet uitlezen.” met een knop [Opnieuw proberen]{.ui}. Dat betekent niet dat de edities ontbreken: alleen het uitlezen is mislukt.
 
 ## 15.2. Welke editie kiezen
 
@@ -2115,6 +2502,18 @@ De volledige editie is bij de op GitHub gepubliceerde versie gevoegd, niet bij d
 :::
 
 Het menu van de starter biedt: **[1]** Preprocessing van Imaris-volumes (`.ims` → `output\`, tracking inbegrepen); **[2]** Imaris-trackinganalyse (Excel → `tracking\OUTPUT\`); **[3]** Import van 2D-foto's (`.tif` → `output\2d\`); **[4]** Een tracking aan een reeds verwerkte dataset koppelen; **[5]** Alleen de omgeving controleren; **[0]** Afsluiten.
+
+::: warning
+**Pakket van vóór 0.23.3: de tracking van Live-reeksen werd overgeslagen.** Met een oud pakket produceerde optie **[1]** tijdreeksen **zonder hun celtracking**, zonder enig bericht. Download het huidige pakket en verwerk de reeks opnieuw, of koppel de tracking met optie **[4]**.
+:::
+
+::: tip
+**Zodat biologen de ruwe intensiteiten kunnen analyseren.** Bij optie **[1]** vraagt de starter (in het Frans) “Generer aussi les archives de telechargement (plus long) ?”, dat wil zeggen of de downloadarchieven er ook bij moeten. Antwoord `o` (oui, ja): de map `download/` van de dataset krijgt dan onder meer een **originele TIFF** (ruwe intensiteiten, zonder achtergrondaftrek). Naast het Download Center leest ook de weergave Geavanceerd van de Studio (de plug-in Advanced Studio) die TIFF: zijn kaarten dragen het label **TIFF** in “Openen uit bibliotheek…”, en alleen de nodige doorsneden worden gedownload. Zonder die TIFF werkt hij op het verwerkte volume (achtergrond afgetrokken, 8-bit).
+:::
+
+::: note
+**Een dataset die bezet is op het moment van publiceren.** Houdt de server bestanden van de dataset open op het moment van publiceren, dan wacht de pipeline tot **2 minuten**. Daarna blijft de gepubliceerde dataset intact en wordt de voltooide voorbereiding bewaard in `DATA_WEB\.unpublished_<type>__<map>`; de console toont het commando dat haar publiceert zonder alles opnieuw te verwerken: `run_preprocess.py --publish-staged "<deze map>"`.
+:::
 
 ::: see
 Het detail van wat elke stap doet (ruisverwijdering, piramide, bricks, tracking) staat in de **volledige documentatie**, hoofdstukken 4 tot 8.
@@ -2163,7 +2562,7 @@ Mik op **12 tekens of meer**. Een zin die u makkelijk onthoudt is beter dan een 
 
 Nuttig bij sommige gedeelde hostings, waar de site onder een ander systeemaccount draait dan dat van de FTP: door de site aangemaakte bestanden worden onleesbaar of niet wijzigbaar. **Symptoom:** een opslag mislukt zonder duidelijke reden.
 
-De statusregel zegt bijvoorbeeld “PHP (www-data) ≠ eigenaar van de site (…)” of “PHP draait als de eigenaar van de site (…)”. Klik in het eerste geval op [Rechten herstellen]{.ui}: de bewerking is ongevaarlijk en past de juiste rechten opnieuw toe (toast “{n} items gecorrigeerd ({failed} mislukt).”). Op een Windows-server: “Windows-host: POSIX-rechten zijn niet van toepassing.”: niets te doen.
+De statusregel zegt bijvoorbeeld “PHP (www-data) ≠ eigenaar van de site (…)” of “PHP draait als de eigenaar van de site (…)”. Klik in het eerste geval op [Rechten herstellen]{.ui}: de bewerking is ongevaarlijk en past de juiste rechten opnieuw toe (toast “{n} items gecorrigeerd ({failed} mislukt).”). Blijven er mislukkingen, dan noemt het bericht tot **drie** van de betrokken paden (gevolgd door “…” als er meer zijn): geef ze door aan de hoster. De privéopslag van de server (sessies, pogingentellers, vergrendelingen, geheimen) krijgt rechten die alleen de eigenaar voorbehouden zijn (`0700` voor mappen, `0600` voor bestanden): dat is zo bedoeld. Op een Windows-server: “Windows-host: POSIX-rechten zijn niet van toepassing.”: niets te doen.
 
 # 17. Documentatie — de gidsen van het platform
 
@@ -2189,7 +2588,7 @@ De statusregel zegt bijvoorbeeld “PHP (www-data) ≠ eigenaar van de site (…
 
 Niet van deze installatie: ze worden in de repository gepubliceerd en bij het tonen opgehaald. Kan de server GitHub niet bereiken, dan wordt de lijst niet getoond en zegt een banner waarom (“Kan GitHub niet bereiken om de lijst met documenten te lezen.”); dat is geen storing van de site, alleen van deze lijst. Andere berichten: “Limiet van de GitHub-API bereikt…”, “De map DOCS/ bestaat nog niet in de repository.”.
 
-De lijst wordt **tien minuten** in het geheugen bewaard: een zojuist gepubliceerd document kan even op zich laten wachten. [Vernieuwen]{.ui} dwingt het opnieuw lezen af.
+De lijst wordt **tien minuten** in het geheugen bewaard: een zojuist gepubliceerd document kan even op zich laten wachten. [Vernieuwen]{.ui} dwingt het opnieuw lezen af. Na een fout van GitHub probeert de server het na **een minuut** opnieuw (**vijf minuten** als de limiet van GitHub is bereikt) en blijft hij intussen de laatst goed gelezen lijst tonen, als hij die heeft.
 
 ## 17.2. De taal kiezen en lezen
 
@@ -2272,9 +2671,20 @@ De **slogan** en de **voettekst**. Later te wijzigen in **Identiteit**.
 
 ## Stap 5 — Plug-ins
 
-![Wizard, stap 5.](img-nl/wizard-5-plugins.png){.shot width=75%}
+![Wizard, stap 5.](img-nl/wizard-5-plugins.png){.shot width=40%}
 
-De lijst, gegroepeerd per **Weergave / Kanalen / Gereedschap**, komt uit de ondertekende catalogus (“Catalogus laden…”). De aanbevolen plug-ins staan **al aangevinkt**; vink uit wat u niet nodig hebt. Een niet-compatibele plug-in is grijs “(niet compatibel)”. Is de catalogus onbereikbaar: “Catalogus niet beschikbaar — u kunt plug-ins later installeren via het tabblad Catalogus.”.
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | De groep **Weergave** (de weergavemodi). |
+| 2 | De groep **Kanalen**. |
+| 3 | De groep **Gereedschap**. |
+| 4 | De groep **Studio** (Advanced Studio). |
+| 5 | Een aanbevolen plug-in, **al aangevinkt**. |
+| 6 | [Voltooien]{.ui}. |
+:::
+
+De lijst, gegroepeerd per **Weergave / Kanalen / Gereedschap / Studio**, komt uit de ondertekende catalogus (“Catalogus laden…”). De aanbevolen plug-ins staan **al aangevinkt**; vink uit wat u niet nodig hebt. Een niet-compatibele plug-in is grijs “(niet compatibel)”. Is de catalogus onbereikbaar: “Catalogus niet beschikbaar — u kunt plug-ins later installeren via het tabblad Catalogus.”.
 
 [Voltooien]{.ui} installeert de selectie (“Plug-ins installeren…”, “{n} plug-in(s) geïnstalleerd.”) en opent het paneel. **Het wachtwoord van stap 1 machtigt deze installaties**: er wordt niets tweemaal gevraagd.
 
@@ -2328,6 +2738,10 @@ Na 10 mislukte pogingen in 15 minuten is de toegang 15 minuten geblokkeerd; het 
 
 Als op een PHP-hosting het tabblad volledig leeg is, kon het antwoord van de lijst niet worden gelezen: vraag de persoon die de server beheert `api/datasets.php?action=list` te controleren.
 
+### “⚠ Metadata onleesbaar” op een regel van Datasets
+
+**Oorzaak:** het bestand `metadata.json` van die dataset is beschadigd, of wordt nog gekopieerd. Een klik opent het niet en er wordt niets gewijzigd. **Oplossing:** wacht tot een lopende kopie klaar is en herlaad dan. Blijft het label staan, kopieer de map dan opnieuw naar de server of importeer haar opnieuw (§3.2).
+
 ### “Mijn import is gestopt” / “Verbinding verbroken”
 
 - **Verbinding verbroken**: niets te doen, de overdracht hervat vanzelf zodra het netwerk terug is.
@@ -2343,9 +2757,25 @@ De hosting kan verliesloze WebP niet decoderen (of coderen), heeft geen NumPy of
 
 Laat **één enkel tabblad** open, herstart niet in een lus, wacht: de netwerkregelaar vertraagt vanzelf (maximaal 6 verzoeken tegelijk) en gaat weer door. Houdt de blokkade aan, neem dan contact op met de hoster.
 
+### “Mijn adres is geblokkeerd bij het openen van de viewer”
+
+**Oorzaak:** versie **1.87.0** van het platform stuurde bij het openen van de viewer een salvo verzoeken (247 voor een 3D-volume), dat een hoster die pieken blokkeert voor een aanval aanziet. **Oplossing:** werk het platform bij naar **1.87.1 of hoger** (hoofdstuk 14): de bestanden van de plug-ins worden dan een week door de browser bewaard, hoogstens zes tegelijk opgevraagd, en die van de Studio pas bij haar eerste opening. Een tweede bezoek vraagt geen enkel pluginbestand meer op. Is uw adres nog steeds geblokkeerd, vraag de hoster het vrij te geven.
+
+### “De server draait oudere code dan zijn bestanden”
+
+**Oorzaak:** na een update of een upload via SFTP houdt de server de oude code in het geheugen. Plug-ininstallaties worden geweigerd zolang dat duurt. **Oplossing:** volg de oplossing die de banner van het tabblad Updates toont (§14.6).
+
 ### “Een functie is uit de viewer verdwenen”
 
 Kijk in het tabblad **Plug-ins**: de plug-in is waarschijnlijk uitgeschakeld, of na een wijziging van zijn bestanden **niet vertrouwd** geworden (§12.5). In het voorbeeld van Datasets ontbreken de plug-ins “alleen pagina”: dat is normaal (§12.7).
+
+### “De weergave Geavanceerd verschijnt niet in de Studio”
+
+**Mogelijke oorzaken:** de plug-in **Advanced Studio** is niet geïnstalleerd of is uitgeschakeld (tabbladen Catalogus en Plug-ins); het platform is ouder dan **1.88.0** (de Catalogus markeert hem als `niet compatibel`); de Studio is geopend op een **2D-foto**, in een paneel van *Vergelijken* of in het voorbeeld van Datasets, waar deze plug-in niet wordt geladen (§12.7). **Knop [Geavanceerd]{.ui} aanwezig maar grijs:** de figuur is geen doorsnede langs een as (schuin vlak), het is een figuur van *Vergelijken*, of het is een doorsnede van een gestabiliseerde reeks; een tooltip geeft de reden. **Oplossing:** installeer of activeer de plug-in, werk het platform bij, of open de figuur vanuit de viewer op de volledige pagina, met een XY-, XZ- of YZ-doorsnede of de z-stackbrowser.
+
+### “Dit bestand kan niet worden geïmporteerd. Er is niets geschreven.” (Pagina's importeren / exporteren)
+
+**Oorzaak:** het paginabestand komt van een **nieuwer** platform dan deze site, gebruikt een nieuwer bestandsformaat, of is onleesbaar. De controlelijst zegt welke van de drie (“… werk deze site eerst bij.”). **Oplossing:** werk deze site bij (hoofdstuk 14) en importeer dan opnieuw (§10.12). Zijn maar enkele pagina's geblokkeerd, dan kunnen de andere worden geïmporteerd.
 
 ### “Een opslag mislukt zonder duidelijk bericht”
 
@@ -2379,19 +2809,29 @@ Zegt het bericht “automatisch teruggezet”, dan **hoeft u niets te doen**: de
 
 **Oorzaak:** de hoster of het netwerk is onstabiel en de fouten blijven terugkomen. **Oplossing:** wacht. Na vijf herstarts zonder nieuwe eenheid stopt de update: klik op [Opnieuw proberen]{.ui}, of kies [Deze browser]{.ui} als de uitvoerder op de server faalt.
 
+### “De server kan het journaalbestand van deze update niet vergrendelen”
+
+Of “De server kon deze update niet vergrendelen…”. **Oorzaak:** de server kan het slot van de data-update niet aanmaken in `uploads/migrations/`, bij gebrek aan schrijfrechten of omdat een **map** de plaats van het bestand `<…>.lock` inneemt. Zonder slot start de update niet, uit veiligheid. **Oplossing:** verwijder die map als ze bestaat, of start **Beveiliging › [Rechten herstellen]{.ui}** (§16.3) en klik daarna op [Opnieuw proberen]{.ui} (§5.9).
+
 ### “HTTP 500” of “PHP stopped” bij Data-integriteit
 
 **Oorzaak:** op een PHP-host heeft de controle de tijds- of geheugenlimiet overschreden, of PHP heeft een fatale fout gemeld. **Oplossing:** geef de melding door aan de persoon die de server beheert (het PHP-foutenlogboek bevat de details), en klik daarna op [Opnieuw controleren]{.ui}.
 
 ### De ruimte verandert niet in Opslag
 
-**Oorzaak:** het resultaat wordt **tien minuten** bewaard. **Oplossing:** klik op [Recalculer]{.ui}.
+**Oorzaak:** het resultaat wordt **tien minuten** bewaard. **Oplossing:** klik op [Opnieuw berekenen]{.ui}.
 
 ### “Het paneel is onleesbaar / de keuzemenu's zijn wit op wit”
 
 Doe een **geforceerde herlaadbeurt**: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> (Windows) of <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> (Mac). De browser bewaart soms oude bestanden in het geheugen.
 
-Een tabblad dat niet laadt, toont “Dit tabblad kon niet worden geladen. Herlaad de pagina.”.
+### “Dit tabblad kon niet worden geladen. Herlaad de pagina.”
+
+**Oorzaak:** de code van het tabblad kon niet worden geladen of stopte bij het openen (bijvoorbeeld na een netwerkonderbreking). **Oplossing:** klik bovenaan het tabblad op [Opnieuw proberen]{.ui}; komt het bericht terug, doe dan een geforceerde herlaadbeurt (vorige vermelding).
+
+### “Uw sessie is in een ander tabblad gewijzigd. Herlaad deze pagina en probeer het opnieuw.”
+
+**Oorzaak:** u bent opnieuw ingelogd in een ander tabblad van de browser; dit tabblad houdt een verouderd beveiligingstoken en de automatische nieuwe poging was niet genoeg (§2.3). **Oplossing:** herlaad de pagina en doe de wijziging opnieuw.
 
 # Bijlage C — Kleine woordenlijst
 
@@ -2420,6 +2860,7 @@ Een tabblad dat niet laadt, toont “Dit tabblad kon niet worden geladen. Herlaa
 | **GPU-budget** | Het geheugen dat de viewer de grafische kaart toestaat: 60 % van het eigen geheugen van de kaart (zie hoofdstuk 3, §3.3). Wordt automatisch vastgesteld. |
 | **Zijde van het monster** | Instelling die zegt of het bestand het monster van bovenaf (“rechtop”) of van onderaf (“ondersteboven”) toont. |
 | **Standaardweergave** | De stand waarin een dataset opent, vastgelegd vanuit het voorbeeld. |
+| **Zichtbaar tijdbereik** | Bij een Live-reeks: het eerste en het laatste tijdpunt dat de bezoeker op de tijdlijn van de viewer kan bereiken. Snijdt de data nooit af: downloads en exports behouden de hele reeks (§3.6). |
 
 ### De overdrachten en de data-updates
 
@@ -2440,12 +2881,19 @@ Een tabblad dat niet laadt, toont “Dit tabblad kon niet worden geladen. Herlaa
 |---|---|
 | **Plug-in** | Een module die een functie aan de viewer toevoegt (§12.1). |
 | **Sandbox (zandbak)** | Een geïsoleerde uitvoeringsmodus: de plug-in werkt, maar heeft geen toegang tot de rest van de pagina. |
+| **Studio-weergave** (plaats `studio`) | De vierde plaats voor plug-ins: een extra weergave in de figuurstudio. Op dit moment één, de weergave Geavanceerd van Advanced Studio (§12.8). |
+| **Weergave Geavanceerd** | De weergave in de stijl van ImageJ / Fiji van de Studio, geleverd door Advanced Studio. Ze werkt op een kopie in de browser van de bezoeker. |
+| **Grafieken** (plug-in Graphs) | Het gereedschap dat de getoonde data live uitzet (intensiteiten, colocalisatie, tracking), ook in *Vergelijken* (§12.8). |
+| **Verouderde code** (banner) | De server draait nog de oude code terwijl zijn bestanden nieuwer zijn. Gemeld bovenaan het tabblad Updates (§14.6). |
+| **Opcache** | De gecompileerde kopie die PHP van elk bestand bewaart om sneller te zijn; ze kan het in gebruik nemen van een update vertragen (§14.6). |
 | **Vingerafdruk** | Een handtekening van de exacte inhoud van een bestand: verandert het bestand met één teken, dan verandert de vingerafdruk. |
 | **Slug** | Het korte adres van een pagina (`protocollen` in `page.html?slug=protocollen`). |
 | **Sectie / Kolom / Element** | De drie bouwniveaus van een pagina (§10.5). |
 | **Concept** | Een opgeslagen versie die **nog niet zichtbaar** is voor het publiek. |
+| **Paginaversie** | Een opgeslagen kopie van een pagina in haar geschiedenis (hoogstens 50 per pagina). U kunt haar activeren; eerst wordt een veiligheidskopie “Vóór activering” gemaakt (§10.10). |
+| **Pagina's importeren / exporteren** | Het tabblad dat pagina's in een bestand bewaart en ze, op deze site of op een andere, na controle opnieuw importeert (§10.9). |
 | **SEO** | De teksten die zoekmachines en sociale netwerken tonen. |
 
 ---
 
-*Document geschreven voor versie **1.76.0** van het platform (pipeline 0.23.0, gegevensformaat 6). De schermafbeeldingen tonen een demodataset (synthetische embryo's); de kleuren kunnen afwijken als het thema is gewijzigd.*
+*Document geschreven voor versie **1.96.1** van het platform (pipeline 0.23.3, gegevensformaat 6). De schermafbeeldingen tonen een demodataset (synthetische embryo's); de kleuren kunnen afwijken als het thema is gewijzigd.*

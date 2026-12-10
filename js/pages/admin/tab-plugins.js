@@ -9,7 +9,8 @@
 'use strict';
 
 import { API_ADMIN, t, escHtml, apiFetch, apiFetchStatus, toast, el, refreshIcons, askPassword, throttleText } from './shared.js';
-import { fetchPluginUpdates, runPluginUpdates } from './plugin-update.js';
+import { fetchPluginUpdates, runPluginUpdates, withPluginLock, uploadPluginFile, uploadErrorText,
+         updateNotesHtml, notesHtml, fetchPluginChangelog, fill } from './plugin-update.js';
 
 let _plugins = [];
 let _state = 'loading';   // 'loading' | 'loaded' | 'error' — distinguishes a genuine
@@ -17,6 +18,8 @@ let _state = 'loading';   // 'loading' | 'loaded' | 'error' — distinguishes a 
                           // infinite spinner on a fresh install with 0 plugins).
 let _updates = {};        // '<placement>/<id>' → catalog entry; empty until the
                           // catalog answers, and stays empty if it never does.
+const _notesOpen = new Set();   // plugin paths whose own CHANGELOG.md is unfolded
+const _notesCache = new Map();  // plugin path → [{version, notes}] (read once per list load)
 
 const PLACEMENTS = [
   { key: 'tools',    icon: 'wrench',  labelKey: 'admin.placementTools',    labelDef: 'Outils (barre d\'outils)' },
@@ -50,6 +53,90 @@ function trustControls(p) {
       </div>`;
   }
   return '';
+}
+
+/** The unfolded changelog of one installed plugin, from the cache. */
+function notesBody(path) {
+  const versions = _notesCache.get(path);
+  if (versions === undefined) return `<span class="spinner spinner-sm"></span>`;
+  if (versions === null) return `<div class="adm-muted">${escHtml(t('admin.pluginNotesError', 'Notes de version indisponibles.'))}</div>`;
+  if (!versions.length) return `<div class="adm-muted">${escHtml(t('admin.pluginNotesNone', "Ce plugin ne fournit pas de notes de version."))}</div>`;
+  return notesHtml(versions);
+}
+
+async function toggleNotes(path) {
+  if (_notesOpen.has(path)) _notesOpen.delete(path); else _notesOpen.add(path);
+  const open = _notesOpen.has(path);
+  const body = document.querySelector(`[data-notes-for="${CSS.escape(path)}"]`);
+  const btn = document.querySelector(`.adm-plugin-notes-btn[data-path="${CSS.escape(path)}"]`);
+  if (btn) btn.setAttribute('aria-expanded', String(open));
+  if (!body) return;
+  body.hidden = !open;
+  if (!open) return;
+  if (!_notesCache.has(path)) {
+    body.innerHTML = notesBody(path);
+    _notesCache.set(path, await fetchPluginChangelog(path));
+  }
+  body.innerHTML = notesBody(path);
+}
+
+// ── Adding a custom plugin from the panel ─────────────────────────────────────
+// The upload takes the place of FTP: the zip is put into js/modules and nothing else
+// happens. The plugin is NOT approved and does not run until the operator approves
+// its exact content below (mode choice + password), as for a plugin dropped by FTP.
+function uploadCard() {
+  return `<div class="adm-card adm-plugin-upload">
+      <div class="adm-card-head"><i data-lucide="upload"></i><span>${escHtml(t('admin.pluginUploadTitle', 'Ajouter un plugin personnalisé'))}</span></div>
+      <div class="adm-card-body">
+        <p class="adm-page-sub" style="margin:0 0 10px">${escHtml(t('admin.pluginUploadHint', "Envoyez l'archive .zip d'un plugin (plugin.json à la racine). Il est ajouté sans FTP mais reste inactif tant que vous ne l'avez pas approuvé dans la liste ci-dessous."))}</p>
+        <div class="adm-dropzone" id="plugin-drop" role="button" tabindex="0"
+             aria-label="${escHtml(t('admin.pluginUploadChoose', 'Choisir un fichier .zip'))}">
+          <i data-lucide="file-archive"></i>
+          <span>${escHtml(t('admin.pluginUploadDrop', 'Déposez un .zip ici, ou cliquez pour le choisir'))}</span>
+          <input type="file" id="plugin-file" accept=".zip,application/zip" hidden>
+        </div>
+      </div>
+    </div>`;
+}
+
+function bindUpload(root) {
+  const zone = root.querySelector('#plugin-drop');
+  const input = root.querySelector('#plugin-file');
+  if (!zone || !input) return;
+  zone.addEventListener('click', () => input.click());
+  zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+  input.addEventListener('change', () => { const f = input.files && input.files[0]; input.value = ''; if (f) onUpload(f); });
+  ['dragenter', 'dragover'].forEach((ev) => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('is-over'); }));
+  ['dragleave', 'drop'].forEach((ev) => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.remove('is-over'); }));
+  zone.addEventListener('drop', (e) => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) onUpload(f); });
+}
+
+async function onUpload(file) {
+  if (!/\.zip$/i.test(file.name)) { toast(t('admin.pluginUploadNotZip', "Ce fichier n'est pas une archive .zip valide."), 'error'); return; }
+  const done = await withPluginLock(async () => {
+    toast(t('admin.pluginUploading', 'Envoi du plugin…'), 'info');
+    let r = await uploadPluginFile(file);
+    if (r.status === 409 && r.data?.error === 'already_installed') {
+      const msg = fill(t('admin.pluginUploadReplace', '« {path} » est déjà installé (v{from}). Le remplacer par la v{to} ? Le nouveau contenu devra être approuvé de nouveau.'),
+        { path: r.data.path, from: r.data.installedVersion || '?', to: r.data.version || '?' });
+      if (!confirm(msg)) return { cancelled: true };
+      r = await uploadPluginFile(file, { replace: true });
+    }
+    return r;
+  });
+  if (done.cancelled) return;
+  if (done.ok && done.data?.ok) {
+    const d = done.data;
+    const needsApproval = d.tier === 'untrusted';
+    toast(fill(needsApproval
+      ? t('admin.pluginUploaded', 'Plugin « {name} » v{version} ajouté. Approuvez-le dans la liste pour l\'activer.')
+      : t('admin.pluginUploadedReady', 'Plugin « {name} » v{version} ajouté.'), { name: d.name, version: d.version }), 'success');
+    _notesCache.delete(d.path);
+    await load(true);
+    document.querySelector(`.adm-plugin-row[data-path="${CSS.escape(d.path)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  } else {
+    toast(uploadErrorText(done), 'error');
+  }
 }
 
 function row(p, isProtected) {
@@ -90,6 +177,9 @@ function row(p, isProtected) {
         <div class="adm-plugin-name">${escHtml(p.name || p.id)}${isProtected ? ` <span class="adm-tag">${escHtml(t('admin.protectedPlugin', 'protégé'))}</span>` : ''}${badgeTxt ? ` <span class="adm-tag ${badgeCls}" title="${escHtml((p.trust && p.trust.reason) || '')}">${escHtml(badgeTxt)}</span>` : ''}${incompatible ? ` <span class="adm-tag adm-tag-warn" title="${escHtml(p.compatReason || '')}">${escHtml(t('admin.compatIncompatible', 'incompatible'))}</span>` : ''}${updTag}</div>
         <div class="adm-plugin-meta">${meta}${hashShort ? ` · <span class="adm-compat-reason" title="${escHtml(p.trust.hash)}">#${hashShort}</span>` : ''}</div>
         ${updRow}
+        ${upd && upd.updateAvailable ? updateNotesHtml(upd) : ''}
+        <button class="adm-btn adm-btn-ghost adm-btn-sm adm-plugin-notes-btn" data-path="${escHtml(p.path)}" aria-expanded="${_notesOpen.has(p.path)}"><i data-lucide="file-text"></i> ${escHtml(t('admin.pluginNotes', 'Notes de version'))}</button>
+        <div class="adm-plugin-notes-body" data-notes-for="${escHtml(p.path)}"${_notesOpen.has(p.path) ? '' : ' hidden'}>${_notesOpen.has(p.path) ? notesBody(p.path) : ''}</div>
         ${untrusted ? trustControls(p) : ''}
       </div>
       ${untrusted ? '' : `<label class="adm-switch" title="${escHtml(lockWhy)}">
@@ -134,8 +224,10 @@ function render() {
         <p style="margin:14px 0 4px;font-weight:600">${escHtml(t('admin.pluginsEmptyTitle', 'Aucun plugin installé'))}</p>
         <p class="adm-page-sub" style="margin:0 0 16px">${escHtml(t('admin.pluginsEmptyHint', 'Les plugins s\'installent à la demande depuis le catalogue.'))}</p>
         <button class="adm-btn adm-btn-accent adm-btn-sm" id="plugins-goto-catalog"><i data-lucide="store"></i> ${escHtml(t('admin.pluginsGotoCatalog', 'Ouvrir le catalogue'))}</button>
-      </div>`;
+      </div>
+      ${uploadCard()}`;
     el('plugins-goto-catalog')?.addEventListener('click', () => { location.hash = '#marketplace'; });
+    bindUpload(root);
     refreshIcons(root);
     return;
   }
@@ -168,8 +260,12 @@ function render() {
     </div>
     ${updIds.length ? `<div class="adm-update-state adm-avail" style="margin-bottom:14px"><i data-lucide="sparkles"></i> ${escHtml(t('admin.pluginUpdatesFound', '{n} plugin(s) à mettre à jour', { n: updIds.length }).replace('{n}', updIds.length))}</div>` : ''}
     ${incompatCount ? `<div class="adm-update-state adm-warn" style="margin-bottom:14px"><i data-lucide="alert-triangle"></i> ${escHtml(t('admin.compatIntro', 'Un plugin incompatible n\'est pas chargé par le viewer ; il redevient actif dès qu\'une mise à jour satisfait sa contrainte de version.'))}</div>` : ''}
+    ${uploadCard()}
     ${groups}`;
 
+  bindUpload(root);
+  root.querySelectorAll('.adm-plugin-notes-btn').forEach((b) =>
+    b.addEventListener('click', () => toggleNotes(b.dataset.path)));
   root.querySelectorAll('.adm-plugin-toggle').forEach((cb) =>
     cb.addEventListener('change', () => onToggle(cb)));
   root.querySelectorAll('.adm-approve').forEach((b) =>
@@ -263,7 +359,7 @@ async function fetchList() {
     render();
   }
   const data = await apiFetch(`${API_ADMIN}?action=plugins`);
-  if (data && Array.isArray(data.plugins)) { _plugins = data.plugins; _state = 'loaded'; }
+  if (data && Array.isArray(data.plugins)) { _plugins = data.plugins; _state = 'loaded'; _notesCache.clear(); }
   else { _state = 'error'; }
   render();
 }

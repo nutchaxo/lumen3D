@@ -450,6 +450,22 @@ body.adm-changelog-only .adm-tab-inner { max-width: 980px; margin: 0 auto; paddi
 .adm-pupd-ver { display: flex; align-items: center; gap: 6px; font-size: 12px; font-family: 'JetBrains Mono', monospace; color: var(--adm-text-sec); }
 .adm-pupd-ver b { color: var(--adm-accent); }
 .adm-pupd-ver i { width: 13px; height: 13px; }
+/* Plugin changelogs: one folded block per version, under an update or an installed plugin. */
+.adm-pnotes-wrap { flex-basis: 100%; margin-top: 6px; font-size: 12.5px; }
+.adm-pnotes-wrap > summary, .adm-pnotes-v > summary { cursor: pointer; color: var(--adm-text-sec); font-weight: 600; }
+.adm-pnotes-wrap > summary { display: flex; align-items: center; gap: 6px; }
+.adm-pnotes-wrap > summary i, .adm-pnotes-wrap > summary svg { width: 14px; height: 14px; flex-shrink: 0; }
+.adm-pnotes { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 320px; overflow: auto; }
+.adm-pnotes-v { padding: 8px 10px; background: var(--adm-bg); border: 1px solid var(--adm-border); border-radius: 8px; }
+.adm-pnotes-v > summary { font-family: 'JetBrains Mono', monospace; color: var(--adm-accent); }
+.adm-pnotes-v .adm-md { margin-top: 8px; }
+.adm-plugin-notes-btn { margin-top: 8px; }
+.adm-plugin-notes-body { margin-top: 8px; flex-basis: 100%; }
+/* Custom plugin upload (Plugins tab). */
+.adm-plugin-upload { margin-bottom: 14px; }
+.adm-dropzone { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 18px 14px; border: 1.5px dashed var(--adm-border); border-radius: 10px; color: var(--adm-text-sec); font-size: 13px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.adm-dropzone:hover, .adm-dropzone:focus-visible, .adm-dropzone.is-over { border-color: var(--adm-accent); background: var(--adm-accent-subtle); color: var(--adm-accent); outline: none; }
+.adm-dropzone i, .adm-dropzone svg { width: 18px; height: 18px; flex-shrink: 0; }
 /* Same affordance inside a Plugins-tab row, which is denser than an update card. */
 .adm-plugin-update { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 

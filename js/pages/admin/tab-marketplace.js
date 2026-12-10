@@ -12,7 +12,7 @@
 'use strict';
 
 import { API_ADMIN, t, escHtml, apiFetch, apiFetchStatus, toast, el, refreshIcons, askPassword, throttleText } from './shared.js';
-import { runPluginUpdates, installErrorText, isBusy } from './plugin-update.js';
+import { runPluginUpdates, installErrorText, isBusy, updateNotesHtml } from './plugin-update.js';
 import { INSTALL_ERROR_KEYS } from './stale-code.js';
 
 let _data = { configured: false, signed: false, plugins: [] };
@@ -88,7 +88,7 @@ function _card(p) {
       </div>
       <div style="opacity:.65;font-size:12px">${escHtml(p.creator || '')} · ${escHtml(p.placement || '')}${versionText}</div>
       <div style="font-size:13px;opacity:.85">${escHtml(p.description || '')}</div>
-      ${capHtml}${blockedNote}
+      ${capHtml}${blockedNote}${updateNotesHtml(p)}
       <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${action}</div>
     </div>`;
 }

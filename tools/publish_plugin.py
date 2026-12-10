@@ -129,6 +129,8 @@ def _load_catalog(seed: bytes | None = None) -> dict:
 
 
 _FRESHNESS_KEYS = ("serial", "issuedAt")
+# Hosts fetch the catalog with a 1 MiB ceiling (dev_server._fetch_marketplace_catalog); stay under it.
+_CATALOG_MAX_BYTES = 900 * 1024
 
 
 def _published_catalog() -> dict:
@@ -155,6 +157,9 @@ def _write_signed_catalog(cat: dict, seed: bytes, force: bool = False) -> bool:
     cat.update({"version": body.get("version", 1), "serial": serial + 1, "issuedAt": issued,
                 **{k: v for k, v in body.items() if k != "version"}})
     raw = (json.dumps(cat, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    if len(raw) > _CATALOG_MAX_BYTES:
+        sys.exit(f"ERROR: the catalog would be {len(raw)} bytes; hosts read {_CATALOG_MAX_BYTES} at most "
+                 "(shorten the CHANGELOG.md sections of the largest plugins).")
     CATALOG.write_bytes(raw)                                       # LF bytes: signed == published
     sig = ed.sign(seed, raw)
     CATALOG_SIG.write_text(sig.hex() + "\n", encoding="utf-8", newline="\n")
@@ -178,6 +183,7 @@ def _entry(meta: dict, info: dict, recommended: bool, placement=None) -> dict:
         "sigUrl": f"{BASE}/plugins/{pid}/SHA256SUMS.sig",
         "sha256": info["sha256"],
         "recommended": recommended,
+        **({"changelog": info["changelog"]} if info.get("changelog") else {}),
     }
 
 
@@ -205,7 +211,7 @@ def _push(message: str) -> None:
     print(f"✓ pushed to origin/{cur} — LIVE at {_CATALOG_URL}")
 
 
-def publish(plugin_dir: Path, recommended_arg, push: bool) -> None:
+def publish(plugin_dir: Path, recommended_arg, push: bool, allow_same_version: bool = False) -> None:
     src = plugin_dir.resolve()
     meta_path = src / "plugin.json"
     if not meta_path.is_file():
@@ -218,6 +224,9 @@ def publish(plugin_dir: Path, recommended_arg, push: bool) -> None:
         sys.exit("ERROR: plugin.json has no 'id'.")
     out = _plugin_folder(pid)
     problem = bpr.version_problem(meta.get("version") or "0.0.0")
+    if problem:
+        sys.exit(f"ERROR: {problem}.")
+    problem = bpr.changelog_problem(src, meta.get("version") or "0.0.0")
     if problem:
         sys.exit(f"ERROR: {problem}.")
     placement = meta.get("placement") or src.parent.name
@@ -239,10 +248,18 @@ def publish(plugin_dir: Path, recommended_arg, push: bool) -> None:
     if info.get("placement", placement) != placement:
         shutil.rmtree(building, ignore_errors=True)
         sys.exit("ERROR: the built package disagrees with the placement of the plugin folder.")
+    existing = next((e for e in cat["plugins"] if e.get("id") == pid), None)
+    if (existing is not None and not allow_same_version
+            and existing.get("latestVersion") == info["version"] and existing.get("sha256") != info["sha256"]):
+        # A host offers an update only for a HIGHER version: this package would replace the
+        # published bytes under the same number and no installed copy would ever get it.
+        shutil.rmtree(building, ignore_errors=True)
+        sys.exit(f"ERROR: {pid} {info['version']} is already published with different content. Raise the "
+                 "version in plugin.json and add its CHANGELOG.md section (or pass --allow-same-version "
+                 "to replace the published bytes anyway: no installed copy will update).")
     shutil.rmtree(out, ignore_errors=True)
     building.rename(out)
 
-    existing = next((e for e in cat["plugins"] if e.get("id") == pid), None)
     if recommended_arg is not None:
         rec = recommended_arg == "true"
     elif existing is not None:
@@ -300,6 +317,8 @@ def main() -> None:
                     help="re-sign the unchanged catalog under the next serial")
     ap.add_argument("--recommended", choices=["true", "false"], default=None,
                     help="preselect in the first-run picker (default: keep existing / true for new)")
+    ap.add_argument("--allow-same-version", action="store_true",
+                    help="replace the published package of a version whose content changed (no host will update)")
     ap.add_argument("--push", action="store_true", help="commit + push marketplace/ so it goes live")
     args = ap.parse_args()
 
@@ -308,7 +327,7 @@ def main() -> None:
     elif args.remove:
         remove(args.remove, args.push)
     elif args.plugin_dir:
-        publish(Path(args.plugin_dir), args.recommended, args.push)
+        publish(Path(args.plugin_dir), args.recommended, args.push, args.allow_same_version)
     else:
         ap.error("provide a plugin folder to publish, or --remove <id>.")
 

@@ -141,6 +141,37 @@ def _iter_files(plugin_dir: Path):
         yield p
 
 
+def changelog_problem(plugin_dir: Path, version: str) -> str | None:
+    """Why the plugin's CHANGELOG.md cannot describe ``version``, or None when it does.
+
+    Every published version says what it changed: the file must hold a `## <version>`
+    section with notes in it. The latest sections travel in the signed catalog entry,
+    so an operator reads them before applying an update."""
+    import dev_server
+    f = plugin_dir / dev_server.PLUGIN_CHANGELOG_FILE
+    if not f.is_file():
+        return (f"{f.name} is missing: add one with a '## {version}' section "
+                "(- **Title**: what changed) before publishing")
+    if f.stat().st_size > dev_server._PLUGIN_CL_MAX_BYTES:
+        return f"{f.name} is larger than {dev_server._PLUGIN_CL_MAX_BYTES // 1024} KiB"
+    sections = dev_server._parse_plugin_changelog(f.read_text(encoding="utf-8", errors="replace"))
+    mine = next((s for s in sections if s["version"] == version), None)
+    if mine is None:
+        return f"{f.name} has no '## {version}' section: describe this version before publishing it"
+    if not mine["notes"]:
+        return f"the '## {version}' section of {f.name} is empty"
+    return None
+
+
+def changelog_digest(plugin_dir: Path) -> list:
+    """The sections the catalog entry carries (newest first, clipped), [] without a file."""
+    import dev_server
+    f = plugin_dir / dev_server.PLUGIN_CHANGELOG_FILE
+    if not f.is_file():
+        return []
+    return dev_server._plugin_changelog_digest(f.read_text(encoding="utf-8", errors="replace"))
+
+
 def _download_cap() -> int:
     """The size hosts refuse to download for one package (dev_server._MARKETPLACE_MAX_ZIP)."""
     import dev_server
@@ -242,7 +273,8 @@ def build(plugin_dir: Path, out_dir: Path, seed_hex: str | None) -> dict:
         "sha256": zip_digest,
     }, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    return {"id": pid, "version": version, "placement": placement, "zip": zip_name, "sha256": zip_digest, "signed": signed}
+    return {"id": pid, "version": version, "placement": placement, "zip": zip_name, "sha256": zip_digest,
+            "signed": signed, "changelog": changelog_digest(plugin_dir)}
 
 
 def main() -> None:

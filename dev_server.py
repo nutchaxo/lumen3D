@@ -3363,6 +3363,110 @@ def _version_tuple(s: str) -> tuple:
     return tuple(nums + [0] * (3 - len(nums)))
 
 
+# ── Plugin changelogs ──────────────────────────────────────────────────────────
+# A plugin is versioned on its own (plugin.json `version`) and says what each version
+# changed in CHANGELOG.md at the root of its folder: one `## <version>` section per
+# version, newest first, the same `- **Title**: details` entries as the platform's
+# changelog. The publisher copies the latest sections into the SIGNED catalog entry
+# (`changelog`), so an operator reads what an update brings before applying it; an
+# installed plugin shows its own file (action plugin_changelog). Twin of
+# api/_admin_lib.php admin_parse_plugin_changelog, both checked against
+# tests/plugin-changelog-vector.json.
+PLUGIN_CHANGELOG_FILE = "CHANGELOG.md"
+_PLUGIN_CL_MAX_BYTES = 256 * 1024
+PLUGIN_NOTES_MAX_VERSIONS = 10
+PLUGIN_NOTES_MAX_CHARS = 8000
+_PLUGIN_CL_HEAD_RE = re.compile(r"^##[ \t]+\[?v?([0-9][0-9A-Za-z.+-]*)\]?(?:[ \t]*[-–—(:].*)?[ \t]*$")
+
+
+def _parse_plugin_changelog(text) -> list:
+    """[{version, notes}] in file order. A `## <version>` heading opens a section
+    (`## 1.2.0`, `## [1.2.0] - 2026-01-02`, `## v1.2.0 (2026-01-02)`); the first
+    section of a version wins; a heading inside a code fence is text."""
+    if not isinstance(text, str):
+        return []
+    out, seen, cur, fence = [], set(), None, None
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        stripped = line.lstrip()
+        if stripped.startswith(("```", "~~~")):
+            mark = stripped[:3]
+            fence = None if fence == mark else (fence or mark)
+        m = None if fence else _PLUGIN_CL_HEAD_RE.match(line)
+        if m:
+            v = m.group(1)
+            if v in seen:
+                cur = None
+                continue
+            seen.add(v)
+            cur = {"version": v, "lines": []}
+            out.append(cur)
+        elif cur is not None:
+            cur["lines"].append(line)
+    return [{"version": e["version"], "notes": "\n".join(e["lines"]).strip()} for e in out]
+
+
+def _plugin_notes_clip(notes: str) -> str:
+    """At most PLUGIN_NOTES_MAX_CHARS, cut at a line end so no entry is torn."""
+    if len(notes) <= PLUGIN_NOTES_MAX_CHARS:
+        return notes
+    cut = notes[:PLUGIN_NOTES_MAX_CHARS]
+    nl = cut.rfind("\n")
+    return (cut[:nl] if nl > 0 else cut).rstrip() + "\n\n…"
+
+
+def _plugin_changelog_digest(text) -> list:
+    """What the publisher puts in a catalog entry: the newest PLUGIN_NOTES_MAX_VERSIONS
+    sections that have notes, newest version first, each clipped."""
+    items = [e for e in _parse_plugin_changelog(text) if e["notes"]]
+    items.sort(key=lambda e: _version_tuple(e["version"]), reverse=True)
+    return [{"version": e["version"], "notes": _plugin_notes_clip(e["notes"])}
+            for e in items[:PLUGIN_NOTES_MAX_VERSIONS]]
+
+
+def _plugin_notes_for(changelog, installed_version, installed: bool) -> list:
+    """The notes of a catalog entry to show on its card. Installed: every version
+    NEWER than the one on disk (what the update brings; none when up to date).
+    Not installed: the latest version only. The entry is signed, but its shape is
+    still checked: a card must never carry anything but short strings."""
+    items = []
+    for it in changelog if isinstance(changelog, list) else []:
+        if (isinstance(it, dict) and isinstance(it.get("version"), str) and it["version"]
+                and isinstance(it.get("notes"), str)):
+            items.append({"version": it["version"][:40],
+                          "notes": it["notes"][:PLUGIN_NOTES_MAX_CHARS + 16]})
+    items.sort(key=lambda i: _version_tuple(i["version"]), reverse=True)
+    if installed:
+        if installed_version:
+            cur = _version_tuple(installed_version)
+            items = [i for i in items if _version_tuple(i["version"]) > cur]
+        else:
+            items = []
+    else:
+        items = items[:1]
+    return items[:PLUGIN_NOTES_MAX_VERSIONS]
+
+
+def _plugin_changelog(path: str):
+    """The CHANGELOG.md of an installed plugin as sections. (status, payload)."""
+    safe = _safe_plugin_path(path)
+    if not safe:
+        return 400, {"error": "bad_path"}
+    folder = MODULES_DIR / safe[0] / safe[1]
+    if not (folder / "plugin.json").is_file():
+        return 404, {"error": "unknown_plugin"}
+    f = folder / PLUGIN_CHANGELOG_FILE
+    try:
+        if f.is_symlink() or not f.is_file():
+            return 200, {"path": path, "versions": []}
+        with open(f, "rb") as fh:
+            raw = fh.read(_PLUGIN_CL_MAX_BYTES)
+    except OSError:
+        return 200, {"path": path, "versions": []}
+    versions = [{"version": e["version"], "notes": _plugin_notes_clip(e["notes"])}
+                for e in _parse_plugin_changelog(raw.decode("utf-8", "replace"))[:30]]
+    return 200, {"path": path, "versions": versions}
+
+
 # ── Plugin/platform compatibility ──────────────────────────────────────────────
 # Twin of js/core/compat.js — both validated against tests/compat-vector.json;
 # any semantic change must land in the three places at once. Fail-closed: a
@@ -4854,7 +4958,8 @@ def _marketplace_list() -> dict:
                      "installedVersion": cur,
                      "updateAvailable": newer and ok_c,
                      "updateBlocked": newer and not ok_c,
-                     "compat": ok_c, "compatReason": reason_c})
+                     "compat": ok_c, "compatReason": reason_c,
+                     "notes": _plugin_notes_for(e.get("changelog"), cur, local is not None)})
         out.append(card)
     return {**base, "plugins": out}
 
@@ -5089,6 +5194,109 @@ def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: 
     _TRUST_EPOCH += 1
     return True, 200, {"ok": True, "path": path, "mode": mode,
                        "version": meta.get("version"), "upgraded": bool(upgrade)}
+
+
+def _upload_plugin(raw: bytes, replace: bool):
+    if not _PLUGIN_OP_LOCK.acquire(blocking=False):
+        return False, 409, {"error": "plugin_busy"}
+    try:
+        return _upload_plugin_locked(raw, replace)
+    finally:
+        _PLUGIN_OP_LOCK.release()
+
+
+def _upload_plugin_locked(raw: bytes, replace: bool):
+    """Put a custom plugin (a zip with plugin.json at its root) into js/modules from
+    the admin panel, which is what an operator otherwise does over FTP. The plugin
+    lands UNTRUSTED: nothing is approved and nothing runs until the operator approves
+    that exact content hash in the Plugins tab (mode choice + password), the same
+    gate an FTP-dropped plugin meets. The package goes through the extraction of a
+    marketplace plugin (no traversal, no server-side script or dotfile, entry and
+    size caps). An existing plugin is replaced only with ``replace`` and is parked
+    until the new one is in place. Returns (ok, status, payload)."""
+    stale = _stale_code_problem()
+    if stale:
+        return False, 409, stale
+    if len(raw) > _MARKETPLACE_MAX_ZIP:
+        return False, 413, {"error": "too_large", "limit": _MARKETPLACE_MAX_ZIP}
+    if not raw.startswith(b"PK\x03\x04"):
+        return False, 400, {"error": "not_a_zip"}
+    MODULES_DIR.mkdir(parents=True, exist_ok=True)
+    _sweep_stale_staging(MODULES_DIR, ".upl-")
+    tmp_root = Path(tempfile.mkdtemp(prefix=".upl-", dir=str(MODULES_DIR)))
+    target_dir = None
+    backup = None
+    moved = False
+
+    def _abort(status, payload):
+        if moved and target_dir is not None:
+            shutil.rmtree(target_dir, ignore_errors=True)
+        if backup is not None and backup.exists() and target_dir is not None:
+            try:
+                _rename_retry(backup, target_dir)
+            except OSError:
+                pass
+        shutil.rmtree(tmp_root, ignore_errors=True)
+        return False, status, payload
+
+    try:
+        zip_path = tmp_root / "plugin.zip"
+        zip_path.write_bytes(raw)
+        try:
+            proot = _extract_plugin_zip(zip_path, tmp_root / "x")
+        except zipfile.BadZipFile:
+            return _abort(400, {"error": "not_a_zip"})
+        except OSError as e:
+            return _abort(422, {"error": "bad_package", "detail": str(e)})
+        try:
+            meta = json.loads((proot / "plugin.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return _abort(422, {"error": "bad_package", "detail": "plugin.json unreadable"})
+        pid = meta.get("id") if isinstance(meta, dict) else None
+        placement = meta.get("placement") if isinstance(meta, dict) else None
+        version = meta.get("version") if isinstance(meta, dict) else None
+        if not isinstance(pid, str) or not _SAFE_FOLDER_RE.match(pid):
+            return _abort(422, {"error": "bad_package", "detail": "plugin.json id"})
+        if not isinstance(placement, str) or placement not in PLUGIN_PLACEMENTS:
+            return _abort(422, {"error": "unsupported_placement",
+                                "placement": placement if isinstance(placement, str) else ""})
+        if (not isinstance(version, str) or not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]*", version)
+                or ".." in version):
+            return _abort(422, {"error": "bad_package", "detail": "plugin.json version"})
+        path = f"{placement}/{pid}"
+        target_dir = MODULES_DIR / placement / pid
+        old_version = None
+        if target_dir.exists():
+            try:
+                old = json.loads((target_dir / "plugin.json").read_text(encoding="utf-8"))
+                old_version = str(old.get("version")) if isinstance(old, dict) and old.get("version") else None
+            except (OSError, ValueError):
+                pass
+            if not replace:
+                return _abort(409, {"error": "already_installed", "path": path,
+                                    "installedVersion": old_version, "version": version})
+            tier = _classify_plugin(path, target_dir, _load_trust_store(), _release_manifest_files())["tier"]
+            if tier == "bundled":
+                return _abort(409, {"error": "bundled_plugin", "path": path})
+            backup = tmp_root / "previous"
+            _rename_retry(target_dir, backup)
+        target_dir.parent.mkdir(parents=True, exist_ok=True)
+        _rename_retry(proot, target_dir)
+        moved = True
+        trust = _classify_plugin(path, target_dir, _load_trust_store(), _release_manifest_files())
+        ok_c, reason_c = _compat_satisfies(_max_version(CHANGELOG_DIR), meta.get("platformCompat"))
+        declared = sorted(_plugin_declared_caps(target_dir))
+    except Exception as e:
+        return _abort(500, {"error": "upload_failed", "detail": str(e)[:160]})
+    shutil.rmtree(tmp_root, ignore_errors=True)   # takes the parked previous version with it
+    global _TRUST_EPOCH
+    _TRUST_EPOCH += 1
+    return True, 200, {"ok": True, "path": path, "id": pid, "placement": placement,
+                       "name": meta.get("name") or pid, "version": version,
+                       "replaced": old_version is not None or backup is not None,
+                       "previousVersion": old_version,
+                       "tier": trust["tier"], "hash": trust["hash"], "declaredCaps": declared,
+                       "compat": ok_c, "compatReason": reason_c}
 
 
 def _uninstall_marketplace_plugin(path: str):
@@ -8873,7 +9081,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         "/api/admin.php": frozenset({"set_plugin", "update_apply", "update_ack",
                                      "approve_plugin", "revoke_plugin",
                                      "install_plugin", "update_plugin", "uninstall_plugin",
-                                     "repair_permissions", "stale_fix"}),
+                                     "upload_plugin", "repair_permissions", "stale_fix"}),
     }
 
     def _is_endpoint_write(self, path: str, action: str) -> bool:
@@ -8926,6 +9134,10 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == "/api/migrations.php":
             self._guarded(self._read_migrations_post, parsed)
             return
+        if (parsed.path == "/api/admin.php"
+                and dict(urllib.parse.parse_qsl(parsed.query)).get("action") == "upload_plugin"):
+            self._guarded(self._read_plugin_upload_post, parsed)
+            return
         limit = _API_BODY_LIMITS.get(parsed.path)
         if limit is None:
             self._reject(405, {"error": "Method not allowed"})
@@ -8969,6 +9181,26 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         if not isinstance(body, dict):
             body = None
         self._guarded(self._handle_api, parsed, body=body)
+
+    def _read_plugin_upload_post(self, parsed):
+        """A custom plugin travels as the RAW zip (no base64 inside JSON). Session and
+        CSRF are checked before a byte is read, and the announced length is held to
+        the size a marketplace package may have."""
+        refusal = self._pre_body_refusal(parsed)
+        if refusal:
+            self._reject(*refusal)
+            return
+        length = self._content_length(_MARKETPLACE_MAX_ZIP)
+        if length is None:
+            return
+        if length == 0:
+            self._reject(400, {"error": "empty_body"})
+            return
+        raw = self._read_exact(length)
+        if raw is None:
+            self._reject(400, {"error": "short_body"})
+            return
+        self._handle_api(parsed, body={}, raw_zip=raw)
 
     def _read_upload_post(self, parsed):
         """Read an import POST — raw octets for `chunk`, JSON for everything else.
@@ -9327,7 +9559,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
 
     # ── API router ─────────────────────────────────────────────────────────────
 
-    def _handle_api(self, parsed, body, raw_image=None):
+    def _handle_api(self, parsed, body, raw_image=None, raw_zip=None):
         params = dict(urllib.parse.parse_qsl(parsed.query))
         action = params.get("action", "")
         path   = parsed.path
@@ -9793,6 +10025,12 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                 self._json(st2, pl2)
             elif action == "uninstall_plugin":
                 ok2, st2, pl2 = _uninstall_marketplace_plugin((body or {}).get("path", ""))
+                self._json(st2, pl2)
+            elif action == "upload_plugin":
+                ok2, st2, pl2 = _upload_plugin(raw_zip or b"", params.get("replace") == "1")
+                self._json(st2, pl2)
+            elif action == "plugin_changelog":
+                st2, pl2 = _plugin_changelog(params.get("path", ""))
                 self._json(st2, pl2)
             elif action == "version":
                 self._json(200, _version_info())

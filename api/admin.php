@@ -26,9 +26,10 @@ admin_session_start();
 if (!admin_is_auth()) admin_json_out(['error' => 'Not authenticated'], 401);
 
 $action = lumen_str($_GET['action'] ?? null) ?? '';
-$body   = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? (lumen_request_json() ?? []) : [];
+// upload_plugin carries a zip, not JSON: its body is read raw below.
+$body   = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $action !== 'upload_plugin') ? (lumen_request_json() ?? []) : [];
 
-if (in_array($action, ['set_plugin', 'update_apply', 'approve_plugin', 'revoke_plugin', 'install_plugin', 'update_plugin', 'uninstall_plugin', 'repair_permissions', 'stale_fix'], true)) admin_require_write();
+if (in_array($action, ['set_plugin', 'update_apply', 'approve_plugin', 'revoke_plugin', 'install_plugin', 'update_plugin', 'uninstall_plugin', 'upload_plugin', 'repair_permissions', 'stale_fix'], true)) admin_require_write();
 
 // The session was read at the door (auth, CSRF) and nothing below writes to it, so
 // its lock is released here. PHP serialises every request of one session on that
@@ -159,6 +160,29 @@ switch ($action) {
 
     case 'uninstall_plugin': {
         [$st, $pl] = mkt_uninstall(lumen_str($body['path'] ?? null) ?? '');
+        admin_json_out($pl, $st);
+    }
+
+    // A custom plugin as a raw zip body (twin of dev_server.py upload_plugin). PHP drops a
+    // body over post_max_size without a word, so an empty body with a length announced is
+    // answered for what it is instead of as a broken package.
+    case 'upload_plugin': {
+        if (!function_exists('mkt_upload_plugin')) admin_json_out(['error' => 'stale_server_code', 'codeVersion' => null, 'filesVersion' => admin_max_version(changelog_dir())], 409);
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') admin_json_out(['error' => 'Method not allowed'], 405);
+        require_once __DIR__ . '/_upload_lib.php';   // lumen_up_ini_bytes
+        $announced = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+        $post = lumen_up_ini_bytes((string)ini_get('post_max_size'));
+        if ($announced > MARKETPLACE_MAX_ZIP || ($post > 0 && $announced > $post)) {
+            admin_json_out(['error' => 'too_large', 'limit' => ($post > 0 ? min(MARKETPLACE_MAX_ZIP, $post) : MARKETPLACE_MAX_ZIP)], 413);
+        }
+        $raw = file_get_contents('php://input');
+        if (!is_string($raw) || $raw === '') admin_json_out(['error' => 'empty_body'], 400);
+        [$st, $pl] = mkt_upload_plugin($raw, ($_GET['replace'] ?? '') === '1');
+        admin_json_out($pl, $st);
+    }
+
+    case 'plugin_changelog': {
+        [$st, $pl] = admin_plugin_changelog(lumen_str($_GET['path'] ?? null) ?? '');
         admin_json_out($pl, $st);
     }
 

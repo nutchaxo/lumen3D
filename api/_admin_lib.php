@@ -2114,6 +2114,94 @@ function admin_version_tuple(string $s): array {
     return array_pad($n, 3, 0);
 }
 
+// ── Plugin changelogs ───────────────────────────────────────────────────────
+// A plugin says what each of its versions changed in CHANGELOG.md at the root of its
+// folder (one `## <version>` section per version, newest first). The publisher copies
+// the latest sections into the SIGNED catalog entry (`changelog`); an installed plugin
+// shows its own file (action plugin_changelog). Twin of dev_server.py
+// _parse_plugin_changelog and friends, both checked against
+// tests/plugin-changelog-vector.json.
+const PLUGIN_CHANGELOG_FILE = 'CHANGELOG.md';
+const PLUGIN_CL_MAX_BYTES = 262144;
+const PLUGIN_NOTES_MAX_VERSIONS = 10;
+const PLUGIN_NOTES_MAX_CHARS = 8000;
+const PLUGIN_CL_HEAD_RE = '/^##[ \t]+\[?v?([0-9][0-9A-Za-z.+-]*)\]?(?:[ \t]*(?:-|\xE2\x80\x93|\xE2\x80\x94|\(|:).*)?[ \t]*$/D';
+
+/** @return list<array{version:string,notes:string}> in file order. */
+function admin_parse_plugin_changelog($text): array {
+    if (!is_string($text)) return [];
+    $out = []; $seen = []; $cur = null; $fence = null;
+    foreach (explode("\n", str_replace(["\r\n", "\r"], "\n", $text)) as $line) {
+        $stripped = ltrim($line);
+        if (strncmp($stripped, '```', 3) === 0 || strncmp($stripped, '~~~', 3) === 0) {
+            $mark = substr($stripped, 0, 3);
+            $fence = ($fence === $mark) ? null : ($fence ?? $mark);
+        }
+        $m = [];
+        if ($fence === null && preg_match(PLUGIN_CL_HEAD_RE, $line, $m) === 1) {
+            $v = $m[1];
+            if (isset($seen['v' . $v])) { $cur = null; continue; }
+            $seen['v' . $v] = true;
+            $out[] = ['version' => $v, 'lines' => []];
+            $cur = count($out) - 1;
+        } elseif ($cur !== null) {
+            $out[$cur]['lines'][] = $line;
+        }
+    }
+    return array_map(fn($e) => ['version' => $e['version'], 'notes' => trim(implode("\n", $e['lines']))], $out);
+}
+
+/** The first $n characters of $s (a UTF-8 character is never torn). */
+function admin_utf8_head(string $s, int $n): string {
+    if (preg_match('/^.{0,' . $n . '}/su', $s, $m) === 1) return $m[0];
+    return substr($s, 0, $n);
+}
+
+/** At most PLUGIN_NOTES_MAX_CHARS, cut at a line end so no entry is torn. */
+function admin_plugin_notes_clip(string $notes): string {
+    $cut = admin_utf8_head($notes, PLUGIN_NOTES_MAX_CHARS);
+    if ($cut === $notes) return $notes;
+    $nl = strrpos($cut, "\n");
+    return rtrim($nl !== false && $nl > 0 ? substr($cut, 0, $nl) : $cut) . "\n\n\u{2026}";
+}
+
+/** The notes of a catalog entry to show on its card. Installed: every version NEWER
+ *  than the one on disk (none when up to date). Not installed: the latest only. The
+ *  entry is signed, its shape is still checked. */
+function admin_plugin_notes_for($changelog, ?string $installedVersion, bool $installed): array {
+    $items = [];
+    foreach (is_array($changelog) ? $changelog : [] as $it) {
+        if (is_array($it) && is_string($it['version'] ?? null) && $it['version'] !== '' && is_string($it['notes'] ?? null)) {
+            $items[] = ['version' => admin_utf8_head($it['version'], 40),
+                        'notes' => admin_utf8_head($it['notes'], PLUGIN_NOTES_MAX_CHARS + 16)];
+        }
+    }
+    usort($items, fn($a, $b) => admin_version_tuple($b['version']) <=> admin_version_tuple($a['version']));
+    if ($installed) {
+        if ($installedVersion !== null && $installedVersion !== '') {
+            $cur = admin_version_tuple($installedVersion);
+            $items = array_values(array_filter($items, fn($i) => admin_version_tuple($i['version']) > $cur));
+        } else $items = [];
+    } else {
+        $items = array_slice($items, 0, 1);
+    }
+    return array_slice($items, 0, PLUGIN_NOTES_MAX_VERSIONS);
+}
+
+/** The CHANGELOG.md of an installed plugin as sections. @return array{0:int,1:array} */
+function admin_plugin_changelog(string $path): array {
+    if (!preg_match('#^(tools|channels|shaders|studio)/[A-Za-z0-9_][A-Za-z0-9._-]*$#D', $path)) return [400, ['error' => 'bad_path']];
+    $folder = modules_dir() . '/' . $path;
+    if (!is_file($folder . '/plugin.json')) return [404, ['error' => 'unknown_plugin']];
+    $f = $folder . '/' . PLUGIN_CHANGELOG_FILE;
+    if (is_link($f) || !is_file($f)) return [200, ['path' => $path, 'versions' => []]];
+    $raw = @file_get_contents($f, false, null, 0, PLUGIN_CL_MAX_BYTES);
+    if (!is_string($raw)) return [200, ['path' => $path, 'versions' => []]];
+    $versions = array_map(fn($e) => ['version' => $e['version'], 'notes' => admin_plugin_notes_clip($e['notes'])],
+                          array_slice(admin_parse_plugin_changelog($raw), 0, 30));
+    return [200, ['path' => $path, 'versions' => $versions]];
+}
+
 // ── Release notes ────────────────────────────────────────────────────────────
 // The notes of every version ship as ONE asset of each release
 // (tools/build_release.py → lumen3d-release-notes.json): a host that skipped
@@ -3239,6 +3327,7 @@ function mkt_list(): array {
             // show with a reason (a newer version this platform cannot accept).
             'updateAvailable' => $newer && $c, 'updateBlocked' => $newer && !$c,
             'compat' => $c, 'compatReason' => $cr,
+            'notes' => admin_plugin_notes_for($e['changelog'] ?? null, $cur, $local !== null),
         ];
     }
     return $base + ['plugins' => $out];
@@ -3433,6 +3522,62 @@ function mkt_install_run(string $catalogId, string $password, bool $upgrade): ar
     mkt_rmrf($tmp);                                        // takes the parked previous version with it
     return [200, ['ok' => true, 'path' => $path, 'mode' => $mode,
                   'version' => $meta['version'] ?? null, 'upgraded' => $upgrade]];
+}
+
+/** Put a custom plugin (a zip with plugin.json at its root) into js/modules from the
+ *  admin panel, which is what an operator otherwise does over FTP. Twin of
+ *  dev_server.py _upload_plugin. The plugin lands UNTRUSTED: nothing is approved and
+ *  nothing runs until the operator approves that exact content hash in the Plugins
+ *  tab. @return array{0:int,1:array} */
+function mkt_upload_plugin(string $raw, bool $replace): array {
+    return mkt_plugin_op(function () use ($raw, $replace) { return mkt_upload_plugin_run($raw, $replace); });
+}
+
+function mkt_upload_plugin_run(string $raw, bool $replace): array {
+    if (($stale = mkt_stale_guard()) !== null) return $stale;
+    if (strlen($raw) > MARKETPLACE_MAX_ZIP) return [413, ['error' => 'too_large', 'limit' => MARKETPLACE_MAX_ZIP]];
+    if (strncmp($raw, "PK\x03\x04", 4) !== 0) return [400, ['error' => 'not_a_zip']];
+    $modBase = modules_dir();
+    if (!admin_make_dir($modBase)) return [500, ['error' => 'upload_failed', 'detail' => 'modules_dir']];
+    admin_sweep_stale_staging($modBase, '.upl-');
+    $tmp = $modBase . '/.upl-' . bin2hex(random_bytes(6));
+    admin_make_dir($tmp);
+    if (@file_put_contents("$tmp/plugin.zip", $raw) !== strlen($raw)) { mkt_rmrf($tmp); return [500, ['error' => 'upload_failed', 'detail' => 'write']]; }
+    $proot = mkt_extract_zip("$tmp/plugin.zip", "$tmp/x");
+    if ($proot === null) { mkt_rmrf($tmp); return [422, ['error' => 'bad_package', 'detail' => 'archive']]; }
+    $meta = admin_read_json("$proot/plugin.json");
+    if (!is_array($meta)) { mkt_rmrf($tmp); return [422, ['error' => 'bad_package', 'detail' => 'plugin.json unreadable']]; }
+    $pid = $meta['id'] ?? null; $placement = $meta['placement'] ?? null; $version = $meta['version'] ?? null;
+    if (!is_string($pid) || !preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]*$/D', $pid)) { mkt_rmrf($tmp); return [422, ['error' => 'bad_package', 'detail' => 'plugin.json id']]; }
+    if (!is_string($placement) || !in_array($placement, LUMEN_PLUGIN_PLACEMENTS, true)) { mkt_rmrf($tmp); return [422, ['error' => 'unsupported_placement', 'placement' => is_string($placement) ? $placement : '']]; }
+    if (!is_string($version) || !preg_match('/^[0-9A-Za-z][0-9A-Za-z.+-]*$/D', $version) || strpos($version, '..') !== false) { mkt_rmrf($tmp); return [422, ['error' => 'bad_package', 'detail' => 'plugin.json version']]; }
+    $path = "$placement/$pid"; $targetDir = "$modBase/$placement/$pid";
+    $oldVersion = null; $backup = null;
+    if (is_dir($targetDir)) {
+        $old = admin_read_json("$targetDir/plugin.json");
+        if (is_array($old) && !empty($old['version'])) $oldVersion = (string)$old['version'];
+        if (!$replace) { mkt_rmrf($tmp); return [409, ['error' => 'already_installed', 'path' => $path, 'installedVersion' => $oldVersion, 'version' => $version]]; }
+        $tier = admin_classify_plugin($path, $targetDir, admin_load_trust(), admin_release_manifest())['tier'] ?? '';
+        if ($tier === 'bundled') { mkt_rmrf($tmp); return [409, ['error' => 'bundled_plugin', 'path' => $path]]; }
+        $backup = "$tmp/previous";
+        if (!@rename($targetDir, $backup)) { mkt_rmrf($tmp); return [500, ['error' => 'upload_failed', 'detail' => 'park']]; }
+    }
+    admin_make_dir(dirname($targetDir));
+    if (!@rename($proot, $targetDir)) {
+        if ($backup !== null) @rename($backup, $targetDir);
+        mkt_rmrf($tmp);
+        return [500, ['error' => 'upload_failed', 'detail' => 'move']];
+    }
+    mkt_modes_recursive($targetDir);                       // zip extraction ignores our modes
+    $trust = admin_classify_plugin($path, $targetDir, admin_load_trust(), admin_release_manifest());
+    [$c, $cr] = admin_compat_satisfies(admin_max_version(changelog_dir()), $meta['platformCompat'] ?? null);
+    mkt_rmrf($tmp);                                        // takes the parked previous version with it
+    return [200, ['ok' => true, 'path' => $path, 'id' => $pid, 'placement' => $placement,
+                  'name' => $meta['name'] ?? $pid, 'version' => $version,
+                  'replaced' => $oldVersion !== null || $backup !== null, 'previousVersion' => $oldVersion,
+                  'tier' => $trust['tier'] ?? 'untrusted', 'hash' => $trust['hash'] ?? null,
+                  'declaredCaps' => array_values(admin_plugin_declared_caps($targetDir)),
+                  'compat' => $c, 'compatReason' => $cr]];
 }
 
 /** @return array{0:int,1:array} */

@@ -118,7 +118,7 @@ const bus = await import(pathToFileURL(path.join(ROOT, 'js/pages/admin/bus.js'))
 // ── 6. Source-level contracts ──────────────────────────────────
 {
   const read = (p) => readFileSync(path.join(ROOT, p), 'utf8');
-  for (const f of ['tab-marketplace.js', 'plugin-update.js', 'tab-plugins.js']) {
+  for (const f of ['plugin-market.js', 'plugin-update.js', 'tab-plugins.js']) {
     const s = read('js/pages/admin/' + f);
     assert.ok(!/[^.\w]prompt\(/.test(s), `${f}: no window.prompt() for the admin password`);
     assert.ok(s.includes('askPassword('), `${f}: uses the masked dialog`);
@@ -139,11 +139,11 @@ const bus = await import(pathToFileURL(path.join(ROOT, 'js/pages/admin/bus.js'))
   const entry = read('js/pages/admpan.js');
   const staticImports = entry.match(/^import .* from '\.\/admin\/[^']+';/gm) || [];
   assert.equal(staticImports.length, 1, 'admpan.js statically imports only the shell');
-  assert.equal((entry.match(/registerTab\(/g) || []).length, 19, 'all nineteen tabs are still registered');
+  assert.equal((entry.match(/registerTab\(/g) || []).length, 18, 'all eighteen tabs are still registered (the marketplace is a view of the Plugins tab)');
   // Cache busting: the release build stamps ?v= on STATIC specifiers only, so every
   // lazily imported tab (and the page-system scripts) must carry the entry's own stamp.
   const dyn = entry.match(/import\(`[^`]*`\)/g) || [];
-  assert.equal(dyn.length, 19, 'one lazy import per tab');
+  assert.equal(dyn.length, 18, 'one lazy import per tab');
   for (const d of dyn) assert.ok(d.endsWith('${V}`)'), `${d} inherits the entry's ?v= stamp`);
   assert.match(entry, /s\.src = src \+ V;/, 'page-system scripts inherit the stamp too');
   assert.match(read('js/pages/admin/upload-manager.js'), /upload-worker\.js\$\{new URL\(import\.meta\.url\)\.search\}/, 'the upload worker URL inherits the stamp');

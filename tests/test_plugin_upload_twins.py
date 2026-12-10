@@ -206,8 +206,9 @@ class PythonBackend(TwinCases, unittest.TestCase):
         cls.tree = Path(tempfile.mkdtemp(prefix="lumen-plugup-py-"))
         (cls.tree / "api").mkdir()
         _seed(cls.tree)
-        keys = ("ROOT", "CRED_FILE", "CHANGELOG_DIR", "MODULES_DIR")
+        keys = ("ROOT", "CRED_FILE", "CHANGELOG_DIR", "MODULES_DIR", "PLUGIN_SOURCES_FILE")
         cls._saved = {k: getattr(dev_server, k) for k in keys}
+        dev_server.PLUGIN_SOURCES_FILE = cls.tree / "api" / "plugin-sources.json"
         dev_server.ROOT = cls.tree
         dev_server.CRED_FILE = cls.tree / "api" / "admin_credential.json"
         dev_server.CHANGELOG_DIR = cls.tree / "changelog"

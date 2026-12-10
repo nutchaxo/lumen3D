@@ -168,7 +168,7 @@ def _write_signed_catalog(cat: dict, seed: bytes, force: bool = False) -> bool:
     return True
 
 
-def _entry(meta: dict, info: dict, recommended: bool, placement=None) -> dict:
+def _entry(meta: dict, info: dict, recommended: bool, placement=None, published_at=None) -> dict:
     pid = meta["id"]
     placement = info.get("placement") or placement or meta.get("placement")
     return {
@@ -184,6 +184,9 @@ def _entry(meta: dict, info: dict, recommended: bool, placement=None) -> dict:
         "sha256": info["sha256"],
         "recommended": recommended,
         **({"changelog": info["changelog"]} if info.get("changelog") else {}),
+        **({"images": [{"url": f"{BASE}/plugins/{pid}/img-{n}.{ext}", "sha256": digest}
+                       for n, (ext, _data, digest) in enumerate(info["images"])]} if info.get("images") else {}),
+        **({"publishedAt": published_at} if published_at else {}),
     }
 
 
@@ -242,6 +245,8 @@ def publish(plugin_dir: Path, recommended_arg, push: bool, allow_same_version: b
     try:
         info = bpr.build(src, building, seed.hex())
         (building / "catalog-entry.json").unlink(missing_ok=True)
+        for n, (ext, data, _digest) in enumerate(info.get("images") or []):
+            (building / f"img-{n}.{ext}").write_bytes(data)       # the catalog serves its own copy of each picture
     except BaseException:
         shutil.rmtree(building, ignore_errors=True)
         raise
@@ -266,7 +271,14 @@ def publish(plugin_dir: Path, recommended_arg, push: bool, allow_same_version: b
         rec = bool(existing.get("recommended", True))
     else:
         rec = True
-    cat["plugins"] = [e for e in cat["plugins"] if e.get("id") != pid] + [_entry(meta, info, rec, placement)]
+    # The date a version was published is the day it first was: re-signing an unchanged
+    # package keeps it, a new version (or other bytes) takes today's date.
+    if (existing is not None and existing.get("publishedAt") and existing.get("latestVersion") == info["version"]
+            and existing.get("sha256") == info["sha256"]):
+        published_at = existing["publishedAt"]
+    else:
+        published_at = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    cat["plugins"] = [e for e in cat["plugins"] if e.get("id") != pid] + [_entry(meta, info, rec, placement, published_at)]
     if _write_signed_catalog(cat, seed):
         print(f"  catalog serial {cat['serial']} issued {cat['issuedAt']}")
 

@@ -94,6 +94,7 @@ class CatalogListingTests(unittest.TestCase):
         other = {"id": "q", "placement": "tools", "latestVersion": "1.0.0", "platformCompat": ">=1.0.0",
                  "changelog": [{"version": "1.0.0", "notes": "first"}]}
         saved = (ds._fetch_marketplace_catalog, ds._list_plugins, ds._MARKETPLACE_CATALOG_URL)
+        ds._MKT_CATALOG_CACHE.clear()
         ds._fetch_marketplace_catalog = lambda: [entry, other]
         ds._list_plugins = lambda: [{"path": "tools/p", "version": "1.0.0"}]
         ds._MARKETPLACE_CATALOG_URL = "https://example.invalid/catalog.json"
@@ -101,10 +102,75 @@ class CatalogListingTests(unittest.TestCase):
             cards = {c["id"]: c for c in ds._marketplace_list()["plugins"]}
         finally:
             ds._fetch_marketplace_catalog, ds._list_plugins, ds._MARKETPLACE_CATALOG_URL = saved
+            ds._MKT_CATALOG_CACHE.clear()
         self.assertTrue(cards["p"]["updateAvailable"])
         self.assertEqual([n["version"] for n in cards["p"]["notes"]], ["1.2.0", "1.1.0"])
         self.assertEqual([n["version"] for n in cards["q"]["notes"]], ["1.0.0"], "not installed: the latest only")
         self.assertNotIn("changelog", cards["p"], "the card carries `notes`, not the raw entry field")
+
+
+URL_CASES = [   # shared with tests/test_marketplace_sources_php.php: both backends answer alike
+    ("https://93.184.216.34/catalog.json", None),
+    ("http://93.184.216.34/catalog.json", "https_required"),
+    ("ftp://example.com/c.json", "https_required"),
+    ("file:///etc/passwd", "https_required"),
+    ("https://127.0.0.1/c.json", "private_address"),
+    ("https://localhost/c.json", "private_address"),
+    ("https://[::1]/c.json", "private_address"),
+    ("https://[::ffff:127.0.0.1]/c.json", "private_address"),
+    ("https://10.1.2.3/c.json", "private_address"),
+    ("https://172.16.0.9/c.json", "private_address"),
+    ("https://192.168.1.1/c.json", "private_address"),
+    ("https://169.254.169.254/latest/meta-data", "private_address"),
+    ("https://user:pw@93.184.216.34/c.json", "bad_url"),
+    ("https://93.184.216.34/c json", "bad_url"),
+    ("", "bad_url"),
+    ("https://", "bad_url"),
+]
+
+
+class SourceUrlTests(unittest.TestCase):
+    def test_addresses_a_third_party_catalog_may_use(self):
+        saved = ds._MKT_ALLOW_PRIVATE
+        ds._MKT_ALLOW_PRIVATE = False
+        try:
+            for url, want in URL_CASES:
+                with self.subTest(url):
+                    self.assertEqual(ds._mkt_url_problem(url), want)
+        finally:
+            ds._MKT_ALLOW_PRIVATE = saved
+
+    def test_the_lan_switch_lifts_both_rules(self):
+        saved = ds._MKT_ALLOW_PRIVATE
+        ds._MKT_ALLOW_PRIVATE = True
+        try:
+            self.assertIsNone(ds._mkt_url_problem("http://192.168.1.5/catalog.json"))
+            self.assertEqual(ds._mkt_url_problem("ftp://192.168.1.5/c"), "https_required")
+        finally:
+            ds._MKT_ALLOW_PRIVATE = saved
+
+    def test_redirects_are_not_followed(self):
+        class H(__import__("http.server").server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:1/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        saved = ds._MKT_ALLOW_PRIVATE
+        ds._MKT_ALLOW_PRIVATE = True
+        try:
+            with self.assertRaises(ds.MktSourceError) as r:
+                ds._mkt_fetch(f"http://127.0.0.1:{httpd.server_address[1]}/c.json", 100)
+            self.assertEqual((r.exception.code, r.exception.detail), ("http_error", "302"))
+        finally:
+            ds._MKT_ALLOW_PRIVATE = saved
+            httpd.shutdown()
+            httpd.server_close()
 
 
 class ChangelogProblemTests(unittest.TestCase):
@@ -129,6 +195,47 @@ class ChangelogProblemTests(unittest.TestCase):
         (self.dir / "CHANGELOG.md").write_text("## 1.0.0\n- **x**: y\n", encoding="utf-8")
         self.assertIsNone(bpr.changelog_problem(self.dir, "1.0.0"))
 
+    PNG = (b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+
+    def _images_plugin(self, images, files=None):
+        plugin = self.dir / "ip"
+        shutil.rmtree(plugin, ignore_errors=True)
+        plugin.mkdir()
+        meta = {**json.loads(plugin_files()["plugin.json"]), "images": images}
+        (plugin / "plugin.json").write_text(json.dumps(meta), encoding="utf-8")
+        for rel, data in (files or {}).items():
+            (plugin / rel).parent.mkdir(parents=True, exist_ok=True)
+            (plugin / rel).write_bytes(data)
+        return plugin, meta
+
+    def test_images_rules(self):
+        ok, meta = self._images_plugin(["cover.png", "assets/two.webp"],
+                                       {"cover.png": self.PNG, "assets/two.webp": b"RIFF\0\0\0\0WEBPVP8 "})
+        self.assertIsNone(bpr.images_problem(meta, ok))
+        cases = {
+            "svg": (["a.svg"], {"a.svg": b"<svg/>"}),
+            "traversal": (["../a.png"], {}),
+            "absolute": (["/a.png"], {}),
+            "missing": (["a.png"], {}),
+            "not really a png": (["a.png"], {"a.png": b"<html>"}),
+            "too big": (["a.png"], {"a.png": self.PNG + b"0" * (512 * 1024)}),
+            "too many": ([f"{i}.png" for i in range(6)], {f"{i}.png": self.PNG for i in range(6)}),
+            "not a list": ("a.png", {"a.png": self.PNG}),
+        }
+        for name, (images, files) in cases.items():
+            with self.subTest(name):
+                plugin, meta = self._images_plugin(images, files)
+                self.assertIsNotNone(bpr.images_problem(meta, plugin))
+
+    def test_build_returns_the_pictures_in_order(self):
+        plugin, meta = self._images_plugin(["cover.png", "two.jpg"], {"cover.png": self.PNG, "two.jpg": b"\xff\xd8\xff0"})
+        (plugin / "CHANGELOG.md").write_text("## 1.0.0\n- **x**: y\n", encoding="utf-8")
+        for name, data in plugin_files().items():
+            if name != "plugin.json":
+                (plugin / name).write_text(data, encoding="utf-8")
+        info = bpr.build(plugin, self.dir / "out2", None)
+        self.assertEqual([(e, d) for e, d, _ in info["images"]], [("png", self.PNG), ("jpg", b"\xff\xd8\xff0")])
+
     def test_build_carries_the_digest_and_the_file(self):
         plugin = self.dir / "p"
         plugin.mkdir()
@@ -136,7 +243,8 @@ class ChangelogProblemTests(unittest.TestCase):
             (plugin / name).write_text(data, encoding="utf-8")
         (plugin / "CHANGELOG.md").write_text("## 1.0.0\n- **First**: it works\n", encoding="utf-8")
         info = bpr.build(plugin, self.dir / "out", None)
-        self.assertEqual(info["changelog"], [{"version": "1.0.0", "notes": "- **First**: it works"}])
+        self.assertEqual(info["changelog"], [{"version": "1.0.0", "date": None, "notes": "- **First**: it works"}])
+        self.assertEqual(info["images"], [])
         with zipfile.ZipFile(self.dir / "out" / info["zip"]) as z:
             self.assertIn("CHANGELOG.md", z.namelist())
 
@@ -171,12 +279,13 @@ class InstalledChangelogTests(unittest.TestCase):
 class UploadUnitTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self._saved = (ds.MODULES_DIR, ds._stale_code_problem)
+        self._saved = (ds.MODULES_DIR, ds._stale_code_problem, ds.PLUGIN_SOURCES_FILE)
         ds.MODULES_DIR = self.tmp / "modules"
+        ds.PLUGIN_SOURCES_FILE = self.tmp / "plugin-sources.json"
         ds._stale_code_problem = lambda: None
 
     def tearDown(self):
-        ds.MODULES_DIR, ds._stale_code_problem = self._saved
+        ds.MODULES_DIR, ds._stale_code_problem, ds.PLUGIN_SOURCES_FILE = self._saved
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def leftovers(self):
@@ -265,7 +374,8 @@ class UploadHttpTests(unittest.TestCase):
         (cls.tmp / "api").mkdir()
         (cls.tmp / "changelog").mkdir()
         (cls.tmp / "changelog" / "changelog_1.97.0.md").write_text("x", encoding="utf-8")
-        cls._saved = {k: getattr(ds, k) for k in ("ROOT", "CRED_FILE", "CHANGELOG_DIR", "MODULES_DIR", "_stale_code_problem")}
+        cls._saved = {k: getattr(ds, k) for k in ("ROOT", "CRED_FILE", "CHANGELOG_DIR", "MODULES_DIR", "_stale_code_problem", "PLUGIN_SOURCES_FILE")}
+        ds.PLUGIN_SOURCES_FILE = cls.tmp / "api" / "plugin-sources.json"
         ds.ROOT = cls.tmp
         ds.CRED_FILE = cls.tmp / "api" / "admin_credential.json"
         ds.CHANGELOG_DIR = cls.tmp / "changelog"

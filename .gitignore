@@ -73,6 +73,9 @@ api/.sessions/
 api/.bruteforce/
 api/.telemetry/
 api/marketplace-state.json
+api/marketplace-sources.json
+api/plugin-sources.json
+api/marketplace-cache/
 api/.locks/
 api/.catalog-cache.json
 api/.metadata-identity.sig

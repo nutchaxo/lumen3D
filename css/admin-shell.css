@@ -459,13 +459,74 @@ body.adm-changelog-only .adm-tab-inner { max-width: 980px; margin: 0 auto; paddi
 .adm-pnotes-v { padding: 8px 10px; background: var(--adm-bg); border: 1px solid var(--adm-border); border-radius: 8px; }
 .adm-pnotes-v > summary { font-family: 'JetBrains Mono', monospace; color: var(--adm-accent); }
 .adm-pnotes-v .adm-md { margin-top: 8px; }
-.adm-plugin-notes-btn { margin-top: 8px; }
-.adm-plugin-notes-body { margin-top: 8px; flex-basis: 100%; }
-/* Custom plugin upload (Plugins tab). */
-.adm-plugin-upload { margin-bottom: 14px; }
-.adm-dropzone { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 18px 14px; border: 1.5px dashed var(--adm-border); border-radius: 10px; color: var(--adm-text-sec); font-size: 13px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
-.adm-dropzone:hover, .adm-dropzone:focus-visible, .adm-dropzone.is-over { border-color: var(--adm-accent); background: var(--adm-accent-subtle); color: var(--adm-accent); outline: none; }
-.adm-dropzone i, .adm-dropzone svg { width: 18px; height: 18px; flex-shrink: 0; }
+.adm-pnotes-date { font-family: inherit; font-weight: 400; color: var(--adm-text-muted); }
+
+/* Plugins tab: header actions, a row's picture, the plugin's page. */
+.adm-plugins-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.adm-plugin-thumb { width: 44px; height: 44px; flex-shrink: 0; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--adm-accent-subtle); }
+.adm-plugin-thumb .adm-plugin-ic { width: 100%; height: 100%; border-radius: 0; }
+.adm-plugin-thumb .mkt-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.adm-plugin-open { all: unset; cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--adm-text); border-radius: 4px; }
+.adm-plugin-open:hover { color: var(--adm-accent); text-decoration: underline; }
+.adm-plugin-open:focus-visible { outline: 2px solid var(--adm-accent); outline-offset: 2px; }
+.adm-plugin-row { cursor: pointer; }
+.plugin-hero { display: flex; gap: 20px; padding: 20px; flex-wrap: wrap; }
+.plugin-hero-cover { width: 220px; aspect-ratio: 16 / 10; border-radius: 12px; overflow: hidden; flex-shrink: 0; background: var(--adm-accent-subtle); display: flex; align-items: center; justify-content: center; }
+.plugin-hero-cover .mkt-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.plugin-hero-main { flex: 1; min-width: 260px; }
+.plugin-hero-desc { margin: 0 0 12px; font-size: 13.5px; line-height: 1.55; color: var(--adm-text-sec); }
+.plugin-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+
+/* Facts of a plugin: a label and its value, in as many columns as fit. */
+.mkt-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 24px; margin: 0; }
+.mkt-facts dt { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--adm-text-muted); margin-bottom: 2px; }
+.mkt-facts dd { margin: 0; font-size: 13px; color: var(--adm-text); word-break: break-word; }
+.mkt-shots { display: flex; gap: 12px; flex-wrap: wrap; }
+.mkt-shots img { height: 150px; max-width: 280px; object-fit: cover; border-radius: 10px; border: 1px solid var(--adm-border); display: block; }
+
+/* Marketplace view. */
+.mkt-sources, .mkt-filters, .mkt-types { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mkt-sources { margin: 4px 0 12px; }
+.mkt-filters { margin: 14px 0 6px; }
+.mkt-filters .adm-field-input { min-width: 240px; flex: 0 1 320px; }
+.mkt-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--adm-border); background: var(--adm-card); color: var(--adm-text-sec); font: inherit; font-size: 12.5px; cursor: pointer; }
+.mkt-chip i, .mkt-chip svg { width: 14px; height: 14px; }
+.mkt-chip:hover { border-color: var(--adm-accent); color: var(--adm-text); }
+.mkt-chip.is-on { background: var(--adm-accent-subtle); border-color: var(--adm-accent); color: var(--adm-accent); font-weight: 600; }
+.mkt-chip-add { border-style: dashed; }
+.mkt-source-info { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.mkt-add { margin-bottom: 14px; }
+.mkt-add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.mkt-add-grid label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--adm-text-sec); }
+.mkt-group { display: flex; align-items: center; gap: 8px; margin: 22px 0 10px; font-size: 14px; }
+.mkt-group i, .mkt-group svg { width: 16px; height: 16px; color: var(--adm-text-sec); }
+.mkt-group span { opacity: 0.5; font-weight: 400; }
+.mkt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 16px; }
+.mkt-card { display: flex; flex-direction: column; background: var(--adm-card); border: 1px solid var(--adm-border); border-radius: 14px; overflow: hidden; cursor: pointer; transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s; }
+.mkt-card:hover, .mkt-card:focus-visible { border-color: var(--adm-accent); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); outline: none; }
+.mkt-cover { aspect-ratio: 16 / 9; background: var(--adm-accent-subtle); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.mkt-cover-big { border-radius: 14px; border: 1px solid var(--adm-border); }
+.mkt-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mkt-ph { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--adm-accent); }
+.mkt-ph i, .mkt-ph svg { width: 38px; height: 38px; opacity: 0.8; }
+.mkt-ph-big i, .mkt-ph-big svg { width: 56px; height: 56px; }
+.mkt-card-body { padding: 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.mkt-card-title { display: flex; align-items: baseline; gap: 8px; }
+.mkt-card-title b { flex: 1; font-size: 14.5px; }
+.mkt-ver { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--adm-text-muted); }
+.mkt-card-meta { font-size: 12px; color: var(--adm-text-muted); }
+.mkt-card-desc { margin: 0; font-size: 12.8px; line-height: 1.5; color: var(--adm-text-sec); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex: 1; }
+.mkt-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.mkt-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.mkt-detail { display: grid; grid-template-columns: minmax(260px, 420px) 1fr; gap: 24px; margin-top: 8px; }
+@media (max-width: 800px) { .mkt-detail { grid-template-columns: 1fr; } }
+.mkt-thumbs { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.mkt-thumb { padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; width: 72px; height: 46px; cursor: pointer; background: none; }
+.mkt-thumb.is-on { border-color: var(--adm-accent); }
+.mkt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mkt-detail-desc { font-size: 14px; line-height: 1.6; color: var(--adm-text-sec); margin: 10px 0 14px; }
+.mkt-detail-action { margin-bottom: 18px; }
+.mkt-sub { font-size: 13px; margin: 20px 0 8px; }
 /* Same affordance inside a Plugins-tab row, which is denser than an update card. */
 .adm-plugin-update { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 

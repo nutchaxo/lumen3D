@@ -19,7 +19,7 @@ globalThis.fetch = async (url, init) => {
 };
 
 const mod = await import(pathToFileURL(path.join(ROOT, 'js/pages/admin/plugin-update.js')).href);
-const { notesHtml, updateNotesHtml, uploadPluginFile, uploadErrorText, fill, fetchPluginChangelog } = mod;
+const { notesHtml, updateNotesHtml, uploadPluginFile, uploadErrorText, fill, fetchPluginChangelog, fmtDate, placementLabel, PLACEMENTS, runPluginUpdates, pluginUpdateErrorText } = mod;
 
 // ── notes: folded per version, escaped ────────────────────────────────────────
 {
@@ -47,6 +47,32 @@ const { notesHtml, updateNotesHtml, uploadPluginFile, uploadErrorText, fill, fet
   assert.match(behind, /Nouveautés \(2\)/);
   const fresh = updateNotesHtml({ installed: false, notes: [{ version: '1.0.0', notes: 'a' }] });
   assert.match(fresh, /Dernière version \(1\)/);
+}
+
+// ── dates, places, error sentences ────────────────────────────────────────────
+{
+  assert.match(fmtDate('2026-12-04'), /2026/);
+  assert.match(fmtDate('2026-12-04T10:00:00Z'), /2026/, 'a full stamp reads as its day');
+  assert.equal(fmtDate('soon'), '');
+  assert.equal(fmtDate(null), '');
+  assert.deepEqual(PLACEMENTS.map((p) => p.key), ['tools', 'channels', 'shaders', 'studio']);
+  assert.match(placementLabel('studio'), /Studio/);
+  assert.equal(placementLabel('weird'), 'weird');
+  assert.match(notesHtml([{ version: '1.0.0', date: '2026-12-04', notes: 'x' }]), /1\.0\.0.*adm-pnotes-date.*2026/s, 'the date of a version is shown beside it');
+  assert.ok(!notesHtml([{ version: '1.0.0', date: null, notes: 'x' }]).includes('adm-pnotes-date'));
+  for (const code of ['other_source', 'unknown_source', 'no_hash', 'no_asset', 'already_installed']) {
+    assert.ok(pluginUpdateErrorText(code, {}) && !pluginUpdateErrorText(code, {}).includes(`(${code})`), `${code} has a sentence`);
+  }
+}
+
+// ── an update of a third-party plugin: its source travels, no password is asked ─
+{
+  calls.length = 0;
+  const r = await runPluginUpdates([{ id: 'p', source: 's-abc' }]);
+  assert.equal(r.done, 1);
+  const body = JSON.parse(calls[0].init.body);
+  assert.deepEqual([body.id, body.source, body.password], ['p', 's-abc', null]);
+  assert.match(calls[0].url, /action=update_plugin/);
 }
 
 // ── fill ──────────────────────────────────────────────────────────────────────
@@ -111,7 +137,9 @@ assert.equal(fill('{gone}', { gone: null }), '?');
   const read = (f) => readFileSync(path.join(ROOT, 'js/pages/admin', f), 'utf8');
   assert.match(read('tab-plugins.js'), /uploadPluginFile\(file/);
   assert.match(read('tab-plugins.js'), /updateNotesHtml\(upd\)/);
-  assert.match(read('tab-marketplace.js'), /updateNotesHtml\(p\)/);
+  assert.match(read('plugin-market.js'), /notesHtml\(p\.notes\)/);
+  assert.match(read('plugin-market.js'), /marketplace_image|images/);
+  assert.match(read('tab-plugins.js'), /openMarket\(root/, 'the Marketplace button opens the marketplace view');
   assert.match(read('tab-updates.js'), /updateNotesHtml\(p\)/);
 }
 

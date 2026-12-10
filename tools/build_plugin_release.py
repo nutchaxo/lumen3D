@@ -141,6 +141,52 @@ def _iter_files(plugin_dir: Path):
         yield p
 
 
+_IMAGE_EXT = {"png": b"\x89PNG\r\n\x1a\n", "jpg": b"\xff\xd8\xff", "jpeg": b"\xff\xd8\xff", "gif": b"GIF8"}
+_MAX_IMAGES, _MAX_IMAGE_BYTES = 5, 512 * 1024
+
+
+def _image_ok(ext: str, data: bytes) -> bool:
+    if ext == "webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return data.startswith(_IMAGE_EXT[ext])
+
+
+def images_problem(meta: dict, plugin_dir: Path) -> str | None:
+    """Why plugin.json ``images`` (the illustrations of the plugin, the first is its cover)
+    cannot be shown, or None. Relative paths inside the plugin folder, png / jpeg / webp /
+    gif (never svg), each a real picture of at most 512 KiB, five at most."""
+    imgs = meta.get("images")
+    if imgs is None:
+        return None
+    if not isinstance(imgs, list) or len(imgs) > _MAX_IMAGES:
+        return f'"images" must be a list of at most {_MAX_IMAGES} relative paths'
+    for rel in imgs:
+        if (not isinstance(rel, str) or not _ASSET_REL_RE.match(rel)
+                or any(set(seg) == {"."} for seg in rel.split("/"))):
+            return f'"images" entry {rel!r} is not a relative path inside the plugin folder'
+        ext = rel.rsplit(".", 1)[-1].lower()
+        if ext not in (*_IMAGE_EXT, "webp"):
+            return f'"images" entry {rel!r}: only png, jpg, webp and gif pictures are accepted'
+        f = plugin_dir / rel
+        if not f.is_file():
+            return f'"images" entry {rel!r} is not a file of the plugin'
+        data = f.read_bytes()
+        if len(data) > _MAX_IMAGE_BYTES:
+            return f'"images" entry {rel!r} is {len(data)} bytes; {_MAX_IMAGE_BYTES // 1024} KiB at most'
+        if not _image_ok(ext, data):
+            return f'"images" entry {rel!r} is not really a .{ext} picture'
+    return None
+
+
+def image_files(meta: dict, plugin_dir: Path) -> list:
+    """[(relative path, extension, bytes, sha256)] of the declared pictures, in order."""
+    out = []
+    for rel in meta.get("images") or []:
+        data = (plugin_dir / rel).read_bytes()
+        out.append((rel, rel.rsplit(".", 1)[-1].lower().replace("jpeg", "jpg"), data, _sha256_bytes(data)))
+    return out
+
+
 def changelog_problem(plugin_dir: Path, version: str) -> str | None:
     """Why the plugin's CHANGELOG.md cannot describe ``version``, or None when it does.
 
@@ -190,7 +236,7 @@ def build(plugin_dir: Path, out_dir: Path, seed_hex: str | None) -> dict:
     problem = id_problem(pid) or version_problem(version)
     if problem:
         raise SystemExit(f"ERROR: {problem} ({meta_path})")
-    problem = asset_lists_problem(meta, plugin_dir)
+    problem = asset_lists_problem(meta, plugin_dir) or images_problem(meta, plugin_dir)
     if problem:
         raise SystemExit(f"ERROR: {problem} ({meta_path})")
     # lang-parts/ is a development scaffold (per-package dictionaries merged into lang/ at integration):
@@ -274,7 +320,8 @@ def build(plugin_dir: Path, out_dir: Path, seed_hex: str | None) -> dict:
     }, indent=2, ensure_ascii=False), encoding="utf-8")
 
     return {"id": pid, "version": version, "placement": placement, "zip": zip_name, "sha256": zip_digest,
-            "signed": signed, "changelog": changelog_digest(plugin_dir)}
+            "signed": signed, "changelog": changelog_digest(plugin_dir),
+            "images": [(ext, data, digest) for _rel, ext, data, digest in image_files(meta, plugin_dir)]}
 
 
 def main() -> None:
@@ -291,7 +338,7 @@ def main() -> None:
         if problem:
             raise SystemExit(f"ERROR: {problem}")
     info = build(Path(args.plugin_dir), Path(args.out), args.sign_seed_hex or None)
-    print(json.dumps(info, indent=2, ensure_ascii=False))
+    print(json.dumps({**info, "images": len(info["images"])}, indent=2, ensure_ascii=False))
     if not info["signed"]:
         print("⚠  non signé (aucun seed) — intégrité sha256 seule. "
               "Fournir --sign-seed-hex ou LUMEN_MARKETPLACE_SIGNING_KEY pour signer.", file=sys.stderr)

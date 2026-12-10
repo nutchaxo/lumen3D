@@ -17,6 +17,31 @@ import { API_ADMIN, t, escHtml, apiFetch, apiFetchStatus, toast, askPassword, th
 import { INSTALL_ERROR_KEYS } from './stale-code.js';
 import { renderMarkdown } from './markdown.js';
 
+/** The four places a plugin can live: key = folder, with the label the panel shows. */
+export const PLACEMENTS = [
+  { key: 'tools',    icon: 'wrench',  labelKey: 'admin.placementTools',    labelDef: "Outils (barre d'outils)" },
+  { key: 'channels', icon: 'sliders-horizontal', labelKey: 'admin.placementChannels', labelDef: 'Canaux (par-canal)' },
+  { key: 'shaders',  icon: 'layers',  labelKey: 'admin.placementShaders',  labelDef: 'Modes de rendu (shaders)' },
+  { key: 'studio',   icon: 'app-window', labelKey: 'admin.placementStudio', labelDef: 'Studio (vues avancées)' },
+];
+
+export function placementLabel(key) {
+  const p = PLACEMENTS.find((x) => x.key === key);
+  return p ? t(p.labelKey, p.labelDef) : String(key || '');
+}
+
+/** A date as the operator reads it: `2026-12-04` or a full ISO stamp, in the page language. */
+export function fmtDate(iso) {
+  if (typeof iso !== 'string') return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return d.toLocaleDateString(document.documentElement.lang || undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  } catch { return `${m[1]}-${m[2]}-${m[3]}`; }
+}
+
 let _busy = false;   // module-wide: two tabs must not swap plugin folders at once
 
 export function isBusy() { return _busy; }
@@ -39,8 +64,8 @@ export async function withPluginLock(fn) {
  * Catalog fetch, reshaped for merging into any plugin list.
  * Returns { configured, error, byPath: {'<placement>/<id>': entry}, list: [...] }.
  */
-export async function fetchPluginUpdates() {
-  const data = await apiFetch(`${API_ADMIN}?action=marketplace_catalog`);
+export async function fetchPluginUpdates(sourceId = 'official') {
+  const data = await apiFetch(`${API_ADMIN}?action=marketplace_catalog&source=${encodeURIComponent(sourceId)}`);
   if (!data) return { configured: true, error: 'no_response', byPath: {}, list: [] };
   const list = Array.isArray(data.plugins) ? data.plugins : [];
   const byPath = {};
@@ -87,6 +112,12 @@ export function pluginUpdateErrorText(err, data) {
     incompatible: t('admin.pluginUpdateBlocked', 'Nécessite une plateforme plus récente'),
     install_failed: t('admin.pluginUpdateFailed', 'Échec de la mise à jour (vérification échouée).'),
     catalog_fetch_failed: t('mkt.catalogFail', 'Catalogue inaccessible.'),
+    already_installed: t('mkt.alreadyInstalled', 'Déjà installé.'),
+    other_source: t('admin.pluginOtherSource', "Ce plugin a été installé depuis une autre source : désinstallez-le d'abord."),
+    unknown_source: t('admin.mktUnknownSource', "Cette marketplace n'existe plus."),
+    no_hash: t('admin.mktNoHash', "Ce catalogue ne donne pas l'empreinte du paquet : installation refusée."),
+    no_asset: t('admin.mktNoAsset', "Ce catalogue ne donne pas d'adresse de téléchargement."),
+    trust_write_failed: t('admin.err.trustWriteFailed', 'The plugin approval could not be saved. Check that the server can write to its data folder, then try again.'),
   };
   return map[err] || `${t('admin.pluginUpdateFailed', 'Échec de la mise à jour.')} (${err})`;
 }
@@ -109,7 +140,7 @@ export function notesHtml(items, { openFirst = true } = {}) {
   if (!Array.isArray(items) || !items.length) return '';
   return `<div class="adm-pnotes">${items.map((it, i) =>
     `<details class="adm-pnotes-v"${openFirst && i === 0 ? ' open' : ''}>
-       <summary>v${escHtml(it.version)}</summary>
+       <summary>v${escHtml(it.version)}${fmtDate(it.date) ? ` <span class="adm-pnotes-date">· ${escHtml(fmtDate(it.date))}</span>` : ''}</summary>
        <div class="adm-md">${renderMarkdown(it.notes, { headingShift: 3 })}</div>
      </details>`).join('')}</div>`;
 }
@@ -174,7 +205,7 @@ export function updateAffordance(entry, { withButton = true } = {}) {
   const to = entry.latestVersion ? `v${entry.latestVersion}` : '?';
   const versions = `<span class="adm-pupd-ver">${escHtml(from)} <i data-lucide="arrow-right"></i> <b>${escHtml(to)}</b></span>`;
   if (entry.updateBlocked) {
-    return `${versions}<span class="adm-badge adm-badge-warn" title="${escHtml(entry.compatReason || '')}">${escHtml(t('admin.pluginUpdateBlocked', 'Nécessite une plateforme plus récente'))}</span>`;
+    return `${versions}<span class="adm-tag adm-tag-warn" title="${escHtml(entry.compatReason || '')}">${escHtml(t('admin.pluginUpdateBlocked', 'Nécessite une plateforme plus récente'))}</span>`;
   }
   if (!entry.updateAvailable) return '';
   return `${versions}${withButton
@@ -182,9 +213,9 @@ export function updateAffordance(entry, { withButton = true } = {}) {
     : ''}`;
 }
 
-async function updateOne(id, password) {
+async function updateOne(item, password) {
   const r = await apiFetchStatus(`${API_ADMIN}?action=update_plugin`, {
-    method: 'POST', body: JSON.stringify({ id, password }),
+    method: 'POST', body: JSON.stringify({ id: item.id, source: item.source, password }),
   });
   return { ok: !!(r.ok && r.data?.ok), error: r.data?.error || 'error', version: r.data?.version, data: r.data };
 }
@@ -197,12 +228,19 @@ async function updateOne(id, password) {
  */
 export async function runPluginUpdates(ids, { onBusy } = {}) {
   if (!ids || !ids.length) return { done: 0, lastError: null, cancelled: true };
-  return withPluginLock(() => _runUpdates(ids, onBusy));
+  // An item is a catalog id (the official catalog) or { id, source }.
+  const items = ids.map((x) => (typeof x === 'string' ? { id: x, source: 'official' } : { id: x.id, source: x.source || 'official' }));
+  return withPluginLock(() => _runUpdates(items, onBusy));
 }
 
-async function _runUpdates(ids, onBusy) {
-  const pw = await askPassword(t('admin.pluginUpdateConfirm', 'Mettre à jour ce(s) plugin(s) ? Confirmez avec votre mot de passe administrateur :'));
-  if (!pw) return { done: 0, lastError: null, cancelled: true };
+async function _runUpdates(items, onBusy) {
+  // The password covers the official plugins (installed approved for the operator); a
+  // third-party plugin comes back unapproved and is approved, with the password, afterwards.
+  let pw = null;
+  if (items.some((i) => i.source === 'official')) {
+    pw = await askPassword(t('admin.pluginUpdateConfirm', 'Mettre à jour ce(s) plugin(s) ? Confirmez avec votre mot de passe administrateur :'));
+    if (!pw) return { done: 0, lastError: null, cancelled: true };
+  }
 
   if (onBusy) onBusy(true);
   toast(t('admin.pluginUpdating', 'Mise à jour des plugins (téléchargement + vérification)…'), 'info');
@@ -211,8 +249,8 @@ async function _runUpdates(ids, onBusy) {
   let lastError = null;
   let lastData = null;
   try {
-    for (const id of ids) {
-      const r = await updateOne(id, pw);
+    for (const item of items) {
+      const r = await updateOne(item, pw);
       if (r.ok) done += 1;
       else {
         lastError = r.error;

@@ -86,10 +86,42 @@ Chaque plugin publié dit ce que chaque version change, dans `CHANGELOG.md` à l
 
 ---
 
+## Illustrations et date de publication
+
+`plugin.json` peut déclarer jusqu'à cinq `images` (chemins relatifs dans le dossier du plugin ; png, jpg, webp
+ou gif, jamais svg ; 512 Kio au plus chacune ; la première est la couverture) :
+
+```json
+{ "images": ["assets/cover.webp", "assets/screen-1.png"] }
+```
+
+`publish_plugin.py` vérifie que ce sont de vraies images, en copie chacune à côté du paquet
+(`marketplace/plugins/<id>/img-<n>.<ext>`) et met dans l'entrée signée du catalogue
+`images: [{url, sha256}]` et `publishedAt` (le jour de la 1ʳᵉ publication de cette version ; une
+re-signature d'un paquet inchangé le garde). La page de l'admin ne charge que des images de sa
+propre origine : l'image passe par la plateforme (`marketplace_image`), qui la vérifie (sha256 du
+catalogue, type réel du fichier) avant de la servir.
+
+## Ajouter une autre marketplace
+
+Dans l'admin, *Plugins* › *Marketplace* › *Ajouter une marketplace* : on colle l'adresse du
+`marketplace-catalog.json` d'un autre éditeur (et, s'il est signé, sa clé publique Ed25519 : le
+catalogue et son `.sig` sont alors vérifiés, sinon il est affiché « non signé »). Même format que
+ce catalogue ; l'adresse est enregistrée dans `api/marketplace-sources.json` (conservée par les mises
+à jour). Règles :
+
+- l'adresse, les paquets et les images doivent être en **https** et mener à un hôte **public** ;
+  aucune redirection n'est suivie ; `LUMEN_MARKETPLACE_ALLOW_PRIVATE=1` lève ces deux règles pour un
+  catalogue hébergé sur un réseau de confiance ;
+- chaque entrée doit donner le `sha256` de son paquet (sinon l'installation est refusée) ;
+- un plugin d'une marketplace ajoutée n'est **jamais approuvé automatiquement** : il est déposé
+  inactif, et l'opérateur approuve son contenu exact (mot de passe) dans la liste des plugins ;
+- un plugin n'est mis à jour que depuis la source dont il vient.
+
 ## Plugins personnalisés — sans marketplace ni FTP
 
 Un plugin qui n'est pas dans le catalogue (le tien, ou celui d'un labo voisin) s'ajoute depuis
-l'admin : onglet **Plugins** › *Ajouter un plugin personnalisé*, on dépose le `.zip` (`plugin.json`
+l'admin : onglet **Plugins** › bouton *Télécharger un plugin custom*, on choisit le `.zip` (`plugin.json`
 à la racine, ou dans un seul dossier). Pour fabriquer ce zip :
 
 ```bash

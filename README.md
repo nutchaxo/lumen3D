@@ -29,7 +29,7 @@ It was designed and built by **Morgan CLIMENT** for the **IRIBHM** lab at the **
 - Everything works **offline**: no CDN, no tracking, no third-party request.
 - The platform **updates itself** (signed releases), installs **plugins** from a signed catalogue, and **upgrades old datasets** in place.
 
-**Contents** — [Features](#-key-features) · [Architecture](#-technical-architecture) · [Code layout](#-codebase-organization) · [Quick start](#-quick-start) · [White-label](#-white-label-configuration) · [Security](#-security--offline) · [Updates](#-updates--releases) · [Performance](#-performance--telemetry) · [i18n](#-internationalization-i18n) · [Contributing](#-contributing)
+**Contents** — [Features](#-key-features) · [Architecture](#-technical-architecture) · [Code layout](#-codebase-organization) · [Quick start](#-quick-start) · [White-label](#-white-label-configuration) · [Security](#-security--offline) · [Updates](#-updates--releases) · [Performance](#-performance--telemetry) · [i18n](#-internationalization-i18n)
 
 ---
 
@@ -482,24 +482,9 @@ The language switches at runtime, with no reload. Bundles are in `lang/`: **Engl
 
 ---
 
-## 🤝 Contributing
-
-Follow the versioning routine in [CLAUDE.md](CLAUDE.md). Each change bumps one component:
-
-| Component | How to bump |
-|---|---|
-| **Web platform** | add `changelog/changelog_X.Y.Z.md` with `[ADDED]`, `[OPTIMIZED]`, `[FIXED]`, `[CHANGED]` sections. One entry per item: `- **Short title**: what changed and why`. English. |
-| **Preprocessing** | bump `__version__` in `preprocess/run_preprocess.py` and add `preprocess/changelog/changelog_X.Y.Z.md`. |
-
-There is no version constant for the web platform: the version *is* the newest changelog filename. `dev_server.py:__version__` is the server tool's own version, not the platform's.
-
-Tests: `python tests/run_all.py`.
-
----
-
 ## ⚖️ License
 
 **PolyForm Noncommercial License 1.0.0** (see [LICENCE](LICENCE)).
 
 - **Permitted**: non-commercial research, personal study, evaluation, testing and education.
-- **Commercial use**: contact **Morgan CLIMENT** — [morgan.climent@agroparistech.com](mailto:morgan.climent@agroparistech.com).
+- **Commercial use, or to add something to the platform**: contact **Morgan CLIMENT** — [morgan.climent@agroparistech.fr](mailto:morgan.climent@agroparistech.fr).

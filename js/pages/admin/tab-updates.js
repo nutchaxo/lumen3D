@@ -18,7 +18,7 @@
 'use strict';
 
 import { API_ADMIN, Utils, t, escHtml, apiFetch, apiFetchStatus, toast, el, refreshIcons } from './shared.js';
-import { fetchPluginUpdates, runPluginUpdates, updateAffordance } from './plugin-update.js';
+import { fetchPluginUpdates, runPluginUpdates, updateAffordance, updateNotesHtml } from './plugin-update.js';
 import { renderReleaseNotesTree } from './markdown.js';
 import { describeStaleCode } from './stale-code.js';
 
@@ -262,6 +262,7 @@ function pluginRow(p) {
       <i data-lucide="${escHtml(p.icon || 'puzzle')}"></i>
       <span class="adm-pupd-name">${escHtml(p.name || p.id)}</span>
       ${updateAffordance(p)}
+      ${updateNotesHtml(p)}
     </div>`;
 }
 

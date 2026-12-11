@@ -2114,6 +2114,95 @@ function admin_version_tuple(string $s): array {
     return array_pad($n, 3, 0);
 }
 
+// ── Plugin changelogs ───────────────────────────────────────────────────────
+// A plugin says what each of its versions changed in CHANGELOG.md at the root of its
+// folder (one `## <version>` section per version, newest first). The publisher copies
+// the latest sections into the SIGNED catalog entry (`changelog`); an installed plugin
+// shows its own file (action plugin_changelog). Twin of dev_server.py
+// _parse_plugin_changelog and friends, both checked against
+// tests/plugin-changelog-vector.json.
+const PLUGIN_CHANGELOG_FILE = 'CHANGELOG.md';
+const PLUGIN_CL_MAX_BYTES = 262144;
+const PLUGIN_NOTES_MAX_VERSIONS = 10;
+const PLUGIN_NOTES_MAX_CHARS = 8000;
+const PLUGIN_CL_HEAD_RE = '/^##[ \t]+\[?v?([0-9][0-9A-Za-z.+-]*)\]?(?:[ \t]*(?:-|\xE2\x80\x93|\xE2\x80\x94|\(|:).*)?[ \t]*$/D';
+
+/** @return list<array{version:string,notes:string}> in file order. */
+function admin_parse_plugin_changelog($text): array {
+    if (!is_string($text)) return [];
+    $out = []; $seen = []; $cur = null; $fence = null;
+    foreach (explode("\n", str_replace(["\r\n", "\r"], "\n", $text)) as $line) {
+        $stripped = ltrim($line);
+        if (strncmp($stripped, '```', 3) === 0 || strncmp($stripped, '~~~', 3) === 0) {
+            $mark = substr($stripped, 0, 3);
+            $fence = ($fence === $mark) ? null : ($fence ?? $mark);
+        }
+        $m = [];
+        if ($fence === null && preg_match(PLUGIN_CL_HEAD_RE, $line, $m) === 1) {
+            $v = $m[1];
+            if (isset($seen['v' . $v])) { $cur = null; continue; }
+            $seen['v' . $v] = true;
+            $out[] = ['version' => $v, 'date' => preg_match('/(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])/', $line, $dm) === 1 ? $dm[1] : null, 'lines' => []];
+            $cur = count($out) - 1;
+        } elseif ($cur !== null) {
+            $out[$cur]['lines'][] = $line;
+        }
+    }
+    return array_map(fn($e) => ['version' => $e['version'], 'date' => $e['date'], 'notes' => trim(implode("\n", $e['lines']))], $out);
+}
+
+/** The first $n characters of $s (a UTF-8 character is never torn). */
+function admin_utf8_head(string $s, int $n): string {
+    if (preg_match('/^.{0,' . $n . '}/su', $s, $m) === 1) return $m[0];
+    return substr($s, 0, $n);
+}
+
+/** At most PLUGIN_NOTES_MAX_CHARS, cut at a line end so no entry is torn. */
+function admin_plugin_notes_clip(string $notes): string {
+    $cut = admin_utf8_head($notes, PLUGIN_NOTES_MAX_CHARS);
+    if ($cut === $notes) return $notes;
+    $nl = strrpos($cut, "\n");
+    return rtrim($nl !== false && $nl > 0 ? substr($cut, 0, $nl) : $cut) . "\n\n\u{2026}";
+}
+
+/** The notes of a catalog entry to show on its card. Installed: every version NEWER
+ *  than the one on disk (none when up to date). Not installed: the latest only. The
+ *  entry is signed, its shape is still checked. */
+function admin_plugin_notes_for($changelog, ?string $installedVersion, bool $installed): array {
+    $items = [];
+    foreach (is_array($changelog) ? $changelog : [] as $it) {
+        if (is_array($it) && is_string($it['version'] ?? null) && $it['version'] !== '' && is_string($it['notes'] ?? null)) {
+            $items[] = ['version' => admin_utf8_head($it['version'], 40),
+                        'date' => (is_string($it['date'] ?? null) && preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', $it['date'])) ? $it['date'] : null,
+                        'notes' => admin_utf8_head($it['notes'], PLUGIN_NOTES_MAX_CHARS + 16)];
+        }
+    }
+    usort($items, fn($a, $b) => admin_version_tuple($b['version']) <=> admin_version_tuple($a['version']));
+    if ($installed) {
+        if ($installedVersion !== null && $installedVersion !== '') {
+            $cur = admin_version_tuple($installedVersion);
+            $items = array_values(array_filter($items, fn($i) => admin_version_tuple($i['version']) > $cur));
+        } else $items = [];
+    } else {
+        $items = array_slice($items, 0, 1);
+    }
+    return array_slice($items, 0, PLUGIN_NOTES_MAX_VERSIONS);
+}
+
+/** The CHANGELOG.md of an installed plugin as sections. @return array{0:int,1:array} */
+function admin_plugin_changelog(string $path): array {
+    if (!preg_match('#^(tools|channels|shaders|studio)/[A-Za-z0-9_][A-Za-z0-9._-]*$#D', $path)) return [400, ['error' => 'bad_path']];
+    $folder = modules_dir() . '/' . $path;
+    if (!is_file($folder . '/plugin.json')) return [404, ['error' => 'unknown_plugin']];
+    $f = $folder . '/' . PLUGIN_CHANGELOG_FILE;
+    if (is_link($f) || !is_file($f)) return [200, ['path' => $path, 'versions' => []]];
+    $raw = @file_get_contents($f, false, null, 0, PLUGIN_CL_MAX_BYTES);
+    if (!is_string($raw)) return [200, ['path' => $path, 'versions' => []]];
+    $versions = array_map(fn($e) => ['version' => $e['version'], 'date' => $e['date'], 'notes' => admin_plugin_notes_clip($e['notes'])],
+                          array_slice(admin_parse_plugin_changelog($raw), 0, 30));
+    return [200, ['path' => $path, 'versions' => $versions]];
+}
+
 // ── Release notes ────────────────────────────────────────────────────────────
 // The notes of every version ship as ONE asset of each release
 // (tools/build_release.py → lumen3d-release-notes.json): a host that skipped
@@ -2956,7 +3045,7 @@ function mkt_fetch_bytes(string $url, int $limit): ?string {
     }
     if (filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN)) {
         $ctx = stream_context_create([
-            'http' => ['timeout' => 60, 'header' => "User-Agent: lumen3d-admin\r\n"],
+            'http' => ['timeout' => 60, 'header' => "User-Agent: lumen3d-admin\r\n", 'follow_location' => mkt_strict() ? 0 : 1],
             'ssl'  => admin_ca_stream_opts($caError),
         ]);
         $d = @file_get_contents($url, false, $ctx, 0, $limit + 1);
@@ -2979,7 +3068,8 @@ function mkt_fetch_bytes(string $url, int $limit): ?string {
             mkt_last_error(['stream' => 'body over limit']);
             return null;
         }
-        if ($d !== false) return $d;
+        if ($d !== false && (!mkt_strict() || $status === 200)) return $d;
+        if ($d !== false) { mkt_last_error(['status' => $status ?: 0, 'headers' => $hdrs]); return null; }
         $prev = mkt_last_error();
         if ($status > 0) {
             mkt_last_error(['status' => $status, 'headers' => $hdrs]);
@@ -3041,7 +3131,7 @@ function mkt_fetch_to_file(string $url, string $dest, int $limit): bool {
     }
     if (!filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN)) return false;
     $ctx = stream_context_create([
-        'http' => ['timeout' => 120, 'header' => "User-Agent: lumen3d-admin\r\n"],
+        'http' => ['timeout' => 120, 'header' => "User-Agent: lumen3d-admin\r\n", 'follow_location' => mkt_strict() ? 0 : 1],
         'ssl'  => admin_ca_stream_opts($caError),
     ]);
     $in = @fopen($url, 'rb', false, $ctx);
@@ -3061,15 +3151,24 @@ function mkt_fetch_to_file(string $url, string $dest, int $limit): bool {
 }
 
 /** One cURL attempt of mkt_fetch_to_file. */
+/** Protocols cURL may use: https, plus http only for a catalog on a trusted LAN. */
+function mkt_curl_protocols(): int {
+    return (mkt_strict() && mkt_allow_private()) ? (CURLPROTO_HTTPS | CURLPROTO_HTTP) : CURLPROTO_HTTPS;
+}
+/** In strict mode, pin the host to the address mkt_url_problem() checked (no DNS rebinding in between). */
+function mkt_curl_pins(): array {
+    return (mkt_strict() && mkt_pins() !== []) ? [CURLOPT_RESOLVE => mkt_pins()] : [];
+}
+
 function mkt_curl_to_file(string $url, string $dest, int $limit, array $caOpts, bool &$caError): bool {
     $fp = @fopen($dest, 'wb');
     if ($fp === false) return false;
     $n = 0; $over = false; $short = false;
     $ch = curl_init($url);
-    curl_setopt_array($ch, $caOpts + [
-        CURLOPT_FOLLOWLOCATION  => true,
+    curl_setopt_array($ch, $caOpts + mkt_curl_pins() + [
+        CURLOPT_FOLLOWLOCATION  => !mkt_strict(),
         CURLOPT_MAXREDIRS       => 5,
-        CURLOPT_PROTOCOLS       => CURLPROTO_HTTPS,
+        CURLOPT_PROTOCOLS       => mkt_curl_protocols(),
         CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
         CURLOPT_CONNECTTIMEOUT  => 20,
         CURLOPT_TIMEOUT         => 600,
@@ -3099,7 +3198,7 @@ function mkt_curl_to_file(string $url, string $dest, int $limit, array $caOpts, 
 function mkt_curl_fetch(string $url, int $limit, array $caOpts, bool &$caError): ?string {
     $buf = ''; $headers = []; $over = false;
     $ch = curl_init($url);
-    curl_setopt_array($ch, $caOpts + [
+    curl_setopt_array($ch, $caOpts + mkt_curl_pins() + [
         CURLOPT_HEADERFUNCTION  => function ($c, $line) use (&$headers) {
             if (strpos($line, ':') !== false) {
                 [$k, $v] = explode(':', $line, 2);
@@ -3107,9 +3206,9 @@ function mkt_curl_fetch(string $url, int $limit, array $caOpts, bool &$caError):
             }
             return strlen($line);
         },
-        CURLOPT_FOLLOWLOCATION  => true,
+        CURLOPT_FOLLOWLOCATION  => !mkt_strict(),
         CURLOPT_MAXREDIRS       => 5,
-        CURLOPT_PROTOCOLS       => CURLPROTO_HTTPS,
+        CURLOPT_PROTOCOLS       => mkt_curl_protocols(),
         CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
         CURLOPT_CONNECTTIMEOUT  => 20,
         CURLOPT_TIMEOUT         => 60,
@@ -3200,12 +3299,36 @@ function mkt_rollback_info(?array $set = null): ?array {
     return $info;
 }
 
-function mkt_list(): array {
-    $base = ['configured' => MARKETPLACE_CATALOG_URL !== '', 'signed' => MARKETPLACE_PUBKEY !== ''];
-    if (MARKETPLACE_CATALOG_URL === '') return $base + ['plugins' => []];
-    [$ok, $res] = mkt_fetch_catalog();
+/** The displayable part of a catalog entry, whatever the source put in it (twin of
+ *  dev_server._mkt_card_fields): short strings, a lucide icon name, short lists. */
+function mkt_card_fields(array $e): array {
+    $clip = fn($v, int $n) => is_string($v) ? admin_utf8_head($v, $n) : null;
+    $caps = $e['sandboxCapabilities'] ?? null; $compat = $e['platformCompat'] ?? null;
+    $icon = $e['icon'] ?? null; $latest = $e['latestVersion'] ?? null; $pub = $e['publishedAt'] ?? null;
+    $id = $clip((string)($e['id'] ?? ''), 80);
+    return [
+        'id' => $id, 'name' => $clip($e['name'] ?? null, 120) ?? $id,
+        'placement' => $clip($e['placement'] ?? null, 20), 'subtype' => $clip($e['subtype'] ?? null, 20),
+        'description' => $clip($e['description'] ?? null, 2000), 'creator' => $clip($e['creator'] ?? null, 120),
+        'icon' => (is_string($icon) && preg_match('/^[A-Za-z0-9-]{1,40}$/D', $icon)) ? $icon : null,
+        'platformCompat' => is_string($compat) ? admin_utf8_head($compat, 200)
+            : (is_array($compat) ? array_values(array_map(fn($x) => admin_utf8_head($x, 60), array_slice(array_filter($compat, 'is_string'), 0, 20))) : null),
+        'sandboxCapabilities' => is_array($caps) ? array_values(array_map(fn($x) => admin_utf8_head($x, 60), array_slice(array_filter($caps, 'is_string'), 0, 20))) : null,
+        'latestVersion' => (is_string($latest) && preg_match('/^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$/D', $latest)) ? $latest : null,
+        'recommended' => ($e['recommended'] ?? null) === true,
+        'publishedAt' => (is_string($pub) && preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.+-]{0,20}Z?)?$/D', $pub)) ? $pub : null,
+    ];
+}
+
+function mkt_list(string $sourceId = OFFICIAL_SOURCE_ID): array {
+    $src = mkt_source($sourceId);
+    if ($src === null) return ['configured' => false, 'signed' => false, 'error' => 'unknown_source', 'plugins' => [], 'source' => null, 'sources' => mkt_sources_public()];
+    $base = ['configured' => $src['url'] !== '', 'signed' => $src['pubkey'] !== '', 'source' => mkt_source_public($src), 'sources' => mkt_sources_public()];
+    if ($src['url'] === '') return $base + ['plugins' => []];
+    [$ok, $res, $detail] = mkt_source_catalog_cached($src);
     if (!$ok) {
         $out = $base + ['error' => $res, 'plugins' => []];
+        if ($detail !== '') $out['detail'] = $detail;
         if ($res === 'catalog_rollback') $out['rollback'] = mkt_rollback_info();
         return $out;
     }
@@ -3215,6 +3338,7 @@ function mkt_list(): array {
     $out = [];
     foreach ($res as $e) {
         if (!is_array($e)) continue;
+        $card = mkt_card_fields($e);
         $pid = (string)($e['id'] ?? '');
         $placement = $e['placement'] ?? null;
         $knownPlacement = is_string($placement) && in_array($placement, LUMEN_PLUGIN_PLACEMENTS, true);
@@ -3224,21 +3348,27 @@ function mkt_list(): array {
         // so the Install button is disabled instead of failing after the click.
         if (!$knownPlacement) { $c = false; $cr = 'placement ' . (is_string($placement) ? "'" . $placement . "'" : '(none)') . ' is not supported by this platform'; }
         $local = ($path !== null && isset($installed[$path])) ? $installed[$path] : null;
+        $fromHere = $local !== null && plugin_source_of($path) === $src['id'];
         $cur = ($local && !empty($local['version'])) ? (string)$local['version'] : null;
-        $latest = !empty($e['latestVersion']) ? (string)$e['latestVersion'] : null;
+        $latest = $card['latestVersion'];
         // No version on either side ⇒ nothing to compare ⇒ no update offered.
-        $newer = ($cur !== null && $latest !== null
+        $newer = ($fromHere && $cur !== null && $latest !== null
                   && admin_version_tuple($latest) > admin_version_tuple($cur));
-        $out[] = [
-            'id' => $pid, 'name' => $e['name'] ?? $pid, 'placement' => $placement, 'subtype' => $e['subtype'] ?? null,
-            'description' => $e['description'] ?? null, 'creator' => $e['creator'] ?? null, 'icon' => $e['icon'] ?? null,
-            'platformCompat' => $e['platformCompat'] ?? null, 'sandboxCapabilities' => $e['sandboxCapabilities'] ?? null,
-            'latestVersion' => $latest, 'recommended' => $e['recommended'] ?? false,
+        $imgs = $e['images'] ?? null;
+        $nImg = is_array($imgs) ? min(count($imgs), MKT_IMAGES_PER_PLUGIN) : 0;
+        $imgUrls = [];
+        for ($i = 0; $i < $nImg; $i++) {
+            $im = array_values($imgs)[$i];
+            if (is_array($im) && is_string($im['url'] ?? null)) $imgUrls[] = 'api/admin.php?action=marketplace_image&source=' . $src['id'] . '&id=' . rawurlencode($pid) . '&n=' . $i;
+        }
+        $out[] = $card + [
             'installed' => $local !== null, 'installedVersion' => $cur,
+            'installedFrom' => $local !== null ? plugin_source_of($path) : null,
             // Split in two: what the Updates tab may act on, and what it must still
             // show with a reason (a newer version this platform cannot accept).
             'updateAvailable' => $newer && $c, 'updateBlocked' => $newer && !$c,
-            'compat' => $c, 'compatReason' => $cr,
+            'compat' => $c, 'compatReason' => $cr, 'source' => $src['id'], 'images' => $imgUrls,
+            'notes' => admin_plugin_notes_for($e['changelog'] ?? null, $cur, $local !== null),
         ];
     }
     return $base + ['plugins' => $out];
@@ -3431,8 +3561,429 @@ function mkt_install_run(string $catalogId, string $password, bool $upgrade): ar
         return [500, ['error' => 'install_failed', 'detail' => 'trust_write', 'stage' => 'approve']];
     }
     mkt_rmrf($tmp);                                        // takes the parked previous version with it
+    plugin_source_record($path, OFFICIAL_SOURCE_ID, $meta['version'] ?? null);
     return [200, ['ok' => true, 'path' => $path, 'mode' => $mode,
                   'version' => $meta['version'] ?? null, 'upgraded' => $upgrade]];
+}
+
+// ── Marketplace sources (third-party catalogs) ──────────────────────────────
+// Twin of dev_server.py (MktSourceError … _install_source_plugin): the rationale is
+// there. The official catalog is signed under the pinned key and installs with an
+// approval; an operator may add other catalogs by URL (api/marketplace-sources.json,
+// kept across updates) whose plugins are placed UNTRUSTED and run only once the
+// operator approves their exact content in the Plugins tab. Every URL reached for a
+// third party is https, resolves to public addresses only (the address checked is the
+// one cURL is told to use) and is never redirected.
+const OFFICIAL_SOURCE_ID = 'official';
+const MKT_MAX_SOURCES = 20;
+const MKT_IMAGE_MAX = 1048576;
+const MKT_IMAGES_PER_PLUGIN = 5;
+const MKT_CACHE_MAX_FILES = 120;
+const MKT_CATALOG_TTL = 60;
+
+class MktSourceError extends RuntimeException {
+    public $reason; public $detail;
+    public function __construct(string $reason, string $detail = '') {
+        parent::__construct($detail !== '' ? "$reason: $detail" : $reason);
+        $this->reason = $reason; $this->detail = $detail;
+    }
+}
+
+function mkt_sources_file(): string { return api_dir() . '/marketplace-sources.json'; }
+function plugin_sources_file(): string { return api_dir() . '/plugin-sources.json'; }
+function mkt_cache_dir(): string { return api_dir() . '/marketplace-cache'; }
+function mkt_allow_private(): bool { return in_array(strtolower(trim((string)getenv('LUMEN_MARKETPLACE_ALLOW_PRIVATE'))), ['1', 'true', 'yes'], true); }
+
+/** While true, mkt_fetch_bytes / mkt_fetch_to_file follow no redirect and accept only the
+ *  protocols of a third-party source. */
+function mkt_strict(?bool $set = null): bool { static $v = false; if ($set !== null) $v = $set; return $v; }
+/** Addresses a URL was checked against, as cURL "host:port:ip" pins (no DNS rebinding between check and use). */
+function mkt_pins(?string $add = null): array { static $pins = []; if ($add !== null) $pins[] = $add; return $pins; }
+
+function mkt_ip_is_public(string $ip): bool {
+    $bin = @inet_pton($ip);
+    if ($bin === false) return false;
+    if (strlen($bin) === 16 && substr($bin, 0, 12) === "\0\0\0\0\0\0\0\0\0\0\xff\xff") $ip = inet_ntop(substr($bin, 12));
+    return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false
+        && !(strpos($ip, ':') !== false && preg_match('/^(::1?|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/i', $ip));
+}
+
+/** Why $url may not be fetched for a third-party source, or null. */
+function mkt_url_problem($url): ?string {
+    if (!is_string($url) || $url === '' || strlen($url) > 1000 || preg_match('/[\x00-\x20\x7f]/', $url)) return 'bad_url';
+    $u = @parse_url($url);
+    if (!is_array($u)) return 'bad_url';
+    $scheme = strtolower((string)($u['scheme'] ?? ''));
+    $allow = mkt_allow_private();
+    if ($scheme !== 'https' && !($scheme === 'http' && $allow)) return 'https_required';
+    $host = (string)($u['host'] ?? '');
+    if ($host === '' || isset($u['user']) || isset($u['pass'])) return 'bad_url';
+    if ($allow) return null;
+    $host = trim($host, '[]');
+    $ips = [];
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        $ips = [$host];
+    } else {
+        foreach (@gethostbynamel($host) ?: [] as $ip) $ips[] = $ip;
+        foreach (@dns_get_record($host, DNS_AAAA) ?: [] as $r) { if (!empty($r['ipv6'])) $ips[] = $r['ipv6']; }
+    }
+    if ($ips === []) return 'unresolvable';
+    foreach ($ips as $ip) { if (!mkt_ip_is_public($ip)) return 'private_address'; }
+    $port = (int)($u['port'] ?? 443);
+    mkt_pins("$host:$port:" . (strpos($ips[0], ':') !== false ? "[{$ips[0]}]" : $ips[0]));
+    return null;
+}
+
+function mkt_src_fetch(string $url, int $limit): string {
+    $p = mkt_url_problem($url);
+    if ($p !== null) throw new MktSourceError($p, substr($url, 0, 120));
+    mkt_strict(true);
+    try { $b = mkt_fetch_bytes($url, $limit); } finally { mkt_strict(false); }
+    if ($b === null) mkt_src_fail($url);
+    return $b;
+}
+
+function mkt_src_fetch_to_file(string $url, string $dest, int $limit): void {
+    $p = mkt_url_problem($url);
+    if ($p !== null) throw new MktSourceError($p, substr($url, 0, 120));
+    mkt_strict(true);
+    try { $ok = mkt_fetch_to_file($url, $dest, $limit); } finally { mkt_strict(false); }
+    if (!$ok) mkt_src_fail($url);
+}
+
+function mkt_src_fail(string $url): void {
+    $e = mkt_last_error();
+    if (($e['curl'] ?? '') === 'body over limit' || ($e['stream'] ?? '') === 'body over limit') throw new MktSourceError('too_large', substr($url, 0, 120));
+    if (($e['status'] ?? 0) > 0) throw new MktSourceError('http_error', (string)$e['status']);
+    throw new MktSourceError('unreachable', substr((string)($e['curl'] ?: ($e['stream'] ?? '')), 0, 120));
+}
+
+function mkt_official_source(): array {
+    return ['id' => OFFICIAL_SOURCE_ID, 'name' => OFFICIAL_SOURCE_ID, 'url' => MARKETPLACE_CATALOG_URL,
+            'pubkey' => MARKETPLACE_PUBKEY, 'addedAt' => '', 'official' => true];
+}
+
+function mkt_sources_load(): array {
+    $d = admin_read_json(mkt_sources_file());
+    $out = [];
+    foreach (is_array($d) && is_array($d['sources'] ?? null) ? $d['sources'] : [] as $r) {
+        if (!is_array($r) || !is_string($r['id'] ?? null) || !preg_match('/^[A-Za-z0-9_-]{1,40}$/D', $r['id'])
+            || $r['id'] === OFFICIAL_SOURCE_ID || !is_string($r['url'] ?? null)) continue;
+        $pk = $r['pubkey'] ?? '';
+        $out[] = ['id' => $r['id'], 'name' => admin_utf8_head((string)($r['name'] ?? $r['id']), 60), 'url' => $r['url'],
+                  'pubkey' => (is_string($pk) && preg_match('/^[0-9a-f]{64}$/D', $pk)) ? $pk : '',
+                  'addedAt' => admin_utf8_head((string)($r['addedAt'] ?? ''), 40), 'official' => false];
+    }
+    return $out;
+}
+
+function mkt_sources_save(array $rows): bool {
+    $keep = array_map(fn($r) => ['id' => $r['id'], 'name' => $r['name'], 'url' => $r['url'], 'pubkey' => $r['pubkey'], 'addedAt' => $r['addedAt']], $rows);
+    if (!admin_make_dir(dirname(mkt_sources_file()))) return false;
+    return lumen_write_file_atomic(mkt_sources_file(), (string)json_encode(['sources' => array_values($keep)], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE));
+}
+
+function mkt_source(?string $id): ?array {
+    if ($id === null || $id === '' || $id === OFFICIAL_SOURCE_ID) return mkt_official_source();
+    foreach (mkt_sources_load() as $r) { if ($r['id'] === $id) return $r; }
+    return null;
+}
+
+function mkt_source_public(array $s): array {
+    return ['id' => $s['id'], 'name' => $s['name'], 'url' => $s['url'], 'official' => (bool)$s['official'],
+            'signed' => !empty($s['pubkey']), 'addedAt' => $s['addedAt'] ?? ''];
+}
+
+function mkt_sources_public(): array {
+    return array_merge([mkt_source_public(mkt_official_source())], array_map('mkt_source_public', mkt_sources_load()));
+}
+
+/** The plugin list of a source. @return array{0:bool,1:mixed,2:string} [ok, plugins | error code, detail] */
+function mkt_fetch_source_catalog(array $src): array {
+    if ($src['official']) { [$ok, $res] = mkt_fetch_catalog(); return [$ok, $res, '']; }
+    try {
+        $raw = mkt_src_fetch($src['url'], 1 << 20);
+        if ($src['pubkey'] !== '') {
+            try { $sig = mkt_src_fetch($src['url'] . '.sig', 4096); }
+            catch (MktSourceError $e) { return [false, 'signature_missing', $e->reason]; }
+            $sig = trim($sig);
+            if (preg_match('/^[0-9a-fA-F]{128}$/', $sig)) $sig = hex2bin($sig);
+            $pub = @hex2bin($src['pubkey']);
+            if (!function_exists('sodium_crypto_sign_verify_detached')) return [false, 'signature_unavailable', ''];
+            if (strlen($sig) !== 64 || $pub === false || !sodium_crypto_sign_verify_detached($sig, $raw, $pub)) return [false, 'signature_invalid', ''];
+        }
+    } catch (MktSourceError $e) {
+        return [false, $e->reason, $e->detail];
+    }
+    $d = json_decode($raw, true);
+    if (!is_array($d) || !is_array($d['plugins'] ?? null)) return [false, 'bad_catalog', 'no plugin list'];
+    return [true, array_values(array_filter($d['plugins'], 'is_array')), ''];
+}
+
+/** Same, reused for a minute across requests (a page of cards asks once per picture). */
+function mkt_source_catalog_cached(array $src, bool $fresh = false): array {
+    $f = mkt_cache_dir() . '/catalog-' . $src['id'] . '.json';
+    if (!$fresh && is_file($f)) {
+        $c = admin_read_json($f);
+        if (is_array($c) && ($c['url'] ?? null) === $src['url'] && time() - (int)($c['t'] ?? 0) < MKT_CATALOG_TTL && is_array($c['plugins'] ?? null)) return [true, $c['plugins'], ''];
+    }
+    $r = mkt_fetch_source_catalog($src);
+    if ($r[0] && admin_make_dir(mkt_cache_dir())) {
+        lumen_write_file_atomic($f, (string)json_encode(['t' => time(), 'url' => $src['url'], 'plugins' => $r[1]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+    return $r;
+}
+
+/** @return array{0:int,1:array} */
+function mkt_source_add($url, $name, $pubkey, $password): array {
+    if (!admin_reauth(is_string($password) ? $password : null)) return [401, ['error' => 'bad_password']];
+    $url = is_string($url) ? trim($url) : '';
+    $problem = mkt_url_problem($url);
+    if ($problem !== null) return [422, ['error' => 'bad_source_url', 'reason' => $problem]];
+    $pubkey = is_string($pubkey) ? strtolower(trim($pubkey)) : '';
+    if ($pubkey !== '' && !preg_match('/^[0-9a-f]{64}$/D', $pubkey)) return [422, ['error' => 'bad_source_key']];
+    $name = is_string($name) ? trim(preg_replace('/[\x00-\x1f\x7f]/', '', $name)) : '';
+    $host = (string)(parse_url($url, PHP_URL_HOST) ?: $url);
+    $cand = ['id' => 's-' . substr(hash('sha256', $url), 0, 10), 'name' => admin_utf8_head($name !== '' ? $name : $host, 60),
+             'url' => $url, 'pubkey' => $pubkey, 'addedAt' => date('Y-m-d\TH:i:s'), 'official' => false];
+    $rows = mkt_sources_load();
+    if ($url === MARKETPLACE_CATALOG_URL) return [409, ['error' => 'source_exists']];
+    foreach ($rows as $r) { if ($r['id'] === $cand['id']) return [409, ['error' => 'source_exists']]; }
+    if (count($rows) >= MKT_MAX_SOURCES) return [409, ['error' => 'too_many_sources', 'limit' => MKT_MAX_SOURCES]];
+    [$ok, $res, $detail] = mkt_fetch_source_catalog($cand);
+    if (!$ok) return [422, ['error' => 'source_unusable', 'reason' => is_string($res) ? $res : 'unreachable', 'detail' => $detail]];
+    $saved = lumen_with_lock(mkt_sources_file(), function () use ($cand) {
+        $rows = mkt_sources_load();
+        foreach ($rows as $r) { if ($r['id'] === $cand['id']) return 'exists'; }
+        $rows[] = $cand;
+        return mkt_sources_save($rows) ? 'ok' : 'write';
+    });
+    if ($saved === 'exists') return [409, ['error' => 'source_exists']];
+    if ($saved !== 'ok') return [500, ['error' => 'sources_write_failed']];
+    return [200, ['ok' => true, 'source' => mkt_source_public($cand), 'plugins' => count($res)]];
+}
+
+/** @return array{0:int,1:array} */
+function mkt_source_remove($id): array {
+    $id = is_string($id) ? $id : '';
+    if ($id === OFFICIAL_SOURCE_ID) return [400, ['error' => 'official_source']];
+    $r = lumen_with_lock(mkt_sources_file(), function () use ($id) {
+        $rows = mkt_sources_load();
+        $kept = array_values(array_filter($rows, fn($x) => $x['id'] !== $id));
+        if (count($kept) === count($rows)) return 'unknown';
+        return mkt_sources_save($kept) ? 'ok' : 'write';
+    });
+    if ($r === 'unknown') return [404, ['error' => 'unknown_source']];
+    if ($r !== 'ok') return [500, ['error' => 'sources_write_failed']];
+    @unlink(mkt_cache_dir() . '/catalog-' . $id . '.json');
+    return [200, ['ok' => true]];
+}
+
+// Which source each installed plugin came from (twin of dev_server._plugin_source_*).
+function plugin_sources_load(): array {
+    $d = admin_read_json(plugin_sources_file());
+    $rows = is_array($d) ? ($d['plugins'] ?? null) : null;
+    return is_array($rows) ? array_filter($rows, 'is_array') : [];
+}
+function plugin_source_save(array $rows): void {
+    admin_make_dir(dirname(plugin_sources_file()));
+    lumen_write_file_atomic(plugin_sources_file(), (string)json_encode(['plugins' => (object)$rows], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE));
+}
+function plugin_source_record(string $path, string $source, $version): void {
+    try {
+        lumen_with_lock(plugin_sources_file(), function () use ($path, $source, $version) {
+            $rows = plugin_sources_load();
+            $rows[$path] = ['source' => $source, 'version' => (string)$version, 'at' => date('Y-m-d\TH:i:s')];
+            plugin_source_save($rows);
+            return true;
+        });
+    } catch (\Throwable $e) { /* the plugin is installed; losing the note only makes it look like a legacy one */ }
+}
+function plugin_source_forget(string $path): void {
+    try {
+        lumen_with_lock(plugin_sources_file(), function () use ($path) {
+            $rows = plugin_sources_load();
+            if (isset($rows[$path])) { unset($rows[$path]); plugin_source_save($rows); }
+            return true;
+        });
+    } catch (\Throwable $e) { }
+}
+function plugin_source_of(string $path): string {
+    $s = plugin_sources_load()[$path]['source'] ?? null;
+    return (is_string($s) && $s !== '') ? $s : OFFICIAL_SOURCE_ID;
+}
+function plugin_source_label(?string $source, array $names): ?string {
+    if ($source === null || $source === '') return null;
+    return in_array($source, [OFFICIAL_SOURCE_ID, 'custom'], true) ? $source : ($names[$source] ?? $source);
+}
+
+/** The pictures an installed plugin declares in plugin.json `images`, as same-origin URLs. */
+function plugin_local_images(string $path, string $modDir, array $meta): array {
+    $out = [];
+    $imgs = $meta['images'] ?? null;
+    foreach (is_array($imgs) ? array_slice($imgs, 0, MKT_IMAGES_PER_PLUGIN) : [] as $rel) {
+        if (!is_string($rel) || !preg_match('#^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$#D', $rel)) continue;
+        foreach (explode('/', $rel) as $seg) { if (trim($seg, '.') === '') continue 2; }
+        if (!in_array(strtolower(pathinfo($rel, PATHINFO_EXTENSION)), ['png', 'jpg', 'jpeg', 'webp', 'gif'], true)) continue;
+        $f = "$modDir/$rel";
+        if (is_file($f) && !is_link($f) && (int)@filesize($f) <= MKT_IMAGE_MAX) $out[] = "js/modules/$path/$rel";
+    }
+    return $out;
+}
+
+// ── Pictures of the catalogs (twin of dev_server._marketplace_image) ──────────
+function mkt_sniff_image(string $b): ?string {
+    if (strncmp($b, "\x89PNG\r\n\x1a\n", 8) === 0) return 'image/png';
+    if (strncmp($b, "\xff\xd8\xff", 3) === 0) return 'image/jpeg';
+    if (strncmp($b, 'GIF87a', 6) === 0 || strncmp($b, 'GIF89a', 6) === 0) return 'image/gif';
+    if (strncmp($b, 'RIFF', 4) === 0 && substr($b, 8, 4) === 'WEBP') return 'image/webp';
+    return null;
+}
+
+function mkt_cache_evict(): void {
+    $files = glob(mkt_cache_dir() . '/*.img') ?: [];
+    if (count($files) <= MKT_CACHE_MAX_FILES) return;
+    usort($files, fn($a, $b) => (int)@filemtime($a) <=> (int)@filemtime($b));
+    foreach (array_slice($files, 0, count($files) - MKT_CACHE_MAX_FILES) as $f) @unlink($f);
+}
+
+/** @return array{0:int,1:?string,2:string} [status, bytes|null, content-type | error code] */
+function mkt_image($sourceId, $pid, $n): array {
+    $src = (is_string($sourceId) && preg_match('/^[A-Za-z0-9_-]{1,40}$/D', $sourceId)) ? mkt_source($sourceId) : null;
+    if ($src === null) return [404, null, 'unknown_source'];
+    if (!is_string($n) && !is_int($n)) return [400, null, 'bad_image'];
+    if (!preg_match('/^[0-9]{1,3}$/D', (string)$n)) return [400, null, 'bad_image'];
+    $idx = (int)$n;
+    [$ok, $entries] = mkt_source_catalog_cached($src);
+    if (!$ok) return [502, null, $entries === 'catalog_rollback' ? 'catalog_rollback' : 'catalog_fetch_failed'];
+    $entry = null;
+    foreach ($entries as $e) { if (is_array($e) && (string)($e['id'] ?? '') === (string)$pid) { $entry = $e; break; } }
+    $imgs = $entry['images'] ?? null;
+    if (!is_array($imgs) || $idx < 0 || $idx >= min(count($imgs), MKT_IMAGES_PER_PLUGIN)) return [404, null, 'no_image'];
+    $im = array_values($imgs)[$idx];
+    $url = is_array($im) ? ($im['url'] ?? null) : null;
+    $want = (is_array($im) && is_string($im['sha256'] ?? null) && preg_match('/^[0-9a-fA-F]{64}$/D', $im['sha256'])) ? strtolower($im['sha256']) : null;
+    $key = $want ?? hash('sha256', (string)$url);
+    $cached = mkt_cache_dir() . "/$key.img";
+    if (is_file($cached) && (int)@filesize($cached) <= MKT_IMAGE_MAX) {
+        $data = (string)@file_get_contents($cached);
+        $ct = mkt_sniff_image($data);
+        if ($ct !== null) return [200, $data, $ct];
+    }
+    if (!is_string($url)) return [404, null, 'no_image'];
+    try { $data = mkt_src_fetch($url, MKT_IMAGE_MAX); } catch (MktSourceError $e) { return [502, null, 'image_fetch_failed']; }
+    if ($want !== null && hash('sha256', $data) !== $want) return [502, null, 'image_hash_mismatch'];
+    $ct = mkt_sniff_image($data);
+    if ($ct === null) return [502, null, 'bad_image'];
+    if (admin_make_dir(mkt_cache_dir())) { lumen_write_file_atomic($cached, $data); mkt_cache_evict(); }
+    return [200, $data, $ct];
+}
+
+// ── Placing a plugin that did not come through the official, auto-approving path ─
+
+/** Move an extracted package into js/modules WITHOUT approving it and record where it came
+ *  from (twin of dev_server._land_plugin). $expect = [id, placement] a catalog entry promised.
+ *  @return array{0:int,1:array} */
+function mkt_land_plugin(string $tmp, string $proot, bool $replace, string $source, ?array $expect = null): array {
+    $meta = admin_read_json("$proot/plugin.json");
+    if (!is_array($meta)) { mkt_rmrf($tmp); return [422, ['error' => 'bad_package', 'detail' => 'plugin.json unreadable']]; }
+    $pid = $meta['id'] ?? null; $placement = $meta['placement'] ?? null; $version = $meta['version'] ?? null;
+    if (!is_string($pid) || !preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]*$/D', $pid)) { mkt_rmrf($tmp); return [422, ['error' => 'bad_package', 'detail' => 'plugin.json id']]; }
+    if (!is_string($placement) || !in_array($placement, LUMEN_PLUGIN_PLACEMENTS, true)) { mkt_rmrf($tmp); return [422, ['error' => 'unsupported_placement', 'placement' => is_string($placement) ? $placement : '']]; }
+    if (!is_string($version) || !preg_match('/^[0-9A-Za-z][0-9A-Za-z.+-]*$/D', $version) || strpos($version, '..') !== false) { mkt_rmrf($tmp); return [422, ['error' => 'bad_package', 'detail' => 'plugin.json version']]; }
+    if ($expect !== null && [$pid, $placement] !== $expect) { mkt_rmrf($tmp); return [502, ['error' => 'install_failed', 'detail' => 'plugin.json id/placement ≠ catalog']]; }
+    $modBase = modules_dir();
+    $path = "$placement/$pid"; $targetDir = "$modBase/$placement/$pid";
+    $oldVersion = null; $backup = null;
+    if (is_dir($targetDir)) {
+        $old = admin_read_json("$targetDir/plugin.json");
+        if (is_array($old) && !empty($old['version'])) $oldVersion = (string)$old['version'];
+        if (!$replace) { mkt_rmrf($tmp); return [409, ['error' => 'already_installed', 'path' => $path, 'installedVersion' => $oldVersion, 'version' => $version]]; }
+        $tier = admin_classify_plugin($path, $targetDir, admin_load_trust(), admin_release_manifest())['tier'] ?? '';
+        if ($tier === 'bundled') { mkt_rmrf($tmp); return [409, ['error' => 'bundled_plugin', 'path' => $path]]; }
+        $backup = "$tmp/previous";
+        if (!@rename($targetDir, $backup)) { mkt_rmrf($tmp); return [500, ['error' => 'upload_failed', 'detail' => 'park']]; }
+    }
+    admin_make_dir(dirname($targetDir));
+    if (!@rename($proot, $targetDir)) {
+        if ($backup !== null) @rename($backup, $targetDir);
+        mkt_rmrf($tmp);
+        return [500, ['error' => 'upload_failed', 'detail' => 'move']];
+    }
+    mkt_modes_recursive($targetDir);                       // zip extraction ignores our modes
+    $trust = admin_classify_plugin($path, $targetDir, admin_load_trust(), admin_release_manifest());
+    [$c, $cr] = admin_compat_satisfies(admin_max_version(changelog_dir()), $meta['platformCompat'] ?? null);
+    mkt_rmrf($tmp);                                        // takes the parked previous version with it
+    plugin_source_record($path, $source, $version);
+    return [200, ['ok' => true, 'path' => $path, 'id' => $pid, 'placement' => $placement,
+                  'name' => $meta['name'] ?? $pid, 'version' => $version,
+                  'replaced' => $oldVersion !== null || $backup !== null, 'previousVersion' => $oldVersion, 'source' => $source,
+                  'tier' => $trust['tier'] ?? 'untrusted', 'hash' => $trust['hash'] ?? null,
+                  'declaredCaps' => array_values(admin_plugin_declared_caps($targetDir)),
+                  'compat' => $c, 'compatReason' => $cr]];
+}
+
+/** Put a custom plugin (a zip with plugin.json at its root) into js/modules from the
+ *  admin panel, which is what an operator otherwise does over FTP. Twin of
+ *  dev_server.py _upload_plugin. The plugin lands UNTRUSTED: nothing is approved and
+ *  nothing runs until the operator approves that exact content hash in the Plugins
+ *  tab. @return array{0:int,1:array} */
+function mkt_upload_plugin(string $raw, bool $replace): array {
+    return mkt_plugin_op(function () use ($raw, $replace) { return mkt_upload_plugin_run($raw, $replace); });
+}
+
+function mkt_upload_plugin_run(string $raw, bool $replace): array {
+    if (($stale = mkt_stale_guard()) !== null) return $stale;
+    if (strlen($raw) > MARKETPLACE_MAX_ZIP) return [413, ['error' => 'too_large', 'limit' => MARKETPLACE_MAX_ZIP]];
+    if (strncmp($raw, "PK\x03\x04", 4) !== 0) return [400, ['error' => 'not_a_zip']];
+    $modBase = modules_dir();
+    if (!admin_make_dir($modBase)) return [500, ['error' => 'upload_failed', 'detail' => 'modules_dir']];
+    admin_sweep_stale_staging($modBase, '.upl-');
+    $tmp = $modBase . '/.upl-' . bin2hex(random_bytes(6));
+    admin_make_dir($tmp);
+    if (@file_put_contents("$tmp/plugin.zip", $raw) !== strlen($raw)) { mkt_rmrf($tmp); return [500, ['error' => 'upload_failed', 'detail' => 'write']]; }
+    $proot = mkt_extract_zip("$tmp/plugin.zip", "$tmp/x");
+    if ($proot === null) { mkt_rmrf($tmp); return [422, ['error' => 'bad_package', 'detail' => 'archive']]; }
+    return mkt_land_plugin($tmp, $proot, $replace, 'custom');
+}
+
+/** Install, or with $upgrade replace, a plugin of a third-party source: placed untrusted.
+ *  @return array{0:int,1:array} */
+function mkt_install_source(string $sourceId, string $pluginId, bool $upgrade): array {
+    return mkt_plugin_op(function () use ($sourceId, $pluginId, $upgrade) { return mkt_install_source_run($sourceId, $pluginId, $upgrade); });
+}
+
+function mkt_install_source_run(string $sourceId, string $pluginId, bool $upgrade): array {
+    if (($stale = mkt_stale_guard()) !== null) return $stale;
+    $src = mkt_source($sourceId);
+    if ($src === null || $src['official']) return [404, ['error' => 'unknown_source']];
+    [$ok, $entries, $detail] = mkt_source_catalog_cached($src, true);
+    if (!$ok) return [502, ['error' => 'catalog_fetch_failed', 'reason' => is_string($entries) ? $entries : 'unreachable', 'detail' => $detail]];
+    $entry = null;
+    foreach ($entries as $e) { if (is_array($e) && (string)($e['id'] ?? '') === $pluginId) { $entry = $e; break; } }
+    if (!$entry) return [404, ['error' => 'unknown_catalog_id']];
+    if (($problem = mkt_entry_problem($entry)) !== null) return $problem;
+    $placement = $entry['placement']; $pid = (string)$entry['id'];
+    $path = "$placement/$pid"; $targetDir = modules_dir() . "/$placement/$pid";
+    if ($upgrade && !is_dir($targetDir)) return [404, ['error' => 'not_installed']];
+    if (!$upgrade && is_dir($targetDir)) return [409, ['error' => 'already_installed', 'path' => $path]];
+    if (is_dir($targetDir) && plugin_source_of($path) !== $sourceId) return [409, ['error' => 'other_source', 'path' => $path, 'installedFrom' => plugin_source_of($path)]];
+    [$c, $cr] = admin_compat_satisfies(admin_max_version(changelog_dir()), $entry['platformCompat'] ?? null);
+    if (!$c) return [409, ['error' => 'incompatible', 'detail' => $cr]];
+    $assetUrl = $entry['assetUrl'] ?? null; $want = $entry['sha256'] ?? null;
+    if (!is_string($assetUrl) || $assetUrl === '') return [400, ['error' => 'no_asset']];
+    if (!is_string($want) || !preg_match('/^[0-9a-fA-F]{64}$/D', $want)) return [400, ['error' => 'no_hash']];
+    $modBase = modules_dir();
+    if (!admin_make_dir($modBase)) return [500, ['error' => 'install_failed', 'detail' => 'modules_dir']];
+    admin_sweep_stale_staging($modBase, '.upl-');
+    $tmp = $modBase . '/.upl-' . bin2hex(random_bytes(6));
+    admin_make_dir($tmp);
+    try { mkt_src_fetch_to_file($assetUrl, "$tmp/plugin.zip", MARKETPLACE_MAX_ZIP); }
+    catch (MktSourceError $e) { mkt_rmrf($tmp); return [502, ['error' => 'install_failed', 'detail' => $e->getMessage()]]; }
+    if (strtolower(hash_file('sha256', "$tmp/plugin.zip")) !== strtolower($want)) { mkt_rmrf($tmp); return [502, ['error' => 'install_failed', 'detail' => 'sha256']]; }
+    $proot = mkt_extract_zip("$tmp/plugin.zip", "$tmp/x");
+    if ($proot === null) { mkt_rmrf($tmp); return [502, ['error' => 'install_failed', 'detail' => 'extract']]; }
+    return mkt_land_plugin($tmp, $proot, $upgrade, $sourceId, [$pid, $placement]);
 }
 
 /** @return array{0:int,1:array} */
@@ -3466,6 +4017,7 @@ function mkt_uninstall_run(string $path): array {
         return [500, ['error' => 'uninstall_failed', 'detail' => 'trust_write']];
     }
     mkt_rmrf($aside);
+    plugin_source_forget($path);
     return [200, ['ok' => true]];
 }
 
@@ -3496,9 +4048,10 @@ function admin_update_protected(string $rel): bool {
     // Runtime/operator state — never shipped in a release, but fail-safe anyway.
     static $stateFiles = ['api/admin_credential.json', 'api/config.json', 'api/stats.json',
                           'api/disabled-plugins.json', 'api/quarantined-plugins.json', 'api/plugin-trust.json',
-                          'api/.update-pending.json', 'api/.stale-recovery.json', 'api/trusted-proxies.json', 'api/marketplace-state.json'];
+                          'api/.update-pending.json', 'api/.stale-recovery.json', 'api/trusted-proxies.json', 'api/marketplace-state.json',
+                          'api/marketplace-sources.json', 'api/plugin-sources.json'];
     if (in_array($rel, $stateFiles, true)) return true;
-    foreach (['config/pages/', 'api/page-drafts/', 'api/page-versions/', 'secrets/',
+    foreach (['config/pages/', 'api/page-drafts/', 'api/page-versions/', 'api/marketplace-cache/', 'secrets/',
               'DATA_WEB/', 'logs/', 'backups/', 'js/modules/'] as $prefix) {
         if (strpos($rel, $prefix) === 0) return true;
     }

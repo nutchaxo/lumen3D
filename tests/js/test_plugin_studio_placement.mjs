@@ -240,7 +240,7 @@ assert.match(read('api/plugins.php'), /\$PLACEMENTS\s*=\s*\['tools', 'channels',
 assert.match(read('api/admin.php'), /\(tools\|channels\|shaders\|studio\)/);
 assert.match(read('api/_admin_lib.php'), /\(tools\|channels\|shaders\|studio\)/);
 assert.match(read('tools/build_release.py'), /\("tools", "channels", "shaders", "studio"\)/);
-assert.match(read('js/pages/admin/tab-plugins.js'), /key: 'studio'/);
+assert.match(read('js/pages/admin/plugin-update.js'), /key: 'studio'/);   // PLACEMENTS, shared by the Plugins tab and its marketplace view
 assert.match(read('js/pages/admin/shell.js'), /\['shaders', 'channels', 'tools', 'studio'\]/);
 
 console.log('test_plugin_studio_placement: ok');

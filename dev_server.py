@@ -47,6 +47,7 @@ import posixpath
 import re
 import secrets
 import shutil
+import socket
 import struct
 import sys
 import tempfile
@@ -3208,6 +3209,8 @@ def _admin_plugins() -> list:
     ver = _max_version(CHANGELOG_DIR)
     approvals = _load_trust_store()
     manifest = _release_manifest_files()
+    sources_rec = _plugin_sources_load()
+    source_names = {r["id"]: r["name"] for r in _mkt_sources_load()}
     enabled_shaders = [p for p in plugins
                        if p.get("placement") == "shaders" and p["path"] not in disabled]
     enabled_shader_paths = {p["path"] for p in enabled_shaders}
@@ -3229,6 +3232,14 @@ def _admin_plugins() -> list:
             "creator": p.get("creator"),
             "enabled": is_enabled,
             "protected": len(enabled_shaders) <= 1 and path in enabled_shader_paths,
+            "description": _clip(p.get("description"), 2000),
+            "images": _plugin_local_images(path, MODULES_DIR / path, p),
+            "source": (sources_rec.get(path) or {}).get("source"),
+            "sourceName": _plugin_source_label((sources_rec.get(path) or {}).get("source"), source_names),
+            "installedAt": (sources_rec.get(path) or {}).get("at"),
+            "dataTypes": [x for x in p.get("dataTypes", []) if isinstance(x, str)][:8] if isinstance(p.get("dataTypes"), list) else None,
+            "contexts": [x for x in p.get("contexts", []) if isinstance(x, str)][:8] if isinstance(p.get("contexts"), list) else None,
+            "sandbox": p.get("sandbox") is True,
             "platformCompat": p.get("platformCompat"),
             "compat": compat_ok,
             "compatReason": compat_reason,
@@ -3240,6 +3251,36 @@ def _admin_plugins() -> list:
         })
     out.sort(key=lambda x: (x["placement"] or "", x.get("group") or "", x.get("name") or ""))
     return out
+
+
+_PLUGIN_IMG_EXT = ("png", "jpg", "jpeg", "webp", "gif")
+_PLUGIN_IMG_REL_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$")
+
+
+def _plugin_local_images(path: str, mod_dir: Path, meta: dict) -> list:
+    """The pictures an installed plugin declares in plugin.json `images` (relative paths
+    inside its folder, png / jpeg / webp / gif, each at most 1 MiB), as same-origin URLs.
+    The first one is its cover."""
+    out = []
+    imgs = meta.get("images")
+    for rel in imgs[:_MKT_IMAGES_PER_PLUGIN] if isinstance(imgs, list) else []:
+        if (not isinstance(rel, str) or not _PLUGIN_IMG_REL_RE.match(rel)
+                or any(set(seg) == {"."} for seg in rel.split("/"))
+                or rel.rsplit(".", 1)[-1].lower() not in _PLUGIN_IMG_EXT):
+            continue
+        f = mod_dir / rel
+        try:
+            if f.is_file() and not f.is_symlink() and f.stat().st_size <= _MKT_IMAGE_MAX:
+                out.append(f"js/modules/{path}/{rel}")
+        except OSError:
+            continue
+    return out
+
+
+def _plugin_source_label(source, names: dict):
+    if not source:
+        return None
+    return source if source in (OFFICIAL_SOURCE_ID, "custom") else names.get(source, source)
 
 
 # Serialises every read-modify-write of disabled-plugins.json / plugin-trust.json
@@ -3361,6 +3402,114 @@ def _version_tuple(s: str) -> tuple:
     except Exception:
         nums = []
     return tuple(nums + [0] * (3 - len(nums)))
+
+
+# ── Plugin changelogs ──────────────────────────────────────────────────────────
+# A plugin is versioned on its own (plugin.json `version`) and says what each version
+# changed in CHANGELOG.md at the root of its folder: one `## <version>` section per
+# version, newest first, the same `- **Title**: details` entries as the platform's
+# changelog. The publisher copies the latest sections into the SIGNED catalog entry
+# (`changelog`), so an operator reads what an update brings before applying it; an
+# installed plugin shows its own file (action plugin_changelog). Twin of
+# api/_admin_lib.php admin_parse_plugin_changelog, both checked against
+# tests/plugin-changelog-vector.json.
+PLUGIN_CHANGELOG_FILE = "CHANGELOG.md"
+_PLUGIN_CL_MAX_BYTES = 256 * 1024
+PLUGIN_NOTES_MAX_VERSIONS = 10
+PLUGIN_NOTES_MAX_CHARS = 8000
+_PLUGIN_CL_DATE_RE = re.compile(r"(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])")
+_PLUGIN_CL_HEAD_RE = re.compile(r"^##[ \t]+\[?v?([0-9][0-9A-Za-z.+-]*)\]?(?:[ \t]*[-–—(:].*)?[ \t]*$")
+
+
+def _parse_plugin_changelog(text) -> list:
+    """[{version, notes}] in file order. A `## <version>` heading opens a section
+    (`## 1.2.0`, `## [1.2.0] - 2026-01-02`, `## v1.2.0 (2026-01-02)`); the first
+    section of a version wins; a heading inside a code fence is text."""
+    if not isinstance(text, str):
+        return []
+    out, seen, cur, fence = [], set(), None, None
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        stripped = line.lstrip()
+        if stripped.startswith(("```", "~~~")):
+            mark = stripped[:3]
+            fence = None if fence == mark else (fence or mark)
+        m = None if fence else _PLUGIN_CL_HEAD_RE.match(line)
+        if m:
+            v = m.group(1)
+            if v in seen:
+                cur = None
+                continue
+            seen.add(v)
+            d = _PLUGIN_CL_DATE_RE.search(line)
+            cur = {"version": v, "date": d.group(1) if d else None, "lines": []}
+            out.append(cur)
+        elif cur is not None:
+            cur["lines"].append(line)
+    return [{"version": e["version"], "date": e["date"], "notes": "\n".join(e["lines"]).strip()} for e in out]
+
+
+def _plugin_notes_clip(notes: str) -> str:
+    """At most PLUGIN_NOTES_MAX_CHARS, cut at a line end so no entry is torn."""
+    if len(notes) <= PLUGIN_NOTES_MAX_CHARS:
+        return notes
+    cut = notes[:PLUGIN_NOTES_MAX_CHARS]
+    nl = cut.rfind("\n")
+    return (cut[:nl] if nl > 0 else cut).rstrip() + "\n\n…"
+
+
+def _plugin_changelog_digest(text) -> list:
+    """What the publisher puts in a catalog entry: the newest PLUGIN_NOTES_MAX_VERSIONS
+    sections that have notes, newest version first, each clipped."""
+    items = [e for e in _parse_plugin_changelog(text) if e["notes"]]
+    items.sort(key=lambda e: _version_tuple(e["version"]), reverse=True)
+    return [{"version": e["version"], "date": e["date"], "notes": _plugin_notes_clip(e["notes"])}
+            for e in items[:PLUGIN_NOTES_MAX_VERSIONS]]
+
+
+def _plugin_notes_for(changelog, installed_version, installed: bool) -> list:
+    """The notes of a catalog entry to show on its card. Installed: every version
+    NEWER than the one on disk (what the update brings; none when up to date).
+    Not installed: the latest version only. The entry is signed, but its shape is
+    still checked: a card must never carry anything but short strings."""
+    items = []
+    for it in changelog if isinstance(changelog, list) else []:
+        if (isinstance(it, dict) and isinstance(it.get("version"), str) and it["version"]
+                and isinstance(it.get("notes"), str)):
+            d = it.get("date")
+            items.append({"version": it["version"][:40],
+                          "date": d if isinstance(d, str) and _PLUGIN_CL_DATE_RE.fullmatch(d) else None,
+                          "notes": it["notes"][:PLUGIN_NOTES_MAX_CHARS + 16]})
+    items.sort(key=lambda i: _version_tuple(i["version"]), reverse=True)
+    if installed:
+        if installed_version:
+            cur = _version_tuple(installed_version)
+            items = [i for i in items if _version_tuple(i["version"]) > cur]
+        else:
+            items = []
+    else:
+        items = items[:1]
+    return items[:PLUGIN_NOTES_MAX_VERSIONS]
+
+
+def _plugin_changelog(path: str):
+    """The CHANGELOG.md of an installed plugin as sections. (status, payload)."""
+    safe = _safe_plugin_path(path)
+    if not safe:
+        return 400, {"error": "bad_path"}
+    folder = MODULES_DIR / safe[0] / safe[1]
+    if not (folder / "plugin.json").is_file():
+        return 404, {"error": "unknown_plugin"}
+    f = folder / PLUGIN_CHANGELOG_FILE
+    try:
+        if f.is_symlink() or not f.is_file():
+            return 200, {"path": path, "versions": []}
+        with open(f, "rb") as fh:
+            raw = fh.read(_PLUGIN_CL_MAX_BYTES)
+    except OSError:
+        return 200, {"path": path, "versions": []}
+    versions = [{"version": e["version"], "date": e["date"], "notes": _plugin_notes_clip(e["notes"])}
+                for e in _parse_plugin_changelog(raw.decode("utf-8", "replace"))[:30]]
+    return 200, {"path": path, "versions": versions}
 
 
 # ── Plugin/platform compatibility ──────────────────────────────────────────────
@@ -4406,6 +4555,8 @@ _UPDATE_PROTECT = (
     "api/admin_credential.json", "api/config.json", "api/stats.json",
     "api/disabled-plugins.json", "api/quarantined-plugins.json", "api/plugin-trust.json",
     "api/marketplace-state.json",   # highest marketplace catalog serial seen (anti-rollback)
+    "api/marketplace-sources.json", "api/plugin-sources.json",   # the operator's catalogs, where each plugin came from
+    "api/marketplace-cache",        # catalog pictures kept by hash
     "api/page-drafts",   # unpublished page drafts (private half of config/pages/*)
     "api/page-versions", # version history of the pages (restores a deleted page)
     "secrets",          # Ed25519 signing seeds — never shipped, never overwritten
@@ -4803,29 +4954,58 @@ def _fetch_marketplace_catalog() -> list:
     return plugins
 
 
-_MARKETPLACE_CARD_KEYS = ("id", "name", "placement", "subtype", "description",
-                          "creator", "icon", "platformCompat", "sandboxCapabilities",
-                          "latestVersion", "recommended")
+def _clip(v, n):
+    return v[:n] if isinstance(v, str) else None
 
 
-def _marketplace_list() -> dict:
-    """Catalog annotated with installed + compat + upgrade status, for the admin
-    Marketplace and Updates tabs. Fetch/verify failures are surfaced (never fatal
-    to the panel).
+def _mkt_card_fields(e: dict) -> dict:
+    """The displayable part of a catalog entry, whatever the source put in it: short
+    strings, a lucide icon name, lists of short strings — nothing else reaches the panel."""
+    caps = e.get("sandboxCapabilities")
+    compat = e.get("platformCompat")
+    icon = e.get("icon")
+    latest = e.get("latestVersion")
+    return {
+        "id": _clip(str(e.get("id", "")), 80), "name": _clip(e.get("name"), 120) or _clip(str(e.get("id", "")), 80),
+        "placement": _clip(e.get("placement"), 20), "subtype": _clip(e.get("subtype"), 20),
+        "description": _clip(e.get("description"), 2000), "creator": _clip(e.get("creator"), 120),
+        "icon": icon if isinstance(icon, str) and re.fullmatch(r"[A-Za-z0-9-]{1,40}", icon) else None,
+        "platformCompat": (compat[:200] if isinstance(compat, str)
+                           else [x[:60] for x in compat[:20] if isinstance(x, str)] if isinstance(compat, list) else None),
+        "sandboxCapabilities": ([c[:60] for c in caps[:20] if isinstance(c, str)] if isinstance(caps, list) else None),
+        "latestVersion": latest if isinstance(latest, str) and re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,39}", latest) else None,
+        "recommended": e.get("recommended") is True,
+        "publishedAt": (e.get("publishedAt") if isinstance(e.get("publishedAt"), str)
+                        and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.+-]{0,20}Z?)?", e["publishedAt"]) else None),
+    }
+
+
+def _marketplace_list(source_id: str = "official") -> dict:
+    """Catalog of one source annotated with installed + compat + upgrade status, for the
+    admin Plugins tab (its Marketplace view) and the Updates tab. Fetch/verify failures
+    are surfaced (never fatal to the panel).
 
     Upgradability is split in two on purpose: `updateAvailable` is what the Updates
     tab may actually act on (newer AND compatible with the platform in place), while
     `updateBlocked` marks a newer version the current platform cannot accept — the
     operator has to see that one too, or the missing entry reads as "no update".
+    A plugin installed from ANOTHER source is never offered an update from this one.
     """
-    base = {"configured": bool(_MARKETPLACE_CATALOG_URL), "signed": bool(_MARKETPLACE_PUBKEY_HEX)}
-    if not _MARKETPLACE_CATALOG_URL:
+    src = _mkt_source(source_id)
+    if src is None:
+        return {"configured": False, "signed": False, "error": "unknown_source", "plugins": [],
+                "source": None, "sources": _mkt_sources_public()}
+    base = {"configured": bool(src["url"]), "signed": bool(src.get("pubkey")),
+            "source": _mkt_source_public(src), "sources": _mkt_sources_public()}
+    if not src["url"]:
         return {**base, "plugins": []}
     try:
-        entries = _fetch_marketplace_catalog()
+        entries = _source_catalog_cached(src)
     except MarketplaceRollback as e:
         return {**base, "error": "catalog_rollback",
                 "rollback": {"offered": e.offered, "seen": e.seen}, "plugins": []}
+    except MktSourceError as e:
+        return {**base, "error": e.code, "detail": e.detail, "plugins": []}
     except Exception as e:
         return {**base, "error": str(e), "plugins": []}
     ver = _max_version(CHANGELOG_DIR)
@@ -4834,8 +5014,8 @@ def _marketplace_list() -> dict:
     for e in entries:
         if not isinstance(e, dict):
             continue
-        pid = str(e.get("id", ""))
-        placement = e.get("placement")
+        card = _mkt_card_fields(e)
+        pid, placement = str(e.get("id", "")), e.get("placement")
         known_placement = isinstance(placement, str) and placement in PLUGIN_PLACEMENTS
         path = f"{placement}/{pid}" if known_placement else None
         ok_c, reason_c = _compat_satisfies(ver, e.get("platformCompat"))
@@ -4844,17 +5024,25 @@ def _marketplace_list() -> dict:
             ok_c = False
             reason_c = (f"placement '{placement}' is not supported by this platform"
                         if isinstance(placement, str) else "placement (none) is not supported by this platform")
-        card = {k: e.get(k) for k in _MARKETPLACE_CARD_KEYS}
         local = installed.get(path) if path else None
+        from_here = local is not None and _plugin_source_of(path) == src["id"]
         cur = str(local.get("version")) if local and local.get("version") else None
-        latest = str(e.get("latestVersion")) if e.get("latestVersion") else None
+        latest = card["latestVersion"]
         # No version on either side ⇒ nothing to compare ⇒ no update offered.
-        newer = bool(cur and latest and _version_tuple(latest) > _version_tuple(cur))
+        newer = bool(from_here and cur and latest and _version_tuple(latest) > _version_tuple(cur))
+        imgs = e.get("images")
+        n_img = min(len(imgs), _MKT_IMAGES_PER_PLUGIN) if isinstance(imgs, list) else 0
         card.update({"installed": local is not None,
                      "installedVersion": cur,
+                     "installedFrom": _plugin_source_of(path) if local is not None else None,
                      "updateAvailable": newer and ok_c,
                      "updateBlocked": newer and not ok_c,
-                     "compat": ok_c, "compatReason": reason_c})
+                     "compat": ok_c, "compatReason": reason_c,
+                     "source": src["id"],
+                     "images": [f"api/admin.php?action=marketplace_image&source={src['id']}"
+                                f"&id={urllib.parse.quote(pid, safe='')}&n={i}" for i in range(n_img)
+                                if isinstance(imgs[i], dict) and isinstance(imgs[i].get("url"), str)],
+                     "notes": _plugin_notes_for(e.get("changelog"), cur, local is not None)})
         out.append(card)
     return {**base, "plugins": out}
 
@@ -5087,8 +5275,584 @@ def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: 
     shutil.rmtree(tmp_root, ignore_errors=True)   # takes the parked previous version with it
     global _TRUST_EPOCH
     _TRUST_EPOCH += 1
+    _plugin_source_record(path, OFFICIAL_SOURCE_ID, meta.get("version"))
     return True, 200, {"ok": True, "path": path, "mode": mode,
                        "version": meta.get("version"), "upgraded": bool(upgrade)}
+
+
+# ── Marketplace sources (third-party catalogs) ────────────────────────────────
+# The platform's own catalog ("official") is signed under the pinned publisher key and
+# installs with an operator approval written for the user. An operator may add other
+# catalogs by URL (saved in api/marketplace-sources.json, kept across updates). A
+# plugin from such a source is NEVER approved for the operator: it is placed like an
+# uploaded one — present, untrusted, inert — until its exact content hash is approved
+# by hand in the Plugins tab. The source's own key is optional: given, its catalog is
+# verified fail-closed; absent, the catalog is plain data and says so ("unsigned").
+# Every URL reached for a third party (catalog, package, image) must be https and
+# resolve to public addresses only, and redirects are never followed: the server must
+# not become a way to reach the host's own network (LUMEN_MARKETPLACE_ALLOW_PRIVATE=1
+# lifts both rules for a catalog served on a trusted LAN). Twin of api/_admin_lib.php
+# (mkt_source_* / mkt_url_problem).
+OFFICIAL_SOURCE_ID = "official"
+MKT_SOURCES_FILE = ROOT / "api" / "marketplace-sources.json"
+PLUGIN_SOURCES_FILE = ROOT / "api" / "plugin-sources.json"
+MKT_CACHE_DIR = ROOT / "api" / "marketplace-cache"
+_MKT_MAX_SOURCES = 20
+_MKT_IMAGE_MAX = 1 << 20
+_MKT_IMAGES_PER_PLUGIN = 5
+_MKT_CACHE_MAX_FILES = 120
+_MKT_CATALOG_TTL = 60.0
+_MKT_ALLOW_PRIVATE = os.environ.get("LUMEN_MARKETPLACE_ALLOW_PRIVATE", "").strip().lower() in ("1", "true", "yes")
+_MKT_SRC_LOCK = threading.RLock()
+_MKT_CATALOG_CACHE = {}
+_SOURCE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+class MktSourceError(OSError):
+    """A source that cannot be used; `code` is what the panel translates."""
+    def __init__(self, code, detail=""):
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code, self.detail = code, detail
+
+
+def _mkt_url_problem(url):
+    """Why ``url`` may not be fetched for a third-party source, or None."""
+    if not isinstance(url, str) or not url or len(url) > 1000 or any(c.isspace() or ord(c) < 32 for c in url):
+        return "bad_url"
+    try:
+        u = urllib.parse.urlsplit(url)
+        host, port = u.hostname, u.port
+    except ValueError:
+        return "bad_url"
+    if u.scheme != "https" and not (u.scheme == "http" and _MKT_ALLOW_PRIVATE):
+        return "https_required"
+    if not host or u.username or u.password:
+        return "bad_url"
+    if _MKT_ALLOW_PRIVATE:
+        return None
+    try:
+        infos = socket.getaddrinfo(host, port or 443, proto=socket.IPPROTO_TCP)
+    except (OSError, UnicodeError):
+        return "unresolvable"
+    if not infos:
+        return "unresolvable"
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0].split("%", 1)[0])
+        except ValueError:
+            return "bad_url"
+        if getattr(ip, "ipv4_mapped", None) is not None:
+            ip = ip.ipv4_mapped
+        if not ip.is_global:
+            return "private_address"
+    return None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_MKT_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _mkt_open(url: str):
+    problem = _mkt_url_problem(url)
+    if problem:
+        raise MktSourceError(problem, url[:120])
+    req = urllib.request.Request(url, headers={"User-Agent": "lumen3d-admin"})
+    try:
+        return _MKT_OPENER.open(req, timeout=30)
+    except urllib.error.HTTPError as e:
+        e.close()
+        raise MktSourceError("http_error", str(e.code))
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise MktSourceError("unreachable", str(getattr(e, "reason", e))[:120])
+
+
+def _mkt_fetch(url: str, limit: int) -> bytes:
+    with _mkt_open(url) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise MktSourceError("too_large", url[:120])
+    return data
+
+
+def _mkt_fetch_to_file(url: str, dest: Path, limit: int) -> None:
+    with _mkt_open(url) as r, open(dest, "wb") as f:
+        got = 0
+        while True:
+            chunk = r.read(1 << 16)
+            if not chunk:
+                break
+            got += len(chunk)
+            if got > limit:
+                raise MktSourceError("too_large", url[:120])
+            f.write(chunk)
+
+
+def _mkt_sources_load() -> list:
+    try:
+        d = json.loads(MKT_SOURCES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows = d.get("sources") if isinstance(d, dict) else None
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        if (isinstance(r, dict) and isinstance(r.get("id"), str) and _SOURCE_ID_RE.match(r["id"])
+                and r["id"] != OFFICIAL_SOURCE_ID and isinstance(r.get("url"), str)):
+            pk = r.get("pubkey")
+            out.append({"id": r["id"], "name": str(r.get("name") or r["id"])[:60], "url": r["url"],
+                        "pubkey": pk if isinstance(pk, str) and re.fullmatch(r"[0-9a-f]{64}", pk) else "",
+                        "addedAt": str(r.get("addedAt") or "")[:40], "official": False})
+    return out
+
+
+def _mkt_sources_save(rows: list) -> bool:
+    try:
+        MKT_SOURCES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        keep = [{k: r[k] for k in ("id", "name", "url", "pubkey", "addedAt")} for r in rows]
+        _atomic_write(MKT_SOURCES_FILE, json.dumps({"sources": keep}, indent=2, ensure_ascii=False))
+        return True
+    except OSError:
+        return False
+
+
+def _mkt_official_source() -> dict:
+    return {"id": OFFICIAL_SOURCE_ID, "name": OFFICIAL_SOURCE_ID, "url": _MARKETPLACE_CATALOG_URL,
+            "pubkey": _MARKETPLACE_PUBKEY_HEX, "addedAt": "", "official": True}
+
+
+def _mkt_source(source_id):
+    if source_id in (None, "", OFFICIAL_SOURCE_ID):
+        return _mkt_official_source()
+    for r in _mkt_sources_load():
+        if r["id"] == source_id:
+            return r
+    return None
+
+
+def _mkt_source_public(src: dict) -> dict:
+    return {"id": src["id"], "name": src["name"], "url": src["url"], "official": bool(src["official"]),
+            "signed": bool(src.get("pubkey")), "addedAt": src.get("addedAt", "")}
+
+
+def _mkt_sources_public() -> list:
+    return [_mkt_source_public(_mkt_official_source())] + [_mkt_source_public(r) for r in _mkt_sources_load()]
+
+
+def _mkt_source_id_for(url: str) -> str:
+    return "s-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:10]
+
+
+def _verify_source_signature(raw: bytes, sig_raw: bytes, pubkey_hex: str) -> None:
+    if _ed25519 is None:
+        raise MktSourceError("signature_unavailable")
+    txt = sig_raw.strip()
+    if re.fullmatch(rb"[0-9a-fA-F]{128}", txt):
+        sig = bytes.fromhex(txt.decode("ascii"))
+    elif len(sig_raw) == 64:
+        sig = sig_raw
+    else:
+        sig = txt
+    if not _ed25519.verify(bytes.fromhex(pubkey_hex), raw, sig):
+        raise MktSourceError("signature_invalid")
+
+
+def _fetch_source_catalog(src: dict) -> list:
+    """The plugin list of a source, verified as far as its key allows."""
+    if src["official"]:
+        return _fetch_marketplace_catalog()
+    raw = _mkt_fetch(src["url"], 1 << 20)
+    if src.get("pubkey"):
+        try:
+            sig_raw = _mkt_fetch(src["url"] + ".sig", 4096)
+        except MktSourceError as e:
+            raise MktSourceError("signature_missing", e.code)
+        _verify_source_signature(raw, sig_raw, src["pubkey"])
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        raise MktSourceError("bad_catalog", "not JSON")
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    if not isinstance(plugins, list):
+        raise MktSourceError("bad_catalog", "no plugin list")
+    return [e for e in plugins if isinstance(e, dict)]
+
+
+def _source_catalog_cached(src: dict, fresh: bool = False) -> list:
+    """The plugin list of a source, reused for a minute (a page of cards asks once
+    per card for its picture; an install asks for the freshest)."""
+    now = time.monotonic()
+    with _MKT_SRC_LOCK:
+        hit = _MKT_CATALOG_CACHE.get(src["id"])
+        if hit and not fresh and now - hit[0] < _MKT_CATALOG_TTL and hit[2] == src.get("url"):
+            return hit[1]
+    plugins = _fetch_source_catalog(src)
+    with _MKT_SRC_LOCK:
+        _MKT_CATALOG_CACHE[src["id"]] = (now, plugins, src.get("url"))
+    return plugins
+
+
+def _mkt_source_add(url, name, pubkey, password):
+    """Save a third-party catalog. Re-authenticated (it widens what can be installed),
+    reachable and well formed before it is kept. Returns (ok, status, payload)."""
+    if not _verify_password(password or "", (_load_credential() or {}).get("password_pbkdf2") or ""):
+        return False, 401, {"error": "bad_password"}
+    url = url.strip() if isinstance(url, str) else ""
+    problem = _mkt_url_problem(url)
+    if problem:
+        return False, 422, {"error": "bad_source_url", "reason": problem}
+    pubkey = (pubkey or "").strip().lower() if isinstance(pubkey, str) else ""
+    if pubkey and not re.fullmatch(r"[0-9a-f]{64}", pubkey):
+        return False, 422, {"error": "bad_source_key"}
+    name = re.sub(r"[\x00-\x1f\x7f]", "", name).strip()[:60] if isinstance(name, str) else ""
+    cand = {"id": _mkt_source_id_for(url), "name": name or (urllib.parse.urlsplit(url).hostname or url)[:60],
+            "url": url, "pubkey": pubkey, "addedAt": datetime.now().replace(microsecond=0).isoformat(),
+            "official": False}
+    with _MKT_SRC_LOCK:
+        rows = _mkt_sources_load()
+        if url == _MARKETPLACE_CATALOG_URL or any(r["id"] == cand["id"] for r in rows):
+            return False, 409, {"error": "source_exists"}
+        if len(rows) >= _MKT_MAX_SOURCES:
+            return False, 409, {"error": "too_many_sources", "limit": _MKT_MAX_SOURCES}
+    try:
+        plugins = _fetch_source_catalog(cand)
+    except MktSourceError as e:
+        return False, 422, {"error": "source_unusable", "reason": e.code, "detail": e.detail}
+    with _MKT_SRC_LOCK:
+        rows = _mkt_sources_load()
+        if any(r["id"] == cand["id"] for r in rows):
+            return False, 409, {"error": "source_exists"}
+        rows.append(cand)
+        if not _mkt_sources_save(rows):
+            return False, 500, {"error": "sources_write_failed"}
+        _MKT_CATALOG_CACHE[cand["id"]] = (time.monotonic(), plugins, url)
+    return True, 200, {"ok": True, "source": _mkt_source_public(cand), "plugins": len(plugins)}
+
+
+def _mkt_source_remove(source_id):
+    if source_id == OFFICIAL_SOURCE_ID:
+        return False, 400, {"error": "official_source"}
+    with _MKT_SRC_LOCK:
+        rows = _mkt_sources_load()
+        kept = [r for r in rows if r["id"] != source_id]
+        if len(kept) == len(rows):
+            return False, 404, {"error": "unknown_source"}
+        if not _mkt_sources_save(kept):
+            return False, 500, {"error": "sources_write_failed"}
+        _MKT_CATALOG_CACHE.pop(source_id, None)
+    return True, 200, {"ok": True}
+
+
+# Which source each installed plugin came from, so an update is taken from the same
+# place (a plugin of source A is never "updated" with the same-named plugin of source
+# B). A plugin without a record predates the sources and is the official one's.
+_PLUGIN_SRC_LOCK = threading.RLock()
+
+
+def _plugin_sources_load() -> dict:
+    try:
+        d = json.loads(PLUGIN_SOURCES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    rows = d.get("plugins") if isinstance(d, dict) else None
+    return {k: v for k, v in rows.items() if isinstance(v, dict)} if isinstance(rows, dict) else {}
+
+
+def _plugin_source_record(path: str, source: str, version) -> None:
+    with _PLUGIN_SRC_LOCK:
+        rows = _plugin_sources_load()
+        rows[path] = {"source": source, "version": str(version or ""), "at": datetime.now().replace(microsecond=0).isoformat()}
+        try:
+            PLUGIN_SOURCES_FILE.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(PLUGIN_SOURCES_FILE, json.dumps({"plugins": rows}, indent=2, ensure_ascii=False))
+        except OSError:
+            pass   # the plugin is installed; losing the note only makes it look like a legacy one
+
+
+def _plugin_source_forget(path: str) -> None:
+    with _PLUGIN_SRC_LOCK:
+        rows = _plugin_sources_load()
+        if rows.pop(path, None) is not None:
+            try:
+                _atomic_write(PLUGIN_SOURCES_FILE, json.dumps({"plugins": rows}, indent=2, ensure_ascii=False))
+            except OSError:
+                pass
+
+
+def _plugin_source_of(path: str) -> str:
+    rec = _plugin_sources_load().get(path)
+    s = rec.get("source") if rec else None
+    return s if isinstance(s, str) and s else OFFICIAL_SOURCE_ID
+
+
+# ── Pictures of the catalogs ───────────────────────────────────────────────────
+# The page may only load images from its own origin (CSP img-src 'self'), so a
+# catalog picture comes through here: looked up in the catalog entry (never an
+# address from the request), fetched under the source rules, checked against the
+# sha256 the entry declares and against its magic bytes (png / jpeg / gif / webp,
+# never svg), then kept on disk by hash.
+
+def _sniff_image(b: bytes):
+    if b.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if b.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if b[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _mkt_cache_evict() -> None:
+    try:
+        files = sorted((p for p in MKT_CACHE_DIR.iterdir() if p.is_file()), key=lambda p: p.stat().st_mtime)
+    except OSError:
+        return
+    for p in files[:max(0, len(files) - _MKT_CACHE_MAX_FILES)]:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+def _marketplace_image(source_id: str, pid: str, n):
+    """(status, bytes, content-type) or (status, None, error-code)."""
+    src = _mkt_source(source_id) if isinstance(source_id, str) and _SOURCE_ID_RE.match(source_id or "") else None
+    if src is None:
+        return 404, None, "unknown_source"
+    try:
+        idx = int(n)
+    except (TypeError, ValueError):
+        return 400, None, "bad_image"
+    try:
+        entries = _source_catalog_cached(src)
+    except MarketplaceRollback:
+        return 502, None, "catalog_rollback"
+    except OSError:
+        return 502, None, "catalog_fetch_failed"
+    entry = next((e for e in entries if str(e.get("id")) == pid), None)
+    imgs = entry.get("images") if entry else None
+    if not isinstance(imgs, list) or not 0 <= idx < min(len(imgs), _MKT_IMAGES_PER_PLUGIN):
+        return 404, None, "no_image"
+    im = imgs[idx]
+    url = im.get("url") if isinstance(im, dict) else None
+    want = im.get("sha256") if isinstance(im, dict) else None
+    want = want.lower() if isinstance(want, str) and re.fullmatch(r"[0-9a-fA-F]{64}", want) else None
+    key = want or hashlib.sha256(str(url).encode("utf-8")).hexdigest()
+    cached = MKT_CACHE_DIR / f"{key}.img"
+    try:
+        if cached.is_file() and cached.stat().st_size <= _MKT_IMAGE_MAX:
+            data = cached.read_bytes()
+            ctype = _sniff_image(data)
+            if ctype:
+                return 200, data, ctype
+    except OSError:
+        pass
+    if not isinstance(url, str):
+        return 404, None, "no_image"
+    try:
+        data = _mkt_fetch(url, _MKT_IMAGE_MAX)
+    except MktSourceError:
+        return 502, None, "image_fetch_failed"
+    if want and hashlib.sha256(data).hexdigest() != want:
+        return 502, None, "image_hash_mismatch"
+    ctype = _sniff_image(data)
+    if not ctype:
+        return 502, None, "bad_image"
+    try:
+        MKT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        _atomic_write(cached, data, binary=True, durable=False)
+        _mkt_cache_evict()
+    except OSError:
+        pass
+    return 200, data, ctype
+
+
+# ── Placing a plugin that did not come through the official, auto-approving path ─
+
+def _land_plugin(tmp_root: Path, proot: Path, replace: bool, source: str, expect=None):
+    """Move an extracted package into js/modules WITHOUT approving it, and record where
+    it came from. ``expect`` = (id, placement) a catalog entry promised. A plugin that
+    exists is replaced only with ``replace`` and parked until the new one is in place;
+    anything that fails leaves js/modules as it was found and removes ``tmp_root``.
+    Returns (ok, status, payload)."""
+    target_dir = None
+    backup = None
+    moved = False
+
+    def _abort(status, payload):
+        if moved and target_dir is not None:
+            shutil.rmtree(target_dir, ignore_errors=True)
+        if backup is not None and backup.exists() and target_dir is not None:
+            try:
+                _rename_retry(backup, target_dir)
+            except OSError:
+                pass
+        shutil.rmtree(tmp_root, ignore_errors=True)
+        return False, status, payload
+
+    try:
+        try:
+            meta = json.loads((proot / "plugin.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return _abort(422, {"error": "bad_package", "detail": "plugin.json unreadable"})
+        pid = meta.get("id") if isinstance(meta, dict) else None
+        placement = meta.get("placement") if isinstance(meta, dict) else None
+        version = meta.get("version") if isinstance(meta, dict) else None
+        if not isinstance(pid, str) or not _SAFE_FOLDER_RE.match(pid):
+            return _abort(422, {"error": "bad_package", "detail": "plugin.json id"})
+        if not isinstance(placement, str) or placement not in PLUGIN_PLACEMENTS:
+            return _abort(422, {"error": "unsupported_placement",
+                                "placement": placement if isinstance(placement, str) else ""})
+        if (not isinstance(version, str) or not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]*", version)
+                or ".." in version):
+            return _abort(422, {"error": "bad_package", "detail": "plugin.json version"})
+        if expect is not None and (pid, placement) != tuple(expect):
+            return _abort(502, {"error": "install_failed", "detail": "plugin.json id/placement ≠ catalog"})
+        path = f"{placement}/{pid}"
+        target_dir = MODULES_DIR / placement / pid
+        old_version = None
+        if target_dir.exists():
+            try:
+                old = json.loads((target_dir / "plugin.json").read_text(encoding="utf-8"))
+                old_version = str(old.get("version")) if isinstance(old, dict) and old.get("version") else None
+            except (OSError, ValueError):
+                pass
+            if not replace:
+                return _abort(409, {"error": "already_installed", "path": path,
+                                    "installedVersion": old_version, "version": version})
+            tier = _classify_plugin(path, target_dir, _load_trust_store(), _release_manifest_files())["tier"]
+            if tier == "bundled":
+                return _abort(409, {"error": "bundled_plugin", "path": path})
+            backup = tmp_root / "previous"
+            _rename_retry(target_dir, backup)
+        target_dir.parent.mkdir(parents=True, exist_ok=True)
+        _rename_retry(proot, target_dir)
+        moved = True
+        trust = _classify_plugin(path, target_dir, _load_trust_store(), _release_manifest_files())
+        ok_c, reason_c = _compat_satisfies(_max_version(CHANGELOG_DIR), meta.get("platformCompat"))
+        declared = sorted(_plugin_declared_caps(target_dir))
+    except Exception as e:
+        return _abort(500, {"error": "upload_failed", "detail": str(e)[:160]})
+    shutil.rmtree(tmp_root, ignore_errors=True)   # takes the parked previous version with it
+    _plugin_source_record(path, source, version)
+    global _TRUST_EPOCH
+    _TRUST_EPOCH += 1
+    return True, 200, {"ok": True, "path": path, "id": pid, "placement": placement,
+                       "name": meta.get("name") or pid, "version": version,
+                       "replaced": old_version is not None or backup is not None,
+                       "previousVersion": old_version, "source": source,
+                       "tier": trust["tier"], "hash": trust["hash"], "declaredCaps": declared,
+                       "compat": ok_c, "compatReason": reason_c}
+
+
+def _upload_plugin(raw: bytes, replace: bool):
+    if not _PLUGIN_OP_LOCK.acquire(blocking=False):
+        return False, 409, {"error": "plugin_busy"}
+    try:
+        return _upload_plugin_locked(raw, replace)
+    finally:
+        _PLUGIN_OP_LOCK.release()
+
+
+def _upload_plugin_locked(raw: bytes, replace: bool):
+    """Put a custom plugin (a zip with plugin.json at its root) into js/modules from
+    the admin panel, which is what an operator otherwise does over FTP. The plugin
+    lands UNTRUSTED: nothing is approved and nothing runs until the operator approves
+    that exact content hash in the Plugins tab (mode choice + password), the same
+    gate an FTP-dropped plugin meets. The package goes through the extraction of a
+    marketplace plugin (no traversal, no server-side script or dotfile, entry and
+    size caps). An existing plugin is replaced only with ``replace`` and is parked
+    until the new one is in place. Returns (ok, status, payload)."""
+    stale = _stale_code_problem()
+    if stale:
+        return False, 409, stale
+    if len(raw) > _MARKETPLACE_MAX_ZIP:
+        return False, 413, {"error": "too_large", "limit": _MARKETPLACE_MAX_ZIP}
+    if not raw.startswith(b"PK\x03\x04"):
+        return False, 400, {"error": "not_a_zip"}
+    MODULES_DIR.mkdir(parents=True, exist_ok=True)
+    _sweep_stale_staging(MODULES_DIR, ".upl-")
+    tmp_root = Path(tempfile.mkdtemp(prefix=".upl-", dir=str(MODULES_DIR)))
+    try:
+        zip_path = tmp_root / "plugin.zip"
+        zip_path.write_bytes(raw)
+        try:
+            proot = _extract_plugin_zip(zip_path, tmp_root / "x")
+        except zipfile.BadZipFile:
+            shutil.rmtree(tmp_root, ignore_errors=True)
+            return False, 400, {"error": "not_a_zip"}
+        except OSError as e:
+            shutil.rmtree(tmp_root, ignore_errors=True)
+            return False, 422, {"error": "bad_package", "detail": str(e)}
+    except Exception as e:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+        return False, 500, {"error": "upload_failed", "detail": str(e)[:160]}
+    return _land_plugin(tmp_root, proot, replace, "custom")
+
+
+def _install_source_plugin(source_id: str, plugin_id: str, upgrade: bool):
+    if not _PLUGIN_OP_LOCK.acquire(blocking=False):
+        return False, 409, {"error": "plugin_busy"}
+    try:
+        return _install_source_plugin_locked(source_id, plugin_id, upgrade)
+    finally:
+        _PLUGIN_OP_LOCK.release()
+
+
+def _install_source_plugin_locked(source_id: str, plugin_id: str, upgrade: bool):
+    """Install, or with ``upgrade`` replace, a plugin of a third-party source. The package
+    must match the sha256 its catalog entry declares and passes the marketplace
+    extraction; it is then placed untrusted (see _land_plugin). Returns (ok, status, payload)."""
+    stale = _stale_code_problem()
+    if stale:
+        return False, 409, stale
+    src = _mkt_source(source_id)
+    if src is None or src["official"]:
+        return False, 404, {"error": "unknown_source"}
+    try:
+        entries = _source_catalog_cached(src, fresh=True)
+    except MktSourceError as e:
+        return False, 502, {"error": "catalog_fetch_failed", "reason": e.code, "detail": e.detail}
+    entry = next((e for e in entries if str(e.get("id")) == str(plugin_id)), None)
+    if not entry:
+        return False, 404, {"error": "unknown_catalog_id"}
+    problem = _entry_install_problem(entry)
+    if problem:
+        return False, problem[0], problem[1]
+    placement, pid = entry["placement"], str(entry["id"])
+    path = f"{placement}/{pid}"
+    target_dir = MODULES_DIR / placement / pid
+    if upgrade and not target_dir.exists():
+        return False, 404, {"error": "not_installed"}
+    if not upgrade and target_dir.exists():
+        return False, 409, {"error": "already_installed", "path": path}
+    if target_dir.exists() and _plugin_source_of(path) != source_id:
+        return False, 409, {"error": "other_source", "path": path, "installedFrom": _plugin_source_of(path)}
+    ok_c, reason_c = _compat_satisfies(_max_version(CHANGELOG_DIR), entry.get("platformCompat"))
+    if not ok_c:
+        return False, 409, {"error": "incompatible", "detail": reason_c}
+    asset_url, want = entry.get("assetUrl"), entry.get("sha256")
+    if not isinstance(asset_url, str) or not asset_url:
+        return False, 400, {"error": "no_asset"}
+    if not isinstance(want, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", want):
+        return False, 400, {"error": "no_hash"}
+    MODULES_DIR.mkdir(parents=True, exist_ok=True)
+    _sweep_stale_staging(MODULES_DIR, ".upl-")
+    tmp_root = Path(tempfile.mkdtemp(prefix=".upl-", dir=str(MODULES_DIR)))
+    try:
+        zip_path = tmp_root / "plugin.zip"
+        _mkt_fetch_to_file(asset_url, zip_path, _MARKETPLACE_MAX_ZIP)
+        if _sha256_file(zip_path) != want.lower():
+            raise OSError("sha256 du zip ≠ catalogue")
+        proot = _extract_plugin_zip(zip_path, tmp_root / "x")
+    except Exception as e:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+        return False, 502, {"error": "install_failed", "detail": str(e)[:160]}
+    return _land_plugin(tmp_root, proot, upgrade, source_id, expect=(pid, placement))
 
 
 def _uninstall_marketplace_plugin(path: str):
@@ -5130,6 +5894,7 @@ def _uninstall_marketplace_plugin_locked(path: str):
             return False, 500, {"error": "trust_write_failed"}
     global _TRUST_EPOCH
     _TRUST_EPOCH += 1
+    _plugin_source_forget(path)
     return True, 200, {"ok": True}
 
 
@@ -8709,6 +9474,20 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def _send_image(self, data: bytes, content_type: str):
+        """A catalog picture, sniffed from its bytes by _marketplace_image; never rendered
+        as anything else by the browser."""
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def _send_attachment(self, path: Path, filename: str):
         """Stream a file back as a download.
 
@@ -8873,6 +9652,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         "/api/admin.php": frozenset({"set_plugin", "update_apply", "update_ack",
                                      "approve_plugin", "revoke_plugin",
                                      "install_plugin", "update_plugin", "uninstall_plugin",
+                                     "upload_plugin", "marketplace_source_add", "marketplace_source_remove",
                                      "repair_permissions", "stale_fix"}),
     }
 
@@ -8926,6 +9706,10 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == "/api/migrations.php":
             self._guarded(self._read_migrations_post, parsed)
             return
+        if (parsed.path == "/api/admin.php"
+                and dict(urllib.parse.parse_qsl(parsed.query)).get("action") == "upload_plugin"):
+            self._guarded(self._read_plugin_upload_post, parsed)
+            return
         limit = _API_BODY_LIMITS.get(parsed.path)
         if limit is None:
             self._reject(405, {"error": "Method not allowed"})
@@ -8969,6 +9753,26 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         if not isinstance(body, dict):
             body = None
         self._guarded(self._handle_api, parsed, body=body)
+
+    def _read_plugin_upload_post(self, parsed):
+        """A custom plugin travels as the RAW zip (no base64 inside JSON). Session and
+        CSRF are checked before a byte is read, and the announced length is held to
+        the size a marketplace package may have."""
+        refusal = self._pre_body_refusal(parsed)
+        if refusal:
+            self._reject(*refusal)
+            return
+        length = self._content_length(_MARKETPLACE_MAX_ZIP)
+        if length is None:
+            return
+        if length == 0:
+            self._reject(400, {"error": "empty_body"})
+            return
+        raw = self._read_exact(length)
+        if raw is None:
+            self._reject(400, {"error": "short_body"})
+            return
+        self._handle_api(parsed, body={}, raw_zip=raw)
 
     def _read_upload_post(self, parsed):
         """Read an import POST — raw octets for `chunk`, JSON for everything else.
@@ -9327,7 +10131,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
 
     # ── API router ─────────────────────────────────────────────────────────────
 
-    def _handle_api(self, parsed, body, raw_image=None):
+    def _handle_api(self, parsed, body, raw_image=None, raw_zip=None):
         params = dict(urllib.parse.parse_qsl(parsed.query))
         action = params.get("action", "")
         path   = parsed.path
@@ -9778,9 +10582,37 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                 ok2, st2, pl2 = _revoke_plugin((body or {}).get("path", ""))
                 self._json(st2, pl2)
             elif action == "marketplace_catalog":
-                self._json(200, _marketplace_list())
+                self._json(200, _marketplace_list(params.get("source") or OFFICIAL_SOURCE_ID))
+            elif action == "marketplace_image":
+                st2, data2, ctype2 = _marketplace_image(params.get("source", ""), params.get("id", ""), params.get("n", ""))
+                if data2 is None:
+                    self._json(st2, {"error": ctype2})
+                else:
+                    self._send_image(data2, ctype2)
+            elif action == "marketplace_sources":
+                self._json(200, {"sources": _mkt_sources_public()})
+            elif action == "marketplace_source_add":
+                b = body or {}
+                ip = self._bf_gate()     # a password re-check, throttled like a login
+                if ip is None:
+                    return
+                ok2, st2, pl2 = _mkt_source_add(b.get("url"), b.get("name"), b.get("pubkey"), b.get("password", ""))
+                if st2 != 401:
+                    _brute_clear(ip)
+                self._json(st2, pl2)
+            elif action == "marketplace_source_remove":
+                ok2, st2, pl2 = _mkt_source_remove((body or {}).get("id", ""))
+                self._json(st2, pl2)
             elif action in ("install_plugin", "update_plugin"):
                 b = body or {}
+                source = b.get("source") or OFFICIAL_SOURCE_ID
+                if source != OFFICIAL_SOURCE_ID:
+                    # A third-party plugin is placed untrusted: nothing to re-authenticate,
+                    # the password is asked when the operator approves its content.
+                    ok2, st2, pl2 = _install_source_plugin(str(source), b.get("id", ""),
+                                                           upgrade=(action == "update_plugin"))
+                    self._json(st2, pl2)
+                    return
                 ip = self._bf_gate()     # a password re-check, throttled like a login
                 if ip is None:
                     return
@@ -9793,6 +10625,12 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                 self._json(st2, pl2)
             elif action == "uninstall_plugin":
                 ok2, st2, pl2 = _uninstall_marketplace_plugin((body or {}).get("path", ""))
+                self._json(st2, pl2)
+            elif action == "upload_plugin":
+                ok2, st2, pl2 = _upload_plugin(raw_zip or b"", params.get("replace") == "1")
+                self._json(st2, pl2)
+            elif action == "plugin_changelog":
+                st2, pl2 = _plugin_changelog(params.get("path", ""))
                 self._json(st2, pl2)
             elif action == "version":
                 self._json(200, _version_info())

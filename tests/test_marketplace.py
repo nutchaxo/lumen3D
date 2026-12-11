@@ -206,8 +206,51 @@ class PublisherPathSafetyTests(unittest.TestCase):
             self.assertEqual(seed_calls, [], "validation must come before the signing seed")
 
             # A valid id still publishes beside the others and unpublishes cleanly.
+            # A version nobody described is refused before anything is signed or written.
+            nolog = self._plugin("nolog", {"id": "nolog", "version": "1.0.0", "placement": "tools"})
+            seed_calls.clear()
+            before = self._snapshot()
+            with self.assertRaises(SystemExit) as refused:
+                pp.publish(nolog, None, False)
+            self.assertIn("CHANGELOG.md", str(refused.exception))
+            self.assertEqual(self._snapshot(), before)
+            self.assertEqual(seed_calls, [], "the changelog is checked before the signing seed")
+            (nolog / "CHANGELOG.md").write_text("## 0.9.0\n- **Old**: x\n", encoding="utf-8")
+            before = self._snapshot()
+            with self.assertRaises(SystemExit):
+                pp.publish(nolog, None, False)                      # a changelog without this version
+            self.assertEqual(self._snapshot(), before)
+
             src = self._plugin("good", {"id": "good-one", "version": "1.2.0", "placement": "tools"})
+            (src / "CHANGELOG.md").write_text("## 1.2.0\n- **Good**: it works\n", encoding="utf-8")
+            png = b"\x89PNG\r\n\x1a\n" + b"1" * 40
+            (src / "cover.png").write_bytes(png)
+            (src / "plugin.json").write_text(json.dumps({"id": "good-one", "version": "1.2.0", "placement": "tools",
+                                                        "images": ["cover.png"]}), encoding="utf-8")
             pp.publish(src, None, False)
+            entry = next(e for e in json.loads(self.catalog.read_text(encoding="utf-8"))["plugins"] if e["id"] == "good-one")
+            self.assertEqual(entry["images"][0]["sha256"], __import__("hashlib").sha256(png).hexdigest())
+            self.assertTrue(entry["images"][0]["url"].endswith("/plugins/good-one/img-0.png"))
+            self.assertEqual((self.market / "plugins" / "good-one" / "img-0.png").read_bytes(), png)
+            self.assertRegex(entry["publishedAt"], r"^\d{4}-\d{2}-\d{2}$")
+            self.assertEqual(entry["changelog"], [{"version": "1.2.0", "date": None, "notes": "- **Good**: it works"}])
+            # The same version with other bytes would never reach an installed copy: refused.
+            (src / "index.js").write_text("//changed", encoding="utf-8")
+            before = self._snapshot()
+            with self.assertRaises(SystemExit) as same:
+                pp.publish(src, None, False)
+            self.assertIn("already published", str(same.exception))
+            self.assertEqual(self._snapshot(), before)
+            (src / "index.js").write_text("//x", encoding="utf-8")   # back to what was published
+            cat = json.loads(self.catalog.read_text(encoding="utf-8"))
+            for e in cat["plugins"]:
+                if e["id"] == "good-one":
+                    e["publishedAt"] = "2020-01-01"
+            self.catalog.write_text(json.dumps(cat, indent=2) + "\n", encoding="utf-8", newline="\n")
+            pp.CATALOG_SIG.write_text(ed.sign(seed, self.catalog.read_bytes()).hex() + "\n", encoding="utf-8")
+            pp.publish(src, None, False)                              # unchanged: still fine
+            entry = next(e for e in json.loads(self.catalog.read_text(encoding="utf-8"))["plugins"] if e["id"] == "good-one")
+            self.assertEqual(entry["publishedAt"], "2020-01-01", "an unchanged version keeps the day it was published")
             published = self.market / "plugins" / "good-one"
             self.assertTrue((published / "plugin-good-one-1.2.0.zip").is_file())
             self.assertFalse((self.market / "plugins" / "good-one.building").exists())

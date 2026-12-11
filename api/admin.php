@@ -26,9 +26,10 @@ admin_session_start();
 if (!admin_is_auth()) admin_json_out(['error' => 'Not authenticated'], 401);
 
 $action = lumen_str($_GET['action'] ?? null) ?? '';
-$body   = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? (lumen_request_json() ?? []) : [];
+// upload_plugin carries a zip, not JSON: its body is read raw below.
+$body   = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $action !== 'upload_plugin') ? (lumen_request_json() ?? []) : [];
 
-if (in_array($action, ['set_plugin', 'update_apply', 'approve_plugin', 'revoke_plugin', 'install_plugin', 'update_plugin', 'uninstall_plugin', 'repair_permissions', 'stale_fix'], true)) admin_require_write();
+if (in_array($action, ['set_plugin', 'update_apply', 'approve_plugin', 'revoke_plugin', 'install_plugin', 'update_plugin', 'uninstall_plugin', 'upload_plugin', 'marketplace_source_add', 'marketplace_source_remove', 'repair_permissions', 'stale_fix'], true)) admin_require_write();
 
 // The session was read at the door (auth, CSRF) and nothing below writes to it, so
 // its lock is released here. PHP serialises every request of one session on that
@@ -73,6 +74,9 @@ switch ($action) {
         $ver = admin_max_version(changelog_dir());
         $approvals = admin_load_trust();
         $manifest = admin_release_manifest();
+        $sourcesRec = plugin_sources_load();
+        $sourceNames = [];
+        foreach (mkt_sources_load() as $sr) $sourceNames[$sr['id']] = $sr['name'];
         $enabledShaders = array_filter($plugins, fn($p) => ($p['placement'] ?? '') === 'shaders' && !in_array($p['path'], $disabled, true));
         $enabledShaderPaths = array_map(fn($p) => $p['path'], $enabledShaders);
         $out = [];
@@ -87,6 +91,14 @@ switch ($action) {
                 'version' => $p['version'] ?? null, 'creator' => $p['creator'] ?? null,
                 'enabled' => $isEnabled,
                 'protected' => count($enabledShaderPaths) <= 1 && in_array($p['path'], $enabledShaderPaths, true),
+                'description' => is_string($p['description'] ?? null) ? admin_utf8_head($p['description'], 2000) : null,
+                'images' => plugin_local_images($p['path'], modules_dir() . '/' . $p['path'], $p),
+                'source' => $sourcesRec[$p['path']]['source'] ?? null,
+                'sourceName' => plugin_source_label($sourcesRec[$p['path']]['source'] ?? null, $sourceNames),
+                'installedAt' => $sourcesRec[$p['path']]['at'] ?? null,
+                'dataTypes' => is_array($p['dataTypes'] ?? null) ? array_slice(array_values(array_filter($p['dataTypes'], 'is_string')), 0, 8) : null,
+                'contexts' => is_array($p['contexts'] ?? null) ? array_slice(array_values(array_filter($p['contexts'], 'is_string')), 0, 8) : null,
+                'sandbox' => ($p['sandbox'] ?? null) === true,
                 'platformCompat' => $p['platformCompat'] ?? null,
                 'compat' => $compatOk, 'compatReason' => $compatReason,
                 'trust' => ['tier' => $tr['tier'], 'hash' => $tr['hash'], 'mode' => $tr['mode'] ?? null,
@@ -143,22 +155,80 @@ switch ($action) {
 
     // ── Marketplace (curated signed plugin catalog) — twin of dev_server.py ──
     case 'marketplace_catalog':
-        admin_json_out(mkt_list());
+        admin_json_out(mkt_list(lumen_str($_GET['source'] ?? null) ?: OFFICIAL_SOURCE_ID));
+
+    case 'marketplace_image': {
+        [$st, $data, $ct] = mkt_image($_GET['source'] ?? '', $_GET['id'] ?? '', $_GET['n'] ?? '');
+        if ($data === null) admin_json_out(['error' => $ct], $st);
+        http_response_code(200);
+        header('Content-Type: ' . $ct);
+        header('Content-Length: ' . strlen($data));
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, max-age=86400');
+        echo $data;
+        exit;
+    }
+
+    case 'marketplace_sources':
+        admin_json_out(['sources' => mkt_sources_public()]);
+
+    case 'marketplace_source_add': {
+        if (!function_exists('mkt_source_add')) admin_json_out(['error' => 'stale_server_code', 'codeVersion' => null, 'filesVersion' => admin_max_version(changelog_dir())], 409);
+        [$st, $pl] = mkt_source_add($body['url'] ?? null, $body['name'] ?? null, $body['pubkey'] ?? null, $body['password'] ?? null);
+        admin_json_out($pl, $st);
+    }
+
+    case 'marketplace_source_remove': {
+        [$st, $pl] = mkt_source_remove($body['id'] ?? null);
+        admin_json_out($pl, $st);
+    }
 
     case 'install_plugin': {
         if (!function_exists('mkt_stale_guard')) admin_json_out(['error' => 'stale_server_code', 'codeVersion' => null, 'filesVersion' => admin_max_version(changelog_dir())], 409);
+        if ((lumen_str($body['source'] ?? null) ?? '') !== '' && $body['source'] !== OFFICIAL_SOURCE_ID) {
+            // A third-party plugin is placed untrusted: the password is asked when its content is approved.
+            [$st, $pl] = mkt_install_source($body['source'], lumen_str($body['id'] ?? null) ?? '', false);
+            admin_json_out($pl, $st);
+        }
         [$st, $pl] = mkt_install(lumen_str($body['id'] ?? null) ?? '', lumen_str($body['password'] ?? null) ?? '');
         admin_json_out($pl, $st);
     }
 
     case 'update_plugin': {
         if (!function_exists('mkt_stale_guard')) admin_json_out(['error' => 'stale_server_code', 'codeVersion' => null, 'filesVersion' => admin_max_version(changelog_dir())], 409);
+        if ((lumen_str($body['source'] ?? null) ?? '') !== '' && $body['source'] !== OFFICIAL_SOURCE_ID) {
+            [$st, $pl] = mkt_install_source($body['source'], lumen_str($body['id'] ?? null) ?? '', true);
+            admin_json_out($pl, $st);
+        }
         [$st, $pl] = mkt_install(lumen_str($body['id'] ?? null) ?? '', lumen_str($body['password'] ?? null) ?? '', true);
         admin_json_out($pl, $st);
     }
 
     case 'uninstall_plugin': {
         [$st, $pl] = mkt_uninstall(lumen_str($body['path'] ?? null) ?? '');
+        admin_json_out($pl, $st);
+    }
+
+    // A custom plugin as a raw zip body (twin of dev_server.py upload_plugin). PHP drops a
+    // body over post_max_size without a word, so an empty body with a length announced is
+    // answered for what it is instead of as a broken package.
+    case 'upload_plugin': {
+        if (!function_exists('mkt_upload_plugin')) admin_json_out(['error' => 'stale_server_code', 'codeVersion' => null, 'filesVersion' => admin_max_version(changelog_dir())], 409);
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') admin_json_out(['error' => 'Method not allowed'], 405);
+        require_once __DIR__ . '/_upload_lib.php';   // lumen_up_ini_bytes
+        $announced = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+        $post = lumen_up_ini_bytes((string)ini_get('post_max_size'));
+        if ($announced > MARKETPLACE_MAX_ZIP || ($post > 0 && $announced > $post)) {
+            admin_json_out(['error' => 'too_large', 'limit' => ($post > 0 ? min(MARKETPLACE_MAX_ZIP, $post) : MARKETPLACE_MAX_ZIP)], 413);
+        }
+        $raw = file_get_contents('php://input');
+        if (!is_string($raw) || $raw === '') admin_json_out(['error' => 'empty_body'], 400);
+        [$st, $pl] = mkt_upload_plugin($raw, ($_GET['replace'] ?? '') === '1');
+        admin_json_out($pl, $st);
+    }
+
+    case 'plugin_changelog': {
+        [$st, $pl] = admin_plugin_changelog(lumen_str($_GET['path'] ?? null) ?? '');
         admin_json_out($pl, $st);
     }
 

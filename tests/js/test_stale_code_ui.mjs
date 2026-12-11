@@ -112,6 +112,7 @@ try {
     "export const throttleText = (d) => (d && d.error === 'too_many_attempts') ? 'Try again in ' + Math.ceil(d.retryAfter / 60) + ' min' : null;",
   ].join('\n'));
   copyFileSync(path.join(ROOT, 'js/pages/admin/stale-code.js'), path.join(dir, 'stale-code.js'));
+  copyFileSync(path.join(ROOT, 'js/pages/admin/markdown.js'), path.join(dir, 'markdown.js'));
   copyFileSync(path.join(ROOT, 'js/pages/admin/plugin-update.js'), path.join(dir, 'plugin-update.js'));
   const pu = await import(pathToFileURL(path.join(dir, 'plugin-update.js')).href);
   const stale = pu.installErrorText('stale_server_code', { codeVersion: '1.83.0', filesVersion: '1.84.0' });

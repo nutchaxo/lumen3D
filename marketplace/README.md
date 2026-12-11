@@ -43,10 +43,99 @@ Sans `--push`, l'outil prépare tout localement et t'affiche la commande git à 
 | `publish_plugin.py <dossier> --recommended false --push` | publie mais **non coché** par défaut dans le sélecteur de 1ʳᵉ install |
 | `publish_plugin.py --remove <id> --push` | **dépublie** (retire du catalogue + supprime les artefacts + re-signe) |
 | `publish_plugin.py --resign --push` | re-émet le catalogue **inchangé** sous le `serial` suivant (voir *Serial anti-rollback*) |
+| `publish_plugin.py <dossier> --allow-same-version` | remplace les octets publiés d'une version **déjà publiée** dont le contenu a changé (aucun hôte ne la reprendra : à éviter) |
 
 > Re-publier un plugin **inchangé** ne crée rien (« rien à committer ») — la signature Ed25519
-> est déterministe et le catalogue n'est réécrit que si son contenu change. Change au moins la
-> `version` (ou le contenu) pour publier une mise à jour.
+> est déterministe et le catalogue n'est réécrit que si son contenu change. Pour publier une
+> mise à jour, **monte la `version`** : un hôte ne propose une mise à jour que pour une version
+> plus haute, donc l'outil refuse de publier un contenu différent sous une version déjà publiée.
+
+### Un changement de plugin se livre par le plugin seul
+
+Un changement qui ne touche qu'un plugin n'a **pas** besoin d'une nouvelle version de la
+plateforme : on monte la `version` du plugin, on ajoute sa section au `CHANGELOG.md`, on publie.
+Les hôtes reçoivent la mise à jour depuis l'onglet **Plugins**, **Catalogue** ou **Mises à jour**
+de l'admin, sans mettre la plateforme à jour. Il faut la plateforme (et un `platformCompat`
+relevé) seulement quand le plugin a besoin d'une capacité que le cœur n'expose pas encore.
+
+### Le `CHANGELOG.md` d'un plugin (obligatoire pour publier)
+
+Chaque plugin publié dit ce que chaque version change, dans `CHANGELOG.md` à la racine de son dossier
+(en anglais, comme les changelogs de la plateforme) :
+
+```markdown
+# Changelog — Mon Plugin
+
+## 1.1.0
+- **Titre court**: ce qui change et pourquoi.
+
+### [FIXED]
+- **Autre titre**: …
+
+## 1.0.0
+- **First release**: …
+```
+
+- une section `## <version>` par version, la plus récente d'abord (`## [1.1.0] - 2026-12-01` et
+  `## v1.1.0 (2026-12-01)` sont aussi lus) ; la **version publiée doit avoir sa section, non vide** ;
+- les 10 sections les plus récentes (8 000 caractères au plus chacune) sont copiées dans l'entrée
+  **signée** du catalogue (`changelog`) : l'opérateur les lit **avant** de mettre à jour (carte du
+  Catalogue, onglets Plugins et Mises à jour), sans appel réseau de plus ;
+- le fichier voyage aussi dans le zip : un plugin installé affiche son propre historique
+  (bouton *Notes de version* de l'onglet Plugins), et c'est la seule source d'un plugin custom.
+
+---
+
+## Illustrations et date de publication
+
+`plugin.json` peut déclarer jusqu'à cinq `images` (chemins relatifs dans le dossier du plugin ; png, jpg, webp
+ou gif, jamais svg ; 512 Kio au plus chacune ; la première est la couverture) :
+
+```json
+{ "images": ["assets/cover.webp", "assets/screen-1.png"] }
+```
+
+`publish_plugin.py` vérifie que ce sont de vraies images, en copie chacune à côté du paquet
+(`marketplace/plugins/<id>/img-<n>.<ext>`) et met dans l'entrée signée du catalogue
+`images: [{url, sha256}]` et `publishedAt` (le jour de la 1ʳᵉ publication de cette version ; une
+re-signature d'un paquet inchangé le garde). La page de l'admin ne charge que des images de sa
+propre origine : l'image passe par la plateforme (`marketplace_image`), qui la vérifie (sha256 du
+catalogue, type réel du fichier) avant de la servir.
+
+## Ajouter une autre marketplace
+
+Dans l'admin, *Plugins* › *Marketplace* › *Ajouter une marketplace* : on colle l'adresse du
+`marketplace-catalog.json` d'un autre éditeur (et, s'il est signé, sa clé publique Ed25519 : le
+catalogue et son `.sig` sont alors vérifiés, sinon il est affiché « non signé »). Même format que
+ce catalogue ; l'adresse est enregistrée dans `api/marketplace-sources.json` (conservée par les mises
+à jour). Règles :
+
+- l'adresse, les paquets et les images doivent être en **https** et mener à un hôte **public** ;
+  aucune redirection n'est suivie ; `LUMEN_MARKETPLACE_ALLOW_PRIVATE=1` lève ces deux règles pour un
+  catalogue hébergé sur un réseau de confiance ;
+- chaque entrée doit donner le `sha256` de son paquet (sinon l'installation est refusée) ;
+- un plugin d'une marketplace ajoutée n'est **jamais approuvé automatiquement** : il est déposé
+  inactif, et l'opérateur approuve son contenu exact (mot de passe) dans la liste des plugins ;
+- un plugin n'est mis à jour que depuis la source dont il vient.
+
+## Plugins personnalisés — sans marketplace ni FTP
+
+Un plugin qui n'est pas dans le catalogue (le tien, ou celui d'un labo voisin) s'ajoute depuis
+l'admin : onglet **Plugins** › bouton *Télécharger un plugin custom*, on choisit le `.zip` (`plugin.json`
+à la racine, ou dans un seul dossier). Pour fabriquer ce zip :
+
+```bash
+python tools/build_plugin_release.py chemin/vers/mon-plugin --out dist
+# → dist/plugin-<id>-<version>.zip (déterministe, non signé sans graine)
+```
+
+L'archive passe par les mêmes vérifications qu'un paquet du catalogue (pas de traversée de
+chemin, pas de script serveur ni de fichier caché, 500 entrées et 24 Mio au plus, 8 Mio le zip). Le
+plugin est **déposé non approuvé** : rien ne l'exécute tant que l'opérateur n'a pas approuvé son
+contenu exact (bac à sable ou in-page, avec le mot de passe) dans la liste, comme pour un dossier
+déposé en FTP. Remplacer un plugin déjà installé demande une confirmation (et une nouvelle
+approbation, le hash ayant changé) ; un plugin livré avec la plateforme ne peut pas l'être.
+Actions : `POST /api/admin.php?action=upload_plugin[&replace=1]`, corps = le zip brut (Python et PHP).
 
 ---
 

@@ -77,7 +77,6 @@ registerTab({ id: 'pages', titleKey: 'admin.navPages', titleDefault: 'Pages', lo
 registerTab({ id: 'pages-io', titleKey: 'admin.navPagesIO', titleDefault: 'Page import / export', load: async () => { await loadPageSystem(); return (await import(`./admin/tab-pages-io.js${V}`)).PagesIoTab; } });
 registerTab({ id: 'appearance', titleKey: 'admin.navAppearance', titleDefault: 'Apparence', load: async () => { return (await import(`./admin/tab-appearance.js${V}`)).AppearanceTab; } });
 registerTab({ id: 'legal', titleKey: 'admin.navLegal', titleDefault: 'Mentions légales', load: async () => { return (await import(`./admin/tab-legal.js${V}`)).LegalTab; } });
-registerTab({ id: 'marketplace', titleKey: 'admin.navMarketplace', titleDefault: 'Catalogue', load: async () => { return (await import(`./admin/tab-marketplace.js${V}`)).MarketplaceTab; } });
 registerTab({ id: 'docs', titleKey: 'admin.navDocs', titleDefault: 'Documentation', load: async () => { return (await import(`./admin/tab-docs.js${V}`)).DocsTab; } });
 
 boot();

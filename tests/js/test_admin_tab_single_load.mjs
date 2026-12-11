@@ -15,10 +15,30 @@ function fakeNode() {
   return {
     innerHTML: '',
     addEventListener() {},
+    removeEventListener() {},
     querySelector: () => null,
     querySelectorAll: () => [],
     contains: () => false,
     focus() {},
+  };
+}
+
+/** What the Plugins tab and its marketplace view import from the other admin modules. */
+function pluginHelpers() {
+  return {
+    PLACEMENTS: [{ key: 'tools', icon: 'wrench', labelKey: 'k', labelDef: 'Tools' }],
+    placementLabel: (k) => String(k),
+    fmtDate: () => '',
+    fill: (s) => s,
+    withPluginLock: (fn) => fn(),
+    uploadPluginFile: async () => ({ ok: false }),
+    uploadErrorText: () => '',
+    updateNotesHtml: () => '',
+    notesHtml: () => '',
+    fetchPluginChangelog: async () => [],
+    pluginUpdateErrorText: () => '',
+    openMarket() {}, closeMarket() {}, renderMarket() {},
+    CSS: { escape: (s) => s },
   };
 }
 
@@ -75,6 +95,7 @@ async function settle(pending, answer) {
     throttleText: () => '',
     fetchPluginUpdates: async () => { c.catalog++; await tick(); return { byPath: {} }; },
     runPluginUpdates: async () => ({}),
+    ...pluginHelpers(),
   }));
 
   tab.mount();
@@ -85,7 +106,7 @@ async function settle(pending, answer) {
   assert.equal(calls.api.length, 1, 'first visit lists the plugins once');
   await settle(pending, { plugins: [] });
   assert.equal(calls.catalog, 1, 'first visit checks the catalog once');
-  assert.match(root().innerHTML, /plugins-goto-catalog/, 'the loaded (empty) list is drawn');
+  assert.match(root().innerHTML, /plugins-market/, 'the loaded (empty) list is drawn, with its Marketplace button');
 
   // A second activation while a load runs: one follow-up request, after the first.
   calls.api.length = 0; calls.catalog = 0;
@@ -158,25 +179,26 @@ async function settle(pending, answer) {
   await settle(pending, { docs: [] });
 }
 
-// ── Catalog ────────────────────────────────────────────────────
+// ── Marketplace view of the Plugins tab ────────────────────────
 {
-  const { tab, calls, pending, root } = loadTab('js/pages/admin/tab-marketplace.js', 'MarketplaceTab', () => ({
+  const { tab: market, calls, pending } = loadTab('js/pages/admin/plugin-market.js', '({ openMarket, closeMarket })', () => ({
     apiFetchStatus: async () => ({ ok: false, data: null }),
     askPassword: async () => null,
     throttleText: () => '',
-    runPluginUpdates: async () => ({}),
-    installErrorText: () => '',
-    isBusy: () => false,
-    INSTALL_ERROR_KEYS: {},
+    ...pluginHelpers(),
+    openMarket: undefined, closeMarket: undefined, renderMarket: undefined,
+    document: { addEventListener() {} },
   }));
-  tab.mount();
-  tab.activate();
+  const root = fakeNode();
+  market.openMarket(root, {});
   await tick();
-  assert.equal(calls.api.length, 1, 'first visit fetches the catalog once');
-  assert.doesNotMatch(root().innerHTML, /_MARKETPLACE_CATALOG_URL/, 'loading is not "not configured"');
+  assert.equal(calls.api.length, 1, 'opening the marketplace fetches the catalog once');
+  assert.match(calls.api[0], /action=marketplace_catalog&source=official/);
+  assert.doesNotMatch(root.innerHTML, /_MARKETPLACE_CATALOG_URL/, 'loading is not "not configured"');
   await settle(pending, null);
-  assert.doesNotMatch(root().innerHTML, /_MARKETPLACE_CATALOG_URL/, 'a failed load is not "not configured"');
-  assert.match(root().innerHTML, /mkt-refresh/, 'a failed load offers a retry');
+  assert.doesNotMatch(root.innerHTML, /_MARKETPLACE_CATALOG_URL/, 'a failed load is not "not configured"');
+  assert.match(root.innerHTML, /data-act="refresh"/, 'a failed load offers a retry');
+  market.closeMarket();
 }
 
 console.log('test_admin_tab_single_load: OK');

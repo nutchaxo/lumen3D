@@ -1,13 +1,13 @@
 {
   "id": "fluorescence",
   "name": "🔬 Fluorescence",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "platformCompat": "1.x",
   "contexts": [
     "page",
     "panel"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "shaders",
   "renderModeValue": 1,
   "default": true,

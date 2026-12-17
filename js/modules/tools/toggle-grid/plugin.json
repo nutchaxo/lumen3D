@@ -1,13 +1,13 @@
 {
   "id": "toggle-grid",
   "name": "Toggle Grid",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": "1.x",
   "contexts": [
     "page",
     "panel"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "tools",
   "group": "visuals",
   "subtype": "toggle",

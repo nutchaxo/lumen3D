@@ -1,8 +1,8 @@
 {
   "id": "display-adjust",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "platformCompat": ">=1.51.0",
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "tools",
   "dataTypes": [
     "2d"

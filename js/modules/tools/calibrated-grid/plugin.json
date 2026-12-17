@@ -1,8 +1,8 @@
 {
   "id": "calibrated-grid",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "platformCompat": ">=1.51.0",
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "tools",
   "dataTypes": [
     "2d"

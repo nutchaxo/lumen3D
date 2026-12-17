@@ -1,7 +1,7 @@
 {
   "id": "advanced-studio",
   "name": "Advanced Studio",
-  "version": "1.8.4",
+  "version": "1.8.5",
   "platformCompat": ">=1.88.0",
   "dataTypes": [
     "3d",
@@ -10,7 +10,7 @@
   "contexts": [
     "page"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "studio",
   "icon": "microscope",
   "order": 10,

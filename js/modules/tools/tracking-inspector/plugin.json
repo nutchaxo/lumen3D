@@ -1,7 +1,7 @@
 {
   "id": "tracking-inspector",
   "name": "Cell Inspector",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "live"
@@ -13,7 +13,7 @@
   "requires": [
     "tracking"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "tools",
   "group": "tools",
   "subtype": "tool",

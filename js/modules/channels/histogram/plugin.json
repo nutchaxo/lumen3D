@@ -1,13 +1,13 @@
 {
   "id": "histogram",
   "name": "Histogram Controls",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "platformCompat": "1.x",
   "contexts": [
     "page",
     "panel"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "channels",
   "subtype": "per-channel",
   "order": 10,

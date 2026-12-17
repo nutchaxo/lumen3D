@@ -55,7 +55,7 @@ function load(versions, fix = {}) {
       return fix[action] ?? null;
     },
     toast: (m) => toasts.push(m),
-    el: () => null, refreshIcons() {}, renderReleaseNotesTree: () => '',
+    el: () => null, refreshIcons() {}, renderReleaseNotesTree: () => '', channelCardHtml: () => '', bindChannelCard() {}, loadChannel: async () => null,
     fetchPluginUpdates: async () => ({ configured: true, list: [] }), runPluginUpdates: async () => ({}), updateAffordance: () => '',
     document: { querySelectorAll: () => [] }, location: { reload() {} }, fetch: async () => ({ ok: false }),
   });

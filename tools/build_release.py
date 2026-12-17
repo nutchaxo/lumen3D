@@ -43,6 +43,7 @@ ROOT_FILES = (
     "dataset_migrations.py",  # dataset format upgrades engine (admin Data updates tab)
     "dataset_integrity.py",  # read-only dataset check-up (admin Data integrity tab)
     "format5.py",  # format 5 arithmetic and layouts, shared by m005 and the pipeline
+    "update_channel.py",  # update channel + platform edition (official / a fork), frozen core
     "dataset_trash.py",  # dataset trash, 60-day retention (admin Datasets tab Delete button)
     "DATA_WEB/.htaccess",  # execution ban for the published tree (see the file's header)
     "router.php",
@@ -265,11 +266,12 @@ def zip_entry_date():
     return min(max(date, ZIP_DATE_MIN), ZIP_DATE_MAX)
 
 
-def build_version_manifest(version, commit, file_hashes):
+def build_version_manifest(version, commit, file_hashes, edition="official"):
     """Serialize version.json (covers every zip file except itself)."""
     manifest = {
         "component": "lumen3d-web",
         "web": version,
+        "edition": edition,
         "tag": f"v{version}",
         "released": _release_timestamp(),
         "commit": commit,
@@ -520,6 +522,23 @@ def main():
 
     files = collect_files(REPO_ROOT)
 
+    # A fork's checkout carries fork.json at its root: the release ships it (the
+    # updater checks it against the identity the operator confirmed), is stamped with
+    # the fork's edition, and attaches it as an asset covered by SHA256SUMS. A
+    # malformed fork.json is refused: shipping it would strand every host of the fork.
+    import update_channel as uc
+    fork_path = REPO_ROOT / uc.FORK_ASSET_NAME
+    fork_doc = None
+    if fork_path.exists():
+        fork_doc = uc.read_json(fork_path, 64 * 1024)
+        problem = uc.fork_doc_problem(fork_doc)
+        if problem:
+            print(f"ERROR: {uc.FORK_ASSET_NAME} is not a valid fork identity ({problem}); see FORK-RULES.md")
+            return 1
+        files.append((uc.FORK_ASSET_NAME, fork_path))
+        files.sort()
+    edition = uc.edition_of(fork_doc) if fork_doc else uc.OFFICIAL_EDITION
+
     # Load every file into memory, then bundle each classic page's scripts (this
     # rewrites the page HTML and adds js/bundle/<page>.js) BEFORE hashing, so
     # version.json covers the shipped (bundled) bytes.
@@ -540,7 +559,7 @@ def main():
     entries.append(
         (
             "version.json",
-            build_version_manifest(args.version, args.commit, file_hashes).encode(
+            build_version_manifest(args.version, args.commit, file_hashes, edition).encode(
                 "utf-8"
             ),
         )
@@ -595,6 +614,30 @@ def main():
         print(f"    asset {pack.name} ({pack.stat().st_size} bytes)")
     lines.append(f"{sha256_hex(notes_bytes)}  {RELEASE_NOTES_ASSET}\n")
     print(f"    asset {RELEASE_NOTES_ASSET} ({len(notes_bytes)} bytes)")
+
+    # The frozen core of this source tree (update_channel.FROZEN_SPEC): the official
+    # release publishes it so a host can tell how far a fork drifted from it, a fork's
+    # release publishes its own so the two can be compared before switching.
+    frozen_name = f"{uc.FROZEN_ASSET_PREFIX}{args.version}.json"
+    frozen_bytes = (json.dumps(uc.frozen_manifest(REPO_ROOT, args.version, edition),
+                               indent=2, sort_keys=True) + "\n").encode("utf-8")
+    for stale in out_dir.glob(f"{uc.FROZEN_ASSET_PREFIX}*.json"):
+        stale.unlink()
+    (out_dir / frozen_name).write_bytes(frozen_bytes)
+    lines.append(f"{sha256_hex(frozen_bytes)}  {frozen_name}\n")
+    print(f"    asset {frozen_name} ({len(frozen_bytes)} bytes)")
+    missing_units = [u for u, h in uc.frozen_units(REPO_ROOT).items() if h is None]
+    if missing_units:
+        print("ERROR: frozen-core units missing from this tree (marker removed or file absent): "
+              + ", ".join(missing_units))
+        return 1
+    stale_fork = out_dir / uc.FORK_ASSET_NAME
+    stale_fork.unlink(missing_ok=True)
+    if fork_doc:
+        fork_bytes = fork_path.read_bytes()
+        stale_fork.write_bytes(fork_bytes)
+        lines.append(f"{sha256_hex(fork_bytes)}  {uc.FORK_ASSET_NAME}\n")
+        print(f"    asset {uc.FORK_ASSET_NAME} (edition {edition})")
     sums_bytes = "".join(lines).encode("utf-8")
     sums_path = out_dir / "SHA256SUMS"
     sums_path.write_bytes(sums_bytes)

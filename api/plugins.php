@@ -109,14 +109,21 @@ $plugins = array_values(array_filter(
 // vouch the client re-verifies over the exact bytes it executes.
 $approvals = admin_load_trust();
 $manifest  = admin_release_manifest();
+$edition   = lumen_ch_installed_edition();
+$overrides = lumen_ch_overrides_load();
 $trusted = [];
 foreach ($plugins as $p) {
     // One hashing pass per plugin, memoised on the files' stat signature: this runs
     // on every page load of every visitor.
     $tr = admin_classify_plugin($p['path'], $MODULES_DIR . '/' . $p['path'], $approvals, $manifest, true);
     if ($tr['tier'] === 'untrusted') continue;
+    // Edition gate: a plugin built for another edition runs only when the operator
+    // forced these exact bytes on this edition.
+    [$edOk, , $edForced] = lumen_plugin_edition_check($p, $p['path'], is_string($tr['hash'] ?? null) ? $tr['hash'] : null, $edition, $overrides);
+    if (!$edOk) continue;
     $p['trust'] = ['tier' => $tr['tier'], 'hash' => $tr['hash'], 'mode' => $tr['mode'] ?? null,
                    'caps' => $tr['caps'] ?? null, 'files' => $tr['files']];
+    if ($edForced) $p['trust']['editionForced'] = true;
     $trusted[] = $p;
 }
 $plugins = $trusted;

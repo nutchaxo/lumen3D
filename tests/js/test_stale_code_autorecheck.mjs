@@ -38,7 +38,7 @@ function load(answers) {
     escHtml: (v) => String(v ?? ''),
     apiFetch: async (url) => { if (/action=version/.test(url)) { calls.count++; return answers.shift() ?? null; } return null; },
     apiFetchStatus: async () => null, toast() {},
-    el: () => null, refreshIcons() {}, renderReleaseNotesTree: () => '',
+    el: () => null, refreshIcons() {}, renderReleaseNotesTree: () => '', channelCardHtml: () => '', bindChannelCard() {}, loadChannel: async () => null,
     fetchPluginUpdates: async () => ({ configured: true, list: [] }), runPluginUpdates: async () => ({}), updateAffordance: () => '',
     document: { querySelectorAll: () => [] }, location: { reload() {} }, fetch: async () => ({ ok: false }),
   });

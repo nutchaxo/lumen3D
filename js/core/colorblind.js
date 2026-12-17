@@ -112,14 +112,20 @@ const ColorBlind = (() => {
   const _paletteColors = ['#e6194B', '#3cb44b', '#ffe119', '#4363d8', '#f58231', '#911eb4', '#42d4f4'];
 
   function init() {
-    // Inject SVG filters into body
+    // Inject SVG filters into body. An <svg> without a size is 300 × 150 px by
+    // default: the box must clip it and sit at the top, otherwise it overflows its
+    // zero-size container at the end of the body and adds 150 px of empty page
+    // below the footer.
     const svgContainer = document.createElement('div');
     svgContainer.style.height = '0';
     svgContainer.style.width = '0';
+    svgContainer.style.overflow = 'hidden';
     svgContainer.style.position = 'absolute';
+    svgContainer.style.top = '0';
+    svgContainer.style.left = '0';
     svgContainer.style.visibility = 'hidden';
-    
-    let defs = '<svg><defs>';
+
+    let defs = '<svg width="0" height="0" aria-hidden="true" focusable="false"><defs>';
     for (let key in _filters) {
       if (key !== 'none') {
         defs += _filters[key];

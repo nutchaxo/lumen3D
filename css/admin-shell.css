@@ -910,3 +910,37 @@ textarea.pio-edit-field { resize: vertical; font-family: inherit; }
 .adm-int-files code { font-size: 11px; color: var(--adm-text-sec); word-break: break-all; }
 .adm-int-row details > summary { cursor: pointer; font-size: 12.5px; color: var(--adm-text-sec); }
 .adm-int-fix { margin-top: 4px; font-size: 12px; color: var(--adm-text-sec); }
+
+/* Updates › Update source (official repository or a fork), web 1.98.0. */
+.adm-chan-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.adm-chan-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.adm-chan-badge i { width: 14px; height: 14px; }
+.adm-chan-badge.is-official { background: rgba(52, 211, 153, 0.15); color: var(--adm-success-text); }
+.adm-chan-badge.is-fork { background: rgba(251, 191, 36, 0.18); color: var(--adm-warning-text); }
+.adm-chan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 18px; margin-top: 14px; }
+.adm-chan-kv { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.adm-chan-k { font-size: 11.5px; color: var(--adm-text-sec); text-transform: uppercase; letter-spacing: 0.04em; }
+.adm-chan-v { font-size: 13.5px; overflow-wrap: anywhere; }
+.adm-mono { font-family: 'JetBrains Mono', monospace; }
+.adm-chan-alert { display: flex; gap: 9px; align-items: flex-start; font-size: 12.5px; line-height: 1.5; margin-top: 14px; padding: 11px 13px; border-radius: 10px; }
+.adm-chan-alert i { width: 16px; height: 16px; flex-shrink: 0; margin-top: 2px; }
+.adm-chan-alert.is-info { background: var(--adm-accent-subtle); color: var(--adm-text-sec); }
+.adm-chan-alert.is-warn { background: rgba(251, 191, 36, 0.12); color: var(--adm-warning-text); }
+.adm-chan-panel { display: flex; flex-direction: column; gap: 4px; }
+.adm-chan-keys { margin-top: 14px; padding: 12px 13px; border: 1px dashed var(--adm-border); border-radius: 10px; font-size: 12.5px; color: var(--adm-text-sec); display: grid; gap: 8px; }
+.adm-chan-keys .adm-chan-v { font-size: 15px; color: var(--adm-text); letter-spacing: 0.03em; }
+.adm-chan-warnings { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.adm-chan-warn { display: flex; gap: 9px; align-items: flex-start; font-size: 12.5px; line-height: 1.5; padding: 9px 12px; border-radius: 9px; background: rgba(248, 113, 113, 0.1); color: var(--adm-danger-text); }
+.adm-chan-warn i { width: 16px; height: 16px; flex-shrink: 0; margin-top: 2px; }
+.adm-chan-units { margin: 6px 0 0 16px; padding: 0; font-size: 12px; }
+.adm-chan-notes { margin-top: 12px; font-size: 12.5px; }
+.adm-chan-notes pre { white-space: pre-wrap; max-height: 260px; overflow: auto; font-size: 12px; background: var(--adm-bg); border: 1px solid var(--adm-border); border-radius: 8px; padding: 10px; }
+.adm-chan-check { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 13px; cursor: pointer; }
+.adm-chan-check input { accent-color: var(--adm-accent); margin-top: 3px; }
+.adm-chan-confirm { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 14px; }
+.adm-chan-danger { background: #b91c1c; color: #fff; border: 1px solid #b91c1c; }
+.adm-chan-danger:hover:not(:disabled) { background: #991b1b; }
+.adm-chan-danger:disabled { opacity: 0.6; cursor: not-allowed; }
+.adm-tag-forced { background: rgba(248, 113, 113, 0.15); color: var(--adm-danger-text); }
+.adm-chan-word { text-transform: none; letter-spacing: 0; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; padding: 1px 6px; border-radius: 5px; background: var(--adm-accent-subtle); color: var(--adm-text); }
+.adm-chan-alert:first-child { margin-top: 0; margin-bottom: 14px; }

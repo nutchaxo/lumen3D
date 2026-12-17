@@ -1,0 +1,327 @@
+{
+  "_comment": "Shared vector of update_channel.fork_doc_problem / lumen_ch_fork_doc_problem and parse_repo / lumen_ch_parse_repo. expect null = valid.",
+  "docs": [
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": null,
+      "why": "valid"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/2",
+        "name": "monlab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "bad_schema",
+      "why": "unknown schema"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "MonLab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "bad_name",
+      "why": "upper case"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "bad_name",
+      "why": "too long"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "x",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": null,
+      "why": "one character"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "mon-lab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": null,
+      "why": "inner dash"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "mon_lab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "bad_name",
+      "why": "underscore"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "https://github.com/lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "bad_repo",
+      "why": "a URL, not owner/repo"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "nutchaxo/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "official_repo",
+      "why": "the official repository"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "NUTCHAXO/LUMEN3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "official_repo",
+      "why": "case-insensitive"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "bad_base",
+      "why": "two parts"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "bad_release_pubkey",
+      "why": "hex must be lower case"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "bad_release_pubkey",
+      "why": "short key"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expect": "bad_marketplace",
+      "why": "no catalog"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "http://example.org/c.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "bad_marketplace_catalog",
+      "why": "https only"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://x/ c.json",
+          "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "bad_marketplace_catalog",
+      "why": "whitespace"
+    },
+    {
+      "doc": {
+        "schema": "lumen-fork/1",
+        "name": "monlab",
+        "repo": "lab-owner/lumen3D",
+        "base": "1.98.0",
+        "releasePubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "marketplace": {
+          "catalog": "https://raw.githubusercontent.com/lab-owner/lumen3D/main/marketplace/marketplace-catalog.json",
+          "pubkey": "zz"
+        }
+      },
+      "expect": "bad_marketplace_pubkey",
+      "why": "bad catalog key"
+    },
+    {
+      "doc": [
+        1,
+        2
+      ],
+      "expect": "not_an_object",
+      "why": "a list"
+    },
+    {
+      "doc": "fork",
+      "expect": "not_an_object",
+      "why": "a string"
+    }
+  ],
+  "repos": [
+    {
+      "in": "https://github.com/lab-owner/lumen3D",
+      "expect": "lab-owner/lumen3D"
+    },
+    {
+      "in": "https://github.com/lab-owner/lumen3D/",
+      "expect": "lab-owner/lumen3D"
+    },
+    {
+      "in": "https://github.com/lab-owner/lumen3D.git",
+      "expect": "lab-owner/lumen3D"
+    },
+    {
+      "in": "github.com/lab-owner/lumen3D/tree/main",
+      "expect": "lab-owner/lumen3D"
+    },
+    {
+      "in": "https://www.github.com/lab-owner/lumen3D/releases",
+      "expect": "lab-owner/lumen3D"
+    },
+    {
+      "in": "  lab-owner/lumen3D  ",
+      "expect": "lab-owner/lumen3D"
+    },
+    {
+      "in": "http://github.com/lab-owner/lumen3D",
+      "expect": null
+    },
+    {
+      "in": "https://gitlab.com/lab-owner/lumen3D",
+      "expect": null
+    },
+    {
+      "in": "https://github.com/lab-owner",
+      "expect": null
+    },
+    {
+      "in": "https://github.com/lab-owner/lumen3D/pulls",
+      "expect": null
+    },
+    {
+      "in": "git@github.com:lab-owner/lumen3D.git",
+      "expect": null
+    },
+    {
+      "in": "https://github.com/-bad/lumen3D",
+      "expect": null
+    },
+    {
+      "in": "https://github.com/owner/..",
+      "expect": null
+    },
+    {
+      "in": "",
+      "expect": null
+    }
+  ]
+}

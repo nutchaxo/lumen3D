@@ -138,6 +138,43 @@ const Compat = (() => {
     return { ok: false, reason: `unreadable constraint (type ${typeof decl})` };
   }
 
+  // ─── Edition gate (web 1.98.0) ────────────────────────────
+  // Twin of update_channel.py:edition_ok and api/_admin_lib.php:lumen_edition_ok,
+  // validated by tests/edition-vector.json. A platform is the `official` edition or
+  // `fork_<name>`; a plugin declares the edition it was built for in
+  // plugin.json#edition (absent = official). Another edition is incompatible unless
+  // the operator forced it (the server's vouch then carries editionForced).
+  const EDITION_RE = /^(?:official|fork_[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)$/;
+
+  function validEdition(e) { return typeof e === 'string' && EDITION_RE.test(e); }
+
+  /**
+   * @param {string|null} platformEdition  null/undefined = unknown (gate inert)
+   * @param {*} pluginEdition  plugin.json `edition`; absent = 'official'
+   * @param {boolean} forced   the operator accepted these bytes on this edition
+   * @returns {{ok: boolean, reason: string}}
+   */
+  function editionOk(platformEdition, pluginEdition, forced = false) {
+    if (platformEdition === undefined || platformEdition === null) {
+      return { ok: true, reason: 'platform edition unknown — gate disabled' };
+    }
+    const pe = (pluginEdition === undefined || pluginEdition === null) ? 'official' : pluginEdition;
+    if (!validEdition(pe)) {
+      const shown = typeof pe === 'string' ? pe : JSON.stringify(pe);
+      return { ok: false, reason: `unreadable edition "${shown}"` };
+    }
+    if (!validEdition(platformEdition)) return { ok: true, reason: 'platform edition unreadable — gate disabled' };
+    if (pe === platformEdition) return { ok: true, reason: 'same edition' };
+    if (forced) return { ok: true, reason: `built for ${pe}, forced by the operator on ${platformEdition}` };
+    return { ok: false, reason: `built for ${pe}, platform is ${platformEdition}` };
+  }
+
+  /** `1.98.0` on the official edition, `1.98.0-fork_<name>` on a fork. */
+  function displayVersion(web, edition) {
+    if (!web) return web;
+    return (!edition || edition === 'official') ? web : `${web}-${edition}`;
+  }
+
   // ─── Platform version resolution ──────────────────────────
   // Release installs ship version.json at the web root (static, every host).
   // Dev checkouts have no version.json (gitignored) but run dev_server.py,
@@ -146,30 +183,40 @@ const Compat = (() => {
   // 'no-cache', not 'no-store': version.json is the same file on every page of a
   // host and only changes with an update, so a revalidation (304) is enough to
   // see a new release; the plugin registry's own read of it is then a 304 too.
-  let _versionPromise = null;
+  // One read serves the version AND the edition: both come from the same file.
+  let _identityPromise = null;
 
-  function platformVersion() {
-    if (!_versionPromise) {
-      _versionPromise = (async () => {
-        for (const [url, key] of [['version.json', 'web'], ['api/health', 'web']]) {
+  function _platformIdentity() {
+    if (!_identityPromise) {
+      _identityPromise = (async () => {
+        for (const url of ['version.json', 'api/health']) {
           try {
             const resp = await fetch(url, { cache: 'no-cache' });
             if (!resp.ok) continue;
-            const v = (await resp.json())?.[key];
-            if (typeof v === 'string' && v) return v;
+            const doc = await resp.json();
+            const v = doc?.web;
+            if (typeof v === 'string' && v) {
+              // A release without an `edition` predates 1.98.0: official by construction.
+              // A dev checkout answers through /api/health, which always says.
+              const e = validEdition(doc?.edition) ? doc.edition : 'official';
+              return { version: v, edition: e };
+            }
           } catch (_) { /* fall through */ }
         }
         console.debug('[Compat] Platform version unknown (no version.json, no /api/health) — compat gate disabled.');
         // Do not keep the failure: a flaky request at boot must not switch the gate
         // off for the life of the page. The next caller asks again.
-        _versionPromise = null;
-        return null;
+        _identityPromise = null;
+        return { version: null, edition: null };
       })();
     }
-    return _versionPromise;
+    return _identityPromise;
   }
 
-  return { satisfies, platformVersion };
+  async function platformVersion() { return (await _platformIdentity()).version; }
+  async function platformEdition() { return (await _platformIdentity()).edition; }
+
+  return { satisfies, platformVersion, platformEdition, editionOk, validEdition, displayVersion };
 })();
 
 // Node test harness support (tests/test_compat.js) — inert in the browser.

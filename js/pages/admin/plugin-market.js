@@ -156,6 +156,11 @@ function stateButton(p) {
     return `<span class="adm-tag adm-tag-warn" title="${escHtml(p.compatReason || '')}">${escHtml(t('admin.pluginUpdateBlocked', 'Nécessite une plateforme plus récente'))}</span>`;
   }
   if (p.installed) return `<span class="adm-tag adm-tag-ok"><i data-lucide="check"></i> ${escHtml(t('admin.mktInstalled', 'Installé'))}</span>`;
+  // Built for another edition (an official plugin on a fork, or the reverse): the only
+  // obstacle the operator may lift, with a warning, for these exact bytes.
+  if (p.compat === false && p.editionMismatch) {
+    return `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-act="install-force" data-id="${id}" title="${escHtml(p.compatReason || '')}"><i data-lucide="alert-triangle"></i> ${escHtml(t('admin.mktForceInstall', 'Force install (unsupported)'))}</button>`;
+  }
   if (p.compat === false) return `<button class="adm-btn adm-btn-ghost adm-btn-sm" disabled>${escHtml(t('mkt.incompatible', 'incompatible'))}</button>`;
   return `<button class="adm-btn adm-btn-accent adm-btn-sm" data-act="install" data-id="${id}"><i data-lucide="download"></i> ${escHtml(t('mkt.install', 'Installer'))}</button>`;
 }
@@ -335,6 +340,7 @@ function onClick(e) {
     case 'add-toggle': _addOpen = !_addOpen; render(); _root?.querySelector('#mkt-add-form input')?.focus(); break;
     case 'remove-source': removeSource(id); break;
     case 'install': { const p = plugin(); if (p) installPlugin(p, false); break; }
+    case 'install-force': { const p = plugin(); if (p) installPlugin(p, false, true); break; }
     case 'update': { const p = plugin(); if (p) installPlugin(p, true); break; }
     default: break;
   }
@@ -384,9 +390,18 @@ async function removeSource(id) {
   }
 }
 
-async function installPlugin(p, update) {
+function _platformEdition() {
+  const official = (_sources || []).find((s) => s && s.official);
+  return (official && official.edition) || 'official';
+}
+
+async function installPlugin(p, update, forceEdition = false) {
   const official = p.source === 'official';
   let password = null;
+  if (forceEdition && !confirm(fill(t('admin.mktForceConfirm', "“{name}” was built for {edition}, not for this platform ({platform}). It may not work, may break a page, and nobody supports it here. Install it anyway?"),
+    { name: p.name || p.id, edition: p.edition || 'official', platform: _platformEdition() }))) {
+    return;
+  }
   if (official) {
     password = await askPassword(update
       ? t('admin.pluginUpdateConfirm', 'Mettre à jour ce(s) plugin(s) ? Confirmez avec votre mot de passe administrateur :')
@@ -399,7 +414,7 @@ async function installPlugin(p, update) {
   const done = await withPluginLock(async () => {
     toast(t('mkt.installing', 'Installation en cours (téléchargement + vérification)…'), 'info');
     return apiFetchStatus(`${API_ADMIN}?action=${update ? 'update_plugin' : 'install_plugin'}`, {
-      method: 'POST', body: JSON.stringify({ id: p.id, source: p.source, password }),
+      method: 'POST', body: JSON.stringify({ id: p.id, source: p.source, password, ...(forceEdition ? { forceEdition: true } : {}) }),
     });
   });
   if (done.cancelled) return;

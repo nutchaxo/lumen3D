@@ -29,7 +29,7 @@ $action = lumen_str($_GET['action'] ?? null) ?? '';
 // upload_plugin carries a zip, not JSON: its body is read raw below.
 $body   = (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $action !== 'upload_plugin') ? (lumen_request_json() ?? []) : [];
 
-if (in_array($action, ['set_plugin', 'update_apply', 'approve_plugin', 'revoke_plugin', 'install_plugin', 'update_plugin', 'uninstall_plugin', 'upload_plugin', 'marketplace_source_add', 'marketplace_source_remove', 'repair_permissions', 'stale_fix'], true)) admin_require_write();
+if (in_array($action, ['set_plugin', 'update_apply', 'approve_plugin', 'revoke_plugin', 'install_plugin', 'update_plugin', 'uninstall_plugin', 'upload_plugin', 'marketplace_source_add', 'marketplace_source_remove', 'repair_permissions', 'stale_fix', 'fork_probe', 'fork_switch', 'official_switch', 'channel_cancel', 'plugin_force_edition'], true)) admin_require_write();
 
 // The session was read at the door (auth, CSRF) and nothing below writes to it, so
 // its lock is released here. PHP serialises every request of one session on that
@@ -72,6 +72,8 @@ switch ($action) {
         $disabled = admin_load_disabled();
         $plugins = admin_list_plugins();
         $ver = admin_max_version(changelog_dir());
+        $edition = lumen_ch_installed_edition();
+        $overrides = lumen_ch_overrides_load();
         $approvals = admin_load_trust();
         $manifest = admin_release_manifest();
         $sourcesRec = plugin_sources_load();
@@ -82,8 +84,8 @@ switch ($action) {
         $out = [];
         foreach ($plugins as $p) {
             $isEnabled = !in_array($p['path'], $disabled, true);
-            [$compatOk, $compatReason] = admin_compat_satisfies($ver, $p['platformCompat'] ?? null);
             $tr = admin_classify_plugin($p['path'], modules_dir() . '/' . $p['path'], $approvals, $manifest);
+            $gate = lumen_plugin_compat($p, $p['path'], is_string($tr['hash'] ?? null) ? $tr['hash'] : null, $ver, $edition, $overrides);
             $out[] = [
                 'id' => $p['id'] ?? null, 'path' => $p['path'], 'placement' => $p['placement'] ?? null,
                 'name' => $p['name'] ?? ($p['id'] ?? $p['path']), 'icon' => $p['icon'] ?? null,
@@ -100,7 +102,9 @@ switch ($action) {
                 'contexts' => is_array($p['contexts'] ?? null) ? array_slice(array_values(array_filter($p['contexts'], 'is_string')), 0, 8) : null,
                 'sandbox' => ($p['sandbox'] ?? null) === true,
                 'platformCompat' => $p['platformCompat'] ?? null,
-                'compat' => $compatOk, 'compatReason' => $compatReason,
+                'compat' => $gate['compat'], 'compatReason' => $gate['compatReason'],
+                'edition' => $gate['edition'], 'editionOk' => $gate['editionOk'], 'versionOk' => $gate['versionOk'],
+                'editionReason' => $gate['editionReason'], 'editionForced' => $gate['editionForced'],
                 'trust' => ['tier' => $tr['tier'], 'hash' => $tr['hash'], 'mode' => $tr['mode'] ?? null,
                             'caps' => $tr['caps'] ?? null, 'reason' => $tr['reason'] ?? null,
                             'declaredCaps' => admin_plugin_declared_caps(modules_dir() . '/' . $p['path'])],
@@ -187,20 +191,20 @@ switch ($action) {
         if (!function_exists('mkt_stale_guard')) admin_json_out(['error' => 'stale_server_code', 'codeVersion' => null, 'filesVersion' => admin_max_version(changelog_dir())], 409);
         if ((lumen_str($body['source'] ?? null) ?? '') !== '' && $body['source'] !== OFFICIAL_SOURCE_ID) {
             // A third-party plugin is placed untrusted: the password is asked when its content is approved.
-            [$st, $pl] = mkt_install_source($body['source'], lumen_str($body['id'] ?? null) ?? '', false);
+            [$st, $pl] = mkt_install_source($body['source'], lumen_str($body['id'] ?? null) ?? '', false, ($body['forceEdition'] ?? null) === true);
             admin_json_out($pl, $st);
         }
-        [$st, $pl] = mkt_install(lumen_str($body['id'] ?? null) ?? '', lumen_str($body['password'] ?? null) ?? '');
+        [$st, $pl] = mkt_install(lumen_str($body['id'] ?? null) ?? '', lumen_str($body['password'] ?? null) ?? '', false, ($body['forceEdition'] ?? null) === true);
         admin_json_out($pl, $st);
     }
 
     case 'update_plugin': {
         if (!function_exists('mkt_stale_guard')) admin_json_out(['error' => 'stale_server_code', 'codeVersion' => null, 'filesVersion' => admin_max_version(changelog_dir())], 409);
         if ((lumen_str($body['source'] ?? null) ?? '') !== '' && $body['source'] !== OFFICIAL_SOURCE_ID) {
-            [$st, $pl] = mkt_install_source($body['source'], lumen_str($body['id'] ?? null) ?? '', true);
+            [$st, $pl] = mkt_install_source($body['source'], lumen_str($body['id'] ?? null) ?? '', true, ($body['forceEdition'] ?? null) === true);
             admin_json_out($pl, $st);
         }
-        [$st, $pl] = mkt_install(lumen_str($body['id'] ?? null) ?? '', lumen_str($body['password'] ?? null) ?? '', true);
+        [$st, $pl] = mkt_install(lumen_str($body['id'] ?? null) ?? '', lumen_str($body['password'] ?? null) ?? '', true, ($body['forceEdition'] ?? null) === true);
         admin_json_out($pl, $st);
     }
 
@@ -292,8 +296,12 @@ switch ($action) {
         admin_json_out([
             'reinstallSupported' => defined('LUMEN_UPDATE_REINSTALL') && LUMEN_UPDATE_REINSTALL === true,
             'web' => admin_max_version(changelog_dir()),
+            'edition' => function_exists('lumen_ch_installed_edition') ? lumen_ch_installed_edition() : 'official',
+            'displayVersion' => function_exists('lumen_ch_version_label') ? lumen_ch_version_label() : admin_max_version(changelog_dir()),
+            'channel' => function_exists('lumen_ch_update_source') ? lumen_ch_update_source()['channel'] : 'official',
+            'channelPending' => function_exists('lumen_ch_update_source') ? lumen_ch_update_source()['pending'] : false,
             'preprocess' => admin_preprocess_version(),
-            'repo' => GITHUB_REPO,
+            'repo' => function_exists('lumen_ch_release_repo') ? lumen_ch_release_repo() : GITHUB_REPO,
             'codeVersion' => $code['codeVersion'],
             'filesVersion' => $code['filesVersion'],
             'codeStale' => $code['stale'],
@@ -346,73 +354,71 @@ switch ($action) {
         // Emits the zip itself and exits — it must NOT fall through to admin_json_out.
         admin_pipeline_send(lumen_str($_GET['edition'] ?? null) ?? 'leger');
 
-    case 'update_check': {
-        $current = admin_max_version(changelog_dir()) ?? '0.0.0';
-        // Via mkt_fetch_bytes: cURL-first (works with allow_url_fopen OFF) and it
-        // repairs a php.ini CA path that points at a missing bundle — otherwise the
-        // check reports "unreachable" on a host that is perfectly online.
-        $raw = mkt_fetch_bytes('https://api.github.com/repos/' . GITHUB_REPO . '/releases/latest', 512 * 1024);
-        if ($raw === null) {
-            // Carry WHY: an unauthenticated GitHub API allows 60 requests/hour per IP
-            // (a whole campus behind one NAT burns that fast), and a broken CA store
-            // looks identical from here — "unreachable" alone sends the operator
-            // hunting a firewall that is innocent.
-            admin_json_out(['current' => $current, 'latest' => null, 'available' => false] + mkt_error_payload());
-        }
-        $rel = json_decode($raw, true);
-        if (!is_array($rel) || !isset($rel['tag_name'])) admin_json_out(['current' => $current, 'latest' => null, 'available' => false, 'noReleases' => true]);
-        $latest = ltrim((string)$rel['tag_name'], 'v');
-        $available = admin_version_tuple($latest) > admin_version_tuple($current);
-        // One entry per version the update brings, oldest first. The release body is
-        // only the newest changelog, so a host several releases behind reads the
-        // others from the notes asset; a release older than that asset gets its body.
-        $changelogs = []; $source = null;
-        if ($available) {
-            $bundle = admin_release_notes_bundle($rel);
-            if ($bundle) { $changelogs = admin_select_changelogs($bundle, $current, $latest); $source = 'asset'; }
-            $body = $rel['body'] ?? null;
-            if (!$changelogs && is_string($body) && trim($body) !== '') {
-                $changelogs = [['version' => $latest, 'markdown' => $body]]; $source = 'body';
-            }
-        }
-        admin_json_out([
-            'current' => $current, 'latest' => $latest,
-            'available' => $available,
-            'notes' => $rel['body'] ?? null, 'publishedAt' => $rel['published_at'] ?? null,
-            'changelogs' => $changelogs, 'changelogsSource' => $source,
-            'zipUrl' => $rel['zipball_url'] ?? null, 'htmlUrl' => $rel['html_url'] ?? null,
-        ] + admin_update_check_assets($rel, $latest));
+    case 'update_check':
+        admin_json_out(admin_update_check());
+
+    case 'update_channel':
+        admin_json_out(lumen_channel_state());
+
+    case 'fork_probe': {
+        [$st, $pl] = lumen_fork_probe($body['url'] ?? null, ($body['fresh'] ?? true) !== false);
+        admin_json_out($pl, $st);
+    }
+
+    case 'fork_switch':
+    case 'official_switch': {
+        if (!admin_reauth($body['password'] ?? null)) admin_json_out(['error' => 'bad_password'], 401);
+        [$st, $pl] = $action === 'fork_switch' ? lumen_fork_switch($body) : lumen_official_switch($body);
+        admin_json_out($pl, $st);
+    }
+
+    case 'channel_cancel': {
+        [$st, $pl] = lumen_channel_cancel();
+        admin_json_out($pl, $st);
+    }
+
+    case 'plugin_force_edition': {
+        [$st, $pl] = lumen_plugin_force_edition($body['path'] ?? null, ($body['force'] ?? null) === true);
+        admin_json_out($pl, $st);
     }
 
     case 'changelog_history':
         admin_json_out(['current' => admin_max_version(changelog_dir()), 'versions' => admin_local_changelogs()]);
 
     case 'update_preflight': {
-        // Compat report against the target version (mirrors dev_server.py). PHP
-        // can't self-apply, but the admin UI still shows which plugins a manual
-        // upgrade would render incompatible.
+        // Compat report against the target version and edition (twin of dev_server.py
+        // _update_preflight_report): version AND edition gates, operator overrides kept.
         $target = lumen_str($_GET['target'] ?? null);
         $current = admin_max_version(changelog_dir());
+        $currentEdition = lumen_ch_installed_edition();
+        $targetEdition = lumen_ch_update_source()['edition'];
         $disabled = admin_load_disabled();
+        $overrides = lumen_ch_overrides_load();
+        $approvals = admin_load_trust(); $manifest = admin_release_manifest();
         $ok = []; $willQuarantine = []; $blocking = []; $shadersSurviving = 0; $shadersNow = 0;
         foreach (admin_list_plugins() as $p) {
-            if (($p['placement'] ?? '') === 'shaders' && !in_array($p['path'], $disabled, true)
-                && admin_compat_satisfies($current, $p['platformCompat'] ?? null)[0]) $shadersNow++;
-            [$okT] = admin_compat_satisfies($target, $p['platformCompat'] ?? null);
-            $entry = ['path' => $p['path'], 'name' => $p['name'] ?? ($p['id'] ?? null), 'platformCompat' => $p['platformCompat'] ?? null];
-            if ($okT) {
+            $h = admin_classify_plugin($p['path'], modules_dir() . '/' . $p['path'], $approvals, $manifest)['hash'] ?? null;
+            $h = is_string($h) ? $h : null;
+            $now = lumen_plugin_compat($p, $p['path'], $h, $current, $currentEdition, $overrides);
+            $then = lumen_plugin_compat($p, $p['path'], $h, $target, $targetEdition, $overrides);
+            $isShader = ($p['placement'] ?? '') === 'shaders' && !in_array($p['path'], $disabled, true);
+            if ($isShader && $now['compat']) $shadersNow++;
+            $entry = ['path' => $p['path'], 'name' => $p['name'] ?? ($p['id'] ?? null), 'platformCompat' => $p['platformCompat'] ?? null, 'edition' => $then['edition']];
+            if ($then['compat']) {
                 $ok[] = $entry;
-                if (($p['placement'] ?? '') === 'shaders' && !in_array($p['path'], $disabled, true)) $shadersSurviving++;
+                if ($isShader) $shadersSurviving++;
             } else {
-                [$okNow] = admin_compat_satisfies($current, $p['platformCompat'] ?? null);
-                $entry['okNow'] = $okNow;
+                $entry['okNow'] = $now['compat'];
+                $entry['reason'] = $then['compatReason'];
+                $entry['editionMismatch'] = $then['versionOk'] && !$then['editionOk'];
                 $willQuarantine[] = $entry;
             }
         }
         if ($target && $shadersNow > 0 && $shadersSurviving === 0) {
             $blocking[] = ['reason' => 'no_render_mode', 'detail' => 'Aucun mode de rendu (shader) ne resterait compatible.'];
         }
-        admin_json_out(['target' => $target, 'current' => $current, 'ok' => $ok, 'willQuarantine' => $willQuarantine, 'blocking' => $blocking]);
+        admin_json_out(['target' => $target, 'current' => $current, 'targetEdition' => $targetEdition, 'currentEdition' => $currentEdition,
+                        'ok' => $ok, 'willQuarantine' => $willQuarantine, 'blocking' => $blocking]);
     }
 
     case 'update_status':

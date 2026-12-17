@@ -1,7 +1,7 @@
 {
   "id": "toggle-volume",
   "name": "Hide / Show 3D Volume",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -14,9 +14,33 @@
   "compareSync": "display",
   "icon": "eye-off",
   "order": 30,
-  "description": "Hides or shows the volume cube while the slice projections stay visible. Use it to look at the planes and the measurements without the volume in front of them.",
+  "description": "Hides or shows the volume while the projections drawn on the grid walls stay visible. Turn the grid on first: with no grid, nothing is left on screen once the volume is hidden.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The same view with the volume shown, then hidden (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1, Natural fluorescence mode, grid on): only the projections on the grid walls remain."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The Hide / Show 3D Volume button in the viewer menu, switched to hidden: its icon changes to an open eye (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Hides the volume itself and keeps what is drawn on the grid walls: the projections of the volume on the back, side and floor walls. It lets you read those projections without the volume in front of them.\n\nThe walls belong to the grid: with the grid off, hiding the volume leaves an empty view.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Turn the grid on with **Toggle Grid (None / Normal / Fine)**.\n- Open the **Menu** (top right of the viewer header).\n- In the *Visuals* group, press **Hide / Show 3D Volume (keep projections)**. The volume disappears and the button shows an open eye.\n- Press it again to show the volume.",
+      "image": 1
+    },
+    {
+      "title": "Good to know",
+      "text": "- Tested here in the *Natural fluorescence* and *Structure (DVR)* render modes. In the default *Fluorescence (Imaris-like)* mode this version still draws the volume when it is hidden.\n- The visibility is part of the saved workspace state.\n- In **Compare**, when the *Display* sync option is on, a hidden volume follows from one volume panel to the others.\n- Works in the viewer page and in Compare panels."
+    }
   ],
   "buttonId": "btn-toggle-volume",
   "i18nTitle": "title",

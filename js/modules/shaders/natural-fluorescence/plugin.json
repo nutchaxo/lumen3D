@@ -1,7 +1,7 @@
 {
   "id": "natural-fluorescence",
   "name": "Natural Fluorescence",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -13,12 +13,36 @@
   "order": 15,
   "description": "Emission-absorption rendering: each fluorophore glows in its own colour while dense structures occlude what lies behind them. It gives a more physical, depth-aware look than a plain additive view, which makes it easier to read how structures overlap in 3D.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The same E8.5 embryo (Egfl7-GFP, DAPI, Pecam1) in the three render modes: Fluorescence, Natural fluorescence and Structure (DVR)."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "Choosing the mode in the Display panel of the viewer, then raising the exposure."
+    }
   ],
   "i18nLanguages": [
     "en",
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Natural fluorescence is a way of drawing the volume: each channel glows in its own colour, and the tissue it shines through absorbs part of that light.\n\nThe picture reads like a real specimen. What is near you is bright and sharp, what lies deeper is veiled by the structures in front of it.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open a dataset in the viewer.\n- In **Display**, choose **Natural fluorescence (depth)** in the *Render mode* list.\n- Raise **Visibility (exposure)**: absorption makes this mode darker than the others.\n- Keep adjusting each channel (colour, window, gamma) as usual. The render mode only changes how the channels are combined along the line of sight.",
+      "image": 1
+    },
+    {
+      "title": "When to choose it",
+      "text": "Pick it to judge which structure lies in front of which. Pick **Fluorescence** (a maximum-intensity projection per channel) when every bright feature must stay visible whatever its depth, and **Structure (DVR)** to read the shape of surfaces and layers, where the ray stops once near material has made it almost opaque."
+    }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "id": "structure-dvr",
   "name": "🏗️ Structure (DVR)",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -13,12 +13,41 @@
   "order": 20,
   "description": "Direct volume rendering with depth and occlusion compositing, to show the shape of a structure rather than the sum of its light. Near material hides far material, so surfaces, cavities and layers are easy to read.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "Structure (DVR) chosen in the Render mode select of the Display panel, with the exposure raised to 3.00x. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "Fluorescence at 1.00x (left) and Structure (DVR) at 3.00x (right) on the same region. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    }
   ],
   "i18nLanguages": [
     "en",
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "image": 0,
+      "text": "Structure (DVR) is a way of drawing the volume in the 3D viewer: direct volume rendering with occlusion. It is listed as **Structure (DVR)** in the *Render mode* select.\n\nAlong each line of sight the viewer adds up colour and opacity from the front to the back. Each sample contributes its colour, weighted by how much light still passes through, and makes the ray more opaque. The ray stops once it is almost opaque (97 %).\n\nSo near material hides far material: surfaces, cavities and layers are easier to read than the sum of the light along the ray."
+    },
+    {
+      "title": "How to use it",
+      "image": 0,
+      "text": "- Open the **Display** panel and choose **Structure (DVR)** in *Render mode* (1).\n- Raise **Visibility (exposure)** (2). This mode is dimmer than Fluorescence; the picture uses 3.00x.\n- Keep adjusting each channel (colour, window, gamma) as usual. Raising the minimum of a channel hides its dim haze, which makes the surfaces clearer."
+    },
+    {
+      "title": "Compared with Fluorescence",
+      "image": 1,
+      "text": "Same dataset, same camera. On the left, Fluorescence at 1.00x: the layers overlap in one image. On the right, Structure (DVR) at 3.00x: the tissue in front sets what you see and shows more relief, while what lies behind it is weakened.\n\nUse Fluorescence when every bright feature must stay visible, and Natural fluorescence for emission with absorption."
+    },
+    {
+      "title": "Good to know",
+      "text": "- The mode has no setting of its own: its only control is the exposure of the Display panel.\n- A dense, bright region soon makes the ray opaque, and nothing behind it is drawn.\n- The plugin is declared for the viewer page and for embedded panels such as Compare."
+    }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "id": "zstack-browser",
   "name": "Z-Stack Browser",
-  "version": "1.2.6",
+  "version": "1.2.7",
   "platformCompat": ">=1.55.9",
   "contexts": [
     "page",
@@ -13,9 +13,24 @@
   "subtype": "toggle",
   "icon": "layers-3",
   "order": 40,
-  "description": "Browse the Z-stack: opening lays it flat on the screen as seen from above the microscope (animated, smallest turn), a 3D notch shows every kept slice, the cursor shows one slice or a slab of adjustable thickness, two trim handles mask the slices above and below, and a slider turns the slices on screen. Synchronized across compare panels.",
+  "description": "Browse the Z-stack: opening lays it flat on the screen as seen from above the microscope (animated, a turn about one screen axis), a 3D notch shows every kept slice, the cursor shows one slice or a slab of adjustable thickness, two trim handles mask the slices above and below, and a slider turns the slices on screen. Synchronized across compare panels.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The Z-Stack Browser with the cursor on slice 34 of 72: only that slice is shown in the 3D view (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The browser as it opens: the cursor is in the 3D notch and all 72 slices are kept (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    },
+    {
+      "path": "assets/shot-3.webp",
+      "caption": "A thicker cursor bar: slices 34 to 45 (12 slices, 66.43 µm) are shown together (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    },
+    {
+      "path": "assets/shot-4.webp",
+      "caption": "Trim handles keeping slices 9 to 64, and the Rotation slider set to 30° (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
   ],
   "buttonId": "btn-toggle-zstack",
   "i18nTitle": "title",
@@ -24,5 +39,32 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Browse the Z-stack of a volume slice by slice.\n\nOpening the browser turns the volume so the stack lies flat on the screen, seen from the upper face of the sample (animated, about 1.5 s). A vertical slider then chooses which slice, or which slab of slices, the 3D view shows. The **Stack Info** block lists the number of slices, the range, the interval, the voxel size in Z and the number of channels.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open **Z-Stack Browser** from the Layouts group of the tools menu. The cursor starts in the **3D** notch above the track: every kept slice is shown (here 72 of 72).\n- Click or drag on the track to drop the cursor on a slice. The view locks top-down and the panel gives the slice number (for example *34 / 72*) and its depth in µm.\n- Step with the chevron buttons, the arrow keys, `PageUp` / `PageDown` or the mouse wheel over the slider.\n- Drag the cursor back above the track into the 3D notch, or press `Home`, to see every kept slice in 3D again. `End` goes to the last kept slice.\n- Clicking the stack diagram on the left of the slider also jumps to that slice.",
+      "image": 1
+    },
+    {
+      "title": "Thickness of the cursor",
+      "text": "The cursor is a bar. Its height is the number of slices shown at once.\n\n- Drag the top or bottom edge of the bar, use the **Thickness** stepper (type a number or use the minus and plus buttons), or press `+` and `-`.\n- The thickness is also given in µm: in the picture, 12 slices are 66.43 µm.\n- The readout lists the slab (*Slices 34–45 of 72*) and its depth range (*182.68 to 243.58 µm*).",
+      "image": 2
+    },
+    {
+      "title": "Trim and rotation",
+      "text": "- The two red triangular handles on the track trim the slices above and below. Trimmed slices are masked, in 3D and in slice mode. The line under the sliders reads *Kept 9–64 · 56 of 72 slices*, and the round button next to it (**Restore every slice**) brings them back.\n- With the keyboard, `Shift` + up/down arrow moves the upper trim and `Alt` + up/down arrow the lower one.\n- The **Rotation** slider (0 to 360°) turns the slices on the screen. In the picture it is set to 30°.",
+      "image": 3
+    },
+    {
+      "title": "Good to know",
+      "text": "- **Open in Slice Studio** opens the slice, or the slab, in the Studio.\n- Slice numbers are counted from 1.\n- The Z-stack browser and the slice tool exclude each other: opening one closes the other.\n- In **Compare**, when the *Z-Stack* sync option is on, the cursor, its thickness, the trim and the rotation follow from one panel to the others."
+    }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "id": "toggle-axes",
   "name": "Toggle Axes",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -16,7 +16,31 @@
   "order": 20,
   "description": "Shows or hides the 3D coordinate axes helper in the viewer: a one-click switch for a cleaner view when the axes are not needed.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The X (red), Y (green) and Z (blue) axes drawn over the volume (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1), with the Toggle Axes button in the viewer menu."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "Dragging the centre of the axes to move them to another point of the volume (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Shows the three coordinate axes of the dataset as arrows labelled X (red), Y (green) and Z (blue). They start at the centre of the specimen and turn with the volume, so they tell which way the data file is oriented at any moment.\n\nThey are the axes of the file. For named anatomical directions, use the *Orientation Axes* plugin instead.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open the **Menu** (top right of the viewer header).\n- In the *Visuals* group, press **Toggle Axes**. The axes appear; press again to hide them. The viewer starts with the axes hidden.\n- Press the centre of the axes and drag to move them to another point of the volume.\n- Double-click the centre to put the axes back at the centre of the specimen.",
+      "image": 1
+    },
+    {
+      "title": "Good to know",
+      "text": "- The axes are drawn in the 3D scene, so they appear in a screenshot: hide them before capturing a clean figure.\n- Their visibility and position are part of the saved workspace state.\n- In **Compare**, when the *Display* sync option is on, the axes follow from one volume panel to the others.\n- Works in the viewer page and in Compare panels."
+    }
   ],
   "buttonId": "btn-toggle-axes",
   "i18nTitle": "title",

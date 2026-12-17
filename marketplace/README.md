@@ -86,26 +86,40 @@ Chaque plugin publié dit ce que chaque version change, dans `CHANGELOG.md` à l
 
 ---
 
-## Illustrations et date de publication
+## Logo, images, description et date de publication
 
-`plugin.json` peut déclarer jusqu'à cinq `images` (chemins relatifs dans le dossier du plugin ; png, jpg, webp
-ou gif, jamais svg ; 512 Kio au plus chacune ; la première est la couverture) :
+Un plugin se présente lui-même, par trois clés de `plugin.json` :
 
 ```json
-{ "images": ["assets/cover.webp", "assets/screen-1.png"] }
+{
+  "logo": "assets/logo.png",
+  "images": [{ "path": "assets/shot-1.webp", "caption": "Ce que montre l'image." }],
+  "sections": [
+    { "title": "What it does", "text": "Texte brut.\n\n- une étape\n- une autre", "image": 0 }
+  ]
+}
 ```
 
-`publish_plugin.py` vérifie que ce sont de vraies images, en copie chacune à côté du paquet
-(`marketplace/plugins/<id>/img-<n>.<ext>`) et met dans l'entrée signée du catalogue
-`images: [{url, sha256}]` et `publishedAt` (le jour de la 1ʳᵉ publication de cette version ; une
-re-signature d'un paquet inchangé le garde). La page de l'admin ne charge que des images de sa
-propre origine : l'image passe par la plateforme (`marketplace_image`), qui la vérifie (sha256 du
-catalogue, type réel du fichier) avant de la servir.
+- `logo` : un seul petit fichier (png, jpg, webp ou gif, jamais svg ; 128 Kio au plus), la marque du plugin
+  dans la liste, les cartes et l'en-tête de sa page.
+- `images` : jusqu'à douze images (chemins relatifs dans le dossier du plugin, ou `{path, caption}` ; 512 Kio
+  au plus chacune ; la première est la couverture de la carte).
+- `sections` : jusqu'à douze `{title, text, image}` (`image` = l'indice d'une des `images`). Le texte est brut
+  (paragraphes séparés par une ligne vide, puces `- `, `**gras**`, `*italique*`, `` `code` ``, 2 400 caractères au
+  plus) : la page l'échappe, le serveur le nettoie.
 
-Les couvertures des plugins de la plateforme sont des dessins schématiques (pas des captures), générés
-par `python tools/gen_plugin_illustrations.py [id…]` dans `js/modules/<placement>/<id>/assets/cover.webp`
-et déclarés par `"images": ["assets/cover.webp"]`. `tests/test_plugin_metadata.py` exige pour chaque plugin
-une description, une image valide et une section de CHANGELOG pour sa version.
+`publish_plugin.py` vérifie que ce sont de vraies images, copie le logo (`logo.<ext>`) et chaque image
+(`img-<n>.<ext>`) à côté du paquet et met dans l'entrée signée du catalogue `logo`, `images: [{url, sha256,
+caption}]`, `sections` et `publishedAt` (le jour de la 1ʳᵉ publication de cette version ; une re-signature
+d'un paquet inchangé le garde). La page de l'admin ne charge que des images de sa propre origine : l'image
+passe par la plateforme (`marketplace_image`, `n=logo` pour le logo), qui la vérifie (sha256 du catalogue,
+type réel du fichier) avant de la servir.
+
+Les images des plugins de la plateforme sont de **vraies captures** du viewer sur de vrais jeux de données,
+annotées (`tools/plugin_shots/` : Playwright, annotations, logos) ; jamais des dessins qui imitent
+l'interface. Le logo est l'icône du plugin sur une tuile colorée selon son emplacement.
+`tests/test_plugin_metadata.py` exige pour chaque plugin une description, un logo, une description détaillée
+(`sections`) et une section de CHANGELOG pour sa version.
 
 ## Ajouter une autre marketplace
 

@@ -1,6 +1,6 @@
 {
   "id": "orientation-2d",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "platformCompat": ">=1.51.0",
   "creator": "Morgan CLIMENT",
   "placement": "tools",
@@ -26,7 +26,20 @@
   "order": 26,
   "buttonId": "btn-orientation-2d",
   "description": "Rotate and mirror a 2D photograph so the anterior points up. The pose is saved with the dataset from the admin panel, so every visitor sees the specimen the same way, and it is remembered in the workspace.",
-  "images": [
-    "assets/cover.webp"
+  "logo": "assets/logo.png",
+  "images": [],
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "A photograph is taken in whatever pose the specimen settled in. This plugin rotates and mirrors the picture until the anterior end points up, the lab's convention. While its section is open, a dashed line marks the vertical axis of the displayed photograph with **A** at the top (anterior) and **P** at the bottom (posterior), together with the current angle (a mirror is shown by a double arrow after the angle)."
+    },
+    {
+      "title": "How to use it",
+      "text": "- Click the **Orientation (rotate / mirror)** button in the toolbar. An **Orientation** section opens in the sidebar.\n- Drag the **Rotation** slider (-180 to 180 degrees) for any angle, or use the two **90°** buttons to turn by a quarter turn counter-clockwise or clockwise.\n- Use **Mirror** to flip the photograph horizontally (the button stays highlighted while mirrored).\n- **Reset** goes back to 0 degrees and no mirror.\n- To make the pose permanent for every visitor, an administrator opens the dataset in the admin panel and uses the **Define orientation** button of its Orientation section: the preview opens this plugin, the pose is set as above and saved with the dataset (the `orientation2d` field of its metadata)."
+    },
+    {
+      "title": "Good to know",
+      "text": "- A visitor who changes the pose changes only their own view: it is kept in the workspace, not in the dataset. Only the admin panel writes the pose into the dataset.\n- The saved pose is applied when the photograph opens, and the Figure Panel Builder also draws each photograph in its saved orientation.\n- Available for 2D photograph datasets only, in the full page and in an embedded panel."
+    }
   ]
 }

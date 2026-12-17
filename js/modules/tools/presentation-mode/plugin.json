@@ -1,7 +1,7 @@
 {
   "id": "presentation-mode",
   "name": "Presentation Mode",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "3d",
@@ -17,9 +17,33 @@
   "subtype": "toggle",
   "icon": "presentation",
   "order": 10,
-  "description": "Toggles a fullscreen presentation view that hides the sidebar and the header so the canvas fills the screen; Escape or the exit button on the canvas brings everything back. Made for talks, demos and clean screenshots.",
+  "description": "Toggles a presentation view that hides the header and the sidebar so the canvas fills the window; Esc or the exit button on the canvas brings everything back. Made for talks, demos and clean screenshots.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "Presentation mode on (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1): no header, no sidebar, the canvas fills the window; the Exit presentation mode button is at the top right."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The Presentation mode button in the Layouts group of the viewer menu (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Hides the header and the sidebar so that the view (the 3D canvas, or the photograph of a 2D dataset) fills the whole browser window. It is made for talks, demos and clean screenshots.\n\nIt does not switch the browser itself to full screen: press `F11` in addition if you want that.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open the **Menu** (top right of the viewer header).\n- In the *Layouts* group, press **Presentation mode**.\n- The header and the sidebar disappear and an **Exit presentation mode** button appears at the top right of the canvas. It is faint until the pointer is over it.\n- Leave with that button or with `Esc`. The header, the sidebar and the Menu button come back.",
+      "image": 1
+    },
+    {
+      "title": "Good to know",
+      "text": "- You can still turn, zoom and pan the volume with the mouse while it is on.\n- `Esc` does nothing while a dialog or the Studio is open, or while you type in a field: close that first.\n- Whether the presentation mode is on is part of the saved workspace state.\n- Available for 3D, live and 2D datasets, in the viewer page (not in Compare panels)."
+    }
   ],
   "buttonId": "btn-presentation",
   "i18nTitle": "title",

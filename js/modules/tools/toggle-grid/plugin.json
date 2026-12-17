@@ -1,7 +1,7 @@
 {
   "id": "toggle-grid",
   "name": "Toggle Grid",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -16,7 +16,40 @@
   "order": 10,
   "description": "Cycles through the grid display modes: none, normal, fine. The reference grid helps to read position and scale in the volume; switch it off for figures.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "Grid in Normal mode around the volume (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1), with the Toggle Grid button in the viewer menu. Each wall also shows a projection of the volume."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The three modes of the button on the same view (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1): None, Normal, Fine."
+    },
+    {
+      "path": "assets/shot-3.webp",
+      "caption": "Dragging the amber handle of a wall to resize it (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Draws a reference grid around the volume: three walls (back, side and floor) behind the specimen, so that position and scale are easier to read.\n\nEach wall also carries a projection of the volume seen along the wall's axis. While the grid is on and the dataset is calibrated, a scale bar in micrometres is shown at the bottom right of the view.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open the **Menu** (top right of the viewer header).\n- In the *Visuals* group, press **Toggle Grid (None / Normal / Fine)**.\n- Each press goes to the next mode: None, Normal, Fine, then None again. The viewer starts on None.\n- At its default size, a wall edge is cut into 10 cells in Normal and 40 in Fine.",
+      "image": 1
+    },
+    {
+      "title": "Resize a wall",
+      "text": "- With the grid on, a small amber handle appears at the far corner of a wall when you look at that wall nearly face on.\n- Drag a handle to shrink or grow that wall. The size snaps to whole grid cells.\n- Double-click the handle to give the wall its default size back.",
+      "image": 2
+    },
+    {
+      "title": "Good to know",
+      "text": "- The grid is drawn in the 3D scene, so it is part of a screenshot: set the mode to None before capturing a clean figure.\n- The grid mode and the wall sizes are part of the saved workspace state.\n- In **Compare**, when the *Display* sync option is on, the grid follows from one volume panel to the others.\n- The *Hide / Show 3D Volume* button keeps the projections drawn on these walls: turn the grid on first.\n- Works in the viewer page and in Compare panels."
+    }
   ],
   "buttonId": "btn-toggle-grid",
   "i18nTitle": "title",

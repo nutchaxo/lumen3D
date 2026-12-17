@@ -1,7 +1,7 @@
 {
   "id": "tracking-inspector",
   "name": "Cell Inspector",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "live"
@@ -20,9 +20,6 @@
   "icon": "scan-search",
   "order": 30,
   "description": "Click a tracked cell (or find it by id) to read its track, region, life span, path length, displacement, straightness and mean speed, walk its lineage, list its neighbours, and draw the neighbour network and the velocity field over the volume.",
-  "images": [
-    "assets/cover.webp"
-  ],
   "tool": "inspect",
   "shortcut": "i",
   "i18nTitle": "title",
@@ -31,5 +28,25 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "images": [],
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Inspects one tracked cell of a timelapse. Clicking a cell with the inspect tool (or typing its id) selects it, and the sidebar then shows its track, region, life span, path length, net displacement, straightness and mean speed, its lineage (parent and daughters) and its nearest neighbours at the current frame. Two optional layers can be drawn over the volume: the neighbour network of the selected cell and a velocity field."
+    },
+    {
+      "title": "How to use it",
+      "text": "- Choose the **Inspect cell** tool in the toolbar (shortcut `i`). A plain click on a tracked cell selects it; a drag still rotates the volume.\n- Or type an id in the **Cell id (e.g. 75)** field and press **Find** (or Enter). The id of the cell or the track id are both accepted.\n- The metric tiles show **Cell**, **Track**, **Region**, **Frames** (first and last frame, count), **Mean speed** (µm/frame, and µm/min when the time base is known), **Path length**, **Net displacement**, **Straightness** and **Event** (**Mitosis**, **Fusion** or none). Names listed as neighbours, parent or daughters are links: click one to select that cell.\n- Tick **Velocity field** to draw an arrow per cell for the next step (the fastest cells only, at most 260 arrows), and **Neighbour network** to draw lines from the selected cell to its closest neighbours (at most 24). **Neighbour distance** sets the radius: 35, 55, 85 or 120 µm."
+    },
+    {
+      "title": "Exports and sharing",
+      "text": "- **Track CSV**: timepoint, x, y, z in the stabilised frame and raw_x, raw_y, raw_z, in µm. **Neighbours CSV** and **Lineage JSON** are the other two buttons. Files are named after the dataset and the cell id.\n- The same three exports are listed in the Download Center under **Analysis exports**; they can be used once a cell is selected.\n- The neighbour distance is shared with Tracking Charts, whose **Neighbours** curve uses it.\n- The selected cell, the two layers and the distance are saved in the workspace."
+    },
+    {
+      "title": "Good to know",
+      "text": "- It requires a `live` dataset (a timelapse) with a cell-tracking layer; the tool is hidden on any other dataset. It works in the full page and in an embedded panel.\n- Numbers are computed in the frame of reference on screen (stabilised or raw).\n- A hidden tracking layer cannot be clicked."
+    }
   ]
 }

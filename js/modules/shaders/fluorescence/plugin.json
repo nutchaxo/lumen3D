@@ -1,7 +1,7 @@
 {
   "id": "fluorescence",
   "name": "🔬 Fluorescence",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -12,14 +12,43 @@
   "renderModeValue": 1,
   "default": true,
   "order": 10,
-  "description": "The default render mode: every channel adds its own light along the ray, the way a fluorescence microscope or Imaris shows a maximum-intensity view. Bright structures glow and nothing hides what lies behind it.",
+  "description": "The default render mode. For each channel the brightest value met along the line of sight is kept (a maximum-intensity projection), each channel is tinted with its colour and the channels are added. Bright structures stay visible at any depth; tissue in front does not hide them.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The viewer opened in Fluorescence (Imaris-like) mode, with the Render mode and Visibility (exposure) controls of the Display panel. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The same view in Fluorescence at exposure 1.00x (left) and in Structure (DVR) at 3.00x (right). E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    }
   ],
   "i18nLanguages": [
     "en",
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "image": 0,
+      "text": "Fluorescence is a way of drawing the volume in the 3D viewer, listed as **Fluorescence (Imaris-like)** in the *Render mode* select.\n\nAlong each line of sight the viewer keeps, for each channel, the brightest value it meets. Each channel is then tinted with its colour, the channels are added, and the result is multiplied by the exposure. This is a maximum-intensity projection per channel.\n\nBright structures stay visible whatever their depth. The price is that the picture says where signal is, not which structure is in front of which."
+    },
+    {
+      "title": "How to use it",
+      "image": 0,
+      "text": "- This is the mode the viewer opens in. To come back to it, open the **Display** panel and choose **Fluorescence (Imaris-like)** in *Render mode* (1).\n- Scale the light with **Visibility (exposure)** (2). The pictures use 1.00x.\n- Keep adjusting each channel (colour, window, gamma) as usual. The render mode only changes how the channels are combined."
+    },
+    {
+      "title": "Compared with Structure (DVR)",
+      "image": 1,
+      "text": "Same dataset, same camera. On the left, Fluorescence: layers of tissue overlap in one image. On the right, Structure (DVR): the light of each sample is weakened by the tissue in front of it, so near material hides far material. Fluorescence at 1.00x is brighter than Structure (DVR) at 3.00x.\n\nChoose Fluorescence to find every bright feature, Structure (DVR) to read shape and layers, and Natural fluorescence for emission with absorption."
+    },
+    {
+      "title": "Good to know",
+      "text": "- The mode has no setting of its own: its only control is the exposure of the Display panel.\n- Switching to another mode leaves the channel settings as they are.\n- The plugin is declared for the viewer page and for embedded panels such as Compare."
+    }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "id": "tracking-trails",
   "name": "Tracking Trails",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "live"
@@ -20,9 +20,6 @@
   "icon": "route",
   "order": 45,
   "description": "Draws the trajectory of every tracked cell over the volume: the path already travelled up to the current frame (optionally the path ahead), coloured by region or by speed, following the volume's clipping and stabilisation.",
-  "images": [
-    "assets/cover.webp"
-  ],
   "buttonId": "btn-tracking-trails",
   "i18nTitle": "title",
   "i18nLanguages": [
@@ -30,5 +27,21 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "images": [],
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Draws the trajectory of every tracked cell of a timelapse over the volume. By default each trail is the path already travelled up to the current frame; the path ahead can be added as a fainter line. Trails are drawn in the same space as the volume and the cell points, so they follow rotation, zoom, the physical aspect ratio, the volume's clipping and the frame of reference on screen (stabilised or raw). A trail with no segment inside the clip box is not drawn, and the mitosis and fusion filters of the tracking layer also apply. The cell selected with the Cell Inspector is drawn brighter and whiter."
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open a timelapse that has a cell-tracking layer and click the **Trajectories** button in the toolbar. A **Trajectories** section opens in the sidebar.\n- **Trail length**: **all frames** or a number of frames (the slider goes up to the length of the series minus one). Older steps fade towards the tail.\n- **Show the path ahead** adds the next steps of the same length as a faint line.\n- **Opacity** goes from 5 to 100 percent (60 by default).\n- **Colour by**: **Region** uses the region colour of each cell; **Speed** colours each step from blue (slow) to red (fast) on one scale fixed by the fastest step of the whole series, so colours stay comparable from frame to frame."
+    },
+    {
+      "title": "Good to know",
+      "text": "- It requires a `live` dataset (a timelapse) whose metadata carries a tracking block with its tracks. On any other dataset the button is not shown. It works in the full page and in an embedded panel.\n- Speed is measured in the frame of reference on screen.\n- If a timelapse has too many trajectories to allocate, a notice asks you to shorten the trail length.\n- The settings and the open state are saved in the workspace."
+    }
   ]
 }

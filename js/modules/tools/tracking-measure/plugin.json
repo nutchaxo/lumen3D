@@ -1,7 +1,7 @@
 {
   "id": "tracking-measure",
   "name": "Cell Distance",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "live"
@@ -19,9 +19,6 @@
   "icon": "move-horizontal",
   "order": 35,
   "description": "Measure the distance between two tracked cells in micrometres: a snapshot at one frame, or a measurement that follows both cells through the timelapse. Saved in the workspace and exportable as CSV/JSON.",
-  "images": [
-    "assets/cover.webp"
-  ],
   "tool": "cell-measure",
   "shortcut": "d",
   "i18nTitle": "title",
@@ -30,5 +27,21 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "images": [],
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Measures the distance between two tracked cells of a timelapse, in micrometres, in three dimensions and in the frame of reference on screen (stabilised or raw). A measurement is drawn in the volume as two markers joined by a line, so it stays correct at any zoom and follows the volume's clipping. Two kinds exist: a **Snapshot**, fixed at the frame where it was taken, and **Follow cells**, which re-reads both cells at every frame."
+    },
+    {
+      "title": "How to use it",
+      "text": "- Choose the **Cell distance** tool in the toolbar (shortcut `d`). A **Cell distance** panel opens over the canvas.\n- Select **Snapshot** or **Follow cells**.\n- Click a first tracked cell (the panel says **Click a second cell.**), then a second one. The measurement is added to the list as **Cells 1**, **Cells 2**... with its distance. A drag rotates the volume and does not pick.\n- A follow-cells row shows **Out of frame** at frames where one of the two cells is absent. If you pick a cell that is absent at the current frame, the panel asks you to move to a frame where it exists, or pick it again.\n- Each row has a button to hide or show the measurement and one to delete it. **Clear measurements** removes them all; the close button of the panel returns to navigation."
+    },
+    {
+      "title": "Good to know",
+      "text": "- A snapshot keeps its distance; its two positions are re-read at its own frame when the frame of reference changes.\n- Measurements are saved with the dataset in the browser (the same store as other measurements, under a tracking scope) and in the workspace.\n- **Cell distances CSV** and **Cell distances JSON** are listed in the Download Center under **Analysis exports**; they can be used as soon as one measurement exists.\n- It requires a `live` dataset (a timelapse) with a cell-tracking layer; the tool is hidden elsewhere. It is available in the full page only, not in embedded panels."
+    }
   ]
 }

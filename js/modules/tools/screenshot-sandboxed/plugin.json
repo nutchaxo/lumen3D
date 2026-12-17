@@ -1,7 +1,7 @@
 {
   "id": "screenshot-sandboxed",
   "name": "Screenshot (sandboxed)",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "platformCompat": ">=1.6.0",
   "contexts": [
     "page"
@@ -14,7 +14,35 @@
   "order": 31,
   "description": "Reference sandboxed plugin: captures the viewer canvas and downloads it as PNG, running entirely inside a null-origin iframe via capability RPC — no DOM, ctx, or admin-API access.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The Screenshot (sandboxed) button in the Export group of the viewer menu, next to the Screenshot button, which has the same camera icon (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The message \"Screenshot saved\" shown by the viewer after the sandboxed plugin downloaded the PNG (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Does the same thing as **Screenshot**: it downloads the current 3D view as a PNG.\n\nThe difference is where the plugin code runs. Here it runs inside a sandboxed iframe, with no access to the page, to the viewer context, to cookies or to the admin API. It is the reference example of a sandboxed plugin.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Frame the view, then open the **Menu** (top right of the viewer header).\n- In the *Export* group, press **Screenshot (sandboxed)** (camera icon; read the tooltip to tell it from **Screenshot**).\n- The browser downloads `<dataset name>_screenshot.png` and the message \"Screenshot saved\" appears at the bottom of the view.",
+      "image": 1
+    },
+    {
+      "title": "How it differs from Screenshot",
+      "text": "- **Screenshot** runs inside the page and saves the file itself. It shows no message when it succeeds.\n- **Screenshot (sandboxed)** runs in an iframe with no network. It declares five capabilities: add a toolbar button, read the canvas image, read basic dataset information, download a file and show a message. Every request goes through the viewer, which checks it.\n- The viewer accepts one download from the sandbox, only shortly after a real click on its button, for a PNG, JPEG, JSON, CSV or text file of at most 32 MiB. A file name whose extension does not match its type gets the right extension.\n- The image travels from the viewer to the iframe and back as base64 text before it is saved. It is the same PNG in the end.\n- It declares no data type, so only the viewer page loads it."
+    },
+    {
+      "title": "Good to know",
+      "text": "- The file name and content rules are those of **Screenshot**: dataset name plus `_screenshot.png`, background as chosen in **Display > Background**.\n- If the capture or the download fails, the message \"Screenshot failed\" appears instead.\n- Use it as a model for plugins that must run without trust in their code."
+    }
   ],
   "sandbox": true,
   "sandboxCapabilities": [

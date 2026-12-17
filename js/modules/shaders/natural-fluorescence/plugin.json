@@ -1,13 +1,13 @@
 {
   "id": "natural-fluorescence",
   "name": "Natural Fluorescence",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "platformCompat": "1.x",
   "contexts": [
     "page",
     "panel"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "shaders",
   "renderModeValue": 2,
   "order": 15,

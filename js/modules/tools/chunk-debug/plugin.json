@@ -1,12 +1,12 @@
 {
   "id": "chunk-debug",
   "name": "Chunk Debug",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "platformCompat": "1.x",
   "contexts": [
     "page"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "tools",
   "group": "visuals",
   "subtype": "toggle",

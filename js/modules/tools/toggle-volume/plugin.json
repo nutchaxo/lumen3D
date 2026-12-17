@@ -1,13 +1,13 @@
 {
   "id": "toggle-volume",
   "name": "Hide / Show 3D Volume",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "platformCompat": "1.x",
   "contexts": [
     "page",
     "panel"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "tools",
   "group": "visuals",
   "subtype": "toggle",

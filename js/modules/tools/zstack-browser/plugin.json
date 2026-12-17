@@ -1,13 +1,13 @@
 {
   "id": "zstack-browser",
   "name": "Z-Stack Browser",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "platformCompat": ">=1.55.9",
   "contexts": [
     "page",
     "panel"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "tools",
   "group": "layouts",
   "subtype": "toggle",

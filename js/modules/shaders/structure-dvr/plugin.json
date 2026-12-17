@@ -1,13 +1,13 @@
 {
   "id": "structure-dvr",
   "name": "🏗️ Structure (DVR)",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "platformCompat": "1.x",
   "contexts": [
     "page",
     "panel"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "shaders",
   "renderModeValue": 0,
   "order": 20,

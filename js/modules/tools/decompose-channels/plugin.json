@@ -1,12 +1,12 @@
 {
   "id": "decompose-channels",
   "name": "Decompose by Channel",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "platformCompat": "1.x",
   "contexts": [
     "page"
   ],
-  "creator": "IRIBHM",
+  "creator": "Morgan CLIMENT",
   "placement": "tools",
   "group": "layouts",
   "subtype": "toggle",

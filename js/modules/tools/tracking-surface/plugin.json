@@ -1,7 +1,7 @@
 {
   "id": "tracking-surface",
   "name": "Tracking Surface",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "platformCompat": ">=1.60.7",
   "dataTypes": [
     "live"
@@ -21,9 +21,6 @@
   "icon": "shell",
   "order": 46,
   "description": "Shows the specimen surface exported with the cell tracking (model.glb) inside the volume, per timepoint and in the frame of reference on screen: uniform, local cell density or region colouring, the volume's own clipping, and an oblique cut plane with a filled cap.",
-  "images": [
-    "assets/cover.webp"
-  ],
   "buttonId": "btn-tracking-surface",
   "i18nTitle": "title",
   "i18nLanguages": [
@@ -31,5 +28,21 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "images": [],
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Shows the specimen surface exported with the cell tracking (the `model.glb` file) inside the volume. The surface has one mesh per timepoint, in the raw and in the stabilised frame, and the one matching the frame of reference on screen is drawn. It sits in the same space as the volume and the cells, so it follows rotation, zoom, the physical aspect ratio and the clipping. It can be coloured uniformly, by local cell density or by region, and cut by an oblique plane that shows a filled cap."
+    },
+    {
+      "title": "How to use it",
+      "text": "- Click the **Tracking surface** button in the toolbar. A section opens in the sidebar.\n- **Opacity** (55 percent by default).\n- **Colour mode**: **Uniform**, **Cell density** (default) or **Region**. Density comes from the tracked cells of the current frame (or from a density stored in the mesh) and is shown on a legend on the canvas; with density, a **Colour map** choice appears (viridis, magma, plasma, inferno, turbo, coolwarm, gray), and clicking the legend also changes it. **Region** colours the surface by the region of the nearest tracked cell.\n- **Follow the volume's clipping** (on by default) cuts the surface with the volume's own clip box and z-stack slab.\n- **Cut plane**: tick **Cut the surface**, pick **XY**, **XZ**, **YZ** or **Oblique**, set the **Plane position** and, for oblique, **Yaw** and **Pitch**. **Reset cut** clears it."
+    },
+    {
+      "title": "Good to know",
+      "text": "- It requires a `live` dataset (a timelapse) with a cell-tracking layer AND an exported surface model: the button is hidden when the tracking block does not name one. Many tracked timelapses do not have a surface.\n- If the model cannot be read, the message **The surface model could not be loaded.** appears, the sidebar section closes and the button switches off.\n- Works in the full page and in an embedded panel.\n- The settings, the cut and the on or off state are saved in the workspace."
+    }
   ]
 }

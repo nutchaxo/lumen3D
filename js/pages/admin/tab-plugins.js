@@ -15,7 +15,7 @@
 
 import { API_ADMIN, t, escHtml, apiFetch, apiFetchStatus, toast, el, refreshIcons, askPassword, throttleText } from './shared.js';
 import { PLACEMENTS, placementLabel, fmtDate, fill, withPluginLock, runPluginUpdates, fetchPluginUpdates,
-         uploadPluginFile, uploadErrorText, updateNotesHtml, notesHtml, fetchPluginChangelog } from './plugin-update.js';
+         uploadPluginFile, uploadErrorText, updateNotesHtml, notesHtml, fetchPluginChangelog, logoHtml, descriptionHtml } from './plugin-update.js';
 import { openMarket, closeMarket, renderMarket } from './plugin-market.js';
 
 let _plugins = [];
@@ -92,11 +92,8 @@ function sourceText(p) {
   return t('admin.pluginSourceManual', 'Déposé à la main sur le serveur');
 }
 
-function cover(p, big = false) {
-  const src = p.images && p.images[0];
-  return src
-    ? `<img class="mkt-img" src="${escHtml(src)}" alt="">`
-    : `<span class="${big ? 'mkt-ph mkt-ph-big' : 'adm-plugin-ic'}"><i data-lucide="${escHtml(p.icon || 'puzzle')}"></i></span>`;
+function cover(p) {
+  return logoHtml(p, 'sm');
 }
 
 function badges(p) {
@@ -274,17 +271,15 @@ function renderDetail(root) {
   const modeText = tier === 'untrusted' ? t('admin.pluginModeNone', "Pas encore approuvé : ne s'exécute pas")
     : mode === 'sandboxed' ? t('admin.pluginModeSandbox', 'Bac à sable (isolé)') : t('admin.pluginModeInPage', 'In-page (confiance totale)');
   const compat = Array.isArray(p.platformCompat) ? p.platformCompat.join(', ') : (p.platformCompat || '');
-  const shots = Array.isArray(p.images) ? p.images : [];
   root.innerHTML = `
     <div class="adm-page-head">
       <div><button class="adm-btn adm-btn-ghost adm-btn-sm" id="plugin-back"><i data-lucide="arrow-left"></i> ${escHtml(t('admin.pluginsBack', 'Retour aux plugins'))}</button></div>
     </div>
     <div class="adm-card plugin-hero">
-      <div class="plugin-hero-cover">${cover(p, true)}</div>
+      <div class="plugin-hero-logo">${logoHtml(p, 'lg')}</div>
       <div class="plugin-hero-main">
         <h2 class="adm-page-title" style="margin:0">${escHtml(p.name || p.id)}</h2>
         <div class="adm-plugin-meta" style="margin:4px 0 8px">${p.version ? `v${escHtml(p.version)}` : ''}${p.creator ? ` · ${escHtml(p.creator)}` : ''} · ${escHtml(placementLabel(p.placement))}${badges(p)}</div>
-        <p class="plugin-hero-desc">${escHtml(p.description || t('admin.pluginNoDescription', 'Aucune description.'))}</p>
         ${updateRow(p)}
         <div class="plugin-hero-actions">
           ${tier === 'untrusted' ? trustControls(p) : ''}
@@ -295,6 +290,8 @@ function renderDetail(root) {
         </div>
       </div>
     </div>
+    <div class="adm-card" style="margin-top:14px"><div class="adm-card-head"><i data-lucide="book-open"></i><span>${escHtml(t('admin.pluginDescription', 'Description'))}</span></div>
+      <div class="adm-card-body plg-desc">${descriptionHtml(p)}</div></div>
     ${tier === 'untrusted' ? `<div class="adm-update-state adm-warn" style="margin:12px 0"><i data-lucide="shield-alert"></i> ${escHtml(t('admin.pluginUntrustedNote', "Ce plugin n'est pas approuvé : il ne s'exécute pas. Vérifiez son origine, puis approuvez-le ci-dessus (l'approbation est liée à son contenu exact)."))}</div>` : ''}
     <div class="adm-card" style="margin-top:14px"><div class="adm-card-body">
       <dl class="mkt-facts">
@@ -312,8 +309,6 @@ function renderDetail(root) {
         ${fact(t('admin.pluginDetailHash', 'Empreinte'), p.trust && p.trust.hash ? `<code class="adm-compat-reason" title="${escHtml(p.trust.hash)}">${escHtml(p.trust.hash.slice(0, 24))}…</code>` : '')}
       </dl>
     </div></div>
-    ${shots.length ? `<div class="adm-card" style="margin-top:14px"><div class="adm-card-head"><i data-lucide="image"></i><span>${escHtml(t('admin.pluginScreens', 'Illustrations'))}</span></div>
-      <div class="adm-card-body"><div class="mkt-shots">${shots.map((s) => `<a href="${escHtml(s)}" target="_blank" rel="noopener"><img src="${escHtml(s)}" alt="" loading="lazy"></a>`).join('')}</div></div></div>` : ''}
     <div class="adm-card" style="margin-top:14px"><div class="adm-card-head"><i data-lucide="file-text"></i><span>${escHtml(t('admin.pluginNotes', 'Notes de version'))}</span></div>
       <div class="adm-card-body" id="plugin-notes"><span class="spinner spinner-sm"></span></div></div>`;
   root.querySelector('#plugin-back')?.addEventListener('click', backToList);

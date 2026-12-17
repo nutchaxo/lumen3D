@@ -86,6 +86,7 @@ switch ($action) {
             $isEnabled = !in_array($p['path'], $disabled, true);
             $tr = admin_classify_plugin($p['path'], modules_dir() . '/' . $p['path'], $approvals, $manifest);
             $gate = lumen_plugin_compat($p, $p['path'], is_string($tr['hash'] ?? null) ? $tr['hash'] : null, $ver, $edition, $overrides);
+            $pics = plugin_local_pictures($p['path'], modules_dir() . '/' . $p['path'], $p);
             $out[] = [
                 'id' => $p['id'] ?? null, 'path' => $p['path'], 'placement' => $p['placement'] ?? null,
                 'name' => $p['name'] ?? ($p['id'] ?? $p['path']), 'icon' => $p['icon'] ?? null,
@@ -94,7 +95,7 @@ switch ($action) {
                 'enabled' => $isEnabled,
                 'protected' => count($enabledShaderPaths) <= 1 && in_array($p['path'], $enabledShaderPaths, true),
                 'description' => is_string($p['description'] ?? null) ? admin_utf8_head($p['description'], 2000) : null,
-                'images' => plugin_local_images($p['path'], modules_dir() . '/' . $p['path'], $p),
+                'images' => $pics['images'], 'imageCaptions' => $pics['imageCaptions'], 'logo' => $pics['logo'], 'sections' => $pics['sections'],
                 'source' => $sourcesRec[$p['path']]['source'] ?? null,
                 'sourceName' => plugin_source_label($sourcesRec[$p['path']]['source'] ?? null, $sourceNames),
                 'installedAt' => $sourcesRec[$p['path']]['at'] ?? null,

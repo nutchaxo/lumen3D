@@ -1,7 +1,7 @@
 {
   "id": "measure-distance",
   "name": "Measure Distance",
-  "version": "1.1.8",
+  "version": "1.1.9",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "3d",
@@ -20,7 +20,18 @@
   "order": 20,
   "description": "Pick two points on the visible surface of a volume and read their calibrated distance in micrometres. Points are placed on what is actually displayed, and a pick with nothing under the cursor is refused rather than guessed. Measurements are kept per dataset and exported as CSV from the Download Center.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "Two points picked on the surface of an E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1: the line and its label in micrometres in the 3D view, and the measurement in the Distance Measurement panel."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "After the first click the panel shows Point A and waits for the second click (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    },
+    {
+      "path": "assets/shot-3.webp",
+      "caption": "A click where nothing is displayed is refused with a message and no point is stored (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
   ],
   "tool": "measure",
   "i18nTitle": "title",
@@ -30,5 +41,23 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Measure the straight-line distance between two points of a 3D volume, in calibrated units.\n\nThe points are picked on what is displayed: the plugin reads the depth under the cursor from the rendered picture, so a point lands on the visible surface of the specimen. The result is drawn in the 3D view as a coloured line with a label (here *Measure 1: 1113.9 µm*) and is listed in the **Distance Measurement** panel.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Choose the **Measure distance** tool in the tools menu, or press `m`.\n- Click point A on the specimen. The panel shows **Point A** with its calibrated position and asks for a second point.\n- Click point B. The line and its label appear and the measurement is added to the list.\n- In the list, type in the name field to rename a measurement, click the colour square to change its colour, use the eye button to hide or show it and the bin button to delete it.\n- **3D values** shows or hides the labels in the 3D view. The slider next to it sets their text size.\n- **Clear measurements** removes all of them.",
+      "image": 1
+    },
+    {
+      "title": "Good to know",
+      "text": "- A click where nothing is displayed is refused with *No structure under the cursor: click on a visible part of the specimen.* No point is stored.\n- A dataset without physical calibration cannot be measured: the panel says so instead of giving a distance.\n- Measurements are kept per dataset in the browser and are part of the saved workspace state.\n- When at least one measurement exists, the Download Center offers **Measurements CSV** and **Measurements JSON** in the 3D viewer, and **Measurements CSV** on a 2D photograph.\n- The plugin is declared for 3D, timelapse (`live`) and 2D datasets and can run inside a Compare panel. The captures above are 3D.",
+      "image": 2
+    }
   ]
 }

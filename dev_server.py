@@ -3342,7 +3342,7 @@ def _admin_plugins() -> list:
             "enabled": is_enabled,
             "protected": len(enabled_shaders) <= 1 and path in enabled_shader_paths,
             "description": _clip(p.get("description"), 2000),
-            "images": _plugin_local_images(path, MODULES_DIR / path, p),
+            **_plugin_local_pictures(path, MODULES_DIR / path, p),
             "source": (sources_rec.get(path) or {}).get("source"),
             "sourceName": _plugin_source_label((sources_rec.get(path) or {}).get("source"), source_names),
             "installedAt": (sources_rec.get(path) or {}).get("at"),
@@ -3371,24 +3371,65 @@ _PLUGIN_IMG_EXT = ("png", "jpg", "jpeg", "webp", "gif")
 _PLUGIN_IMG_REL_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$")
 
 
-def _plugin_local_images(path: str, mod_dir: Path, meta: dict) -> list:
-    """The pictures an installed plugin declares in plugin.json `images` (relative paths
-    inside its folder, png / jpeg / webp / gif, each at most 1 MiB), as same-origin URLs.
-    The first one is its cover."""
+_PLUGIN_SECTIONS_MAX = 12
+
+
+def _plugin_picture_rel(entry):
+    """A picture of plugin.json is a relative path inside the plugin folder or
+    {"path", "caption"} (png / jpeg / webp / gif); None when the entry cannot be one."""
+    rel = entry.get("path") if isinstance(entry, dict) else entry
+    if (not isinstance(rel, str) or not _PLUGIN_IMG_REL_RE.match(rel)
+            or any(set(seg) == {"."} for seg in rel.split("/"))
+            or rel.rsplit(".", 1)[-1].lower() not in _PLUGIN_IMG_EXT):
+        return None
+    return rel
+
+
+def _plugin_sections_clean(raw, n_images: int) -> list:
+    """The Description block of a plugin: at most 12 {title, text, image} sections,
+    `image` = the index of one of its `n_images` pictures or None. Plain text only (the
+    page escapes it); twin api/_admin_lib.php plugin_sections_clean, proven by
+    tests/plugin-sections-vector.json."""
     out = []
-    imgs = meta.get("images")
-    for rel in imgs[:_MKT_IMAGES_PER_PLUGIN] if isinstance(imgs, list) else []:
-        if (not isinstance(rel, str) or not _PLUGIN_IMG_REL_RE.match(rel)
-                or any(set(seg) == {"."} for seg in rel.split("/"))
-                or rel.rsplit(".", 1)[-1].lower() not in _PLUGIN_IMG_EXT):
+    for s in raw[:_PLUGIN_SECTIONS_MAX] if isinstance(raw, list) else []:
+        if not isinstance(s, dict):
             continue
+        title = _clip(s.get("title"), 120) or ""
+        text = _clip(s.get("text"), 2400) or ""
+        if not title.strip() and not text.strip():
+            continue
+        img = s.get("image")
+        out.append({"title": title, "text": text,
+                    "image": img if isinstance(img, int) and not isinstance(img, bool) and 0 <= img < n_images else None})
+    return out
+
+
+def _plugin_local_pictures(path: str, mod_dir: Path, meta: dict) -> dict:
+    """What an installed plugin shows of itself: the pictures it declares in plugin.json
+    (`images`, the first one is its cover, each with an optional caption; `logo`, its
+    small mark; each at most 1 MiB, inside its folder) as same-origin URLs, and its
+    Description `sections`."""
+    def url_of(rel):
         f = mod_dir / rel
         try:
             if f.is_file() and not f.is_symlink() and f.stat().st_size <= _MKT_IMAGE_MAX:
-                out.append(f"js/modules/{path}/{rel}")
+                return f"js/modules/{path}/{rel}"
         except OSError:
-            continue
-    return out
+            pass
+        return None
+
+    urls, caps = [], []
+    imgs = meta.get("images")
+    for entry in imgs[:_MKT_IMAGES_PER_PLUGIN] if isinstance(imgs, list) else []:
+        rel = _plugin_picture_rel(entry)
+        u = url_of(rel) if rel else None
+        if u:
+            urls.append(u)
+            caps.append((_clip(entry.get("caption"), 240) or "") if isinstance(entry, dict) else "")
+    logo_rel = _plugin_picture_rel(meta.get("logo"))
+    return {"images": urls, "imageCaptions": caps,
+            "logo": url_of(logo_rel) if logo_rel else None,
+            "sections": _plugin_sections_clean(meta.get("sections"), len(urls))}
 
 
 def _plugin_source_label(source, names: dict):
@@ -5755,6 +5796,8 @@ def _marketplace_list(source_id: str = "official") -> dict:
         newer = bool(from_here and cur and latest and _version_tuple(latest) > _version_tuple(cur))
         imgs = e.get("images")
         n_img = min(len(imgs), _MKT_IMAGES_PER_PLUGIN) if isinstance(imgs, list) else 0
+        shown = [i for i in range(n_img) if isinstance(imgs[i], dict) and isinstance(imgs[i].get("url"), str)]
+        logo_e = e.get("logo")
         card.update({"installed": local is not None,
                      "installedVersion": cur,
                      "installedFrom": _plugin_source_of(path) if local is not None else None,
@@ -5765,8 +5808,12 @@ def _marketplace_list(source_id: str = "official") -> dict:
                      "editionMismatch": edition_mismatch,
                      "source": src["id"],
                      "images": [f"api/admin.php?action=marketplace_image&source={src['id']}"
-                                f"&id={urllib.parse.quote(pid, safe='')}&n={i}" for i in range(n_img)
-                                if isinstance(imgs[i], dict) and isinstance(imgs[i].get("url"), str)],
+                                f"&id={urllib.parse.quote(pid, safe='')}&n={i}" for i in shown],
+                     "imageCaptions": [_clip(imgs[i].get("caption"), 240) or "" for i in shown],
+                     "logo": (f"api/admin.php?action=marketplace_image&source={src['id']}"
+                              f"&id={urllib.parse.quote(pid, safe='')}&n=logo"
+                              if isinstance(logo_e, dict) and isinstance(logo_e.get("url"), str) else None),
+                     "sections": _plugin_sections_clean(e.get("sections"), len(shown)),
                      "notes": _plugin_notes_for(e.get("changelog"), cur, local is not None)})
         out.append(card)
     return {**base, "plugins": out}
@@ -6039,7 +6086,7 @@ PLUGIN_SOURCES_FILE = ROOT / "api" / "plugin-sources.json"
 MKT_CACHE_DIR = ROOT / "api" / "marketplace-cache"
 _MKT_MAX_SOURCES = 20
 _MKT_IMAGE_MAX = 1 << 20
-_MKT_IMAGES_PER_PLUGIN = 5
+_MKT_IMAGES_PER_PLUGIN = 12
 _MKT_CACHE_MAX_FILES = 120
 _MKT_CATALOG_TTL = 60.0
 _MKT_ALLOW_PRIVATE = os.environ.get("LUMEN_MARKETPLACE_ALLOW_PRIVATE", "").strip().lower() in ("1", "true", "yes")
@@ -6377,8 +6424,9 @@ def _marketplace_image(source_id: str, pid: str, n):
     src = _mkt_source(source_id) if isinstance(source_id, str) and _SOURCE_ID_RE.match(source_id or "") else None
     if src is None:
         return 404, None, "unknown_source"
+    is_logo = n == "logo"
     try:
-        idx = int(n)
+        idx = 0 if is_logo else int(n)
     except (TypeError, ValueError):
         return 400, None, "bad_image"
     try:
@@ -6388,10 +6436,15 @@ def _marketplace_image(source_id: str, pid: str, n):
     except OSError:
         return 502, None, "catalog_fetch_failed"
     entry = next((e for e in entries if str(e.get("id")) == pid), None)
-    imgs = entry.get("images") if entry else None
-    if not isinstance(imgs, list) or not 0 <= idx < min(len(imgs), _MKT_IMAGES_PER_PLUGIN):
-        return 404, None, "no_image"
-    im = imgs[idx]
+    if is_logo:
+        im = entry.get("logo") if entry else None
+        if not isinstance(im, dict):
+            return 404, None, "no_image"
+    else:
+        imgs = entry.get("images") if entry else None
+        if not isinstance(imgs, list) or not 0 <= idx < min(len(imgs), _MKT_IMAGES_PER_PLUGIN):
+            return 404, None, "no_image"
+        im = imgs[idx]
     url = im.get("url") if isinstance(im, dict) else None
     want = im.get("sha256") if isinstance(im, dict) else None
     want = want.lower() if isinstance(want, str) and re.fullmatch(r"[0-9a-fA-F]{64}", want) else None

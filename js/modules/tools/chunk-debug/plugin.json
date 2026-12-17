@@ -1,7 +1,7 @@
 {
   "id": "chunk-debug",
   "name": "Chunk Debug",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "platformCompat": "1.x",
   "contexts": [
     "page"
@@ -14,7 +14,22 @@
   "order": 90,
   "description": "Debug overlay: draw brick (chunk) boundaries, inspect each chunk's id / size / pack file on hover, cycle overlapping chunks with Ctrl + wheel, and click to copy a chunk's metadata. Works in 3D, z-stack and oblique-slice modes.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "Chunk debug on an E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1: the edges of the bricks, the hovered brick in red, its tooltip and the Bricks on screen panel."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The toolbar menu of the viewer: Chunk debug is the bug icon in the Visuals group."
+    },
+    {
+      "path": "assets/shot-3.webp",
+      "caption": "Ctrl + wheel walks the bricks stacked under the pointer: the tooltip goes from overlap 1/3 to 2/3 (chunks 1_4_4 and 0_4_4). E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    },
+    {
+      "path": "assets/shot-4.webp",
+      "caption": "A click on the hovered brick copies its metadata and the viewer confirms it. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    }
   ],
   "buttonId": "btn-chunk-debug",
   "requires": [
@@ -27,5 +42,32 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "image": 0,
+      "text": "Chunk debug is a developer overlay. It shows how the volume on screen is cut into bricks (chunks) and where each brick is stored.\n\nIt draws the edges of every non-empty brick of the resolution level on screen (1). The brick under the pointer is outlined in red (2), and a tooltip (3) gives:\n- the chunk id,\n- its size in voxels and in micrometres, and how it is stored (with a 1-voxel border),\n- the stored size in bytes and the number of channels,\n- the pack file that holds it,\n- the level (LOD), and the overlap count when several bricks lie along the line of sight.\n\nA panel at the bottom right, *Bricks on screen* (4), gives the brick format and the number of voxels per brick."
+    },
+    {
+      "title": "How to use it",
+      "image": 1,
+      "text": "- Open the menu at the right of the viewer header (1). In the **Visuals** group, press the bug icon, **Chunk debug (brick boundaries)** (2). The button is filled while the overlay is on.\n- Move the pointer over the volume: the brick under it turns red and the tooltip follows.\n- Press the button again to turn the overlay off.\n- The edges are drawn on their own canvas, so they stay sharp while the volume is drawn at low resolution during a camera move."
+    },
+    {
+      "title": "Bricks stacked along the view",
+      "image": 2,
+      "text": "Several bricks can lie behind each other under the pointer. The tooltip then ends with the position in that stack, for example *overlap 1/3*.\n\n- Hold **Ctrl** and turn the wheel to walk the stack from front to back, and back again.\n- A plain wheel keeps zooming the volume as usual."
+    },
+    {
+      "title": "Copy the metadata of a brick",
+      "image": 3,
+      "text": "Click the hovered brick: the content of the tooltip is copied to the clipboard and the viewer shows *Chunk metadata copied to clipboard*. A drag of more than a few pixels is a camera move, not a click."
+    },
+    {
+      "title": "Good to know",
+      "text": "- It needs brick data (`requires: bricks`). On a dataset without bricks it says so, and it asks you to wait if the volume is not loaded yet.\n- In the z-stack browser and with the oblique slice, the bricks are drawn as their section by the slice plane instead of as boxes.\n- When the dataset kept its previous brick tree after a data update, the *Bricks on screen* panel also offers a **Version** select (Current / Previous). Switching reloads the page on the same view. This dataset kept none, and the panel says so.\n- The plugin is for the viewer page only, not for embedded panels such as Compare."
+    }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "id": "figure-panel",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "platformCompat": ">=1.51.0",
   "creator": "Morgan CLIMENT",
   "placement": "tools",
@@ -25,7 +25,20 @@
   "order": 30,
   "buttonId": "btn-figure-panel",
   "description": "Compose several 2D photographs into one figure — at a common physical scale with a shared bar, or at the same image size with a bar per panel; every panel keeps its own calibration in the Studio; export PNG or open in the Studio.",
-  "images": [
-    "assets/cover.webp"
+  "logo": "assets/logo.png",
+  "images": [],
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Builds one figure out of several 2D photographs of the collection: a grid of panels with optional labels and scale bars, ready to export as a PNG or to refine in the Studio. Every panel is drawn from the full-resolution photograph, in its saved orientation (see Orientation 2D). Display adjustments and stain isolation are not applied."
+    },
+    {
+      "title": "How to use it",
+      "text": "- Click the **Figure panel builder** button in the toolbar. A dialog lists every 2D photograph with a preview; tick the ones to include (**All** and **None** select or clear the whole list). The photograph you are viewing is ticked at first.\n- **Columns**: automatic, or 1 to 5.\n- **Scale**: **same physical scale (a shared bar)** resamples every panel to the coarsest pixel size of the selection (panels are never enlarged) so one scale bar is true for all; **same image size (a bar per panel)** fills equal cells, each panel with its own bar.\n- **Label**: stage, name, stage + name, or none. **Background**: dark or light. **Scale bar**: auto or none.\n- The status line gives the number of panels and the size of the figure in pixels. Then click **Export PNG** (file `figure_panel_<n>.png`) or **Open in Studio**."
+    },
+    {
+      "title": "Good to know",
+      "text": "- In the Studio each panel keeps its own calibration: a scale bar or a distance placed on a panel reads that panel's micrometres per pixel, and follows it if moved onto another panel.\n- A photograph without a pixel size cannot join the physical scale: it is fitted into the cell, tagged **uncalibrated** and carries no bar.\n- A photograph that cannot be loaded keeps its place with the text **photograph unavailable**, and the status line counts it.\n- The figure is limited to what a browser can allocate (6000 px wide at most, and a total pixel budget), so a very large selection is scaled down.\n- Available for 2D photograph datasets, in the full page only (it opens a dialog)."
+    }
   ]
 }

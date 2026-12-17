@@ -1,7 +1,7 @@
 {
   "id": "histogram",
   "name": "Histogram Controls",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -11,14 +11,42 @@
   "placement": "channels",
   "subtype": "per-channel",
   "order": 10,
-  "description": "Shows the intensity histogram of each channel with minimum and maximum handles and a gamma slider, so the display window can be set by eye. It follows the channels and the quality on screen and never alters the stored data.",
+  "description": "Draws the intensity histogram of each channel with three handles (minimum, midtone / gamma and maximum) and the presets Auto, Soft, Contrast and Reset, so the display window can be set by eye. It only changes how the channel is displayed, never the stored data.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "Channel card of Ch1-T1 in the viewer: histogram strip with its three handles, their readout, the Auto / Soft / Contrast / Reset buttons and Ignore low. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The same view before and after moving the min and max handles of Ch1-T1 (window 0 - 255, then 32 - 148; the gamma followed, from 1.00 to 3.63). E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    }
   ],
   "i18nLanguages": [
     "en",
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "image": 0,
+      "text": "Histogram Controls puts an intensity histogram and a display window in the card of every channel. The window sets which intensities are shown dark, which are shown at full colour, and how the values in between are spread.\n\nOn the picture, in the card of Ch1-T1:\n- 1: three handles on the strip, minimum, midtone (gamma) and maximum.\n- 2: the histogram of the channel, drawn on a strip that fades from black to the channel colour.\n- 3: the values of the handles, read as Min and Max on a 0 - 255 scale and as Gamma.\n- 4: the presets Auto, Soft, Contrast and Reset.\n- 5: the Ignore low checkbox.\n\nThe viewer computes the histogram from the volume on screen. Moving a handle only changes how the channel is displayed, never the stored data."
+    },
+    {
+      "title": "How to use it",
+      "image": 1,
+      "text": "- Open a dataset in the viewer. If the card of a channel is folded, unfold it with the arrow at the right of its name.\n- Drag the **min** handle to the right to hide the dim background.\n- Drag the **max** handle to the left to bring bright structures to full colour.\n- Drag the middle handle to change the gamma. The *Gamma* readout follows it.\n- You do not have to hit a handle: a press anywhere on the strip takes the nearest one and moves it there. This also works with a finger.\n- Each channel has its own window. The midtone handle keeps its place when you move min or max, so the gamma changes too. The picture shows the same view with the window 0 - 255 (gamma 1.00), then 32 - 148 (gamma 3.63) on Ch1-T1 only."
+    },
+    {
+      "title": "The buttons",
+      "text": "- **Auto** sets Min and Max from the histogram of the channel, leaving out about the darkest and the brightest 0.5 % of the voxels, and puts the midtone halfway between them.\n- **Soft** applies a wide window, about 5 to 240.\n- **Contrast** applies a narrower one, about 20 to 209.\n- **Reset** returns to 0 - 255 with a gamma of 1.00 and switches Ignore low off.\n- **Ignore low** redraws the histogram with the lowest intensities weighted down, so the part of the curve that holds signal is easier to read. It does not change the picture."
+    },
+    {
+      "title": "Good to know",
+      "text": "- Min and max stay at least 1 % of the range apart, and the middle handle stays between them.\n- The curve is drawn on a linear scale. The tall peak of the darkest values is capped for display so that the rest of the curve stays visible.\n- The plugin is declared for the viewer page and for embedded panels such as Compare.\n- The strip, the readout and the presets belong to this plugin. The channel colour, the visibility checkbox and the summary line under the name (`0-255 | gamma 1.00 | 70%`) are part of the viewer itself."
+    }
   ]
 }

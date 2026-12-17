@@ -1,6 +1,6 @@
 {
   "id": "display-adjust",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": ">=1.51.0",
   "creator": "Morgan CLIMENT",
   "placement": "tools",
@@ -26,7 +26,20 @@
   "order": 15,
   "buttonId": "btn-display-adjust",
   "description": "Non-destructive brightness, contrast, gamma, white balance and background flattening for a 2D photograph, with a live preview. Nothing is written to the file: the adjustments only change what the screen shows and can be reset in one click.",
-  "images": [
-    "assets/cover.webp"
+  "logo": "assets/logo.png",
+  "images": [],
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Changes how a 2D photograph looks on screen, without changing the photograph. Brightness, contrast, gamma, a red and a blue balance and a background flattening act on the displayed picture only, with a live preview. The file on the server, the measurements and the stain isolation all keep reading the untouched photograph."
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open a 2D photograph and click the **Display adjustments** button in the toolbar. A **Display** section opens in the sidebar.\n- **Brightness** and **Contrast** go from -100 to 100. **Gamma** goes from 0.3 to 3.\n- **Red** and **Blue** are multipliers from 0.6 to 1.6 (shown with a x sign) to correct the colour balance of the picture.\n- Tick **Flatten the background (vignetting)** to even out a lighting gradient across the field.\n- **Reset** returns every value to neutral in one click. Clicking the toolbar button again hides the section; the adjustments stay applied."
+    },
+    {
+      "title": "Good to know",
+      "text": "- The sidebar states it itself: **Display only: measurements and stain isolation read the untouched photograph.**\n- While the page's stain isolation is switched on, the picture shows the isolation result and these adjustments are not applied to it.\n- Only the newest slider value is processed while you drag, so large photographs stay responsive.\n- The values and the open or closed state of the section are saved in the workspace and restored with it.\n- The Figure Panel Builder composes the original photographs, so these adjustments are not applied to its figures.\n- Available for 2D photograph datasets only, in the full page and in an embedded panel."
+    }
   ]
 }

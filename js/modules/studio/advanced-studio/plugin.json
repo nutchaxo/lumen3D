@@ -1,7 +1,7 @@
 {
   "id": "advanced-studio",
   "name": "Advanced Studio",
-  "version": "1.8.5",
+  "version": "1.8.6",
   "platformCompat": ">=1.88.0",
   "dataTypes": [
     "3d",
@@ -14,9 +14,51 @@
   "placement": "studio",
   "icon": "microscope",
   "order": 10,
-  "description": "An ImageJ-style Advanced view for the Studio: flatten several slices of the chosen plane into one lossless 16/32-bit slice (Z Project), then work on the full-precision voxels with the tools of ImageJ 1.54p: brightness and contrast, lookup tables, threshold, selections (including the Wand, segmented line and angle), measurements and particle analysis, background subtraction and contrast enhancement, filters and image math, binary tools (EDM, watershed, skeletons, Find Maxima), Image Calculator and channel split, merge and arrange, rotate, scale, canvas size, bin and calibration, and colocalization (Pearson, Manders, Costes, Li); plus the Fiji tools a browser can run with Fiji's own menus and parameters (Auto Threshold and Auto Local Threshold, CLAHE, Tubeness and Frangi, FFT and Bandpass, Directionality, Coloc 2, Cell Counter, Analyze Skeleton, Local Thickness, Fractal Box Count, Curve Fitting), File › Open from Library (any dataset of the site, as a z-stack projection or an oblique plane, from its original TIFF when there is one) a panel layout where every image has its own view (split, tabs, dock, float), and ImageJ image stacks: channels × slices × frames with StackWindow sliders, the Image › Stacks, Hyperstacks, Type and Color menus, 24-bit RGB images, the Process Stack? question, and TIFF stacks and hyperstacks read and written as ImageJ does.",
+  "description": "An ImageJ-style Advanced view for the Studio: open a slice of a volume as lossless image data, then use menus for threshold, selections, measurements and particle analysis, filters, binary tools, channel split and merge, colocalization, image stacks and ImageJ macros (.ijm). Every image gets its own window.",
+  "logo": "assets/logo.png",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The Advanced view with an E8.5 mouse embryo slice (Egfl7-GFP / DAPI / Pecam1) split into its three channels: one window per image, ImageJ-style menus and tools on top."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "Reaching it: the viewer's Slice inspector on an XY plane with its Open in Studio (HD) button, then the Simple / Advanced switch in the Studio's top bar."
+    },
+    {
+      "path": "assets/shot-3.webp",
+      "caption": "Threshold and Analyze Particles on the DAPI channel of the E8.5 embryo slice: particle outlines, Results table, Summary and ROI Manager."
+    },
+    {
+      "path": "assets/shot-4.webp",
+      "caption": "The Macro Editor running a short .ijm macro over four open images of the E8.5 embryo slice, with its output in the Log window."
+    }
+  ],
+  "sections": [
+    {
+      "title": "What it does",
+      "image": 0,
+      "text": "The Advanced view is an ImageJ-style image workbench inside the Studio. It opens the slice you chose in the viewer as real image data, read lossless from the dataset, and gives you the menus **File**, **Edit**, **Image**, **Process**, **Analyze**, **Plugins**, **Window** and **Help**, with the selection tools in a bar below them.\n\nEvery image gets its own window. Windows can be split, tabbed, docked or floated. Display changes (brightness and contrast, lookup tables, the threshold overlay) never touch the pixels; **Apply**, filters and type changes do, and they can be undone while memory allows.\n\nAmong the commands: threshold and Auto Threshold, selections and the ROI Manager, Measure and Analyze Particles, background subtraction and contrast enhancement, filters and image math, binary tools, Image Calculator, channel split, merge and arrange, rotate, scale and calibration, colocalization, FFT, image stacks and hyperstacks, and ImageJ macros. **Help › About Advanced view…** lists the families."
+    },
+    {
+      "title": "How to open it",
+      "image": 1,
+      "text": "The Advanced view works on a 3D or timelapse dataset and needs an axis-aligned plane.\n\n- Open the menu at the top right of the viewer and pick the Slice tool (scissors) under **Tools**.\n- In the **Slice inspector**, click the **XY**, **XZ** or **YZ** preset and move **Position** to the slice you want. The Z-stack browser works as well.\n- Click **Open in Studio (HD)**. The Studio opens on the plane already on screen.\n- In the Studio's top bar, click **Advanced**, next to **Simple**. The first time, loading the view can take several seconds.\n- A **Z Project…** dialog opens. For a figure that covers several slices, set **Start slice** and **Stop slice** and pick the **Projection type**: Average Intensity (selected the first time), Max Intensity, Min Intensity, Sum Slices, Standard Deviation, Median, or **Stack (no projection)** to keep every slice. Choose the **Resolution** and click **OK**. A figure that is a single plane opens as it is stored.\n\n**File › Back to Simple view** returns to the Simple Studio and **File › Close Studio** closes it."
+    },
+    {
+      "title": "A real analysis",
+      "image": 2,
+      "text": "The picture shows the DAPI channel of an E8.5 embryo slice, measured in the Advanced view.\n\n- **Image › Color › Split Channels** gives one window per channel (C1, C2, C3). C2 is the DAPI channel.\n- **Image › Adjust › Threshold…** on C2. The window offers a method list (Default, Huang, Intermodes, IsoData, Li, Otsu, Triangle, Yen and others), **Dark background**, **Auto**, **Apply**, **Reset** and **Set…**. Here the range is 72 to 255.\n- **Analyze › Analyze Particles…** with a size of 20-Infinity (µm^2), **Show** set to **Overlay**, and **Display results**, **Summarize** and **Add to Manager** ticked.\n- The result: 378 particles outlined in cyan, a **Results** table (Area, Mean, Min, Max per particle), a **Summary** (count, total area, average size, %Area, mean) and a **ROI Manager** list with one selection per particle.\n\nAreas are in µm^2 because the dataset's calibration (1.277 µm per pixel here) is carried into the image. The numbers depend on the slice and the threshold; they are an example, not a reference value."
+    },
+    {
+      "title": "Macros",
+      "image": 3,
+      "text": "ImageJ macros (`.ijm`) run inside the Studio.\n\n- **Plugins › Macros › Edit…** opens the **Macro Editor** with **Run**, **Run selection**, **Abort**, **Open…**, **Save…** and **Install**. The same submenu has **Run…**, **Run code…**, **Startup Macros…** and **Record…**.\n- `print()` output goes to the **Log** window. The macro in the picture reads the pixel size and the mean and maximum of each open image.\n- **Record…** writes what you do by hand as a macro; it never records what a running macro does.\n- File functions of a macro only reach folders you add in the editor's **Files** section (**Add folder…**, **Choose read-only…**, or drop a folder). Nothing on the server, no dataset and no network address is reachable from a macro."
+    },
+    {
+      "title": "Good to know",
+      "text": "- Your work is saved in this browser as you go. Reopening the same figure asks **Resume your work?** with **Resume the saved work** or **Start again from the data**. Closing an image with changes asks **Save as TIFF…**, **Discard** or **Cancel**.\n- Results stay saved with your work. Other table windows (lists, colocalization results, distributions) and plot windows are not kept when the page is reloaded: copy them or save them as CSV or PNG.\n- Images, undo steps and caches share one memory budget per view.\n- Differences from ImageJ: **Clear** and **Clear Outside** use 0 (black) and **Fill** uses the maximum value, because fluorescence images have a dark background.\n- The plugin loads only when the Studio first opens. It declares the data types `3d` and `live` and the `page` context, so it is not offered inside Compare panels."
+    }
   ],
   "i18nTitle": "mode",
   "i18nLanguages": [

@@ -1,7 +1,7 @@
 {
   "id": "gaussian-filter",
   "name": "Gaussian Filter",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -13,12 +13,45 @@
   "order": 20,
   "description": "Smooths one channel with an in-plane Gaussian blur (each Z slice in X and Y, never along Z) to calm the noise before you look closer. One slider sets sigma in voxels of the displayed level. The filter only changes what is shown, runs in a worker so the page stays responsive, and is available when the volume is held in a dense texture.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "Ch1-T1 of the viewer with the Gaussian blur slider set to 2.0 (volume held in a dense texture). E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "Ch1-T1 alone, zoomed on one region: Gaussian blur sigma 0.0 on the left, 2.0 on the right. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    },
+    {
+      "path": "assets/shot-3.webp",
+      "caption": "The slider of the same card when the volume is held as a sparse brick atlas: it is disabled. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+    }
   ],
   "i18nLanguages": [
     "en",
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "image": 1,
+      "text": "Gaussian Filter adds a slider called **Gaussian blur σ** to the card of every channel. It smooths that channel with a Gaussian blur to calm the noise before you look closer.\n\nThe blur is in-plane: each Z slice is smoothed in X and Y, and never along Z. Sigma goes from 0 to 5 in steps of 0.1, in voxels of the level on screen. At 0.0 the channel is shown as it is.\n\nThe picture shows one region of Ch1-T1 at sigma 0.0 and 2.0: the grain of single voxels is smoothed, and real edges are softened too, so pick the smallest sigma that is enough. Only the display changes, the stored data is never altered. The calculation runs in a worker, so the page stays responsive."
+    },
+    {
+      "title": "How to use it",
+      "image": 0,
+      "text": "- Open a dataset in the viewer and unfold the card of the channel to smooth.\n- Drag **Gaussian blur σ** (1). The value at the right of the slider (2) follows the handle.\n- Release the slider: the blur is applied when you let go, not while you drag.\n- Only this channel is smoothed (3), the others are left as they are.\n- Set the slider back to 0.0 to see the raw channel again."
+    },
+    {
+      "title": "When the slider is disabled",
+      "image": 2,
+      "text": "The blur works on a volume held in one dense texture on the GPU. When the viewer holds the volume as a sparse brick atlas, the slider is disabled. Hold the pointer over its row to read why: *Not available at this quality (sparse brick atlas): choose a lower quality to use the blur.*\n\nThe viewer decides between the two forms itself, and the interface has no control to force one. In the build tested for these pictures the volume was a sparse atlas at every resolution from 256 to Native, so the slider stayed disabled whatever the resolution chosen. The pictures with the blur active were taken after switching the compressed atlas off with the viewer's `setGpuCompression` call, at resolution 1024, which puts the volume in a dense texture."
+    },
+    {
+      "title": "Good to know",
+      "text": "- A sigma set before a volume is loaded is kept and applied once the volume is there.\n- If the filter fails on a channel, the channel is shown unfiltered and the viewer says so in its status line.\n- The plugin is declared for the viewer page and for embedded panels such as Compare."
+    }
   ]
 }

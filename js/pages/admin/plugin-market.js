@@ -15,7 +15,7 @@
 'use strict';
 
 import { API_ADMIN, t, escHtml, apiFetch, apiFetchStatus, toast, refreshIcons, askPassword, throttleText } from './shared.js';
-import { PLACEMENTS, placementLabel, fmtDate, fill, withPluginLock, notesHtml, pluginUpdateErrorText } from './plugin-update.js';
+import { PLACEMENTS, placementLabel, fmtDate, fill, withPluginLock, notesHtml, pluginUpdateErrorText, logoHtml, descriptionHtml } from './plugin-update.js';
 
 let _root = null;
 let _hooks = {};
@@ -140,8 +140,8 @@ function compatBadge(p) {
 function cover(p, big = false) {
   const src = p.images && p.images[big ? _shot : 0];
   return src
-    ? `<img class="mkt-img" src="${escHtml(src)}" alt="" loading="lazy">`
-    : `<div class="mkt-ph"><i data-lucide="${escHtml(p.icon || 'puzzle')}"></i></div>`;
+    ? `<img class="mkt-img" src="${escHtml(src)}" alt="${escHtml((p.imageCaptions && p.imageCaptions[big ? _shot : 0]) || '')}" loading="lazy">`
+    : `<div class="mkt-ph">${logoHtml(p, 'lg')}</div>`;
 }
 
 function stateButton(p) {
@@ -173,7 +173,7 @@ function card(p) {
   return `<article class="mkt-card" data-act="open" data-id="${escHtml(p.id)}" tabindex="0" role="button" aria-label="${escHtml(p.name || p.id)}">
       <div class="mkt-cover">${cover(p)}</div>
       <div class="mkt-card-body">
-        <div class="mkt-card-title"><b>${escHtml(p.name || p.id)}</b>${p.latestVersion ? `<span class="mkt-ver">v${escHtml(p.latestVersion)}</span>` : ''}</div>
+        <div class="mkt-card-title">${logoHtml(p, 'xs')}<b>${escHtml(p.name || p.id)}</b>${p.latestVersion ? `<span class="mkt-ver">v${escHtml(p.latestVersion)}</span>` : ''}</div>
         <div class="mkt-card-meta">${escHtml(p.creator || '')}${p.creator && when ? ' · ' : ''}${escHtml(when)}</div>
         <p class="mkt-card-desc">${escHtml(p.description || '')}</p>
         <div class="mkt-card-foot">
@@ -297,6 +297,7 @@ function renderDetail() {
       </div>
       <div class="mkt-detail-main">
         <div class="mkt-badges">${trustBadge(p)} ${compatBadge(p)}${p.installed ? ` <span class="adm-tag adm-tag-ok">${escHtml(t('admin.mktInstalled', 'Installé'))}${p.installedVersion ? ` v${escHtml(p.installedVersion)}` : ''}</span>` : ''}</div>
+        <h2 class="mkt-detail-title">${logoHtml(p, 'sm')}<span>${escHtml(p.name || p.id)}</span></h2>
         <p class="mkt-detail-desc">${escHtml(p.description || t('admin.pluginNoDescription', 'Aucune description.'))}</p>
         <div class="mkt-detail-action">${stateButton(p)}</div>
         <dl class="mkt-facts">
@@ -308,9 +309,12 @@ function renderDetail() {
           ${fact(t('admin.pluginDetailSource', 'Source'), escHtml(srcLabel(activeSource())))}
           ${caps}
         </dl>
+        ${p.sections && p.sections.length ? `<a class="mkt-jump" href="#mkt-description">${escHtml(t('admin.pluginDescription', 'Description'))} ↓</a>` : ''}
         ${p.notes && p.notes.length ? `<h3 class="mkt-sub">${escHtml(p.installed ? t('admin.pluginWhatsNew', 'Nouveautés') : t('admin.pluginLatestNotes', 'Dernière version'))}</h3>${notesHtml(p.notes)}` : ''}
       </div>
-    </div>`;
+    </div>
+    ${p.sections && p.sections.length ? `<div class="adm-card" id="mkt-description" style="margin-top:16px"><div class="adm-card-head"><i data-lucide="book-open"></i><span>${escHtml(t('admin.pluginDescription', 'Description'))}</span></div>
+      <div class="adm-card-body plg-desc">${descriptionHtml({ ...p, description: '' })}</div></div>` : ''}`;
   refreshIcons(_root);
 }
 

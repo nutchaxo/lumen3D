@@ -1,7 +1,7 @@
 {
   "id": "download-center",
   "name": "Download Center",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "3d",
@@ -17,9 +17,33 @@
   "subtype": "action",
   "icon": "download",
   "order": 10,
-  "description": "Opens the Download Center: a file explorer over the dataset's download/ folder (original files, TIFF, projections, archives), the OME-Zarr export of the lossless levels, and generated exports such as the measurements CSV, metadata, annotations, figures and the workspace.",
+  "description": "Opens the Download Center of the open dataset: a file explorer over its download/ folder, exports of the measurements and plugin tables, the lossless OME-Zarr export and the display bricks (WebP Q30).",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The Download Center dialog (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1) after one distance measurement: the measurement exports, the empty download/ folder message, the OME-Zarr export and the display bricks download."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The Download Center button in the Export group of the viewer menu (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Opens one dialog that gathers everything you can take out of the dataset that is open: the files its authors provide, the results of your own work in the viewer, and exports of the data itself.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open the **Menu** (top right of the viewer header).\n- In the *Export* group, press **Download Center**.\nThe dialog has these sections, from top to bottom:\n\n- **Analysis exports**: shown only when there is something to export. After a distance measurement it offers **Measurements CSV** and **Measurements JSON**. A plugin can add its own tables, and a chart shown by a plugin adds Graph PNG, SVG and CSV.\n- **Dataset files**: a file explorer over the dataset's `download/` folder. Folders open with a path bar to go back; each file is a download link with its type and size. When the dataset has no such folder, the dialog says \"No downloadable files provided for this dataset.\"\n- **OME-Zarr export (napari, Fiji, Python)**: tick the levels and channels, then **Export .ome.zarr.zip**. The lossless voxels are written as an OME-Zarr v0.5 store in a zip, in micrometres, with the channel names and colours. It is built in your browser from the dataset's bricks. The dialog shows how much it reads. A timelapse exports the timepoint on screen.\n- **Display bricks (WebP Q30)**: tick the levels, then **Download .q30.zip**. These are the compressed bricks the site displays, lighter than the lossless data and read only by Lumen3D tools. For measurements, use the OME-Zarr export.",
+      "image": 1
+    },
+    {
+      "title": "Good to know",
+      "text": "- The OME-Zarr section appears once the volume is loaded and the browser supports compression streams. The Display bricks section appears only for datasets stored in the format that has the Q30 bricks.\n- The demo dataset shown here has no `download/` folder, hence the empty message. A dataset published with one lists its files here.\n- Available for 3D, live and 2D datasets, in the full page (not in Compare panels, which have their own export dialog). On a 2D photograph the dialog has only the **Dataset files** section, with a **Measurements CSV** button beside its title once a measurement exists."
+    }
   ],
   "buttonId": "btn-export",
   "i18nTitle": "title",

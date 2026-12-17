@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "serial": 103,
-  "issuedAt": "2026-12-17T22:17:52Z",
+  "serial": 133,
+  "issuedAt": "2026-12-17T23:25:02Z",
   "plugins": [
     {
       "id": "gaussian-filter",
@@ -13,13 +13,18 @@
       "icon": null,
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/plugin-gaussian-filter-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/plugin-gaussian-filter-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/SHA256SUMS.sig",
-      "sha256": "5eedfcc9f7f749415e27331cf104bb683e95b4effb7fdd2ae51f38817652aede",
+      "sha256": "d81ed457dc2e467005c83c72297e812f16f9a7b4203d703ec51bcdcc3f40405e",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 3 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.4",
           "date": "2026-12-17",
@@ -34,7 +39,43 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/img-0.webp",
-          "sha256": "2057c4ec6e34603061802e1515df42b3cbf72ac072fec5c29df35c7275b0e8e2"
+          "sha256": "2ffd4d5b6e735e2177c1d33d09d553cac3eb9be05be9ae7fc5b10734bc7edfe6",
+          "caption": "Ch1-T1 of the viewer with the Gaussian blur slider set to 2.0 (volume held in a dense texture). E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/img-1.webp",
+          "sha256": "4a0f7b651736aa2da80eace79eff6fdfab12429917d85684ef97206ef02383ed",
+          "caption": "Ch1-T1 alone, zoomed on one region: Gaussian blur sigma 0.0 on the left, 2.0 on the right. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/img-2.webp",
+          "sha256": "172cb67cca1e296c881c7da42545d6409a438250f387ea96ebad0e5d09363c0a",
+          "caption": "The slider of the same card when the volume is held as a sparse brick atlas: it is disabled. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/logo.png",
+        "sha256": "5b69e4cf98bf3fafa80afcd811aa2f91d10e2174d69ef07c94a1ce4eb4d0fcef"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "image": 1,
+          "text": "Gaussian Filter adds a slider called **Gaussian blur σ** to the card of every channel. It smooths that channel with a Gaussian blur to calm the noise before you look closer.\n\nThe blur is in-plane: each Z slice is smoothed in X and Y, and never along Z. Sigma goes from 0 to 5 in steps of 0.1, in voxels of the level on screen. At 0.0 the channel is shown as it is.\n\nThe picture shows one region of Ch1-T1 at sigma 0.0 and 2.0: the grain of single voxels is smoothed, and real edges are softened too, so pick the smallest sigma that is enough. Only the display changes, the stored data is never altered. The calculation runs in a worker, so the page stays responsive."
+        },
+        {
+          "title": "How to use it",
+          "image": 0,
+          "text": "- Open a dataset in the viewer and unfold the card of the channel to smooth.\n- Drag **Gaussian blur σ** (1). The value at the right of the slider (2) follows the handle.\n- Release the slider: the blur is applied when you let go, not while you drag.\n- Only this channel is smoothed (3), the others are left as they are.\n- Set the slider back to 0.0 to see the raw channel again."
+        },
+        {
+          "title": "When the slider is disabled",
+          "image": 2,
+          "text": "The blur works on a volume held in one dense texture on the GPU. When the viewer holds the volume as a sparse brick atlas, the slider is disabled. Hold the pointer over its row to read why: *Not available at this quality (sparse brick atlas): choose a lower quality to use the blur.*\n\nThe viewer decides between the two forms itself, and the interface has no control to force one. In the build tested for these pictures the volume was a sparse atlas at every resolution from 256 to Native, so the slider stayed disabled whatever the resolution chosen. The pictures with the blur active were taken after switching the compressed atlas off with the viewer's `setGpuCompression` call, at resolution 1024, which puts the volume in a dense texture."
+        },
+        {
+          "title": "Good to know",
+          "text": "- A sigma set before a volume is loaded is kept and applied once the volume is there.\n- If the filter fails on a channel, the channel is shown unfiltered and the viewer says so in its status line.\n- The plugin is declared for the viewer page and for embedded panels such as Compare."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -44,18 +85,23 @@
       "name": "Histogram Controls",
       "placement": "channels",
       "subtype": "per-channel",
-      "description": "Shows the intensity histogram of each channel with minimum and maximum handles and a gamma slider, so the display window can be set by eye. It follows the channels and the quality on screen and never alters the stored data.",
+      "description": "Draws the intensity histogram of each channel with three handles (minimum, midtone / gamma and maximum) and the presets Auto, Soft, Contrast and Reset, so the display window can be set by eye. It only changes how the channel is displayed, never the stored data.",
       "creator": "Morgan CLIMENT",
       "icon": null,
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.5",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/plugin-histogram-1.1.5.zip",
+      "latestVersion": "1.1.6",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/plugin-histogram-1.1.6.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/SHA256SUMS.sig",
-      "sha256": "a2078c008c03ca4d5da11d102e69d609fef4ccda420bf9bb1445b5c4f1f7364b",
+      "sha256": "0172d73022bd87d0dfdeb0e3e17ee53d2bc4461231f4e5838fbdf9f31ba3ac71",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.1.6",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 2 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.1.5",
           "date": "2026-12-17",
@@ -70,7 +116,37 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/img-0.webp",
-          "sha256": "40d89095b2d2c9d87dde5fe0b7fe72ffe2e6df7c3e934682fc8b9940d619808a"
+          "sha256": "ee94eb65211769179f2b3b72591756f68320929b394da5e50348c461c81166b5",
+          "caption": "Channel card of Ch1-T1 in the viewer: histogram strip with its three handles, their readout, the Auto / Soft / Contrast / Reset buttons and Ignore low. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/img-1.webp",
+          "sha256": "10d4db5793a5a0a6216b979a63b96da19c223be7b2bff7075ac87c7fad7367c0",
+          "caption": "The same view before and after moving the min and max handles of Ch1-T1 (window 0 - 255, then 32 - 148; the gamma followed, from 1.00 to 3.63). E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/logo.png",
+        "sha256": "a79832164209eb57031c5ae2f32f03de4f74eb1d759de992723d1cfca5e9d9d6"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "image": 0,
+          "text": "Histogram Controls puts an intensity histogram and a display window in the card of every channel. The window sets which intensities are shown dark, which are shown at full colour, and how the values in between are spread.\n\nOn the picture, in the card of Ch1-T1:\n- 1: three handles on the strip, minimum, midtone (gamma) and maximum.\n- 2: the histogram of the channel, drawn on a strip that fades from black to the channel colour.\n- 3: the values of the handles, read as Min and Max on a 0 - 255 scale and as Gamma.\n- 4: the presets Auto, Soft, Contrast and Reset.\n- 5: the Ignore low checkbox.\n\nThe viewer computes the histogram from the volume on screen. Moving a handle only changes how the channel is displayed, never the stored data."
+        },
+        {
+          "title": "How to use it",
+          "image": 1,
+          "text": "- Open a dataset in the viewer. If the card of a channel is folded, unfold it with the arrow at the right of its name.\n- Drag the **min** handle to the right to hide the dim background.\n- Drag the **max** handle to the left to bring bright structures to full colour.\n- Drag the middle handle to change the gamma. The *Gamma* readout follows it.\n- You do not have to hit a handle: a press anywhere on the strip takes the nearest one and moves it there. This also works with a finger.\n- Each channel has its own window. The midtone handle keeps its place when you move min or max, so the gamma changes too. The picture shows the same view with the window 0 - 255 (gamma 1.00), then 32 - 148 (gamma 3.63) on Ch1-T1 only."
+        },
+        {
+          "title": "The buttons",
+          "text": "- **Auto** sets Min and Max from the histogram of the channel, leaving out about the darkest and the brightest 0.5 % of the voxels, and puts the midtone halfway between them.\n- **Soft** applies a wide window, about 5 to 240.\n- **Contrast** applies a narrower one, about 20 to 209.\n- **Reset** returns to 0 - 255 with a gamma of 1.00 and switches Ignore low off.\n- **Ignore low** redraws the histogram with the lowest intensities weighted down, so the part of the curve that holds signal is easier to read. It does not change the picture."
+        },
+        {
+          "title": "Good to know",
+          "text": "- Min and max stay at least 1 % of the range apart, and the middle handle stays between them.\n- The curve is drawn on a linear scale. The tall peak of the darkest values is capped for display so that the rest of the curve stays visible.\n- The plugin is declared for the viewer page and for embedded panels such as Compare.\n- The strip, the readout and the presets belong to this plugin. The channel colour, the visibility checkbox and the summary line under the name (`0-255 | gamma 1.00 | 70%`) are part of the viewer itself."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -80,18 +156,23 @@
       "name": "🔬 Fluorescence",
       "placement": "shaders",
       "subtype": null,
-      "description": "The default render mode: every channel adds its own light along the ray, the way a fluorescence microscope or Imaris shows a maximum-intensity view. Bright structures glow and nothing hides what lies behind it.",
+      "description": "The default render mode. For each channel the brightest value met along the line of sight is kept (a maximum-intensity projection), each channel is tinted with its colour and the channels are added. Bright structures stay visible at any depth; tissue in front does not hide them.",
       "creator": "Morgan CLIMENT",
       "icon": null,
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/plugin-fluorescence-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/plugin-fluorescence-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/SHA256SUMS.sig",
-      "sha256": "896fac0dc044c94193aa142a77c93a1c0348b7629da55d378361394ff639274a",
+      "sha256": "acabca7d823171b9e3fe13effaf96729a8852147198555356d7230b493aa6971",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 2 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.4",
           "date": "2026-12-17",
@@ -106,7 +187,38 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/img-0.webp",
-          "sha256": "277df6a99c4222f0412dfa657e6324f7c6e0a7d230a85156a127139ffe4d56e7"
+          "sha256": "1726df141d47f00c25601bfab7f1e908b95af56d80d63586a791d1cb4bd4e181",
+          "caption": "The viewer opened in Fluorescence (Imaris-like) mode, with the Render mode and Visibility (exposure) controls of the Display panel. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/img-1.webp",
+          "sha256": "d6c043cb6d05ec7c5ca23b5d6e0fa30b3b136ecab8829fb900976d6027740501",
+          "caption": "The same view in Fluorescence at exposure 1.00x (left) and in Structure (DVR) at 3.00x (right). E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/logo.png",
+        "sha256": "4d4ba78b96465710738245c55d88d1746c460e6dccdceaeb7ab8a5a33fe7b05c"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "image": 0,
+          "text": "Fluorescence is a way of drawing the volume in the 3D viewer, listed as **Fluorescence (Imaris-like)** in the *Render mode* select.\n\nAlong each line of sight the viewer keeps, for each channel, the brightest value it meets. Each channel is then tinted with its colour, the channels are added, and the result is multiplied by the exposure. This is a maximum-intensity projection per channel.\n\nBright structures stay visible whatever their depth. The price is that the picture says where signal is, not which structure is in front of which."
+        },
+        {
+          "title": "How to use it",
+          "image": 0,
+          "text": "- This is the mode the viewer opens in. To come back to it, open the **Display** panel and choose **Fluorescence (Imaris-like)** in *Render mode* (1).\n- Scale the light with **Visibility (exposure)** (2). The pictures use 1.00x.\n- Keep adjusting each channel (colour, window, gamma) as usual. The render mode only changes how the channels are combined."
+        },
+        {
+          "title": "Compared with Structure (DVR)",
+          "image": 1,
+          "text": "Same dataset, same camera. On the left, Fluorescence: layers of tissue overlap in one image. On the right, Structure (DVR): the light of each sample is weakened by the tissue in front of it, so near material hides far material. Fluorescence at 1.00x is brighter than Structure (DVR) at 3.00x.\n\nChoose Fluorescence to find every bright feature, Structure (DVR) to read shape and layers, and Natural fluorescence for emission with absorption."
+        },
+        {
+          "title": "Good to know",
+          "text": "- The mode has no setting of its own: its only control is the exposure of the Display panel.\n- Switching to another mode leaves the channel settings as they are.\n- The plugin is declared for the viewer page and for embedded panels such as Compare."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -121,13 +233,18 @@
       "icon": null,
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.2",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/plugin-natural-fluorescence-1.0.2.zip",
+      "latestVersion": "1.0.3",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/plugin-natural-fluorescence-1.0.3.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/SHA256SUMS.sig",
-      "sha256": "60b2d616860bf271195a8f88767ec46f2eb21aff8f17f25b6e04a2bf962067db",
+      "sha256": "778698ea13432c3427e50f7a23b6fdc185c2107e564b95fb77fa8efb50d2a3a7",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.3",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 2 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.2",
           "date": "2026-12-17",
@@ -142,7 +259,33 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/img-0.webp",
-          "sha256": "c4a682ffb7684aff4e9d5bfd34723fd810255cd7f01844e60360e7b08532fc9e"
+          "sha256": "6b574e4185c486087490a5f9ae051032f97465140f193adf786ff7684a9ab2bb",
+          "caption": "The same E8.5 embryo (Egfl7-GFP, DAPI, Pecam1) in the three render modes: Fluorescence, Natural fluorescence and Structure (DVR)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/img-1.webp",
+          "sha256": "2e96ba5ce4d743a88d2af1f687171b395696f516fb713edbb984d4792b4e17d4",
+          "caption": "Choosing the mode in the Display panel of the viewer, then raising the exposure."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/logo.png",
+        "sha256": "a69177d0f403d6e78ad6c17bafb7b538eda4fe62e0d9517366074d0ce430fc0f"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Natural fluorescence is a way of drawing the volume: each channel glows in its own colour, and the tissue it shines through absorbs part of that light.\n\nThe picture reads like a real specimen. What is near you is bright and sharp, what lies deeper is veiled by the structures in front of it.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open a dataset in the viewer.\n- In **Display**, choose **Natural fluorescence (depth)** in the *Render mode* list.\n- Raise **Visibility (exposure)**: absorption makes this mode darker than the others.\n- Keep adjusting each channel (colour, window, gamma) as usual. The render mode only changes how the channels are combined along the line of sight.",
+          "image": 1
+        },
+        {
+          "title": "When to choose it",
+          "text": "Pick it to judge which structure lies in front of which. Pick **Fluorescence** (a maximum-intensity projection per channel) when every bright feature must stay visible whatever its depth, and **Structure (DVR)** to read the shape of surfaces and layers, where the ray stops once near material has made it almost opaque."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -157,13 +300,18 @@
       "icon": null,
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/plugin-structure-dvr-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/plugin-structure-dvr-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/SHA256SUMS.sig",
-      "sha256": "e5d84dfc161c54e0c435bf1229841544d34c14c8eb69499de35952a8de7a69ce",
+      "sha256": "2cfec6647bdf5efba88e23afc24f0e1ad7a4af574357c4ee34fb692339595621",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 2 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.4",
           "date": "2026-12-17",
@@ -178,7 +326,38 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/img-0.webp",
-          "sha256": "bec434b50404ad14217901221c0ac83857729d9ca71afdae6c7ce37368a554a8"
+          "sha256": "a743c50e9b3048e77fc20659611afa9b4f498393ad840e023a5ec0431388ec8c",
+          "caption": "Structure (DVR) chosen in the Render mode select of the Display panel, with the exposure raised to 3.00x. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/img-1.webp",
+          "sha256": "8626ead7ecb25943eebedcc1e55f7c08aa5548f2db649983227ccc8e3768746e",
+          "caption": "Fluorescence at 1.00x (left) and Structure (DVR) at 3.00x (right) on the same region. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/logo.png",
+        "sha256": "11c18880cf3b09935c70db0d49e5f2945b428bfb9123c28c16eec8c8a0c1de8f"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "image": 0,
+          "text": "Structure (DVR) is a way of drawing the volume in the 3D viewer: direct volume rendering with occlusion. It is listed as **Structure (DVR)** in the *Render mode* select.\n\nAlong each line of sight the viewer adds up colour and opacity from the front to the back. Each sample contributes its colour, weighted by how much light still passes through, and makes the ray more opaque. The ray stops once it is almost opaque (97 %).\n\nSo near material hides far material: surfaces, cavities and layers are easier to read than the sum of the light along the ray."
+        },
+        {
+          "title": "How to use it",
+          "image": 0,
+          "text": "- Open the **Display** panel and choose **Structure (DVR)** in *Render mode* (1).\n- Raise **Visibility (exposure)** (2). This mode is dimmer than Fluorescence; the picture uses 3.00x.\n- Keep adjusting each channel (colour, window, gamma) as usual. Raising the minimum of a channel hides its dim haze, which makes the surfaces clearer."
+        },
+        {
+          "title": "Compared with Fluorescence",
+          "image": 1,
+          "text": "Same dataset, same camera. On the left, Fluorescence at 1.00x: the layers overlap in one image. On the right, Structure (DVR) at 3.00x: the tissue in front sets what you see and shows more relief, while what lies behind it is weakened.\n\nUse Fluorescence when every bright feature must stay visible, and Natural fluorescence for emission with absorption."
+        },
+        {
+          "title": "Good to know",
+          "text": "- The mode has no setting of its own: its only control is the exposure of the Display panel.\n- A dense, bright region soon makes the ray opaque, and nothing behind it is drawn.\n- The plugin is declared for the viewer page and for embedded panels such as Compare."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -188,18 +367,23 @@
       "name": "Advanced Studio",
       "placement": "studio",
       "subtype": null,
-      "description": "An ImageJ-style Advanced view for the Studio: flatten several slices of the chosen plane into one lossless 16/32-bit slice (Z Project), then work on the full-precision voxels with the tools of ImageJ 1.54p: brightness and contrast, lookup tables, threshold, selections (including the Wand, segmented line and angle), measurements and particle analysis, background subtraction and contrast enhancement, filters and image math, binary tools (EDM, watershed, skeletons, Find Maxima), Image Calculator and channel split, merge and arrange, rotate, scale, canvas size, bin and calibration, and colocalization (Pearson, Manders, Costes, Li); plus the Fiji tools a browser can run with Fiji's own menus and parameters (Auto Threshold and Auto Local Threshold, CLAHE, Tubeness and Frangi, FFT and Bandpass, Directionality, Coloc 2, Cell Counter, Analyze Skeleton, Local Thickness, Fractal Box Count, Curve Fitting), File › Open from Library (any dataset of the site, as a z-stack projection or an oblique plane, from its original TIFF when there is one) a panel layout where every image has its own view (split, tabs, dock, float), and ImageJ image stacks: channels × slices × frames with StackWindow sliders, the Image › Stacks, Hyperstacks, Type and Color menus, 24-bit RGB images, the Process Stack? question, and TIFF stacks and hyperstacks read and written as ImageJ does.",
+      "description": "An ImageJ-style Advanced view for the Studio: open a slice of a volume as lossless image data, then use menus for threshold, selections, measurements and particle analysis, filters, binary tools, channel split and merge, colocalization, image stacks and ImageJ macros (.ijm). Every image gets its own window.",
       "creator": "Morgan CLIMENT",
       "icon": "microscope",
       "platformCompat": ">=1.88.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.8.5",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/plugin-advanced-studio-1.8.5.zip",
+      "latestVersion": "1.8.6",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/plugin-advanced-studio-1.8.6.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/SHA256SUMS.sig",
-      "sha256": "3809c02a3ccf053d3f21a3051a92aa13ea59b4e87f26a40892f3b36eff5511ad",
+      "sha256": "9fe8a989df37f5d070428e55ef272392e9c1f0046b4a0221249ff9da919f008d",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.8.6",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 4 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.8.5",
           "date": "2026-12-17",
@@ -244,17 +428,58 @@
           "version": "1.5.0",
           "date": null,
           "notes": "- **Macros read and write your files**: file functions of a macro act on folders you grant in the Macro Editor's Files section, never on the server, the datasets or the network."
-        },
-        {
-          "version": "1.4.0",
-          "date": null,
-          "notes": "- **ImageJ macros in the Studio**: `.ijm` macros run in the Studio's worker, with an editor, a Log window and a Macro Error window."
         }
       ],
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/img-0.webp",
-          "sha256": "693d1a5880e13160219943f0effcc271f20e339ca933b882071366b9f3a8efbd"
+          "sha256": "805ebcbbc58199ca00fe5362db9373d1f86c7f0c330516e493b48b5f0f545d92",
+          "caption": "The Advanced view with an E8.5 mouse embryo slice (Egfl7-GFP / DAPI / Pecam1) split into its three channels: one window per image, ImageJ-style menus and tools on top."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/img-1.webp",
+          "sha256": "962f2b8d14bd8663dad4f90b96af1713149d3938f916a0c07cf19b64cdd19165",
+          "caption": "Reaching it: the viewer's Slice inspector on an XY plane with its Open in Studio (HD) button, then the Simple / Advanced switch in the Studio's top bar."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/img-2.webp",
+          "sha256": "38d12aaa442fdbecceba3ed6812485c6e621ca618072ae7bb4daf8d76bc0a696",
+          "caption": "Threshold and Analyze Particles on the DAPI channel of the E8.5 embryo slice: particle outlines, Results table, Summary and ROI Manager."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/img-3.webp",
+          "sha256": "b006dab8fa928ac18f40ed9b343a5a5044d6d28cf0f2c1ca3eff1ac3139e41a9",
+          "caption": "The Macro Editor running a short .ijm macro over four open images of the E8.5 embryo slice, with its output in the Log window."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/logo.png",
+        "sha256": "040560a7e483bde33a99337ffa3db7e967351fded6bbd7747670e74b7f206d44"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "image": 0,
+          "text": "The Advanced view is an ImageJ-style image workbench inside the Studio. It opens the slice you chose in the viewer as real image data, read lossless from the dataset, and gives you the menus **File**, **Edit**, **Image**, **Process**, **Analyze**, **Plugins**, **Window** and **Help**, with the selection tools in a bar below them.\n\nEvery image gets its own window. Windows can be split, tabbed, docked or floated. Display changes (brightness and contrast, lookup tables, the threshold overlay) never touch the pixels; **Apply**, filters and type changes do, and they can be undone while memory allows.\n\nAmong the commands: threshold and Auto Threshold, selections and the ROI Manager, Measure and Analyze Particles, background subtraction and contrast enhancement, filters and image math, binary tools, Image Calculator, channel split, merge and arrange, rotate, scale and calibration, colocalization, FFT, image stacks and hyperstacks, and ImageJ macros. **Help › About Advanced view…** lists the families."
+        },
+        {
+          "title": "How to open it",
+          "image": 1,
+          "text": "The Advanced view works on a 3D or timelapse dataset and needs an axis-aligned plane.\n\n- Open the menu at the top right of the viewer and pick the Slice tool (scissors) under **Tools**.\n- In the **Slice inspector**, click the **XY**, **XZ** or **YZ** preset and move **Position** to the slice you want. The Z-stack browser works as well.\n- Click **Open in Studio (HD)**. The Studio opens on the plane already on screen.\n- In the Studio's top bar, click **Advanced**, next to **Simple**. The first time, loading the view can take several seconds.\n- A **Z Project…** dialog opens. For a figure that covers several slices, set **Start slice** and **Stop slice** and pick the **Projection type**: Average Intensity (selected the first time), Max Intensity, Min Intensity, Sum Slices, Standard Deviation, Median, or **Stack (no projection)** to keep every slice. Choose the **Resolution** and click **OK**. A figure that is a single plane opens as it is stored.\n\n**File › Back to Simple view** returns to the Simple Studio and **File › Close Studio** closes it."
+        },
+        {
+          "title": "A real analysis",
+          "image": 2,
+          "text": "The picture shows the DAPI channel of an E8.5 embryo slice, measured in the Advanced view.\n\n- **Image › Color › Split Channels** gives one window per channel (C1, C2, C3). C2 is the DAPI channel.\n- **Image › Adjust › Threshold…** on C2. The window offers a method list (Default, Huang, Intermodes, IsoData, Li, Otsu, Triangle, Yen and others), **Dark background**, **Auto**, **Apply**, **Reset** and **Set…**. Here the range is 72 to 255.\n- **Analyze › Analyze Particles…** with a size of 20-Infinity (µm^2), **Show** set to **Overlay**, and **Display results**, **Summarize** and **Add to Manager** ticked.\n- The result: 378 particles outlined in cyan, a **Results** table (Area, Mean, Min, Max per particle), a **Summary** (count, total area, average size, %Area, mean) and a **ROI Manager** list with one selection per particle.\n\nAreas are in µm^2 because the dataset's calibration (1.277 µm per pixel here) is carried into the image. The numbers depend on the slice and the threshold; they are an example, not a reference value."
+        },
+        {
+          "title": "Macros",
+          "image": 3,
+          "text": "ImageJ macros (`.ijm`) run inside the Studio.\n\n- **Plugins › Macros › Edit…** opens the **Macro Editor** with **Run**, **Run selection**, **Abort**, **Open…**, **Save…** and **Install**. The same submenu has **Run…**, **Run code…**, **Startup Macros…** and **Record…**.\n- `print()` output goes to the **Log** window. The macro in the picture reads the pixel size and the mean and maximum of each open image.\n- **Record…** writes what you do by hand as a macro; it never records what a running macro does.\n- File functions of a macro only reach folders you add in the editor's **Files** section (**Add folder…**, **Choose read-only…**, or drop a folder). Nothing on the server, no dataset and no network address is reachable from a macro."
+        },
+        {
+          "title": "Good to know",
+          "text": "- Your work is saved in this browser as you go. Reopening the same figure asks **Resume your work?** with **Resume the saved work** or **Start again from the data**. Closing an image with changes asks **Save as TIFF…**, **Discard** or **Cancel**.\n- Results stay saved with your work. Other table windows (lists, colocalization results, distributions) and plot windows are not kept when the page is reloaded: copy them or save them as CSV or PNG.\n- Images, undo steps and caches share one memory budget per view.\n- Differences from ImageJ: **Clear** and **Clear Outside** use 0 (black) and **Fill** uses the maximum value, because fluorescence images have a dark background.\n- The plugin loads only when the Studio first opens. It declares the data types `3d` and `live` and the `page` context, so it is not offered inside Compare panels."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -269,13 +494,18 @@
       "icon": "grid-3x3",
       "platformCompat": ">=1.51.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.6",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/plugin-calibrated-grid-1.0.6.zip",
+      "latestVersion": "1.0.7",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/plugin-calibrated-grid-1.0.7.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/SHA256SUMS.sig",
-      "sha256": "95e3886010bd621c40e7dac995e03729bf112657e38d7ada56100e751f2de4af",
+      "sha256": "1e6e83ebad46e1cfd3a4c4834e84fb8e94394dd5de57317c7fac593bce9b7cb3",
       "recommended": false,
       "changelog": [
+        {
+          "version": "1.0.7",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **No picture yet**: the schematic cover drawing is gone and no illustration replaces it, because the lab has no real photograph or tracked timelapse to capture this plugin on.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.6",
           "date": "2026-12-17",
@@ -287,10 +517,22 @@
           "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
         }
       ],
-      "images": [
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/logo.png",
+        "sha256": "a73e9db03e2308aa40927342216ac93be5c14dc1848ffe3c599db23d8f265263"
+      },
+      "sections": [
         {
-          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/img-0.webp",
-          "sha256": "824fdc8f1d5432d6fe0738eccea50ce638d4948e0a7763a2c13d65811b180cab"
+          "title": "What it does",
+          "text": "Draws a ruler-like grid over a 2D photograph, in real units. The spacing is a 1-2-5 length (for example 200 µm, 500 µm, 1 mm) chosen to be close to a target spacing on screen, so the grid stays readable at every zoom. Lines are anchored on the top-left corner of the photograph as it is displayed, and the labels give the distance from that corner. A label at the bottom right states the current step (**grid** followed by the length).\n\nThe grid is drawn over the photograph on screen. It never changes the photograph file or the measurements, but a screenshot or a Compare figure taken while it is on includes it."
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open a 2D photograph and click the **Calibrated grid (none / coarse / fine)** button in the toolbar.\n- Each click moves to the next mode: no grid, then a coarse grid (lines at most about 120 screen pixels apart), then a fine grid (at most about 60 pixels), then no grid again.\n- Zoom or pan: the step is recomputed so the lines keep roughly the same spacing on screen while the labels show the true distance. Line labels are drawn only when the lines are at least about 44 pixels apart.\n- Rotate or mirror the photograph with Orientation 2D: the grid stays aligned with the screen and keeps its origin on the corner of the displayed photograph."
+        },
+        {
+          "title": "Good to know",
+          "text": "- It needs a calibrated photograph (a pixel size in µm). Without one the grid is not drawn and the message **Grid unavailable: this photograph has no pixel size** is shown instead.\n- It is available only for 2D photograph datasets, in the full page and in an embedded panel (for example a Compare panel). It is not offered for 3D volumes or timelapses.\n- The chosen mode is saved in the workspace and restored with it."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -305,13 +547,18 @@
       "icon": "bug",
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.2.3",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/plugin-chunk-debug-1.2.3.zip",
+      "latestVersion": "1.2.4",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/plugin-chunk-debug-1.2.4.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/SHA256SUMS.sig",
-      "sha256": "7f1ba29803b9929714bdafdfc540b36f10cadc883b8b4197d587c0f27dc8ce94",
+      "sha256": "e71492e8c9df63e971d50d442614b59be2f811b3a0f66c9cd793b85f5ca2afad",
       "recommended": false,
       "changelog": [
+        {
+          "version": "1.2.4",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 4 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.2.3",
           "date": "2026-12-17",
@@ -326,7 +573,53 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/img-0.webp",
-          "sha256": "09212dcda4b3306365cb754ef2f6be414d28213a2de1bb3dcac81dd21b57a9b3"
+          "sha256": "5edcc8200919df2afccd0f9bf3bbb1ebdac2241ce81af1ead555ed3860771742",
+          "caption": "Chunk debug on an E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1: the edges of the bricks, the hovered brick in red, its tooltip and the Bricks on screen panel."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/img-1.webp",
+          "sha256": "150f6a3d7a92c0f9dba4f416fcd1b4018e0e7184a863804a0d8a77ea1ad46224",
+          "caption": "The toolbar menu of the viewer: Chunk debug is the bug icon in the Visuals group."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/img-2.webp",
+          "sha256": "9e0d12bd05560f26f30d3676b9212e97a69c2265ba0f6817eda2ee82814c1466",
+          "caption": "Ctrl + wheel walks the bricks stacked under the pointer: the tooltip goes from overlap 1/3 to 2/3 (chunks 1_4_4 and 0_4_4). E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/img-3.webp",
+          "sha256": "b319748a271245316a8c0b8cbb2b2c177bf643c9d7342cc9dd67ddec0b4f6b08",
+          "caption": "A click on the hovered brick copies its metadata and the viewer confirms it. E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/logo.png",
+        "sha256": "030864e75a12483dabdd456435d559fdaf93552f50c270dfbe585d82f373b09d"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "image": 0,
+          "text": "Chunk debug is a developer overlay. It shows how the volume on screen is cut into bricks (chunks) and where each brick is stored.\n\nIt draws the edges of every non-empty brick of the resolution level on screen (1). The brick under the pointer is outlined in red (2), and a tooltip (3) gives:\n- the chunk id,\n- its size in voxels and in micrometres, and how it is stored (with a 1-voxel border),\n- the stored size in bytes and the number of channels,\n- the pack file that holds it,\n- the level (LOD), and the overlap count when several bricks lie along the line of sight.\n\nA panel at the bottom right, *Bricks on screen* (4), gives the brick format and the number of voxels per brick."
+        },
+        {
+          "title": "How to use it",
+          "image": 1,
+          "text": "- Open the menu at the right of the viewer header (1). In the **Visuals** group, press the bug icon, **Chunk debug (brick boundaries)** (2). The button is filled while the overlay is on.\n- Move the pointer over the volume: the brick under it turns red and the tooltip follows.\n- Press the button again to turn the overlay off.\n- The edges are drawn on their own canvas, so they stay sharp while the volume is drawn at low resolution during a camera move."
+        },
+        {
+          "title": "Bricks stacked along the view",
+          "image": 2,
+          "text": "Several bricks can lie behind each other under the pointer. The tooltip then ends with the position in that stack, for example *overlap 1/3*.\n\n- Hold **Ctrl** and turn the wheel to walk the stack from front to back, and back again.\n- A plain wheel keeps zooming the volume as usual."
+        },
+        {
+          "title": "Copy the metadata of a brick",
+          "image": 3,
+          "text": "Click the hovered brick: the content of the tooltip is copied to the clipboard and the viewer shows *Chunk metadata copied to clipboard*. A drag of more than a few pixels is a camera move, not a click."
+        },
+        {
+          "title": "Good to know",
+          "text": "- It needs brick data (`requires: bricks`). On a dataset without bricks it says so, and it asks you to wait if the volume is not loaded yet.\n- In the z-stack browser and with the oblique slice, the bricks are drawn as their section by the slice plane instead of as boxes.\n- When the dataset kept its previous brick tree after a data update, the *Bricks on screen* panel also offers a **Version** select (Current / Previous). Switching reloads the page on the same view. This dataset kept none, and the panel says so.\n- The plugin is for the viewer page only, not for embedded panels such as Compare."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -336,18 +629,23 @@
       "name": "Decompose by Channel",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Opens a side-by-side view with one panel per channel, so each signal can be looked at on its own and compared with the others without them in the way. In the Compare page every channel can be given its own panel.",
+      "description": "Adds a Channel Split panel next to the 3D view with one small view per enabled channel, drawn in that channel's colour. Click a view to edit it, add combinations of channels, and export the main view and the small views as one PNG.",
       "creator": "Morgan CLIMENT",
       "icon": "layout-grid",
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/plugin-decompose-channels-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/plugin-decompose-channels-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/SHA256SUMS.sig",
-      "sha256": "85875f1cc7aa07b3a5f1caffa5b2113e850d276a214e1b3d06864600c5f9858a",
+      "sha256": "e661999fab104cb5507c4e0046c08b188d0730be19c6ad70b230dd06cd68f7e6",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 4 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.4",
           "date": "2026-12-17",
@@ -362,7 +660,53 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/img-0.webp",
-          "sha256": "cb778be3f7371822ac5fe4fd96379fe807901923f87db22f4f5e9fdd71bb693d"
+          "sha256": "d87cc88b0d66a4088be6b6776a1e189bd9dd3aa4b1325a14c54024c77f959498",
+          "caption": "The Channel Split panel on an E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1: one view per channel, the layout buttons, Export, and the red frame on the 3D view."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/img-1.webp",
+          "sha256": "4cadf158fe92a096e8880df62402b717e012e4ac3420ffdcd7d242f96894df54",
+          "caption": "Editing the first view: the main view shows only Ch1-T1 and the other channels are off in the left panel (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/img-2.webp",
+          "sha256": "520a911c3506c99b71d0914dd511091192d8a2e344da5b2dd76b5d354d23816f",
+          "caption": "A custom combination: Custom 1 holds Ch1-T1 and Ch2-T3 after ChS1-T2 was unticked in the left panel (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/img-3.webp",
+          "sha256": "aa3dd8d880fb64e1a0873f4c921228fac69df7b01ce0e806efb0df9d590f8b57",
+          "caption": "The Grid Only layout: the red frame is no longer drawn on the 3D view (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/logo.png",
+        "sha256": "1f3f30c4a2ff14ba19f9ae437368a435b262241ce9d48fa66dc88f4cf87c7eb3"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Look at each channel of a multi-channel volume on its own, next to the combined 3D view.\n\nThe **Channel Split** panel lists one small view per enabled channel, drawn in the colour of the channel and labelled with its name. The small views follow the main camera. A red frame on the 3D view marks the area the export uses for its main picture.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open **Decompose by channel** from the Layouts group of the tools menu.\n- Click a small view to edit it. Its card is outlined and shows **Done**, and the main view takes that view's channels. The channel panel on the left now edits that view. In the picture only Ch1-T1 is on.\n- Click **Done** to give the main view the channels it had before.\n- A view whose channel settings were changed is marked *(Edited)* and gets a button to reset it to the original.",
+          "image": 1
+        },
+        {
+          "title": "Combinations of channels",
+          "text": "- **Add Combination** adds a view named *Custom 1*, *Custom 2*, and so on, that starts with the channels currently shown.\n- Click the view to edit it, then tick or untick channels in the left panel. In the picture ChS1-T2 was unticked, so *Custom 1* and the main view show Ch1-T1 and Ch2-T3 together.\n- A custom view has a bin button that removes it.",
+          "image": 2
+        },
+        {
+          "title": "Layouts and export",
+          "text": "- Three buttons choose the layout of the exported figure: **Main + Right**, **Grid Only** and **Horizontal Strip**. The red frame is drawn on the 3D view for the layouts that have a main picture, not for **Grid Only**.\n- **Export** downloads one PNG (`decomposition_<layout>_<time>.png`) with the main view, unless the layout is Grid Only, and one picture per view, each with its channel names. Measurement labels are added as a legend.\n- On some datasets Export first asks whether to use the current quality or the lossless one.",
+          "image": 3
+        },
+        {
+          "title": "Good to know",
+          "text": "- Only enabled channels get a view of their own.\n- The plugin works in the viewer page, not inside Compare panels. The Compare page has its own **Decompose** button."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -377,13 +721,18 @@
       "icon": "sliders-horizontal",
       "platformCompat": ">=1.51.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/plugin-display-adjust-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/plugin-display-adjust-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/SHA256SUMS.sig",
-      "sha256": "93cfa84bb6caea50ad465971cbddc892c8855b64dc28cd7dfab10e6265369b72",
+      "sha256": "e13b71b92a6aeb9d779bad56fcc3812b691db19a5635e6cff6c827f471d938a6",
       "recommended": false,
       "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **No picture yet**: the schematic cover drawing is gone and no illustration replaces it, because the lab has no real photograph or tracked timelapse to capture this plugin on.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.4",
           "date": "2026-12-17",
@@ -395,10 +744,22 @@
           "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
         }
       ],
-      "images": [
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/logo.png",
+        "sha256": "7ddc6acabbd2c7f43a2b3d2331682c517d1937c4667e35434be6f7366aee7138"
+      },
+      "sections": [
         {
-          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/img-0.webp",
-          "sha256": "fcf618560d95d1c3448d94231bf02a9377460eec8ed27ad0fea21f7ea9ce1ef3"
+          "title": "What it does",
+          "text": "Changes how a 2D photograph looks on screen, without changing the photograph. Brightness, contrast, gamma, a red and a blue balance and a background flattening act on the displayed picture only, with a live preview. The file on the server, the measurements and the stain isolation all keep reading the untouched photograph."
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open a 2D photograph and click the **Display adjustments** button in the toolbar. A **Display** section opens in the sidebar.\n- **Brightness** and **Contrast** go from -100 to 100. **Gamma** goes from 0.3 to 3.\n- **Red** and **Blue** are multipliers from 0.6 to 1.6 (shown with a x sign) to correct the colour balance of the picture.\n- Tick **Flatten the background (vignetting)** to even out a lighting gradient across the field.\n- **Reset** returns every value to neutral in one click. Clicking the toolbar button again hides the section; the adjustments stay applied."
+        },
+        {
+          "title": "Good to know",
+          "text": "- The sidebar states it itself: **Display only: measurements and stain isolation read the untouched photograph.**\n- While the page's stain isolation is switched on, the picture shows the isolation result and these adjustments are not applied to it.\n- Only the newest slider value is processed while you drag, so large photographs stay responsive.\n- The values and the open or closed state of the section are saved in the workspace and restored with it.\n- The Figure Panel Builder composes the original photographs, so these adjustments are not applied to its figures.\n- Available for 2D photograph datasets only, in the full page and in an embedded panel."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -408,18 +769,23 @@
       "name": "Download Center",
       "placement": "tools",
       "subtype": "action",
-      "description": "Opens the Download Center: a file explorer over the dataset's download/ folder (original files, TIFF, projections, archives), the OME-Zarr export of the lossless levels, and generated exports such as the measurements CSV, metadata, annotations, figures and the workspace.",
+      "description": "Opens the Download Center of the open dataset: a file explorer over its download/ folder, exports of the measurements and plugin tables, the lossless OME-Zarr export and the display bricks (WebP Q30).",
       "creator": "Morgan CLIMENT",
       "icon": "download",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.3.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/plugin-download-center-1.3.4.zip",
+      "latestVersion": "1.3.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/plugin-download-center-1.3.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/SHA256SUMS.sig",
-      "sha256": "0a0662e6646015510d84eaa6686d8b9612e3edbbd1ef8d3effebe95bdfc29df8",
+      "sha256": "11791553673e2c0fb431a6b2994daf82301bbb8ca42d31ab36abb29de4dceb1e",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.3.5",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 2 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.3.4",
           "date": "2026-12-17",
@@ -434,7 +800,33 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/img-0.webp",
-          "sha256": "e3a9aee83c2e09e06bc9535d2c922e4e6c008f0cfe7781e13d957e56e48f27e7"
+          "sha256": "e2dd72977fae5dcc4e7dfaf296418b2528b6b88d1b7f4f6902462ff354c05936",
+          "caption": "The Download Center dialog (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1) after one distance measurement: the measurement exports, the empty download/ folder message, the OME-Zarr export and the display bricks download."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/img-1.webp",
+          "sha256": "d5959af60db36323a3b49415c134789d73533d0668d3d9ba111e5aefaa42a31d",
+          "caption": "The Download Center button in the Export group of the viewer menu (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/logo.png",
+        "sha256": "e85c0a0aca19c91cb0876dcdef839ead4a139a411811e8365479025bc5e7be62"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Opens one dialog that gathers everything you can take out of the dataset that is open: the files its authors provide, the results of your own work in the viewer, and exports of the data itself.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open the **Menu** (top right of the viewer header).\n- In the *Export* group, press **Download Center**.\nThe dialog has these sections, from top to bottom:\n\n- **Analysis exports**: shown only when there is something to export. After a distance measurement it offers **Measurements CSV** and **Measurements JSON**. A plugin can add its own tables, and a chart shown by a plugin adds Graph PNG, SVG and CSV.\n- **Dataset files**: a file explorer over the dataset's `download/` folder. Folders open with a path bar to go back; each file is a download link with its type and size. When the dataset has no such folder, the dialog says \"No downloadable files provided for this dataset.\"\n- **OME-Zarr export (napari, Fiji, Python)**: tick the levels and channels, then **Export .ome.zarr.zip**. The lossless voxels are written as an OME-Zarr v0.5 store in a zip, in micrometres, with the channel names and colours. It is built in your browser from the dataset's bricks. The dialog shows how much it reads. A timelapse exports the timepoint on screen.\n- **Display bricks (WebP Q30)**: tick the levels, then **Download .q30.zip**. These are the compressed bricks the site displays, lighter than the lossless data and read only by Lumen3D tools. For measurements, use the OME-Zarr export.",
+          "image": 1
+        },
+        {
+          "title": "Good to know",
+          "text": "- The OME-Zarr section appears once the volume is loaded and the browser supports compression streams. The Display bricks section appears only for datasets stored in the format that has the Q30 bricks.\n- The demo dataset shown here has no `download/` folder, hence the empty message. A dataset published with one lists its files here.\n- Available for 3D, live and 2D datasets, in the full page (not in Compare panels, which have their own export dialog). On a 2D photograph the dialog has only the **Dataset files** section, with a **Measurements CSV** button beside its title once a measurement exists."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -449,13 +841,18 @@
       "icon": "layout-template",
       "platformCompat": ">=1.51.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.7",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/plugin-figure-panel-1.1.7.zip",
+      "latestVersion": "1.1.8",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/plugin-figure-panel-1.1.8.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/SHA256SUMS.sig",
-      "sha256": "7d01ba61f5fda310b5263160a6f102ad9b6e6f59b4daf05157c8124d1c38d2b9",
+      "sha256": "c9ebcbb089f1bd525864f23490cd076a4102e74056ea64e58e1f541b2542d9b8",
       "recommended": false,
       "changelog": [
+        {
+          "version": "1.1.8",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **No picture yet**: the schematic cover drawing is gone and no illustration replaces it, because the lab has no real photograph or tracked timelapse to capture this plugin on.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.1.7",
           "date": "2026-12-17",
@@ -467,10 +864,22 @@
           "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
         }
       ],
-      "images": [
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/logo.png",
+        "sha256": "9e0fa52ea5de04413a5f93b9bdc8b5a3568d322e53289df7d4e8ac427e813f0e"
+      },
+      "sections": [
         {
-          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/img-0.webp",
-          "sha256": "14985c80d8a79429337b2b681e884588360c35977a351b273dcebdb57844f30a"
+          "title": "What it does",
+          "text": "Builds one figure out of several 2D photographs of the collection: a grid of panels with optional labels and scale bars, ready to export as a PNG or to refine in the Studio. Every panel is drawn from the full-resolution photograph, in its saved orientation (see Orientation 2D). Display adjustments and stain isolation are not applied."
+        },
+        {
+          "title": "How to use it",
+          "text": "- Click the **Figure panel builder** button in the toolbar. A dialog lists every 2D photograph with a preview; tick the ones to include (**All** and **None** select or clear the whole list). The photograph you are viewing is ticked at first.\n- **Columns**: automatic, or 1 to 5.\n- **Scale**: **same physical scale (a shared bar)** resamples every panel to the coarsest pixel size of the selection (panels are never enlarged) so one scale bar is true for all; **same image size (a bar per panel)** fills equal cells, each panel with its own bar.\n- **Label**: stage, name, stage + name, or none. **Background**: dark or light. **Scale bar**: auto or none.\n- The status line gives the number of panels and the size of the figure in pixels. Then click **Export PNG** (file `figure_panel_<n>.png`) or **Open in Studio**."
+        },
+        {
+          "title": "Good to know",
+          "text": "- In the Studio each panel keeps its own calibration: a scale bar or a distance placed on a panel reads that panel's micrometres per pixel, and follows it if moved onto another panel.\n- A photograph without a pixel size cannot join the physical scale: it is fitted into the cell, tagged **uncalibrated** and carries no bar.\n- A photograph that cannot be loaded keeps its place with the text **photograph unavailable**, and the status line counts it.\n- The figure is limited to what a browser can allocate (6000 px wide at most, and a total pixel budget), so a very large selection is scaled down.\n- Available for 2D photograph datasets, in the full page only (it opens a dialog)."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -480,18 +889,23 @@
       "name": "Graphs",
       "placement": "tools",
       "subtype": "action",
-      "description": "Live graphs of the dataset on screen: pick what goes on X and on Y from the variables of its type (intensity profiles, histograms, co-localisation, cell speed over time, mean squared displacement, colour channels of a photograph…), aggregate and group them, and export the plot or its data. In Compare every open dataset is plotted in its own colour on the same axes.",
+      "description": "Live graphs of the dataset on screen: pick what goes on X and on Y from the variables of its type (intensity profiles, histograms, co-localisation, cell speed over time, mean squared displacement, colour channels of a photograph…), aggregate and group them, and export the plot or its data. In Compare every open dataset is plotted in its own colour on the same axes; a density map is drawn once per dataset, side by side.",
       "creator": "Morgan CLIMENT",
       "icon": "line-chart",
       "platformCompat": ">=1.80.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.3",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/plugin-graphs-1.1.3.zip",
+      "latestVersion": "1.1.4",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/plugin-graphs-1.1.4.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/SHA256SUMS.sig",
-      "sha256": "73b95486ea96fa1aaa8eda7b9c416f4a914ee3737f1c39cf58a5fccc6ce92c26",
+      "sha256": "cd128f2d2a26bc1225b4b6f5381c8e938cd7416af45e5871dca6cfc9f4dd0804",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.1.4",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 4 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.1.3",
           "date": "2026-12-17",
@@ -506,7 +920,53 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/img-0.webp",
-          "sha256": "34eb4897d78e3b55544e687888742a4f24d95d7d1b6fc121fa1c5906694bf9ed"
+          "sha256": "0f9afa24c282eb0754b52d90c0adf4bd3eb1d0e714c675d039775576e7cf5d55",
+          "caption": "The Graphs panel on an E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1: mean intensity of each channel along the depth of the stack, read from the Volume (voxels) table."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/img-1.webp",
+          "sha256": "1a833200e3b08b5bddadfa9ba755b60895e30039b7fc831603e33af99501b7a4",
+          "caption": "Intensity histogram of the three channels, count on a log scale (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/img-2.webp",
+          "sha256": "6248a477d774a3c86ea9e357c8fb16a11337e8a8ba64f73be6998ed647cc35a9",
+          "caption": "Co-localisation as a density map: Ch1-T1 (Egfl7-GFP) against Ch2-T3 (Pecam1), with the correlation line above the map (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/img-3.webp",
+          "sha256": "53e5d11dcbb35515d4631538dd94911c666d7ae1a8b4eadd7beb93a02f4c00db",
+          "caption": "Signal volume along the depth with the Signal threshold set to 63 (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/logo.png",
+        "sha256": "94701b40da7b249535ff96b3d1c1019871009d5adbd537053cf666fe33881df2"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Draws live graphs of the dataset on screen.\n\nThe data of a page is a table. For a 3D volume it is **Volume (voxels)**: the volume read losslessly on a reduced grid, which the panel states (here 256 × 256 × 72 voxels of 9.71 × 9.71 × 5.54 µm). A graph is a question asked of that table: what goes on X, what is measured on Y, and how the values are summarised. **Quick graph** fills these choices for common questions.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open **Graphs** from the tools menu. The panel first reads the volume, which takes some seconds, then draws the graph.\n- Pick a **Quick graph**: *Intensity along the depth*, *Signal volume along the depth*, *Intensity along X*, *Intensity along Y*, *Intensity histogram*, *Mean intensity per channel*, *Signal volume per channel* or *Co-localisation (channel 1 vs 2)*. After you change any option the list reads **Custom**.\n- Or set the options yourself: **X axis**, **Show** (Mean, Median, Minimum, Maximum, Standard deviation, 95th percentile, Sum, Count, Signal volume / area, Share above the threshold, Every point, Density map), **Scale**, **Bins** and **Y scale / X scale** (Linear or Log).\n- Switch the **Y variables** on or off: each one switched on is one curve.\n- **Signal voxels only** and **Show the spread (± SD)** are checkboxes offered with graphs such as the mean.\n- The picture shows the *Intensity histogram*, with a log scale on Y.",
+          "image": 1
+        },
+        {
+          "title": "Co-localisation",
+          "text": "The *Co-localisation (channel 1 vs 2)* quick graph is a density map: every voxel is a point at (value of the X channel, value of the Y channel), and the colour tells how many voxels fall in each bin (log₁₀(1+n)).\n\n- Choose another **Y variable** chip to compare other channels. In the picture Ch1-T1 (Egfl7-GFP) is plotted against Ch2-T3 (Pecam1).\n- The line above the map gives **r**, the Pearson correlation over the voxels where at least one of the two channels is above the **Signal threshold**, and **M1** and **M2**, the Manders coefficients.",
+          "image": 2
+        },
+        {
+          "title": "Signal volume and threshold",
+          "text": "**Signal volume / area** counts the voxels above the **Signal threshold** in each bin and multiplies by the voxel size, so the Y axis is in µm³.\n\n- Drag the **Signal threshold** slider to change what counts as signal. In the picture it is 63, and the Ch1-T1 curve peaks near 9.5 M µm³.\n- The same slider drives the share above the threshold and the Pearson and Manders values of the density map.",
+          "image": 3
+        },
+        {
+          "title": "Good to know",
+          "text": "- The buttons at the top of the panel re-read the data, download the data as CSV, download the plot as PNG, and close the panel.\n- The panel writes the grid on which the volume was read, so the numbers can be put in context.\n- Other types of data have their own tables (photograph pixels, timepoints, cells, motility, intensity along a measurement line). The demo captures are a 3D volume, so only *Volume (voxels)* is shown.\n- In Compare, every open dataset is plotted in its own colour on the same axes; a density map is drawn once per dataset, side by side."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -521,13 +981,18 @@
       "icon": "ruler",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.8",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/plugin-measure-distance-1.1.8.zip",
+      "latestVersion": "1.1.9",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/plugin-measure-distance-1.1.9.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/SHA256SUMS.sig",
-      "sha256": "4894c448083b4dc3821d4a592d7aeeb52b9284689c7822ee4dd34b37d6b101c9",
+      "sha256": "f8f78b674d127c98a49f891c1fbaef87dc127fd453c41af95ef51830ec7c21be",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.1.9",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 3 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.1.8",
           "date": "2026-12-17",
@@ -542,7 +1007,39 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/img-0.webp",
-          "sha256": "163347fef9abd3e657da2beed9e8d11213a63ff7b1b4b609fc34257fc77800f9"
+          "sha256": "a14771bfefe28990c35e6baf6cf117bb45771a1bfad004aab99ede03518e6b7c",
+          "caption": "Two points picked on the surface of an E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1: the line and its label in micrometres in the 3D view, and the measurement in the Distance Measurement panel."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/img-1.webp",
+          "sha256": "4152761dd8a413105a45ba55d8dc7a53dfc03467931dbb6f2663db0b31c1eb0c",
+          "caption": "After the first click the panel shows Point A and waits for the second click (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/img-2.webp",
+          "sha256": "ce19a3d59cb5e3e7daf36368c76c00085707b6812a9094190a0edeb13a1a3c4d",
+          "caption": "A click where nothing is displayed is refused with a message and no point is stored (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/logo.png",
+        "sha256": "a45b0a0cfebff7775baa3ecadb2a0d7e6183a2777553166e4dcefeb8bbd159e4"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Measure the straight-line distance between two points of a 3D volume, in calibrated units.\n\nThe points are picked on what is displayed: the plugin reads the depth under the cursor from the rendered picture, so a point lands on the visible surface of the specimen. The result is drawn in the 3D view as a coloured line with a label (here *Measure 1: 1113.9 µm*) and is listed in the **Distance Measurement** panel.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Choose the **Measure distance** tool in the tools menu, or press `m`.\n- Click point A on the specimen. The panel shows **Point A** with its calibrated position and asks for a second point.\n- Click point B. The line and its label appear and the measurement is added to the list.\n- In the list, type in the name field to rename a measurement, click the colour square to change its colour, use the eye button to hide or show it and the bin button to delete it.\n- **3D values** shows or hides the labels in the 3D view. The slider next to it sets their text size.\n- **Clear measurements** removes all of them.",
+          "image": 1
+        },
+        {
+          "title": "Good to know",
+          "text": "- A click where nothing is displayed is refused with *No structure under the cursor: click on a visible part of the specimen.* No point is stored.\n- A dataset without physical calibration cannot be measured: the panel says so instead of giving a distance.\n- Measurements are kept per dataset in the browser and are part of the saved workspace state.\n- When at least one measurement exists, the Download Center offers **Measurements CSV** and **Measurements JSON** in the 3D viewer, and **Measurements CSV** on a 2D photograph.\n- The plugin is declared for 3D, timelapse (`live`) and 2D datasets and can run inside a Compare panel. The captures above are 3D.",
+          "image": 2
         }
       ],
       "publishedAt": "2026-12-17"
@@ -557,13 +1054,18 @@
       "icon": "compass",
       "platformCompat": ">=1.51.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.6",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/plugin-orientation-2d-1.0.6.zip",
+      "latestVersion": "1.0.7",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/plugin-orientation-2d-1.0.7.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/SHA256SUMS.sig",
-      "sha256": "d89ea4d6483a1b9974eb3f63b3b4b246b9146487b783d9478f1f25699c3897cf",
+      "sha256": "bcb136248011969834047b6ae0ea4137b9b3f8b30f197f847fcc794d6e6ccf3e",
       "recommended": false,
       "changelog": [
+        {
+          "version": "1.0.7",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **No picture yet**: the schematic cover drawing is gone and no illustration replaces it, because the lab has no real photograph or tracked timelapse to capture this plugin on.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.6",
           "date": "2026-12-17",
@@ -575,10 +1077,22 @@
           "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
         }
       ],
-      "images": [
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/logo.png",
+        "sha256": "34eb5317f1f67f4eaf04db28d531ab4e4d8263b332af9f3a4f6e22211c8d7b91"
+      },
+      "sections": [
         {
-          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/img-0.webp",
-          "sha256": "fab22b87e0bb6666ad1e3ce7df9c5afd458f78a804a9e1bde04ea6795db9bd32"
+          "title": "What it does",
+          "text": "A photograph is taken in whatever pose the specimen settled in. This plugin rotates and mirrors the picture until the anterior end points up, the lab's convention. While its section is open, a dashed line marks the vertical axis of the displayed photograph with **A** at the top (anterior) and **P** at the bottom (posterior), together with the current angle (a mirror is shown by a double arrow after the angle)."
+        },
+        {
+          "title": "How to use it",
+          "text": "- Click the **Orientation (rotate / mirror)** button in the toolbar. An **Orientation** section opens in the sidebar.\n- Drag the **Rotation** slider (-180 to 180 degrees) for any angle, or use the two **90°** buttons to turn by a quarter turn counter-clockwise or clockwise.\n- Use **Mirror** to flip the photograph horizontally (the button stays highlighted while mirrored).\n- **Reset** goes back to 0 degrees and no mirror.\n- To make the pose permanent for every visitor, an administrator opens the dataset in the admin panel and uses the **Define orientation** button of its Orientation section: the preview opens this plugin, the pose is set as above and saved with the dataset (the `orientation2d` field of its metadata)."
+        },
+        {
+          "title": "Good to know",
+          "text": "- A visitor who changes the pose changes only their own view: it is kept in the workspace, not in the dataset. Only the admin panel writes the pose into the dataset.\n- The saved pose is applied when the photograph opens, and the Figure Panel Builder also draws each photograph in its saved orientation.\n- Available for 2D photograph datasets only, in the full page and in an embedded panel."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -588,18 +1102,23 @@
       "name": "Orientation Axes",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "An interactive orientation gizmo: three coloured axes (red, green and blue, two arms each) that can be calibrated by dragging, hidden or renamed, plus standard views such as anterior, dorsal or ventral to jump to. The calibration and the default view are saved with the dataset from the admin panel and applied when it opens.",
+      "description": "An interactive orientation gizmo: three coloured axes (red, green and blue, two arms each) that turn with the specimen. The calibration, the arm names, the hidden arms and a default view (anterior, dorsal, ventral, ...) are set from the admin panel, saved with the dataset and applied when it opens.",
       "creator": "Morgan CLIMENT",
       "icon": "compass",
       "platformCompat": ">=1.73.12",
       "sandboxCapabilities": null,
-      "latestVersion": "1.3.8",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/plugin-orientation-axes-1.3.8.zip",
+      "latestVersion": "1.3.9",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/plugin-orientation-axes-1.3.9.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/SHA256SUMS.sig",
-      "sha256": "1c15cf7e60dd2cce0b8b22af6ac134e6fbb87e3e600276f4cb7fd145727b9476",
+      "sha256": "2faa4691587bb0a7b7cdc1cc9ffb2c5021263d34d5e5b8aa9d72382f477653b3",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.3.9",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 3 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.3.8",
           "date": "2026-12-17",
@@ -614,7 +1133,47 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/img-0.webp",
-          "sha256": "e222a41ac920e44344cf74f7694bba96e3c571674cf7d85a7ebeb5d67b45ed97"
+          "sha256": "5a76dad3cbd20f252ba949c0764d9d808c0d0d1c969c9e3d19b32a44e77a08eb",
+          "caption": "The orientation gizmo on the volume (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1): red arms R1 and R2, green arms G1 and G2, blue arms B1 and B2, with the Toggle Orientation Axes button in the viewer menu."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/img-1.webp",
+          "sha256": "31f1cd1f15bd52848c9305329893e980e208b4e910daec1d3b1766c62868ed8b",
+          "caption": "The arms turn with the volume when it is rotated with the mouse (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/img-2.webp",
+          "sha256": "6281b667e31ae1112200e4728e13d0865f60869441071dfdb37f0571ecbcd310",
+          "caption": "Pointer on the centre of the gizmo (a faint disc appears), then the gizmo after dragging it to another point; it keeps following the rotation of the volume (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/logo.png",
+        "sha256": "17df8965f2038372b4fc7338ce43adc5a0aeb7472403b1993dda89820a8f67f6"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Draws an orientation gizmo on the specimen, at its centre: three axes, each with two arms, red (R1, R2), green (G1, G2) and blue (B1, B2). The arms turn with the volume, so they keep marking the same directions of the specimen whatever the viewpoint.\n\nThe names R1, G1, B1... are the defaults. The administrator of the dataset can rename each arm (anterior, dorsal, ...) or hide the ones that mean nothing for the specimen.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open the **Menu** (top right of the viewer header).\n- In the *Visuals* group, press **Toggle Orientation Axes**. The gizmo appears; press again to hide it.\n- Turn the volume with the mouse: the arms turn with it.\n- The gizmo is hidden when the viewer opens.",
+          "image": 1
+        },
+        {
+          "title": "Move the gizmo",
+          "text": "- Put the pointer on the centre of the gizmo: a faint disc appears and the cursor becomes a move cursor.\n- Drag it to place the gizmo somewhere else. It stays attached to the volume from there.",
+          "image": 2
+        },
+        {
+          "title": "Set up by the administrator",
+          "text": "These settings are made in the admin panel and saved in the dataset (`orientation` and `orientationAxes` in its `metadata.json`):\n\n- **Calibration**: in calibration mode the axes stay fixed while the volume is rotated to line the specimen up with them. Without a calibration, the arms start on the raw pose of the data file.\n- **Arm names and hidden arms**, with a live preview in the viewer.\n- **Default view**: anterior, posterior, dorsal, ventral, left, right, or the pose captured from the viewer. It is applied before the first data loads, and the viewer's reset-view button returns to it."
+        },
+        {
+          "title": "Good to know",
+          "text": "- The gizmo state (visible or not, position) is part of the saved workspace state.\n- Not to be confused with *Toggle Axes*, which draws the X, Y, Z axes of the data file.\n- Works in the viewer page and in Compare panels."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -624,18 +1183,23 @@
       "name": "Presentation Mode",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Toggles a fullscreen presentation view that hides the sidebar and the header so the canvas fills the screen; Escape or the exit button on the canvas brings everything back. Made for talks, demos and clean screenshots.",
+      "description": "Toggles a presentation view that hides the header and the sidebar so the canvas fills the window; Esc or the exit button on the canvas brings everything back. Made for talks, demos and clean screenshots.",
       "creator": "Morgan CLIMENT",
       "icon": "presentation",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.6",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/plugin-presentation-mode-1.1.6.zip",
+      "latestVersion": "1.1.7",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/plugin-presentation-mode-1.1.7.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/SHA256SUMS.sig",
-      "sha256": "c2bf31509803d36d6f2718b465b58bbe281cc095d84a2053ee1faec3b42038bb",
+      "sha256": "59422c390a65e12b06108a8fac9055d6f106b8fcbad53a2e59954597c075a1db",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.1.7",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 2 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.1.6",
           "date": "2026-12-17",
@@ -650,7 +1214,33 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/img-0.webp",
-          "sha256": "8fba59460b13960b405a06661e9b68edff0519df2a8b1a384a708ae1558868ff"
+          "sha256": "dc4244916d80e1e167897dddc50667ef73f210634740544744a7d2549d9bb118",
+          "caption": "Presentation mode on (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1): no header, no sidebar, the canvas fills the window; the Exit presentation mode button is at the top right."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/img-1.webp",
+          "sha256": "e7bd16a841c61d7b0dc70f172076a24d8e7d384c78ac0eb1394426e84f384948",
+          "caption": "The Presentation mode button in the Layouts group of the viewer menu (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/logo.png",
+        "sha256": "fb08a209e70f0e8cbaff330c28e74f92288ad990c4a0d414324610d7c5be215c"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Hides the header and the sidebar so that the view (the 3D canvas, or the photograph of a 2D dataset) fills the whole browser window. It is made for talks, demos and clean screenshots.\n\nIt does not switch the browser itself to full screen: press `F11` in addition if you want that.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open the **Menu** (top right of the viewer header).\n- In the *Layouts* group, press **Presentation mode**.\n- The header and the sidebar disappear and an **Exit presentation mode** button appears at the top right of the canvas. It is faint until the pointer is over it.\n- Leave with that button or with `Esc`. The header, the sidebar and the Menu button come back.",
+          "image": 1
+        },
+        {
+          "title": "Good to know",
+          "text": "- You can still turn, zoom and pan the volume with the mouse while it is on.\n- `Esc` does nothing while a dialog or the Studio is open, or while you type in a field: close that first.\n- Whether the presentation mode is on is part of the saved workspace state.\n- Available for 3D, live and 2D datasets, in the viewer page (not in Compare panels)."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -660,18 +1250,23 @@
       "name": "Screenshot",
       "placement": "tools",
       "subtype": "action",
-      "description": "Captures the current 3D view as a PNG image and downloads it. The view is rendered at that moment, so the file shows exactly what is on screen, without the interface around it.",
+      "description": "Captures the current view (the 3D view, or the photograph of a 2D dataset) as a PNG image and downloads it. The view is rendered at that moment, so the file shows exactly what is on screen, without the interface around it.",
       "creator": "Morgan CLIMENT",
       "icon": "camera",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.7",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/plugin-screenshot-1.1.7.zip",
+      "latestVersion": "1.1.8",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/plugin-screenshot-1.1.8.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/SHA256SUMS.sig",
-      "sha256": "703a89ed08f94d4551945fb69aab129c41a0cc6aad49601f6365804302e76ef8",
+      "sha256": "c9299bef56f07ee158fcba7087e53e0c066a66d288d3ffffb6d3b562c3447c22",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.1.8",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 2 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.1.7",
           "date": "2026-12-17",
@@ -686,7 +1281,33 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/img-0.webp",
-          "sha256": "daacee4366180565113962022a382fc3f9dc628764cdc1391e3dbfe197387ac0"
+          "sha256": "9fd9f3eb951fd12d6c23604797a1b4ef0aa478d84063debf06ec2d32e18c7988",
+          "caption": "The Screenshot button in the Export group of the viewer menu (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1). The 3D view on screen is what gets saved."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/img-1.webp",
+          "sha256": "34144922f42edf00bf4cdc99d09e48901154dc252a67fd87e3b35b222edcff94",
+          "caption": "The PNG file downloaded by the button, as saved (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1): the view only, with no header, sidebar or menu."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/logo.png",
+        "sha256": "19c906f54aa87cab24946ccc9af2af4cdabf9e8013cfd64fae3e3fb012e7811f"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Saves the current view as a PNG file: the 3D view, or the photograph on a 2D dataset. The picture is rendered at the moment of the click, so it shows what is on screen without the interface around it: no header, no sidebar, no menu.\n\nThe file has the pixel size of the 3D canvas of your window.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Frame the view first: rotate, zoom, choose the render mode, the channels and the exposure.\n- Open the **Menu** (top right of the viewer header).\n- In the *Export* group, press **Screenshot** (camera icon).\n- The browser downloads `<dataset name>_screenshot.png`.\n- The *Export* group has a second camera button, **Screenshot (sandboxed)**; the tooltip tells them apart.",
+          "image": 1
+        },
+        {
+          "title": "Good to know",
+          "text": "- In the viewer, the background of the PNG is the one chosen in **Display > Background**. With the *Transparent* background, the PNG is transparent.\n- Grid, axes and gizmos that are switched on are part of the 3D view and appear in the file.\n- While the slice tool is open, its slice fills the main view and the file is that slice. With the z-stack browser, the file is the 3D view showing the chosen slices.\n- In the file name, each run of characters other than unaccented letters, digits, `.`, `_` and `-` is replaced by one `_`.\n- No message confirms the save. If the capture fails, the message \"Screenshot failed: the view could not be captured.\" appears.\n- Available for 3D, live and 2D datasets, in the viewer page."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -707,13 +1328,18 @@
         "ui.download",
         "ui.toast"
       ],
-      "latestVersion": "1.0.3",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/plugin-screenshot-sandboxed-1.0.3.zip",
+      "latestVersion": "1.0.4",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/plugin-screenshot-sandboxed-1.0.4.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/SHA256SUMS.sig",
-      "sha256": "380f5b53a59726c6082ca34eeaee6ed81103d249451a072067bc59d96780c4d7",
+      "sha256": "ec7ece756feea01c34909e219aa2b9b3d5e12bd0678da22fdf09961077a2378b",
       "recommended": false,
       "changelog": [
+        {
+          "version": "1.0.4",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 2 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.3",
           "date": "2026-12-17",
@@ -728,7 +1354,37 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/img-0.webp",
-          "sha256": "6893da81553d76ee2fe16b15af0ec71473d0c0b7c7d1ee6f554915f6b8394e67"
+          "sha256": "b9dd1ef0c3917c9893f8a36b5a5d8a47727eb453e7f0f0ef431800d78edb9696",
+          "caption": "The Screenshot (sandboxed) button in the Export group of the viewer menu, next to the Screenshot button, which has the same camera icon (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/img-1.webp",
+          "sha256": "11b2f2c3e8e607b1a99283059ce2361938af28d53b7ccca007c9bda4e6583a75",
+          "caption": "The message \"Screenshot saved\" shown by the viewer after the sandboxed plugin downloaded the PNG (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/logo.png",
+        "sha256": "dc8cf6b3146e585c5eb789734ed26e3463a85465f113ef9a0f78e4531f18c549"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Does the same thing as **Screenshot**: it downloads the current 3D view as a PNG.\n\nThe difference is where the plugin code runs. Here it runs inside a sandboxed iframe, with no access to the page, to the viewer context, to cookies or to the admin API. It is the reference example of a sandboxed plugin.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Frame the view, then open the **Menu** (top right of the viewer header).\n- In the *Export* group, press **Screenshot (sandboxed)** (camera icon; read the tooltip to tell it from **Screenshot**).\n- The browser downloads `<dataset name>_screenshot.png` and the message \"Screenshot saved\" appears at the bottom of the view.",
+          "image": 1
+        },
+        {
+          "title": "How it differs from Screenshot",
+          "text": "- **Screenshot** runs inside the page and saves the file itself. It shows no message when it succeeds.\n- **Screenshot (sandboxed)** runs in an iframe with no network. It declares five capabilities: add a toolbar button, read the canvas image, read basic dataset information, download a file and show a message. Every request goes through the viewer, which checks it.\n- The viewer accepts one download from the sandbox, only shortly after a real click on its button, for a PNG, JPEG, JSON, CSV or text file of at most 32 MiB. A file name whose extension does not match its type gets the right extension.\n- The image travels from the viewer to the iframe and back as base64 text before it is saved. It is the same PNG in the end.\n- It declares no data type, so only the viewer page loads it."
+        },
+        {
+          "title": "Good to know",
+          "text": "- The file name and content rules are those of **Screenshot**: dataset name plus `_screenshot.png`, background as chosen in **Display > Background**.\n- If the capture or the download fails, the message \"Screenshot failed\" appears instead.\n- Use it as a model for plugins that must run without trust in their code."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -743,13 +1399,18 @@
       "icon": "scissors",
       "platformCompat": ">=1.55.2",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.3",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/plugin-slice-inspector-1.1.3.zip",
+      "latestVersion": "1.1.4",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/plugin-slice-inspector-1.1.4.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/SHA256SUMS.sig",
-      "sha256": "a44022d5ec1883956987ea00aa10f576368c0b84c671d2cccfae8a1ce1d26090",
+      "sha256": "9ff8fdad02ea7a901916687f71330eccbfdcff53a4d3d90dca2789d573a896e3",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.1.4",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 3 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.1.3",
           "date": "2026-12-17",
@@ -764,7 +1425,43 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/img-0.webp",
-          "sha256": "8befc7f17fdc4647c26eec9aca0ff38476b867fac187260e8e61229524c3d564"
+          "sha256": "8f41f55ec611509a54a9a7fe8ec701d8ae4f70b712051804b3710702440f7129",
+          "caption": "An oblique cut through an E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1: the slice fills the main view with a scale bar, the 3D view sits in the square of the Slice Inspector panel."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/img-1.webp",
+          "sha256": "b489bb4129dc1b4881f1061e9272b1a7289e1aa98af80ce58773b31f86a21117",
+          "caption": "The XZ preset with a 17-slice slab and the MIP projection (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/img-2.webp",
+          "sha256": "4ac38d050efaf6f7d0d4a99b403a5344e7902f57c894476aebc197d7822b49f9",
+          "caption": "The tool as it opens: XY preset at Position 0.50 (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/logo.png",
+        "sha256": "f989fc13cd009c0a747b0e4b074c0b9e79dd02c0aa16fcb5bdcb09ff7b07caaf"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Cut a 3D volume with a plane and look at the cut.\n\nWhile the tool is open, the slice rendered on the GPU fills the main view and the 3D view moves into the square at the top of the **Slice Inspector** panel, where the plane can still be dragged. A scale bar is drawn on the slice.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Choose the **Slice through volume** tool in the tools menu (scissors icon), or press `c`. The panel opens on the **XY** preset at Position 0.50.\n- Click **XY**, **XZ** or **YZ** to put the plane along one of the volume axes. The preset sets Yaw, Pitch and Roll back to 0.\n- Move the plane along its normal with **Position** (0 to 1).\n- Tilt it with **Yaw**, **Pitch** and **Roll** (degrees). The preset buttons switch off because the plane is then oblique.\n- You can also drag the plane in the 3D square (*3D view — drag the plane here*). The sliders follow the drag.\n- **Open in Studio (HD)** sends the cut to the Studio.",
+          "image": 2
+        },
+        {
+          "title": "Slab and projection",
+          "text": "The cut can be a thick slab instead of a single plane.\n\n- **Slab thickness** goes from 1 to 32.\n- **Projection** is **Single**, **MIP** or **Average**: with a slab thicker than 1, the planes of the slab are projected with the maximum or the average instead of showing one plane.\n- In the picture, the XZ preset with a slab of 17 and MIP shows the side view of the embryo; the 3D square draws the planes of the slab.",
+          "image": 1
+        },
+        {
+          "title": "Good to know",
+          "text": "- The slice tool and the Z-stack browser exclude each other: opening one closes the other.\n- Choosing another tool closes the panel and gives the 3D view back its place.\n- The plane (position, angles, slab, projection) is part of the saved workspace state.\n- The plugin can run inside a Compare panel."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -779,13 +1476,18 @@
       "icon": "columns-2",
       "platformCompat": ">=1.51.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.6",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/plugin-split-view-1.0.6.zip",
+      "latestVersion": "1.0.7",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/plugin-split-view-1.0.7.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/SHA256SUMS.sig",
-      "sha256": "178eb36671524d13a94d5e836cbebaa7f1e27dc29496411ed39dbe60d0ec9bad",
+      "sha256": "34a88b9c6c998ced034ece5ac99c8ce4efe251779b06df3d84b80bcc8ed575f5",
       "recommended": false,
       "changelog": [
+        {
+          "version": "1.0.7",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **No picture yet**: the schematic cover drawing is gone and no illustration replaces it, because the lab has no real photograph or tracked timelapse to capture this plugin on.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.6",
           "date": "2026-12-17",
@@ -797,10 +1499,22 @@
           "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
         }
       ],
-      "images": [
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/logo.png",
+        "sha256": "676342e0bdc72aeed79a9736fcb0a65d631909a28f5d73b2cd55daa4c7abd8da"
+      },
+      "sections": [
         {
-          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/img-0.webp",
-          "sha256": "d88366b2a4904b91d7b6e357ef511aa192998710202af36522f1da4431fdfffe"
+          "title": "What it does",
+          "text": "Shows two 2D photographs side by side in the same page. The second photograph is the same viewer opened without its header, next to the first one. With linking on, both sides keep the same physical magnification and the same physical position: zooming or panning either one moves the other by the same distance in micrometres, whatever the zoom used at acquisition. Two embryos photographed at different zooms can therefore be compared at true relative size."
+        },
+        {
+          "title": "How to use it",
+          "text": "- Click the **Split view (compare two photographs)** button in the toolbar. The second photograph opens beside the first, by default the next photograph of the collection, and a **Split view** section appears in the sidebar.\n- Pick another photograph in **Compare with** (each entry shows the stage and the name).\n- Keep **Link zoom and pan at physical scale** ticked to move both sides together, or untick it to move them independently.\n- **Swap** puts the second photograph in the main view and the current one in the pane. **Fit** fits the photograph to the view and re-aligns both sides. **Close** removes the second pane."
+        },
+        {
+          "title": "Good to know",
+          "text": "- It needs at least two 2D photographs in the collection. With a single one there is nothing to compare with.\n- The link works on the physical scale, so it needs calibrated photographs: a photograph without a pixel size has no physical view to share and is not linked.\n- The pane is a viewer page itself, so it is not available inside a Compare panel or inside another split view (the plugin is declared for the full page only).\n- Whether the split is open, the photograph in the pane and the link setting are saved in the workspace.\n- Available for 2D photograph datasets only."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -815,13 +1529,18 @@
       "icon": "corner-down-right",
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/plugin-toggle-axes-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/plugin-toggle-axes-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/SHA256SUMS.sig",
-      "sha256": "8897c56e1dc79f7be69f35c6077c8d3b29f423fe61a07fc25ae01b5f279a46f0",
+      "sha256": "8679c1c38499c0f9aa9e6697542928449e9a407fa66ce0031dae36f025df4519",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 2 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.4",
           "date": "2026-12-17",
@@ -836,7 +1555,33 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/img-0.webp",
-          "sha256": "6ff69837f3893e16ae34f0fcd7151dd4c953d619a51842f7fe6e9f052c861537"
+          "sha256": "89ea90a07cb26438bcb3a07e0d2c208012fa66e9fa9f43c73e6fac17a214d20f",
+          "caption": "The X (red), Y (green) and Z (blue) axes drawn over the volume (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1), with the Toggle Axes button in the viewer menu."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/img-1.webp",
+          "sha256": "54795dd9c457012f4474f21217f81b5a7789b55cef250efb12dc04f58633df5e",
+          "caption": "Dragging the centre of the axes to move them to another point of the volume (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/logo.png",
+        "sha256": "a8c994b8719d8643fcdb65387988495ff7e9796001568d344878e6a8bfda28e2"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Shows the three coordinate axes of the dataset as arrows labelled X (red), Y (green) and Z (blue). They start at the centre of the specimen and turn with the volume, so they tell which way the data file is oriented at any moment.\n\nThey are the axes of the file. For named anatomical directions, use the *Orientation Axes* plugin instead.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open the **Menu** (top right of the viewer header).\n- In the *Visuals* group, press **Toggle Axes**. The axes appear; press again to hide them. The viewer starts with the axes hidden.\n- Press the centre of the axes and drag to move them to another point of the volume.\n- Double-click the centre to put the axes back at the centre of the specimen.",
+          "image": 1
+        },
+        {
+          "title": "Good to know",
+          "text": "- The axes are drawn in the 3D scene, so they appear in a screenshot: hide them before capturing a clean figure.\n- Their visibility and position are part of the saved workspace state.\n- In **Compare**, when the *Display* sync option is on, the axes follow from one volume panel to the others.\n- Works in the viewer page and in Compare panels."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -851,13 +1596,18 @@
       "icon": "grid",
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.5",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/plugin-toggle-grid-1.0.5.zip",
+      "latestVersion": "1.0.6",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/plugin-toggle-grid-1.0.6.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/SHA256SUMS.sig",
-      "sha256": "f17139727685bda3d7a831db6ddacd620ef98ee58b21967c14bab8f2c0430626",
+      "sha256": "daec2afe840abd3a9b47b7afb2000ffddb53cb8c595d56c127ff271550d55309",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.6",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 3 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.5",
           "date": "2026-12-17",
@@ -872,7 +1622,43 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/img-0.webp",
-          "sha256": "0ea67d045ae2c5bf3515b70ca1b994272234439ac14f13d72d20a03e45ac993b"
+          "sha256": "144ced03b6914573d6a1ac262d91b2f87a70ffc588e91c8886c497963b4e1d41",
+          "caption": "Grid in Normal mode around the volume (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1), with the Toggle Grid button in the viewer menu. Each wall also shows a projection of the volume."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/img-1.webp",
+          "sha256": "3eb84802bf620ce1642f0be63cec85ac72aca06afcf3662289e1b2e6a73fd269",
+          "caption": "The three modes of the button on the same view (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1): None, Normal, Fine."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/img-2.webp",
+          "sha256": "b1638e5ffdfb5c951a39cba8bee6ab46b7967b14b3b92398f3c3b05ec44dced3",
+          "caption": "Dragging the amber handle of a wall to resize it (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/logo.png",
+        "sha256": "a73e9db03e2308aa40927342216ac93be5c14dc1848ffe3c599db23d8f265263"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Draws a reference grid around the volume: three walls (back, side and floor) behind the specimen, so that position and scale are easier to read.\n\nEach wall also carries a projection of the volume seen along the wall's axis. While the grid is on and the dataset is calibrated, a scale bar in micrometres is shown at the bottom right of the view.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open the **Menu** (top right of the viewer header).\n- In the *Visuals* group, press **Toggle Grid (None / Normal / Fine)**.\n- Each press goes to the next mode: None, Normal, Fine, then None again. The viewer starts on None.\n- At its default size, a wall edge is cut into 10 cells in Normal and 40 in Fine.",
+          "image": 1
+        },
+        {
+          "title": "Resize a wall",
+          "text": "- With the grid on, a small amber handle appears at the far corner of a wall when you look at that wall nearly face on.\n- Drag a handle to shrink or grow that wall. The size snaps to whole grid cells.\n- Double-click the handle to give the wall its default size back.",
+          "image": 2
+        },
+        {
+          "title": "Good to know",
+          "text": "- The grid is drawn in the 3D scene, so it is part of a screenshot: set the mode to None before capturing a clean figure.\n- The grid mode and the wall sizes are part of the saved workspace state.\n- In **Compare**, when the *Display* sync option is on, the grid follows from one volume panel to the others.\n- The *Hide / Show 3D Volume* button keeps the projections drawn on these walls: turn the grid on first.\n- Works in the viewer page and in Compare panels."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -882,18 +1668,23 @@
       "name": "Hide / Show 3D Volume",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Hides or shows the volume cube while the slice projections stay visible. Use it to look at the planes and the measurements without the volume in front of them.",
+      "description": "Hides or shows the volume while the projections drawn on the grid walls stay visible. Turn the grid on first: with no grid, nothing is left on screen once the volume is hidden.",
       "creator": "Morgan CLIMENT",
       "icon": "eye-off",
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/plugin-toggle-volume-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/plugin-toggle-volume-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/SHA256SUMS.sig",
-      "sha256": "5d121b47eb28bd83f60f64b8d6509480af9670e37a64375538edbe3baec4d8e6",
+      "sha256": "f76e2525e9ecd8eded070a38c1b6a1460b3225973d9ee7ad00fdd6ffa1cfd062",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 2 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.4",
           "date": "2026-12-17",
@@ -908,7 +1699,33 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/img-0.webp",
-          "sha256": "18dd331707a627d42181d26af3ab007ec51ded72c7f6038111ec02916f69e243"
+          "sha256": "7587e7e0c0aef9db2fd719c36d43f8bb4e6676c5475e94dea33a59819079f2c9",
+          "caption": "The same view with the volume shown, then hidden (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1, Natural fluorescence mode, grid on): only the projections on the grid walls remain."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/img-1.webp",
+          "sha256": "12efed837624b7c768a31a627a11ef0b7846185cd99f19121938bfc1048047d0",
+          "caption": "The Hide / Show 3D Volume button in the viewer menu, switched to hidden: its icon changes to an open eye (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/logo.png",
+        "sha256": "b6cc7100fbc16ae3cc7dfd5e0f5f5b2a00d5bf33d6c34c3c76b28004165bd76f"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Hides the volume itself and keeps what is drawn on the grid walls: the projections of the volume on the back, side and floor walls. It lets you read those projections without the volume in front of them.\n\nThe walls belong to the grid: with the grid off, hiding the volume leaves an empty view.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Turn the grid on with **Toggle Grid (None / Normal / Fine)**.\n- Open the **Menu** (top right of the viewer header).\n- In the *Visuals* group, press **Hide / Show 3D Volume (keep projections)**. The volume disappears and the button shows an open eye.\n- Press it again to show the volume.",
+          "image": 1
+        },
+        {
+          "title": "Good to know",
+          "text": "- Tested here in the *Natural fluorescence* and *Structure (DVR)* render modes. In the default *Fluorescence (Imaris-like)* mode this version still draws the volume when it is hidden.\n- The visibility is part of the saved workspace state.\n- In **Compare**, when the *Display* sync option is on, a hidden volume follows from one volume panel to the others.\n- Works in the viewer page and in Compare panels."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -923,13 +1740,18 @@
       "icon": "bar-chart-2",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.6",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/plugin-tracking-charts-1.0.6.zip",
+      "latestVersion": "1.0.7",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/plugin-tracking-charts-1.0.7.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/SHA256SUMS.sig",
-      "sha256": "323dc25464cec8844a6f5573ef1ecb8d0f3dfc2b73a8404296fcdb72dc1df360",
+      "sha256": "b8acede37c0703766ac77dd9c76d55587c37f5a0d911315bed678ea50f8adaae",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.7",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **No picture yet**: the schematic cover drawing is gone and no illustration replaces it, because the lab has no real photograph or tracked timelapse to capture this plugin on.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.6",
           "date": "2026-12-17",
@@ -941,10 +1763,22 @@
           "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
         }
       ],
-      "images": [
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/logo.png",
+        "sha256": "15aaa23ecf18d6d87fbf0699ff51399e50e59374742441d2f937292cf277aead"
+      },
+      "sections": [
         {
-          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/img-0.webp",
-          "sha256": "38caf5e91f1b6092ff575526730a713383b7c2f4ebf278a0d7bd1a40d434bf62"
+          "title": "What it does",
+          "text": "Plots population statistics of a tracked timelapse per region over time. One curve per region, in the region's colour (bars, stacked, for mitoses), with the timepoint on the horizontal axis. The numbers come from the same tracking tables as the points on screen, in the frame of reference on screen (stabilised or raw). Scrubbing the timeline does not redraw the chart; switching between stabilised and raw does."
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open a timelapse that has a cell-tracking layer and click the **Tracking charts** button in the toolbar. A panel opens over the canvas.\n- Pick the metric: **Population** (number of tracked cells present at each timepoint), **Velocity** (mean speed of the cells, axis labelled µm/frame), **Neighbours** (mean number of other tracked cells within the neighbour distance), or **Mitoses** (division events, counted at the frame where the daughters start).\n- Switch the vertical axis between **Linear** and **Log** (zero values are left out on a log axis).\n- Close the panel with its close button or by clicking the toolbar button again."
+        },
+        {
+          "title": "Good to know",
+          "text": "- The neighbour distance is the one chosen in the Cell Inspector (**Neighbour distance**, 55 µm by default); the chart redraws when it changes.\n- While the panel is open, the Download Center lists **Graph PNG**, **Graph SVG** and **Graph CSV** for the chart on screen.\n- The chart library is loaded from the platform's own files the first time the panel is opened. If it cannot be loaded the panel says so.\n- It requires a `live` dataset (a timelapse) with a cell-tracking layer; the button is hidden elsewhere. It is available in the full page only, not in embedded panels.\n- The open state, the metric and the scale are saved in the workspace."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -959,13 +1793,18 @@
       "icon": "scan-search",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.5",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/plugin-tracking-inspector-1.0.5.zip",
+      "latestVersion": "1.0.6",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/plugin-tracking-inspector-1.0.6.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/SHA256SUMS.sig",
-      "sha256": "6723c791c400aca2542652a9bfab9b642791a4803e6502b6518f5c65c0d4b33e",
+      "sha256": "d434db314f99a9bcaca149069558c8680a3445ad454517f177f0b22381e9f884",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.6",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **No picture yet**: the schematic cover drawing is gone and no illustration replaces it, because the lab has no real photograph or tracked timelapse to capture this plugin on.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.5",
           "date": "2026-12-17",
@@ -977,10 +1816,26 @@
           "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
         }
       ],
-      "images": [
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/logo.png",
+        "sha256": "b5a73aff597b8660a28a89651283c6ef27c1afabb8e8ea2bb789bd1e14e7ebf9"
+      },
+      "sections": [
         {
-          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/img-0.webp",
-          "sha256": "343f8405c012a99c0530bd2b5531e33c84c748988f31e3caf1dbe61f27a18d4a"
+          "title": "What it does",
+          "text": "Inspects one tracked cell of a timelapse. Clicking a cell with the inspect tool (or typing its id) selects it, and the sidebar then shows its track, region, life span, path length, net displacement, straightness and mean speed, its lineage (parent and daughters) and its nearest neighbours at the current frame. Two optional layers can be drawn over the volume: the neighbour network of the selected cell and a velocity field."
+        },
+        {
+          "title": "How to use it",
+          "text": "- Choose the **Inspect cell** tool in the toolbar (shortcut `i`). A plain click on a tracked cell selects it; a drag still rotates the volume.\n- Or type an id in the **Cell id (e.g. 75)** field and press **Find** (or Enter). The id of the cell or the track id are both accepted.\n- The metric tiles show **Cell**, **Track**, **Region**, **Frames** (first and last frame, count), **Mean speed** (µm/frame, and µm/min when the time base is known), **Path length**, **Net displacement**, **Straightness** and **Event** (**Mitosis**, **Fusion** or none). Names listed as neighbours, parent or daughters are links: click one to select that cell.\n- Tick **Velocity field** to draw an arrow per cell for the next step (the fastest cells only, at most 260 arrows), and **Neighbour network** to draw lines from the selected cell to its closest neighbours (at most 24). **Neighbour distance** sets the radius: 35, 55, 85 or 120 µm."
+        },
+        {
+          "title": "Exports and sharing",
+          "text": "- **Track CSV**: timepoint, x, y, z in the stabilised frame and raw_x, raw_y, raw_z, in µm. **Neighbours CSV** and **Lineage JSON** are the other two buttons. Files are named after the dataset and the cell id.\n- The same three exports are listed in the Download Center under **Analysis exports**; they can be used once a cell is selected.\n- The neighbour distance is shared with Tracking Charts, whose **Neighbours** curve uses it.\n- The selected cell, the two layers and the distance are saved in the workspace."
+        },
+        {
+          "title": "Good to know",
+          "text": "- It requires a `live` dataset (a timelapse) with a cell-tracking layer; the tool is hidden on any other dataset. It works in the full page and in an embedded panel.\n- Numbers are computed in the frame of reference on screen (stabilised or raw).\n- A hidden tracking layer cannot be clicked."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -995,13 +1850,18 @@
       "icon": "move-horizontal",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.6",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/plugin-tracking-measure-1.0.6.zip",
+      "latestVersion": "1.0.7",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/plugin-tracking-measure-1.0.7.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/SHA256SUMS.sig",
-      "sha256": "2a9ed99a9aa403202510012fad3e470d89d009fd4679c353472430843578e7fc",
+      "sha256": "95547348a78b65d7421aaf99c3667328bd76bca903b85505582269f00c3263d9",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.7",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **No picture yet**: the schematic cover drawing is gone and no illustration replaces it, because the lab has no real photograph or tracked timelapse to capture this plugin on.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.6",
           "date": "2026-12-17",
@@ -1013,10 +1873,22 @@
           "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
         }
       ],
-      "images": [
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/logo.png",
+        "sha256": "4dbf9216f3b8e676bf81d0968d6fe3582895b2c2766e8decea0c144eedaf385d"
+      },
+      "sections": [
         {
-          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/img-0.webp",
-          "sha256": "5f02f54acc75108e61d65afd1a8da18ac838b8b9bbba06554430bbb81f831e64"
+          "title": "What it does",
+          "text": "Measures the distance between two tracked cells of a timelapse, in micrometres, in three dimensions and in the frame of reference on screen (stabilised or raw). A measurement is drawn in the volume as two markers joined by a line, so it stays correct at any zoom and follows the volume's clipping. Two kinds exist: a **Snapshot**, fixed at the frame where it was taken, and **Follow cells**, which re-reads both cells at every frame."
+        },
+        {
+          "title": "How to use it",
+          "text": "- Choose the **Cell distance** tool in the toolbar (shortcut `d`). A **Cell distance** panel opens over the canvas.\n- Select **Snapshot** or **Follow cells**.\n- Click a first tracked cell (the panel says **Click a second cell.**), then a second one. The measurement is added to the list as **Cells 1**, **Cells 2**... with its distance. A drag rotates the volume and does not pick.\n- A follow-cells row shows **Out of frame** at frames where one of the two cells is absent. If you pick a cell that is absent at the current frame, the panel asks you to move to a frame where it exists, or pick it again.\n- Each row has a button to hide or show the measurement and one to delete it. **Clear measurements** removes them all; the close button of the panel returns to navigation."
+        },
+        {
+          "title": "Good to know",
+          "text": "- A snapshot keeps its distance; its two positions are re-read at its own frame when the frame of reference changes.\n- Measurements are saved with the dataset in the browser (the same store as other measurements, under a tracking scope) and in the workspace.\n- **Cell distances CSV** and **Cell distances JSON** are listed in the Download Center under **Analysis exports**; they can be used as soon as one measurement exists.\n- It requires a `live` dataset (a timelapse) with a cell-tracking layer; the tool is hidden elsewhere. It is available in the full page only, not in embedded panels."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -1031,13 +1903,18 @@
       "icon": "shell",
       "platformCompat": ">=1.60.7",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.7",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/plugin-tracking-surface-1.0.7.zip",
+      "latestVersion": "1.0.8",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/plugin-tracking-surface-1.0.8.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/SHA256SUMS.sig",
-      "sha256": "507a28d917ff105d7e95a26c85be409b909c99246cee8deb63c8598ebd7a1f05",
+      "sha256": "92cad2fca57a5cb13cff15e8d74d9d6ebed97f79ddb7b840bae927303bb9adb6",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.8",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **No picture yet**: the schematic cover drawing is gone and no illustration replaces it, because the lab has no real photograph or tracked timelapse to capture this plugin on.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.7",
           "date": "2026-12-17",
@@ -1049,10 +1926,22 @@
           "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
         }
       ],
-      "images": [
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/logo.png",
+        "sha256": "b82b6e8089440245fb52504f7a908816784711ce9cc5a3c586ef674dee495e00"
+      },
+      "sections": [
         {
-          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/img-0.webp",
-          "sha256": "90a6d634db76c46bd52fc1cde8b486774bc279e5696ac102e1e56698c542d475"
+          "title": "What it does",
+          "text": "Shows the specimen surface exported with the cell tracking (the `model.glb` file) inside the volume. The surface has one mesh per timepoint, in the raw and in the stabilised frame, and the one matching the frame of reference on screen is drawn. It sits in the same space as the volume and the cells, so it follows rotation, zoom, the physical aspect ratio and the clipping. It can be coloured uniformly, by local cell density or by region, and cut by an oblique plane that shows a filled cap."
+        },
+        {
+          "title": "How to use it",
+          "text": "- Click the **Tracking surface** button in the toolbar. A section opens in the sidebar.\n- **Opacity** (55 percent by default).\n- **Colour mode**: **Uniform**, **Cell density** (default) or **Region**. Density comes from the tracked cells of the current frame (or from a density stored in the mesh) and is shown on a legend on the canvas; with density, a **Colour map** choice appears (viridis, magma, plasma, inferno, turbo, coolwarm, gray), and clicking the legend also changes it. **Region** colours the surface by the region of the nearest tracked cell.\n- **Follow the volume's clipping** (on by default) cuts the surface with the volume's own clip box and z-stack slab.\n- **Cut plane**: tick **Cut the surface**, pick **XY**, **XZ**, **YZ** or **Oblique**, set the **Plane position** and, for oblique, **Yaw** and **Pitch**. **Reset cut** clears it."
+        },
+        {
+          "title": "Good to know",
+          "text": "- It requires a `live` dataset (a timelapse) with a cell-tracking layer AND an exported surface model: the button is hidden when the tracking block does not name one. Many tracked timelapses do not have a surface.\n- If the model cannot be read, the message **The surface model could not be loaded.** appears, the sidebar section closes and the button switches off.\n- Works in the full page and in an embedded panel.\n- The settings, the cut and the on or off state are saved in the workspace."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -1067,13 +1956,18 @@
       "icon": "route",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.5",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/plugin-tracking-trails-1.0.5.zip",
+      "latestVersion": "1.0.6",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/plugin-tracking-trails-1.0.6.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/SHA256SUMS.sig",
-      "sha256": "a70ea2428e615977e7088bc30835d9d04c567638fc983d63c6f503d03fd4e551",
+      "sha256": "8dc1caa58158116d089985577c454208183b1272a4005054f00cab0cfaf6d1b3",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.0.6",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **No picture yet**: the schematic cover drawing is gone and no illustration replaces it, because the lab has no real photograph or tracked timelapse to capture this plugin on.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.0.5",
           "date": "2026-12-17",
@@ -1085,10 +1979,22 @@
           "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
         }
       ],
-      "images": [
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/logo.png",
+        "sha256": "fef990cb61968406eaa9bf12d286d336f98c648d612edad339d314180e6e809e"
+      },
+      "sections": [
         {
-          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/img-0.webp",
-          "sha256": "ed0ced55f3c998b8804ce7810486b919bc869772c077095b54d6bd38fcc39713"
+          "title": "What it does",
+          "text": "Draws the trajectory of every tracked cell of a timelapse over the volume. By default each trail is the path already travelled up to the current frame; the path ahead can be added as a fainter line. Trails are drawn in the same space as the volume and the cell points, so they follow rotation, zoom, the physical aspect ratio, the volume's clipping and the frame of reference on screen (stabilised or raw). A trail with no segment inside the clip box is not drawn, and the mitosis and fusion filters of the tracking layer also apply. The cell selected with the Cell Inspector is drawn brighter and whiter."
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open a timelapse that has a cell-tracking layer and click the **Trajectories** button in the toolbar. A **Trajectories** section opens in the sidebar.\n- **Trail length**: **all frames** or a number of frames (the slider goes up to the length of the series minus one). Older steps fade towards the tail.\n- **Show the path ahead** adds the next steps of the same length as a faint line.\n- **Opacity** goes from 5 to 100 percent (60 by default).\n- **Colour by**: **Region** uses the region colour of each cell; **Speed** colours each step from blue (slow) to red (fast) on one scale fixed by the fastest step of the whole series, so colours stay comparable from frame to frame."
+        },
+        {
+          "title": "Good to know",
+          "text": "- It requires a `live` dataset (a timelapse) whose metadata carries a tracking block with its tracks. On any other dataset the button is not shown. It works in the full page and in an embedded panel.\n- Speed is measured in the frame of reference on screen.\n- If a timelapse has too many trajectories to allocate, a notice asks you to shorten the trail length.\n- The settings and the open state are saved in the workspace."
         }
       ],
       "publishedAt": "2026-12-17"
@@ -1098,18 +2004,23 @@
       "name": "Z-Stack Browser",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Browse the Z-stack: opening lays it flat on the screen as seen from above the microscope (animated, smallest turn), a 3D notch shows every kept slice, the cursor shows one slice or a slab of adjustable thickness, two trim handles mask the slices above and below, and a slider turns the slices on screen. Synchronized across compare panels.",
+      "description": "Browse the Z-stack: opening lays it flat on the screen as seen from above the microscope (animated, a turn about one screen axis), a 3D notch shows every kept slice, the cursor shows one slice or a slab of adjustable thickness, two trim handles mask the slices above and below, and a slider turns the slices on screen. Synchronized across compare panels.",
       "creator": "Morgan CLIMENT",
       "icon": "layers-3",
       "platformCompat": ">=1.55.9",
       "sandboxCapabilities": null,
-      "latestVersion": "1.2.6",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/plugin-zstack-browser-1.2.6.zip",
+      "latestVersion": "1.2.7",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/plugin-zstack-browser-1.2.7.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/SHA256SUMS.sig",
-      "sha256": "42fb9eab5c4acd651dd222e4fc4084acd6d3c781b30fbbc887a4f0cf61261efb",
+      "sha256": "29256053651cfed30a57d3468b186656d375211eb4bc3c4edd8ac76468e4f1c7",
       "recommended": true,
       "changelog": [
+        {
+          "version": "1.2.7",
+          "date": "2026-12-18",
+          "notes": "- **A real description**: the plugin page now says what the plugin does, how to use it with the real button and label texts, and what to know before relying on it (data types, saved state, exports, limits), checked against the plugin's code.\n- **Real pictures**: 4 annotated captures of the running viewer on a real mouse embryo dataset (E8.5, Egfl7-GFP / DAPI / Pecam1) replace the schematic cover drawing.\n- **A logo**: the plugin has its own mark, its icon on a tile coloured by placement, in the plugin list, the marketplace and its page."
+        },
         {
           "version": "1.2.6",
           "date": "2026-12-17",
@@ -1124,7 +2035,53 @@
       "images": [
         {
           "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/img-0.webp",
-          "sha256": "96bf77ab24df0103de7bc6ade2bf9aee102bd3a7ab1a2b224e764c006185b58b"
+          "sha256": "7231f3b469d078a5dc3f3ffe6cb511737a7df0cf954889c01f2ca8277158f146",
+          "caption": "The Z-Stack Browser with the cursor on slice 34 of 72: only that slice is shown in the 3D view (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/img-1.webp",
+          "sha256": "123090fe7b6d7f6097f8aba49c651825861c8e199b4342c7b143d2efaeaa6596",
+          "caption": "The browser as it opens: the cursor is in the 3D notch and all 72 slices are kept (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/img-2.webp",
+          "sha256": "ef33fa24cfc142e6adcf081828c889a42f1a1aabf388342b64e0525236b2233b",
+          "caption": "A thicker cursor bar: slices 34 to 45 (12 slices, 66.43 µm) are shown together (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        },
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/img-3.webp",
+          "sha256": "0896888b13f541b2c2cae83b66f86b12aa25334876ec7e63204929bb1177a851",
+          "caption": "Trim handles keeping slices 9 to 64, and the Rotation slider set to 30° (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+        }
+      ],
+      "logo": {
+        "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/logo.png",
+        "sha256": "c9ebb55bfc67f452e1c908e9abc39aa96cf985e11e5b9353a9b050e202d838ec"
+      },
+      "sections": [
+        {
+          "title": "What it does",
+          "text": "Browse the Z-stack of a volume slice by slice.\n\nOpening the browser turns the volume so the stack lies flat on the screen, seen from the upper face of the sample (animated, about 1.5 s). A vertical slider then chooses which slice, or which slab of slices, the 3D view shows. The **Stack Info** block lists the number of slices, the range, the interval, the voxel size in Z and the number of channels.",
+          "image": 0
+        },
+        {
+          "title": "How to use it",
+          "text": "- Open **Z-Stack Browser** from the Layouts group of the tools menu. The cursor starts in the **3D** notch above the track: every kept slice is shown (here 72 of 72).\n- Click or drag on the track to drop the cursor on a slice. The view locks top-down and the panel gives the slice number (for example *34 / 72*) and its depth in µm.\n- Step with the chevron buttons, the arrow keys, `PageUp` / `PageDown` or the mouse wheel over the slider.\n- Drag the cursor back above the track into the 3D notch, or press `Home`, to see every kept slice in 3D again. `End` goes to the last kept slice.\n- Clicking the stack diagram on the left of the slider also jumps to that slice.",
+          "image": 1
+        },
+        {
+          "title": "Thickness of the cursor",
+          "text": "The cursor is a bar. Its height is the number of slices shown at once.\n\n- Drag the top or bottom edge of the bar, use the **Thickness** stepper (type a number or use the minus and plus buttons), or press `+` and `-`.\n- The thickness is also given in µm: in the picture, 12 slices are 66.43 µm.\n- The readout lists the slab (*Slices 34–45 of 72*) and its depth range (*182.68 to 243.58 µm*).",
+          "image": 2
+        },
+        {
+          "title": "Trim and rotation",
+          "text": "- The two red triangular handles on the track trim the slices above and below. Trimmed slices are masked, in 3D and in slice mode. The line under the sliders reads *Kept 9–64 · 56 of 72 slices*, and the round button next to it (**Restore every slice**) brings them back.\n- With the keyboard, `Shift` + up/down arrow moves the upper trim and `Alt` + up/down arrow the lower one.\n- The **Rotation** slider (0 to 360°) turns the slices on the screen. In the picture it is set to 30°.",
+          "image": 3
+        },
+        {
+          "title": "Good to know",
+          "text": "- **Open in Slice Studio** opens the slice, or the slab, in the Studio.\n- Slice numbers are counted from 1.\n- The Z-stack browser and the slice tool exclude each other: opening one closes the other.\n- In **Compare**, when the *Z-Stack* sync option is on, the cursor, its thickness, the trim and the rotation follow from one panel to the others."
         }
       ],
       "publishedAt": "2026-12-17"

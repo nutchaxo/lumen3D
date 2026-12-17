@@ -1,6 +1,6 @@
 {
   "id": "split-view",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "platformCompat": ">=1.51.0",
   "creator": "Morgan CLIMENT",
   "placement": "tools",
@@ -25,7 +25,20 @@
   "order": 20,
   "buttonId": "btn-split-view",
   "description": "Opens a second 2D photograph beside the current one, with pan and zoom linked at the same physical scale. Compare two specimens or two stainings at a glance without losing the calibration.",
-  "images": [
-    "assets/cover.webp"
+  "logo": "assets/logo.png",
+  "images": [],
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Shows two 2D photographs side by side in the same page. The second photograph is the same viewer opened without its header, next to the first one. With linking on, both sides keep the same physical magnification and the same physical position: zooming or panning either one moves the other by the same distance in micrometres, whatever the zoom used at acquisition. Two embryos photographed at different zooms can therefore be compared at true relative size."
+    },
+    {
+      "title": "How to use it",
+      "text": "- Click the **Split view (compare two photographs)** button in the toolbar. The second photograph opens beside the first, by default the next photograph of the collection, and a **Split view** section appears in the sidebar.\n- Pick another photograph in **Compare with** (each entry shows the stage and the name).\n- Keep **Link zoom and pan at physical scale** ticked to move both sides together, or untick it to move them independently.\n- **Swap** puts the second photograph in the main view and the current one in the pane. **Fit** fits the photograph to the view and re-aligns both sides. **Close** removes the second pane."
+    },
+    {
+      "title": "Good to know",
+      "text": "- It needs at least two 2D photographs in the collection. With a single one there is nothing to compare with.\n- The link works on the physical scale, so it needs calibrated photographs: a photograph without a pixel size has no physical view to share and is not linked.\n- The pane is a viewer page itself, so it is not available inside a Compare panel or inside another split view (the plugin is declared for the full page only).\n- Whether the split is open, the photograph in the pane and the link setting are saved in the workspace.\n- Available for 2D photograph datasets only."
+    }
   ]
 }

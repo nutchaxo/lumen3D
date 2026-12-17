@@ -1,7 +1,7 @@
 {
   "id": "decompose-channels",
   "name": "Decompose by Channel",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": "1.x",
   "contexts": [
     "page"
@@ -12,9 +12,24 @@
   "subtype": "toggle",
   "icon": "layout-grid",
   "order": 30,
-  "description": "Opens a side-by-side view with one panel per channel, so each signal can be looked at on its own and compared with the others without them in the way. In the Compare page every channel can be given its own panel.",
+  "description": "Adds a Channel Split panel next to the 3D view with one small view per enabled channel, drawn in that channel's colour. Click a view to edit it, add combinations of channels, and export the main view and the small views as one PNG.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The Channel Split panel on an E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1: one view per channel, the layout buttons, Export, and the red frame on the 3D view."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "Editing the first view: the main view shows only Ch1-T1 and the other channels are off in the left panel (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    },
+    {
+      "path": "assets/shot-3.webp",
+      "caption": "A custom combination: Custom 1 holds Ch1-T1 and Ch2-T3 after ChS1-T2 was unticked in the left panel (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    },
+    {
+      "path": "assets/shot-4.webp",
+      "caption": "The Grid Only layout: the red frame is no longer drawn on the 3D view (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
   ],
   "buttonId": "btn-toggle-decomposition",
   "i18nTitle": "title",
@@ -24,5 +39,32 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Look at each channel of a multi-channel volume on its own, next to the combined 3D view.\n\nThe **Channel Split** panel lists one small view per enabled channel, drawn in the colour of the channel and labelled with its name. The small views follow the main camera. A red frame on the 3D view marks the area the export uses for its main picture.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open **Decompose by channel** from the Layouts group of the tools menu.\n- Click a small view to edit it. Its card is outlined and shows **Done**, and the main view takes that view's channels. The channel panel on the left now edits that view. In the picture only Ch1-T1 is on.\n- Click **Done** to give the main view the channels it had before.\n- A view whose channel settings were changed is marked *(Edited)* and gets a button to reset it to the original.",
+      "image": 1
+    },
+    {
+      "title": "Combinations of channels",
+      "text": "- **Add Combination** adds a view named *Custom 1*, *Custom 2*, and so on, that starts with the channels currently shown.\n- Click the view to edit it, then tick or untick channels in the left panel. In the picture ChS1-T2 was unticked, so *Custom 1* and the main view show Ch1-T1 and Ch2-T3 together.\n- A custom view has a bin button that removes it.",
+      "image": 2
+    },
+    {
+      "title": "Layouts and export",
+      "text": "- Three buttons choose the layout of the exported figure: **Main + Right**, **Grid Only** and **Horizontal Strip**. The red frame is drawn on the 3D view for the layouts that have a main picture, not for **Grid Only**.\n- **Export** downloads one PNG (`decomposition_<layout>_<time>.png`) with the main view, unless the layout is Grid Only, and one picture per view, each with its channel names. Measurement labels are added as a legend.\n- On some datasets Export first asks whether to use the current quality or the lossless one.",
+      "image": 3
+    },
+    {
+      "title": "Good to know",
+      "text": "- Only enabled channels get a view of their own.\n- The plugin works in the viewer page, not inside Compare panels. The Compare page has its own **Decompose** button."
+    }
   ]
 }

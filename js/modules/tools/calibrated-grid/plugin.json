@@ -1,6 +1,6 @@
 {
   "id": "calibrated-grid",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "platformCompat": ">=1.51.0",
   "creator": "Morgan CLIMENT",
   "placement": "tools",
@@ -26,7 +26,20 @@
   "order": 12,
   "buttonId": "btn-calibrated-grid",
   "description": "Overlays a physical grid on a 2D photograph, with 1-2-5 steps in µm or mm: none, coarse, then fine. The spacing follows the calibration of the picture, so the grid works as a ruler to read sizes against.",
-  "images": [
-    "assets/cover.webp"
+  "logo": "assets/logo.png",
+  "images": [],
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Draws a ruler-like grid over a 2D photograph, in real units. The spacing is a 1-2-5 length (for example 200 µm, 500 µm, 1 mm) chosen to be close to a target spacing on screen, so the grid stays readable at every zoom. Lines are anchored on the top-left corner of the photograph as it is displayed, and the labels give the distance from that corner. A label at the bottom right states the current step (**grid** followed by the length).\n\nThe grid is drawn over the photograph on screen. It never changes the photograph file or the measurements, but a screenshot or a Compare figure taken while it is on includes it."
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open a 2D photograph and click the **Calibrated grid (none / coarse / fine)** button in the toolbar.\n- Each click moves to the next mode: no grid, then a coarse grid (lines at most about 120 screen pixels apart), then a fine grid (at most about 60 pixels), then no grid again.\n- Zoom or pan: the step is recomputed so the lines keep roughly the same spacing on screen while the labels show the true distance. Line labels are drawn only when the lines are at least about 44 pixels apart.\n- Rotate or mirror the photograph with Orientation 2D: the grid stays aligned with the screen and keeps its origin on the corner of the displayed photograph."
+    },
+    {
+      "title": "Good to know",
+      "text": "- It needs a calibrated photograph (a pixel size in µm). Without one the grid is not drawn and the message **Grid unavailable: this photograph has no pixel size** is shown instead.\n- It is available only for 2D photograph datasets, in the full page and in an embedded panel (for example a Compare panel). It is not offered for 3D volumes or timelapses.\n- The chosen mode is saved in the workspace and restored with it."
+    }
   ]
 }

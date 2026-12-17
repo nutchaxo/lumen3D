@@ -1,7 +1,7 @@
 {
   "id": "screenshot",
   "name": "Screenshot",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "3d",
@@ -17,9 +17,33 @@
   "subtype": "action",
   "icon": "camera",
   "order": 40,
-  "description": "Captures the current 3D view as a PNG image and downloads it. The view is rendered at that moment, so the file shows exactly what is on screen, without the interface around it.",
+  "description": "Captures the current view (the 3D view, or the photograph of a 2D dataset) as a PNG image and downloads it. The view is rendered at that moment, so the file shows exactly what is on screen, without the interface around it.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The Screenshot button in the Export group of the viewer menu (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1). The 3D view on screen is what gets saved."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The PNG file downloaded by the button, as saved (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1): the view only, with no header, sidebar or menu."
+    }
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Saves the current view as a PNG file: the 3D view, or the photograph on a 2D dataset. The picture is rendered at the moment of the click, so it shows what is on screen without the interface around it: no header, no sidebar, no menu.\n\nThe file has the pixel size of the 3D canvas of your window.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Frame the view first: rotate, zoom, choose the render mode, the channels and the exposure.\n- Open the **Menu** (top right of the viewer header).\n- In the *Export* group, press **Screenshot** (camera icon).\n- The browser downloads `<dataset name>_screenshot.png`.\n- The *Export* group has a second camera button, **Screenshot (sandboxed)**; the tooltip tells them apart.",
+      "image": 1
+    },
+    {
+      "title": "Good to know",
+      "text": "- In the viewer, the background of the PNG is the one chosen in **Display > Background**. With the *Transparent* background, the PNG is transparent.\n- Grid, axes and gizmos that are switched on are part of the 3D view and appear in the file.\n- While the slice tool is open, its slice fills the main view and the file is that slice. With the z-stack browser, the file is the 3D view showing the chosen slices.\n- In the file name, each run of characters other than unaccented letters, digits, `.`, `_` and `-` is replaced by one `_`.\n- No message confirms the save. If the capture fails, the message \"Screenshot failed: the view could not be captured.\" appears.\n- Available for 3D, live and 2D datasets, in the viewer page."
+    }
   ],
   "buttonId": "btn-screenshot",
   "i18nTitle": "title",

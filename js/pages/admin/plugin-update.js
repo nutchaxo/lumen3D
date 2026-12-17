@@ -132,6 +132,54 @@ export function fill(text, params) {
 }
 
 /**
+ * The plugin's own mark: its logo when it ships one, else the lucide icon it declares.
+ * `size` = 'sm' (list rows, cards) | 'lg' (the plugin's page).
+ */
+export function logoHtml(p, size = 'sm') {
+  return p && p.logo
+    ? `<img class="plg-logo plg-logo-${size}" src="${escHtml(p.logo)}" alt="" loading="lazy">`
+    : `<span class="plg-logo plg-logo-${size} plg-logo-ph"><i data-lucide="${escHtml((p && p.icon) || 'puzzle')}"></i></span>`;
+}
+
+/** Plain text → safe HTML: blank-line paragraphs, "- " bullets, **bold**, *italic* and `code`.
+ *  Every character is escaped first, so only the tags written here ever reach the DOM. */
+export function sectionTextHtml(text) {
+  const inline = (s) => escHtml(s)
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+  return String(text || '').split(/\n{2,}/).map((blk) => {
+    const lines = blk.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim() !== '');
+    if (!lines.length) return '';
+    if (lines.every((l) => /^\s*[-•]\s+/.test(l))) {
+      return `<ul>${lines.map((l) => `<li>${inline(l.replace(/^\s*[-•]\s+/, ''))}</li>`).join('')}</ul>`;
+    }
+    return `<p>${lines.map(inline).join('<br>')}</p>`;
+  }).join('');
+}
+
+/**
+ * The Description block of a plugin page (installed or in a catalog): its short
+ * description, then each section = a title, a text and, when it has one, a captioned
+ * picture; the pictures no section uses follow as a gallery. `p.images` are same-origin
+ * URLs, `p.imageCaptions` their captions, `p.sections` already cleaned by the server.
+ */
+export function descriptionHtml(p) {
+  const shots = Array.isArray(p.images) ? p.images : [];
+  const caps = Array.isArray(p.imageCaptions) ? p.imageCaptions : [];
+  const secs = Array.isArray(p.sections) ? p.sections : [];
+  const used = new Set(secs.map((s) => s.image).filter((n) => Number.isInteger(n)));
+  const fig = (i) => `<figure class="plg-fig"><a href="${escHtml(shots[i])}" target="_blank" rel="noopener"><img src="${escHtml(shots[i])}" alt="${escHtml(caps[i] || '')}" loading="lazy"></a>${caps[i] ? `<figcaption>${escHtml(caps[i])}</figcaption>` : ''}</figure>`;
+  const blocks = secs.map((s) => `<section class="plg-sec${Number.isInteger(s.image) && shots[s.image] ? ' has-fig' : ''}">
+      <div class="plg-sec-text">${s.title ? `<h4>${escHtml(s.title)}</h4>` : ''}${sectionTextHtml(s.text)}</div>
+      ${Number.isInteger(s.image) && shots[s.image] ? fig(s.image) : ''}
+    </section>`).join('');
+  const rest = shots.map((_s, i) => i).filter((i) => !used.has(i));
+  const gallery = rest.length ? `<div class="plg-gallery">${rest.map(fig).join('')}</div>` : '';
+  return `<p class="plg-intro">${escHtml(p.description || t('admin.pluginNoDescription', 'Aucune description.'))}</p>${blocks}${gallery}`;
+}
+
+/**
  * The sections of a plugin changelog, newest first, each folded under its version.
  * `items` is [{version, notes}] from the signed catalog entry (`notes`) or from the
  * plugin's own CHANGELOG.md (action plugin_changelog). The notes pass through the

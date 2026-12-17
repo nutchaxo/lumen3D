@@ -1,7 +1,7 @@
 {
   "id": "slice-inspector",
   "name": "Slice through Volume",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "platformCompat": ">=1.55.2",
   "contexts": [
     "page",
@@ -15,7 +15,18 @@
   "order": 10,
   "description": "Interactive oblique cross-section inspector: while the tool is open the GPU-rendered slice takes the main view, with an exact scale bar, and the 3D view moves into a small square of the panel where the plane is dragged. Cut the volume along any orientation, then open the section in the Studio. It excludes the Z-stack browser.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "An oblique cut through an E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1: the slice fills the main view with a scale bar, the 3D view sits in the square of the Slice Inspector panel."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "The XZ preset with a 17-slice slab and the MIP projection (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    },
+    {
+      "path": "assets/shot-3.webp",
+      "caption": "The tool as it opens: XY preset at Position 0.50 (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
   ],
   "tool": "slice",
   "i18nTitle": "title",
@@ -26,5 +37,27 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Cut a 3D volume with a plane and look at the cut.\n\nWhile the tool is open, the slice rendered on the GPU fills the main view and the 3D view moves into the square at the top of the **Slice Inspector** panel, where the plane can still be dragged. A scale bar is drawn on the slice.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Choose the **Slice through volume** tool in the tools menu (scissors icon), or press `c`. The panel opens on the **XY** preset at Position 0.50.\n- Click **XY**, **XZ** or **YZ** to put the plane along one of the volume axes. The preset sets Yaw, Pitch and Roll back to 0.\n- Move the plane along its normal with **Position** (0 to 1).\n- Tilt it with **Yaw**, **Pitch** and **Roll** (degrees). The preset buttons switch off because the plane is then oblique.\n- You can also drag the plane in the 3D square (*3D view — drag the plane here*). The sliders follow the drag.\n- **Open in Studio (HD)** sends the cut to the Studio.",
+      "image": 2
+    },
+    {
+      "title": "Slab and projection",
+      "text": "The cut can be a thick slab instead of a single plane.\n\n- **Slab thickness** goes from 1 to 32.\n- **Projection** is **Single**, **MIP** or **Average**: with a slab thicker than 1, the planes of the slab are projected with the maximum or the average instead of showing one plane.\n- In the picture, the XZ preset with a slab of 17 and MIP shows the side view of the embryo; the 3D square draws the planes of the slab.",
+      "image": 1
+    },
+    {
+      "title": "Good to know",
+      "text": "- The slice tool and the Z-stack browser exclude each other: opening one closes the other.\n- Choosing another tool closes the panel and gives the 3D view back its place.\n- The plane (position, angles, slab, projection) is part of the saved workspace state.\n- The plugin can run inside a Compare panel."
+    }
   ]
 }

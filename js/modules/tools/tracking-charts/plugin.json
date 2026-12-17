@@ -1,7 +1,7 @@
 {
   "id": "tracking-charts",
   "name": "Tracking Charts",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "live"
@@ -19,9 +19,6 @@
   "icon": "bar-chart-2",
   "order": 60,
   "description": "Population statistics of the tracked cells per region over time — cell count, mean velocity, neighbour count, mitoses — on a linear or log scale, exportable through the Download Center.",
-  "images": [
-    "assets/cover.webp"
-  ],
   "buttonId": "btn-tracking-charts",
   "i18nTitle": "title",
   "i18nLanguages": [
@@ -29,5 +26,21 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "images": [],
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Plots population statistics of a tracked timelapse per region over time. One curve per region, in the region's colour (bars, stacked, for mitoses), with the timepoint on the horizontal axis. The numbers come from the same tracking tables as the points on screen, in the frame of reference on screen (stabilised or raw). Scrubbing the timeline does not redraw the chart; switching between stabilised and raw does."
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open a timelapse that has a cell-tracking layer and click the **Tracking charts** button in the toolbar. A panel opens over the canvas.\n- Pick the metric: **Population** (number of tracked cells present at each timepoint), **Velocity** (mean speed of the cells, axis labelled µm/frame), **Neighbours** (mean number of other tracked cells within the neighbour distance), or **Mitoses** (division events, counted at the frame where the daughters start).\n- Switch the vertical axis between **Linear** and **Log** (zero values are left out on a log axis).\n- Close the panel with its close button or by clicking the toolbar button again."
+    },
+    {
+      "title": "Good to know",
+      "text": "- The neighbour distance is the one chosen in the Cell Inspector (**Neighbour distance**, 55 µm by default); the chart redraws when it changes.\n- While the panel is open, the Download Center lists **Graph PNG**, **Graph SVG** and **Graph CSV** for the chart on screen.\n- The chart library is loaded from the platform's own files the first time the panel is opened. If it cannot be loaded the panel says so.\n- It requires a `live` dataset (a timelapse) with a cell-tracking layer; the button is hidden elsewhere. It is available in the full page only, not in embedded panels.\n- The open state, the metric and the scale are saved in the workspace."
+    }
   ]
 }

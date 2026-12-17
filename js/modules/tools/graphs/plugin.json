@@ -1,7 +1,7 @@
 {
   "id": "graphs",
   "name": "Graphs",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "platformCompat": ">=1.80.0",
   "dataTypes": [
     "3d",
@@ -19,9 +19,24 @@
   "subtype": "action",
   "icon": "line-chart",
   "order": 58,
-  "description": "Live graphs of the dataset on screen: pick what goes on X and on Y from the variables of its type (intensity profiles, histograms, co-localisation, cell speed over time, mean squared displacement, colour channels of a photograph…), aggregate and group them, and export the plot or its data. In Compare every open dataset is plotted in its own colour on the same axes.",
+  "description": "Live graphs of the dataset on screen: pick what goes on X and on Y from the variables of its type (intensity profiles, histograms, co-localisation, cell speed over time, mean squared displacement, colour channels of a photograph…), aggregate and group them, and export the plot or its data. In Compare every open dataset is plotted in its own colour on the same axes; a density map is drawn once per dataset, side by side.",
   "images": [
-    "assets/cover.webp"
+    {
+      "path": "assets/shot-1.webp",
+      "caption": "The Graphs panel on an E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1: mean intensity of each channel along the depth of the stack, read from the Volume (voxels) table."
+    },
+    {
+      "path": "assets/shot-2.webp",
+      "caption": "Intensity histogram of the three channels, count on a log scale (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    },
+    {
+      "path": "assets/shot-3.webp",
+      "caption": "Co-localisation as a density map: Ch1-T1 (Egfl7-GFP) against Ch2-T3 (Pecam1), with the correlation line above the map (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    },
+    {
+      "path": "assets/shot-4.webp",
+      "caption": "Signal volume along the depth with the Signal threshold set to 63 (E8.5 mouse embryo, Egfl7-GFP / DAPI / Pecam1)."
+    }
   ],
   "buttonId": "btn-graphs",
   "i18nTitle": "title",
@@ -30,5 +45,32 @@
     "fr",
     "es",
     "nl"
+  ],
+  "logo": "assets/logo.png",
+  "sections": [
+    {
+      "title": "What it does",
+      "text": "Draws live graphs of the dataset on screen.\n\nThe data of a page is a table. For a 3D volume it is **Volume (voxels)**: the volume read losslessly on a reduced grid, which the panel states (here 256 × 256 × 72 voxels of 9.71 × 9.71 × 5.54 µm). A graph is a question asked of that table: what goes on X, what is measured on Y, and how the values are summarised. **Quick graph** fills these choices for common questions.",
+      "image": 0
+    },
+    {
+      "title": "How to use it",
+      "text": "- Open **Graphs** from the tools menu. The panel first reads the volume, which takes some seconds, then draws the graph.\n- Pick a **Quick graph**: *Intensity along the depth*, *Signal volume along the depth*, *Intensity along X*, *Intensity along Y*, *Intensity histogram*, *Mean intensity per channel*, *Signal volume per channel* or *Co-localisation (channel 1 vs 2)*. After you change any option the list reads **Custom**.\n- Or set the options yourself: **X axis**, **Show** (Mean, Median, Minimum, Maximum, Standard deviation, 95th percentile, Sum, Count, Signal volume / area, Share above the threshold, Every point, Density map), **Scale**, **Bins** and **Y scale / X scale** (Linear or Log).\n- Switch the **Y variables** on or off: each one switched on is one curve.\n- **Signal voxels only** and **Show the spread (± SD)** are checkboxes offered with graphs such as the mean.\n- The picture shows the *Intensity histogram*, with a log scale on Y.",
+      "image": 1
+    },
+    {
+      "title": "Co-localisation",
+      "text": "The *Co-localisation (channel 1 vs 2)* quick graph is a density map: every voxel is a point at (value of the X channel, value of the Y channel), and the colour tells how many voxels fall in each bin (log₁₀(1+n)).\n\n- Choose another **Y variable** chip to compare other channels. In the picture Ch1-T1 (Egfl7-GFP) is plotted against Ch2-T3 (Pecam1).\n- The line above the map gives **r**, the Pearson correlation over the voxels where at least one of the two channels is above the **Signal threshold**, and **M1** and **M2**, the Manders coefficients.",
+      "image": 2
+    },
+    {
+      "title": "Signal volume and threshold",
+      "text": "**Signal volume / area** counts the voxels above the **Signal threshold** in each bin and multiplies by the voxel size, so the Y axis is in µm³.\n\n- Drag the **Signal threshold** slider to change what counts as signal. In the picture it is 63, and the Ch1-T1 curve peaks near 9.5 M µm³.\n- The same slider drives the share above the threshold and the Pearson and Manders values of the density map.",
+      "image": 3
+    },
+    {
+      "title": "Good to know",
+      "text": "- The buttons at the top of the panel re-read the data, download the data as CSV, download the plot as PNG, and close the panel.\n- The panel writes the grid on which the volume was read, so the numbers can be put in context.\n- Other types of data have their own tables (photograph pixels, timepoints, cells, motility, intensity along a measurement line). The demo captures are a 3D volume, so only *Volume (voxels)* is shown.\n- In Compare, every open dataset is plotted in its own colour on the same axes; a density map is drawn once per dataset, side by side."
+    }
   ]
 }

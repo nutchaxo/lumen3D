@@ -4187,11 +4187,17 @@ function mkt_list(string $sourceId = OFFICIAL_SOURCE_ID): array {
                   && admin_version_tuple($latest) > admin_version_tuple($cur));
         $imgs = $e['images'] ?? null;
         $nImg = is_array($imgs) ? min(count($imgs), MKT_IMAGES_PER_PLUGIN) : 0;
-        $imgUrls = [];
+        $imgUrls = []; $imgCaps = [];
         for ($i = 0; $i < $nImg; $i++) {
             $im = array_values($imgs)[$i];
-            if (is_array($im) && is_string($im['url'] ?? null)) $imgUrls[] = 'api/admin.php?action=marketplace_image&source=' . $src['id'] . '&id=' . rawurlencode($pid) . '&n=' . $i;
+            if (is_array($im) && is_string($im['url'] ?? null)) {
+                $imgUrls[] = 'api/admin.php?action=marketplace_image&source=' . $src['id'] . '&id=' . rawurlencode($pid) . '&n=' . $i;
+                $imgCaps[] = is_string($im['caption'] ?? null) ? admin_utf8_head($im['caption'], 240) : '';
+            }
         }
+        $logoE = $e['logo'] ?? null;
+        $logoUrl = (is_array($logoE) && is_string($logoE['url'] ?? null))
+            ? 'api/admin.php?action=marketplace_image&source=' . $src['id'] . '&id=' . rawurlencode($pid) . '&n=logo' : null;
         $out[] = $card + [
             'installed' => $local !== null, 'installedVersion' => $cur,
             'installedFrom' => $local !== null ? plugin_source_of($path) : null,
@@ -4199,7 +4205,8 @@ function mkt_list(string $sourceId = OFFICIAL_SOURCE_ID): array {
             // show with a reason (a newer version this platform cannot accept).
             'updateAvailable' => $newer && $c, 'updateBlocked' => $newer && !$c,
             'compat' => $c, 'compatReason' => $cr, 'editionMismatch' => $editionMismatch,
-            'source' => $src['id'], 'images' => $imgUrls,
+            'source' => $src['id'], 'images' => $imgUrls, 'imageCaptions' => $imgCaps, 'logo' => $logoUrl,
+            'sections' => plugin_sections_clean($e['sections'] ?? null, count($imgUrls)),
             'notes' => admin_plugin_notes_for($e['changelog'] ?? null, $cur, $local !== null),
         ];
     }
@@ -4415,7 +4422,7 @@ function mkt_install_run(string $catalogId, string $password, bool $upgrade, boo
 const OFFICIAL_SOURCE_ID = 'official';
 const MKT_MAX_SOURCES = 20;
 const MKT_IMAGE_MAX = 1048576;
-const MKT_IMAGES_PER_PLUGIN = 5;
+const MKT_IMAGES_PER_PLUGIN = 12;
 const MKT_CACHE_MAX_FILES = 120;
 const MKT_CATALOG_TTL = 60;
 
@@ -4666,18 +4673,57 @@ function plugin_source_label(?string $source, array $names): ?string {
     return in_array($source, [OFFICIAL_SOURCE_ID, 'custom'], true) ? $source : ($names[$source] ?? $source);
 }
 
-/** The pictures an installed plugin declares in plugin.json `images`, as same-origin URLs. */
-function plugin_local_images(string $path, string $modDir, array $meta): array {
+const PLUGIN_SECTIONS_MAX = 12;
+
+/** A picture of plugin.json is a relative path inside the plugin folder or
+ *  {"path", "caption"} (png / jpeg / webp / gif); null when the entry cannot be one
+ *  (twin of dev_server._plugin_picture_rel). */
+function plugin_picture_rel($entry): ?string {
+    $rel = is_array($entry) ? ($entry['path'] ?? null) : $entry;
+    if (!is_string($rel) || !preg_match('#^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$#D', $rel)) return null;
+    foreach (explode('/', $rel) as $seg) { if (trim($seg, '.') === '') return null; }
+    if (!in_array(strtolower(pathinfo($rel, PATHINFO_EXTENSION)), ['png', 'jpg', 'jpeg', 'webp', 'gif'], true)) return null;
+    return $rel;
+}
+
+/** The Description block of a plugin: at most 12 {title, text, image} sections, `image` =
+ *  the index of one of its $nImages pictures or null. Plain text only (the page escapes
+ *  it). Twin of dev_server._plugin_sections_clean, proven by tests/plugin-sections-vector.json. */
+function plugin_sections_clean($raw, int $nImages): array {
     $out = [];
-    $imgs = $meta['images'] ?? null;
-    foreach (is_array($imgs) ? array_slice($imgs, 0, MKT_IMAGES_PER_PLUGIN) : [] as $rel) {
-        if (!is_string($rel) || !preg_match('#^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$#D', $rel)) continue;
-        foreach (explode('/', $rel) as $seg) { if (trim($seg, '.') === '') continue 2; }
-        if (!in_array(strtolower(pathinfo($rel, PATHINFO_EXTENSION)), ['png', 'jpg', 'jpeg', 'webp', 'gif'], true)) continue;
-        $f = "$modDir/$rel";
-        if (is_file($f) && !is_link($f) && (int)@filesize($f) <= MKT_IMAGE_MAX) $out[] = "js/modules/$path/$rel";
+    foreach (is_array($raw) ? array_slice(array_values($raw), 0, PLUGIN_SECTIONS_MAX) : [] as $s) {
+        if (!is_array($s)) continue;
+        $title = is_string($s['title'] ?? null) ? admin_utf8_head($s['title'], 120) : '';
+        $text = is_string($s['text'] ?? null) ? admin_utf8_head($s['text'], 2400) : '';
+        if (trim($title) === '' && trim($text) === '') continue;
+        $img = $s['image'] ?? null;
+        $out[] = ['title' => $title, 'text' => $text,
+                  'image' => (is_int($img) && $img >= 0 && $img < $nImages) ? $img : null];
     }
     return $out;
+}
+
+/** What an installed plugin shows of itself (twin of dev_server._plugin_local_pictures):
+ *  its `images` (the first is its cover, each with an optional caption) and its `logo` as
+ *  same-origin URLs, plus its Description `sections`. */
+function plugin_local_pictures(string $path, string $modDir, array $meta): array {
+    $urlOf = function (string $rel) use ($path, $modDir): ?string {
+        $f = "$modDir/$rel";
+        return (is_file($f) && !is_link($f) && (int)@filesize($f) <= MKT_IMAGE_MAX) ? "js/modules/$path/$rel" : null;
+    };
+    $urls = []; $caps = [];
+    $imgs = $meta['images'] ?? null;
+    foreach (is_array($imgs) ? array_slice(array_values($imgs), 0, MKT_IMAGES_PER_PLUGIN) : [] as $entry) {
+        $rel = plugin_picture_rel($entry);
+        $u = $rel !== null ? $urlOf($rel) : null;
+        if ($u === null) continue;
+        $urls[] = $u;
+        $caps[] = (is_array($entry) && is_string($entry['caption'] ?? null)) ? admin_utf8_head($entry['caption'], 240) : '';
+    }
+    $logoRel = plugin_picture_rel($meta['logo'] ?? null);
+    return ['images' => $urls, 'imageCaptions' => $caps,
+            'logo' => $logoRel !== null ? $urlOf($logoRel) : null,
+            'sections' => plugin_sections_clean($meta['sections'] ?? null, count($urls))];
 }
 
 // ── Pictures of the catalogs (twin of dev_server._marketplace_image) ──────────
@@ -4701,15 +4747,21 @@ function mkt_image($sourceId, $pid, $n): array {
     $src = (is_string($sourceId) && preg_match('/^[A-Za-z0-9_-]{1,40}$/D', $sourceId)) ? mkt_source($sourceId) : null;
     if ($src === null) return [404, null, 'unknown_source'];
     if (!is_string($n) && !is_int($n)) return [400, null, 'bad_image'];
-    if (!preg_match('/^[0-9]{1,3}$/D', (string)$n)) return [400, null, 'bad_image'];
-    $idx = (int)$n;
+    $isLogo = $n === 'logo';
+    if (!$isLogo && !preg_match('/^[0-9]{1,3}$/D', (string)$n)) return [400, null, 'bad_image'];
+    $idx = $isLogo ? 0 : (int)$n;
     [$ok, $entries] = mkt_source_catalog_cached($src);
     if (!$ok) return [502, null, $entries === 'catalog_rollback' ? 'catalog_rollback' : 'catalog_fetch_failed'];
     $entry = null;
     foreach ($entries as $e) { if (is_array($e) && (string)($e['id'] ?? '') === (string)$pid) { $entry = $e; break; } }
-    $imgs = $entry['images'] ?? null;
-    if (!is_array($imgs) || $idx < 0 || $idx >= min(count($imgs), MKT_IMAGES_PER_PLUGIN)) return [404, null, 'no_image'];
-    $im = array_values($imgs)[$idx];
+    if ($isLogo) {
+        $im = is_array($entry['logo'] ?? null) ? $entry['logo'] : null;
+        if ($im === null) return [404, null, 'no_image'];
+    } else {
+        $imgs = $entry['images'] ?? null;
+        if (!is_array($imgs) || $idx < 0 || $idx >= min(count($imgs), MKT_IMAGES_PER_PLUGIN)) return [404, null, 'no_image'];
+        $im = array_values($imgs)[$idx];
+    }
     $url = is_array($im) ? ($im['url'] ?? null) : null;
     $want = (is_array($im) && is_string($im['sha256'] ?? null) && preg_match('/^[0-9a-fA-F]{64}$/D', $im['sha256'])) ? strtolower($im['sha256']) : null;
     $key = $want ?? hash('sha256', (string)$url);

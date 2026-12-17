@@ -1179,6 +1179,7 @@
     "pluginOtherSource": "Este plugin se instaló desde otra fuente: desinstálelo primero.",
     "pluginRowOpen": "Ver los detalles",
     "pluginScreens": "Ilustraciones",
+    "pluginDescription": "Descripción",
     "pluginSourceCustom": "Plugin personalizado (enviado como .zip)",
     "pluginSourceManual": "Depositado a mano en el servidor",
     "pluginSourceMarket": "Marketplace «{name}»",

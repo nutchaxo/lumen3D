@@ -1179,6 +1179,7 @@
     "pluginOtherSource": "This plugin was installed from another source: uninstall it first.",
     "pluginRowOpen": "See details",
     "pluginScreens": "Illustrations",
+    "pluginDescription": "Description",
     "pluginSourceCustom": "Custom plugin (sent as a .zip)",
     "pluginSourceManual": "Dropped by hand on the server",
     "pluginSourceMarket": "Marketplace \"{name}\"",

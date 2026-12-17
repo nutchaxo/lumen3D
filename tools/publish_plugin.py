@@ -198,8 +198,11 @@ def _entry(meta: dict, info: dict, recommended: bool, placement=None, published_
         "sha256": info["sha256"],
         "recommended": recommended,
         **({"changelog": info["changelog"]} if info.get("changelog") else {}),
-        **({"images": [{"url": f"{BASE}/plugins/{pid}/img-{n}.{ext}", "sha256": digest}
-                       for n, (ext, _data, digest) in enumerate(info["images"])]} if info.get("images") else {}),
+        **({"images": [{"url": f"{BASE}/plugins/{pid}/img-{n}.{ext}", "sha256": digest,
+                        **({"caption": cap} if cap else {})}
+                       for n, (ext, _data, digest, cap) in enumerate(info["images"])]} if info.get("images") else {}),
+        **({"logo": {"url": f"{BASE}/plugins/{pid}/logo.{info['logo'][0]}", "sha256": info["logo"][2]}} if info.get("logo") else {}),
+        **({"sections": info["sections"]} if info.get("sections") else {}),
         **({"publishedAt": published_at} if published_at else {}),
     }
 
@@ -277,8 +280,10 @@ def publish(plugin_dir: Path, recommended_arg, push: bool, allow_same_version: b
     try:
         info = bpr.build(src, building, seed.hex())
         (building / "catalog-entry.json").unlink(missing_ok=True)
-        for n, (ext, data, _digest) in enumerate(info.get("images") or []):
+        for n, (ext, data, _digest, _cap) in enumerate(info.get("images") or []):
             (building / f"img-{n}.{ext}").write_bytes(data)       # the catalog serves its own copy of each picture
+        if info.get("logo"):
+            (building / f"logo.{info['logo'][0]}").write_bytes(info["logo"][1])
     except BaseException:
         shutil.rmtree(building, ignore_errors=True)
         raise

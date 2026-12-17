@@ -1167,6 +1167,7 @@
     "pluginOtherSource": "Deze plugin is vanuit een andere bron geïnstalleerd: verwijder hem eerst.",
     "pluginRowOpen": "Details bekijken",
     "pluginScreens": "Illustraties",
+    "pluginDescription": "Beschrijving",
     "pluginSourceCustom": "Eigen plugin (verzonden als .zip)",
     "pluginSourceManual": "Met de hand op de server geplaatst",
     "pluginSourceMarket": "Marketplace \"{name}\"",

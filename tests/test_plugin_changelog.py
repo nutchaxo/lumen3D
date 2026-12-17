@@ -219,7 +219,7 @@ class ChangelogProblemTests(unittest.TestCase):
             "missing": (["a.png"], {}),
             "not really a png": (["a.png"], {"a.png": b"<html>"}),
             "too big": (["a.png"], {"a.png": self.PNG + b"0" * (512 * 1024)}),
-            "too many": ([f"{i}.png" for i in range(6)], {f"{i}.png": self.PNG for i in range(6)}),
+            "too many": ([f"{i}.png" for i in range(13)], {f"{i}.png": self.PNG for i in range(13)}),
             "not a list": ("a.png", {"a.png": self.PNG}),
         }
         for name, (images, files) in cases.items():
@@ -234,7 +234,7 @@ class ChangelogProblemTests(unittest.TestCase):
             if name != "plugin.json":
                 (plugin / name).write_text(data, encoding="utf-8")
         info = bpr.build(plugin, self.dir / "out2", None)
-        self.assertEqual([(e, d) for e, d, _ in info["images"]], [("png", self.PNG), ("jpg", b"\xff\xd8\xff0")])
+        self.assertEqual([(e, d) for e, d, _, _c in info["images"]], [("png", self.PNG), ("jpg", b"\xff\xd8\xff0")])
 
     def test_build_carries_the_digest_and_the_file(self):
         plugin = self.dir / "p"

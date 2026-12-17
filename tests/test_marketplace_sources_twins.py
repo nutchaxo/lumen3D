@@ -91,11 +91,16 @@ def make_zip(files: dict) -> bytes:
     return buf.getvalue()
 
 
+SECTIONS = [{"title": "What it does", "text": "Line one.\n\n- a\n- b", "image": 0}, {"title": "No picture", "text": "Plain", "image": 7}, {"title": "", "text": ""}]
+
+
 def plugin_zip(pid="market-tool", version="1.0.0", placement="tools"):
     return make_zip({
         "plugin.json": json.dumps({"id": pid, "name": "Market tool", "version": version, "placement": placement,
-                                   "description": "from a source", "images": ["cover.png"]}),
-        "index.js": "/* " + version + " */", "cover.png": PNG,
+                                   "description": "from a source", "logo": "logo.png",
+                                   "images": [{"path": "cover.png", "caption": "A real capture"}],
+                                   "sections": SECTIONS}),
+        "index.js": "/* " + version + " */", "cover.png": PNG, "logo.png": PNG,
         "CHANGELOG.md": f"## {version}\n- **Change**: {version}\n"})
 
 
@@ -137,10 +142,14 @@ class Market:
                             "platformCompat": ">=1.0.0", "description": "A tool from a source", "creator": "Lab",
                             "assetUrl": f"{self.base}/{pid}-{version}.zip",
                             "sha256": sha or hashlib.sha256(data).hexdigest(),
-                            "images": [{"url": f"{self.base}/cover.png", "sha256": hashlib.sha256(PNG).hexdigest()}],
+                            "images": [{"url": f"{self.base}/cover.png", "sha256": hashlib.sha256(PNG).hexdigest(),
+                                        "caption": "A real capture"}],
+                            "logo": {"url": f"{self.base}/logo.png", "sha256": hashlib.sha256(PNG).hexdigest()},
+                            "sections": SECTIONS,
                             "publishedAt": "2026-12-10",
                             "changelog": [{"version": version, "date": "2026-12-10", "notes": "- **Change**: " + version}]})
         self.routes["/cover.png"] = (200, {}, PNG)
+        self.routes["/logo.png"] = (200, {}, PNG)
         raw = json.dumps({"version": 1, "plugins": entries}).encode()
         self.routes["/catalog.json"] = (200, {}, raw)
         sig = ed.sign(SEED, raw if not tamper else raw + b" ")
@@ -284,6 +293,14 @@ class Cases:
         self.assertEqual((card["id"], card["source"], card["installed"], card["publishedAt"]), ("market-tool", sid, False, "2026-12-10"))
         self.assertEqual([n["version"] for n in card["notes"]], ["1.0.0"])
         self.assertEqual(len(card["images"]), 1)
+        self.assertEqual(card["imageCaptions"], ["A real capture"])
+        # the Description block: an image index out of range is dropped, an empty section is not kept
+        self.assertEqual(card["sections"], [
+            {"title": "What it does", "text": "Line one.\n\n- a\n- b", "image": 0},
+            {"title": "No picture", "text": "Plain", "image": None}])
+        self.assertTrue(card["logo"].endswith("&n=logo"))
+        st, _, hdrs, body = self.call("GET", "/" + card["logo"])
+        self.assertEqual((st, body, hdrs.get("Content-Type")), (200, PNG, "image/png"))
         self.assertNotIn("assetUrl", card, "the package address is not handed to the page")
         st, _, hdrs, body = self.call("GET", "/" + card["images"][0])
         self.assertEqual((st, body), (200, PNG))
@@ -315,6 +332,9 @@ class Cases:
         mine = next(p for p in data["plugins"] if p["path"] == "tools/market-tool")
         self.assertEqual((mine["trust"]["tier"], mine["source"], mine["description"]), ("untrusted", sid, "from a source"))
         self.assertEqual(mine["images"], ["js/modules/tools/market-tool/cover.png"])
+        self.assertEqual(mine["imageCaptions"], ["A real capture"])
+        self.assertEqual(mine["logo"], "js/modules/tools/market-tool/logo.png")
+        self.assertEqual([s["image"] for s in mine["sections"]], [0, None])
         self.assertEqual(self.install(sid)[1]["error"], "already_installed")
         # the catalog now knows it, and an update appears when the source moves on
         self.market.publish([("market-tool", "1.1.0", plugin_zip(version="1.1.0"), None)])

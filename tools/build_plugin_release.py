@@ -142,7 +142,8 @@ def _iter_files(plugin_dir: Path):
 
 
 _IMAGE_EXT = {"png": b"\x89PNG\r\n\x1a\n", "jpg": b"\xff\xd8\xff", "jpeg": b"\xff\xd8\xff", "gif": b"GIF8"}
-_MAX_IMAGES, _MAX_IMAGE_BYTES = 5, 512 * 1024
+_MAX_IMAGES, _MAX_IMAGE_BYTES, _MAX_LOGO_BYTES = 12, 512 * 1024, 128 * 1024
+_MAX_SECTIONS = 12
 
 
 def _image_ok(ext: str, data: bytes) -> bool:
@@ -151,40 +152,89 @@ def _image_ok(ext: str, data: bytes) -> bool:
     return data.startswith(_IMAGE_EXT[ext])
 
 
+def _picture_path(entry):
+    return entry.get("path") if isinstance(entry, dict) else entry
+
+
+def _picture_problem(label: str, entry, plugin_dir: Path, limit: int) -> str | None:
+    rel = _picture_path(entry)
+    if (not isinstance(rel, str) or not _ASSET_REL_RE.match(rel)
+            or any(set(seg) == {"."} for seg in rel.split("/"))):
+        return f'"{label}" entry {rel!r} is not a relative path inside the plugin folder'
+    ext = rel.rsplit(".", 1)[-1].lower()
+    if ext not in (*_IMAGE_EXT, "webp"):
+        return f'"{label}" entry {rel!r}: only png, jpg, webp and gif pictures are accepted'
+    f = plugin_dir / rel
+    if not f.is_file():
+        return f'"{label}" entry {rel!r} is not a file of the plugin'
+    data = f.read_bytes()
+    if len(data) > limit:
+        return f'"{label}" entry {rel!r} is {len(data)} bytes; {limit // 1024} KiB at most'
+    if not _image_ok(ext, data):
+        return f'"{label}" entry {rel!r} is not really a .{ext} picture'
+    if isinstance(entry, dict):
+        cap = entry.get("caption")
+        if set(entry) - {"path", "caption"} or (cap is not None and (not isinstance(cap, str) or len(cap) > 240)):
+            return f'"{label}" entry {rel!r}: only "path" and a "caption" of 240 characters at most are accepted'
+    return None
+
+
 def images_problem(meta: dict, plugin_dir: Path) -> str | None:
-    """Why plugin.json ``images`` (the illustrations of the plugin, the first is its cover)
-    cannot be shown, or None. Relative paths inside the plugin folder, png / jpeg / webp /
-    gif (never svg), each a real picture of at most 512 KiB, five at most."""
+    """Why the pictures of plugin.json cannot be shown, or None. ``images`` = the
+    illustrations (the first is the cover), each a relative path or {"path", "caption"};
+    ``logo`` = the small mark; ``sections`` = the Description block (title, text, image
+    index). Relative paths inside the plugin folder, png / jpeg / webp / gif (never svg),
+    each a real picture of at most 512 KiB (128 KiB for the logo), twelve at most."""
     imgs = meta.get("images")
-    if imgs is None:
-        return None
-    if not isinstance(imgs, list) or len(imgs) > _MAX_IMAGES:
-        return f'"images" must be a list of at most {_MAX_IMAGES} relative paths'
-    for rel in imgs:
-        if (not isinstance(rel, str) or not _ASSET_REL_RE.match(rel)
-                or any(set(seg) == {"."} for seg in rel.split("/"))):
-            return f'"images" entry {rel!r} is not a relative path inside the plugin folder'
-        ext = rel.rsplit(".", 1)[-1].lower()
-        if ext not in (*_IMAGE_EXT, "webp"):
-            return f'"images" entry {rel!r}: only png, jpg, webp and gif pictures are accepted'
-        f = plugin_dir / rel
-        if not f.is_file():
-            return f'"images" entry {rel!r} is not a file of the plugin'
-        data = f.read_bytes()
-        if len(data) > _MAX_IMAGE_BYTES:
-            return f'"images" entry {rel!r} is {len(data)} bytes; {_MAX_IMAGE_BYTES // 1024} KiB at most'
-        if not _image_ok(ext, data):
-            return f'"images" entry {rel!r} is not really a .{ext} picture'
+    if imgs is not None:
+        if not isinstance(imgs, list) or len(imgs) > _MAX_IMAGES:
+            return f'"images" must be a list of at most {_MAX_IMAGES} pictures'
+        for entry in imgs:
+            problem = _picture_problem("images", entry, plugin_dir, _MAX_IMAGE_BYTES)
+            if problem:
+                return problem
+    if meta.get("logo") is not None:
+        problem = _picture_problem("logo", meta["logo"], plugin_dir, _MAX_LOGO_BYTES)
+        if problem:
+            return problem
+    secs = meta.get("sections")
+    if secs is not None:
+        if not isinstance(secs, list) or len(secs) > _MAX_SECTIONS:
+            return f'"sections" must be a list of at most {_MAX_SECTIONS} sections'
+        n_img = len(imgs or [])
+        for i, s in enumerate(secs):
+            if not isinstance(s, dict) or set(s) - {"title", "text", "image"}:
+                return f'"sections"[{i}] must be an object with "title", "text" and an optional "image"'
+            if not isinstance(s.get("title", ""), str) or len(s.get("title", "")) > 120:
+                return f'"sections"[{i}].title must be a string of 120 characters at most'
+            if not isinstance(s.get("text", ""), str) or len(s.get("text", "")) > 2400:
+                return f'"sections"[{i}].text must be a string of 2400 characters at most'
+            if not (s.get("title") or "").strip() and not (s.get("text") or "").strip():
+                return f'"sections"[{i}] has neither a title nor a text'
+            img = s.get("image")
+            if img is not None and (not isinstance(img, int) or isinstance(img, bool) or not 0 <= img < n_img):
+                return f'"sections"[{i}].image must be the index of one of the {n_img} "images"'
     return None
 
 
 def image_files(meta: dict, plugin_dir: Path) -> list:
-    """[(relative path, extension, bytes, sha256)] of the declared pictures, in order."""
+    """[(relative path, extension, bytes, sha256, caption)] of the declared pictures, in order."""
     out = []
-    for rel in meta.get("images") or []:
+    for entry in meta.get("images") or []:
+        rel = _picture_path(entry)
         data = (plugin_dir / rel).read_bytes()
-        out.append((rel, rel.rsplit(".", 1)[-1].lower().replace("jpeg", "jpg"), data, _sha256_bytes(data)))
+        out.append((rel, rel.rsplit(".", 1)[-1].lower().replace("jpeg", "jpg"), data, _sha256_bytes(data),
+                    (entry.get("caption") or "") if isinstance(entry, dict) else ""))
     return out
+
+
+def logo_file(meta: dict, plugin_dir: Path):
+    """(extension, bytes, sha256) of the logo, or None."""
+    rel = _picture_path(meta.get("logo"))
+    if not rel:
+        return None
+    data = (plugin_dir / rel).read_bytes()
+    return rel.rsplit(".", 1)[-1].lower().replace("jpeg", "jpg"), data, _sha256_bytes(data)
 
 
 def changelog_problem(plugin_dir: Path, version: str) -> str | None:
@@ -321,7 +371,9 @@ def build(plugin_dir: Path, out_dir: Path, seed_hex: str | None) -> dict:
 
     return {"id": pid, "version": version, "placement": placement, "zip": zip_name, "sha256": zip_digest,
             "signed": signed, "changelog": changelog_digest(plugin_dir),
-            "images": [(ext, data, digest) for _rel, ext, data, digest in image_files(meta, plugin_dir)]}
+            "images": [(ext, data, digest, cap) for _rel, ext, data, digest, cap in image_files(meta, plugin_dir)],
+            "logo": logo_file(meta, plugin_dir),
+            "sections": meta.get("sections") or []}
 
 
 def main() -> None:
@@ -338,7 +390,7 @@ def main() -> None:
         if problem:
             raise SystemExit(f"ERROR: {problem}")
     info = build(Path(args.plugin_dir), Path(args.out), args.sign_seed_hex or None)
-    print(json.dumps({**info, "images": len(info["images"])}, indent=2, ensure_ascii=False))
+    print(json.dumps({**info, "images": len(info["images"]), "logo": bool(info["logo"])}, indent=2, ensure_ascii=False))
     if not info["signed"]:
         print("⚠  non signé (aucun seed) — intégrité sha256 seule. "
               "Fournir --sign-seed-hex ou LUMEN_MARKETPLACE_SIGNING_KEY pour signer.", file=sys.stderr)

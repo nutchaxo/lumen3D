@@ -246,6 +246,10 @@ function renderUpdateBody() {
 function preflightBlock() {
   const p = _preflight;
   const blocking = Array.isArray(p.blocking) ? p.blocking : [];
+  // A channel switch is applied whatever the plugins say (the server skips this gate
+  // for it): the operator already saw the plugins it disables when confirming it.
+  const switching = _check?.mode === 'switch';
+  const stops = switching ? [] : blocking;
   const quarantine = Array.isArray(p.willQuarantine) ? p.willQuarantine : [];
   const okCount = Array.isArray(p.ok) ? p.ok.length : 0;
   return `
@@ -259,10 +263,10 @@ function preflightBlock() {
           <b>${quarantine.map(q => escHtml(q.name || q.path)).join(', ')}</b></div>
         <div class="adm-muted" style="margin:4px 0 0 26px">${escHtml(t('admin.preflightQuarantineNote', "Ils seront réactivés automatiquement dès qu'une mise à jour les rendra compatibles."))}</div>` : ''}
       ${blocking.length ? `
-        <div class="adm-update-state adm-error"><i data-lucide="octagon-x"></i>
-          ${escHtml(t('admin.preflightBlocking', 'Mise à jour bloquée'))} : ${blocking.map(b => escHtml(b.detail || b.reason)).join(' · ')}</div>` : ''}
+        <div class="adm-update-state ${switching ? 'adm-warn' : 'adm-error'}"><i data-lucide="${switching ? 'alert-triangle' : 'octagon-x'}"></i>
+          ${escHtml(switching ? t('admin.preflightSwitchWarn', 'Après le changement de source') : t('admin.preflightBlocking', 'Mise à jour bloquée'))} : ${blocking.map(b => escHtml(b.detail || b.reason)).join(' · ')}</div>` : ''}
       <div class="adm-update-actions">
-        ${blocking.length ? '' : `<button class="adm-btn adm-btn-accent" id="btn-confirm-update"><i data-lucide="check"></i> ${escHtml(t('admin.confirmUpdate', 'Confirmer la mise à jour'))}</button>`}
+        ${stops.length ? '' : `<button class="adm-btn adm-btn-accent" id="btn-confirm-update"><i data-lucide="check"></i> ${escHtml(t('admin.confirmUpdate', 'Confirmer la mise à jour'))}</button>`}
         <button class="adm-btn adm-btn-ghost" id="btn-cancel-update">${escHtml(t('admin.cancel', 'Annuler'))}</button>
       </div>
     </div>`;

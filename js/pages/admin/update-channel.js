@@ -22,6 +22,10 @@ let _state = null;        // update_channel answer
 let _view = 'summary';    // summary | fork-input | fork-report | official-confirm
 let _probe = null;        // fork_probe answer shown in the report
 let _url = '';
+// What the operator typed: the tab re-renders on every background load (update
+// check, stale-code recheck…), so the fields are drawn from here, never only the DOM.
+let _draft = { url: '', name: '', password: '', keep: false };
+function clearDraft() { _draft = { url: _draft.url, name: '', password: '', keep: false }; }
 let _busy = false;
 let _hooks = { onUpdateStarted: null, onChanged: null };
 
@@ -58,6 +62,10 @@ const PROBE_ERRORS = {
   update_running: ['admin.forkErrBusy', 'An update is running: wait for it to finish.'],
   already_official: ['admin.forkErrAlreadyOfficial', 'This host already follows the official repository.'],
   not_pending: ['admin.forkErrNotPending', 'No switch is pending.'],
+  edition_in_use: ['admin.forkErrEditionInUse', 'Another fork with the same name is installed here: go back to the official repository first.'],
+  partial_switch: ['admin.forkErrPartial', 'The reinstall already replaced part of the files: it can no longer be cancelled. Run the reinstall again to finish it.'],
+  channel_write_failed: ['admin.forkErrWrite', 'The update source could not be saved: check that the server can write to its api/ folder.'],
+  sodium_unavailable: ['admin.forkErrSodium', 'This PHP server cannot check signatures (the sodium extension is missing): ask the host to enable it.'],
   too_many_attempts: ['admin.forkErrTooMany', 'Too many attempts: wait before trying again.'],
 };
 
@@ -126,7 +134,7 @@ function forkInputHtml() {
     <div class="adm-chan-panel">
       <label class="adm-field"><span class="adm-field-label">${escHtml(t('admin.forkUrlLabel', 'Address of the fork on GitHub'))}</span>
         <input class="adm-field-input" id="chan-fork-url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
-               placeholder="https://github.com/owner/lumen3D" value="${escHtml(_url)}"></label>
+               placeholder="https://github.com/owner/lumen3D" value="${escHtml(_draft.url || _url)}"></label>
       <div class="adm-chan-alert is-info"><i data-lucide="info"></i><div>${escHtml(t('admin.forkProbeInfo', 'The analysis only reads: it checks the fork’s signature and identity, compares it with the official platform and lists what would change. Nothing is installed.'))}</div></div>
       <div class="adm-update-actions">
         <button class="adm-btn adm-btn-accent adm-btn-sm" data-chan="probe" ${_busy ? 'disabled' : ''}>${_busy ? '<span class="spinner spinner-sm"></span>' : '<i data-lucide="search"></i>'} ${escHtml(t('admin.forkAnalyse', 'Analyse'))}</button>
@@ -180,13 +188,13 @@ function reportHtml() {
         ${warnings.map((w) => warningItem(w, extra(w))).join('')}
       </ul>
       ${p.notes ? `<details class="adm-chan-notes"><summary>${escHtml(t('admin.forkNotes', 'Release notes of the fork'))}</summary><pre>${escHtml(p.notes)}</pre></details>` : ''}
-      ${plugins.length ? `<label class="adm-chan-check"><input type="checkbox" id="chan-keep-plugins">
+      ${plugins.length ? `<label class="adm-chan-check"><input type="checkbox" id="chan-keep-plugins" ${_draft.keep ? 'checked' : ''}>
         <span>${escHtml(t('admin.forkKeepPlugins', 'Keep the installed plugins running anyway (forced, unsupported by the fork)'))}</span></label>` : ''}
       <div class="adm-chan-confirm">
         <label class="adm-field"><span class="adm-field-label">${withCode(t('admin.forkTypeName', 'Type the fork’s name to confirm: {name}'), '{name}', id.name)}</span>
-          <input class="adm-field-input" id="chan-confirm-name" autocomplete="off" spellcheck="false"></label>
+          <input class="adm-field-input" id="chan-confirm-name" autocomplete="off" spellcheck="false" value="${escHtml(_draft.name)}"></label>
         <label class="adm-field"><span class="adm-field-label">${escHtml(t('admin.forkPassword', 'Admin password'))}</span>
-          <input class="adm-field-input" id="chan-password" type="password" autocomplete="current-password"></label>
+          <input class="adm-field-input" id="chan-password" type="password" autocomplete="current-password" value="${escHtml(_draft.password)}"></label>
       </div>
       <div class="adm-update-actions">
         <button class="adm-btn adm-chan-danger adm-btn-sm" data-chan="switch" ${_busy ? 'disabled' : ''}>${_busy ? '<span class="spinner spinner-sm"></span>' : '<i data-lucide="git-fork"></i>'} ${escHtml(t('admin.forkSwitch', 'Switch to this fork and reinstall'))}</button>
@@ -196,17 +204,21 @@ function reportHtml() {
 }
 
 function officialConfirmHtml() {
+  const impact = _state?.officialImpact || null;
+  const off = Array.isArray(impact?.disabled) ? impact.disabled : [];
   return `
     <div class="adm-chan-panel">
       <ul class="adm-chan-warnings">
         <li class="adm-chan-warn"><i data-lucide="alert-octagon"></i><div>${escHtml(t('admin.officialWarnReinstall', 'The latest official release is installed whatever its number: every file of the fork is replaced or removed.'))}</div></li>
         <li class="adm-chan-warn"><i data-lucide="alert-octagon"></i><div>${escHtml(t('admin.officialWarnPlugins', 'The fork’s plugins become incompatible (they can be forced, unsupported). Official plugins work again.'))}</div></li>
+        ${off.length ? warningItem('plugins_disabled', `<ul class="adm-chan-units">${off.map((x) => `<li>${escHtml(x.name)} <span class="adm-muted">(${escHtml(x.edition)})</span></li>`).join('')}</ul>`) : ''}
+        ${impact && impact.renderModeLeft === false ? `<li class="adm-chan-warn"><i data-lucide="alert-octagon"></i><div>${escHtml(t('admin.officialWarnNoShader', 'No render mode would remain: the 3D viewer shows nothing until an official render mode is installed from the marketplace.'))}</div></li>` : ''}
       </ul>
       <div class="adm-chan-confirm">
         <label class="adm-field"><span class="adm-field-label">${withCode(t('admin.officialType', 'Type official to confirm'), 'official', 'official')}</span>
-          <input class="adm-field-input" id="chan-confirm-name" autocomplete="off" spellcheck="false"></label>
+          <input class="adm-field-input" id="chan-confirm-name" autocomplete="off" spellcheck="false" value="${escHtml(_draft.name)}"></label>
         <label class="adm-field"><span class="adm-field-label">${escHtml(t('admin.forkPassword', 'Admin password'))}</span>
-          <input class="adm-field-input" id="chan-password" type="password" autocomplete="current-password"></label>
+          <input class="adm-field-input" id="chan-password" type="password" autocomplete="current-password" value="${escHtml(_draft.password)}"></label>
       </div>
       <div class="adm-update-actions">
         <button class="adm-btn adm-chan-danger adm-btn-sm" data-chan="official-switch" ${_busy ? 'disabled' : ''}>${_busy ? '<span class="spinner spinner-sm"></span>' : '<i data-lucide="home"></i>'} ${escHtml(t('admin.officialSwitch', 'Return to the official repository and reinstall'))}</button>
@@ -248,6 +260,7 @@ async function probe() {
   if (r.ok && r.data && r.data.identityHash) {
     _probe = r.data;
     _view = 'fork-report';
+    clearDraft();
   } else {
     toast(errText(r.data?.error) + (r.data?.reason ? ` (${r.data.reason})` : ''), 'error');
   }
@@ -292,7 +305,7 @@ async function afterSwitch(r, target) {
     return;
   }
   _state = r.data.channel || _state;
-  _view = 'summary'; _probe = null;
+  _view = 'summary'; _probe = null; clearDraft();
   const upd = r.data.update || {};
   if (upd.applied) {
     toast(t('admin.channelSwitched', 'Update source changed: reinstalled (v{v}) — reloading…', { v: upd.applied }).replace('{v}', upd.applied), 'success');
@@ -332,13 +345,22 @@ export function bindChannelCard(root, hooks = {}) {
     const btn = ev.target.closest('[data-chan]');
     if (!btn || btn.disabled) return;
     const act = btn.dataset.chan;
-    if (act === 'fork-input' || act === 'summary' || act === 'official-confirm') { _view = act; repaint(); if (act === 'fork-input') el('chan-fork-url')?.focus(); return; }
+    if (act === 'fork-input' || act === 'summary' || act === 'official-confirm') { clearDraft(); _view = act; repaint(); if (act === 'fork-input') el('chan-fork-url')?.focus(); return; }
     if (act === 'probe') { probe(); return; }
     if (act === 'switch') { switchToFork(); return; }
     if (act === 'official-switch') { switchToOfficial(); return; }
     if (act === 'cancel') { cancelSwitch(); return; }
     if (act === 'reinstall' && typeof _hooks.onReinstall === 'function') _hooks.onReinstall();
   });
+  const keep = (ev) => {
+    const tg = ev.target;
+    if (tg?.id === 'chan-fork-url') _draft.url = tg.value;
+    else if (tg?.id === 'chan-confirm-name') _draft.name = tg.value;
+    else if (tg?.id === 'chan-password') _draft.password = tg.value;
+    else if (tg?.id === 'chan-keep-plugins') _draft.keep = !!tg.checked;
+  };
+  card.addEventListener('input', keep);
+  card.addEventListener('change', keep);
   card.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target?.id === 'chan-fork-url') { ev.preventDefault(); probe(); }
   });

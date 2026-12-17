@@ -1571,7 +1571,21 @@
     "updateSwitchPending": "Volledige herinstallatie vanuit de nieuwe bron",
     "updateRepublished": "De fork heeft deze versie opnieuw gepubliceerd met andere bestanden",
     "updateReinstallNow": "Alle bestanden nu herinstalleren",
-    "updateDowngrade": "Deze release heeft een LAGER nummer dan de geïnstalleerde (v{v})."
+    "updateDowngrade": "Deze release heeft een LAGER nummer dan de geïnstalleerde (v{v}).",
+    "preflightSwitchWarn": "Na het wisselen van bron",
+    "updateErr_fork_identity_changed": "de gedownloade release draagt een andere fork-identiteit dan die u bevestigde (naam, repository of sleutels): geweigerd. Analyseer de fork opnieuw.",
+    "updateErr_fork_identity_missing": "de gedownloade release bevat geen geldig fork.json: het is geen release van de gekozen fork.",
+    "updateErr_unexpected_fork_identity": "de gedownloade officiële release bevat een fork.json: geweigerd.",
+    "updateErr_edition_mismatch": "de gedownloade release is gemarkeerd voor een andere editie dan de bron die deze server volgt: geweigerd.",
+    "forkErrWrite": "De updatebron kon niet worden opgeslagen: controleer of de server in zijn map api/ kan schrijven.",
+    "forkErrSodium": "Deze PHP-server kan geen handtekeningen controleren (de sodium-extensie ontbreekt): vraag de host om ze in te schakelen.",
+    "pluginEditionMismatch": "Gebouwd voor een andere editie van het platform (officieel of een fork): alleen te installeren met „Installatie forceren”.",
+    "mktOtherEdition": "Nieuwere versie gebouwd voor een andere editie",
+    "officialWarnNoShader": "Er zou geen weergavemodus overblijven: de 3D-viewer toont niets tot er een officiële weergavemodus uit de marketplace is geïnstalleerd.",
+    "forkErrEditionInUse": "Hier is een andere fork met dezelfde naam geïnstalleerd: ga eerst terug naar de officiële repository.",
+    "forkErrPartial": "De herinstallatie heeft al een deel van de bestanden vervangen: ze kan niet meer worden geannuleerd. Start de herinstallatie opnieuw om ze af te ronden.",
+    "updateErr_frozen_manifest_false": "het manifest van de bevroren kern van de fork beschrijft de code van zijn release niet: geweigerd.",
+    "updateErr_frozen_manifest_unverified": "het manifest van de bevroren kern van de fork kon niet worden gecontroleerd met zijn ondertekende controlesommen: geweigerd."
   },
   "upl": {
     "title": "Datasets importeren",

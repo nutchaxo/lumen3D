@@ -1571,7 +1571,21 @@
     "updateSwitchPending": "Full reinstall from the new update source",
     "updateRepublished": "The fork republished this version with different files",
     "updateReinstallNow": "Reinstall every file now",
-    "updateDowngrade": "This release has a LOWER number than the installed one (v{v})."
+    "updateDowngrade": "This release has a LOWER number than the installed one (v{v}).",
+    "preflightSwitchWarn": "After the source switch",
+    "updateErr_fork_identity_changed": "the downloaded release carries another fork identity than the one you confirmed (name, repository or keys): refused. Analyse the fork again.",
+    "updateErr_fork_identity_missing": "the downloaded release carries no valid fork.json: it is not a release of the fork you chose.",
+    "updateErr_unexpected_fork_identity": "the downloaded official release carries a fork.json: refused.",
+    "updateErr_edition_mismatch": "the downloaded release is stamped for another edition than the source this server follows: refused.",
+    "forkErrWrite": "The update source could not be saved: check that the server can write to its api/ folder.",
+    "forkErrSodium": "This PHP server cannot check signatures (the sodium extension is missing): ask the host to enable it.",
+    "pluginEditionMismatch": "Built for another edition of the platform (official or a fork): it can only be installed with “Force install”.",
+    "mktOtherEdition": "Newer version built for another edition",
+    "officialWarnNoShader": "No render mode would remain: the 3D viewer shows nothing until an official render mode is installed from the marketplace.",
+    "forkErrEditionInUse": "Another fork with the same name is installed here: go back to the official repository first.",
+    "forkErrPartial": "The reinstall already replaced part of the files: it can no longer be cancelled. Run the reinstall again to finish it.",
+    "updateErr_frozen_manifest_false": "the fork's frozen-core manifest does not describe the code its release ships: refused.",
+    "updateErr_frozen_manifest_unverified": "the fork's frozen-core manifest could not be checked against its signed checksums: refused."
   },
   "upl": {
     "title": "Import datasets",

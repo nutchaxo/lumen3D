@@ -2516,7 +2516,8 @@ function admin_docs_list(bool $force = false): array {
     if (!$force && is_file($cf)) {
         $age = time() - (int)@filemtime($cf);
         $c = $age < DOCS_CACHE_TTL ? json_decode((string)@file_get_contents($cf), true) : null;
-        if (is_array($c)) {
+        // The listing belongs to one repository: after a channel switch it is fetched again.
+        if (is_array($c) && ($c['repo'] ?? null) === lumen_ch_release_repo()) {
             $ttl = empty($c['error']) ? DOCS_CACHE_TTL
                  : (($c['error'] === 'rate_limited') ? DOCS_RATE_LIMIT_TTL : DOCS_ERROR_TTL);
             if ($age < $ttl) return $c;
@@ -2534,7 +2535,7 @@ function admin_docs_list(bool $force = false): array {
                     'detail' => (string)($le['curl'] ?: $le['stream'])];
         // A transient failure must not replace a listing that worked: serve it, marked stale.
         $prev = is_file($cf) ? json_decode((string)@file_get_contents($cf), true) : null;
-        if (is_array($prev) && empty($prev['error']) && isset($prev['docs'])) {
+        if (is_array($prev) && empty($prev['error']) && isset($prev['docs']) && ($prev['repo'] ?? null) === lumen_ch_release_repo()) {
             $prev['stale'] = true;
             $errTtl = ($payload['error'] === 'rate_limited') ? DOCS_RATE_LIMIT_TTL : DOCS_ERROR_TTL;
             if (lumen_write_file_atomic($cf, (string)json_encode($prev), 0644)) @touch($cf, time() - DOCS_CACHE_TTL + $errTtl);
@@ -3186,6 +3187,69 @@ function lumen_ch_frozen_diff(array $official, array $fork): array {
     return ['modified' => $modified, 'missing' => $missing, 'clean' => !$modified && !$missing];
 }
 
+/** update_channel.FROZEN_SPEC (twin; tests/test_frozen_units_twins.py proves both
+ *  compute the same hashes on this tree). */
+const LUMEN_FROZEN_FILES = ['update_channel.py', 'ed25519_pure.py', 'api/_bootstrap.php', 'api/_html_server.php',
+    'api/plugins.php', '_serve.php', 'router.php', 'DATA_WEB/.htaccess', 'js/core/compat.js',
+    'js/core/plugin-trust.js', 'js/core/plugin-sandbox.js', 'js/core/plugin-registry.js'];
+const LUMEN_FROZEN_REGIONS = [
+    'dev_server.py' => ['pinned-keys', 'channel', 'csp', 'compat', 'plugin-trust', 'update-source',
+                        'release-verify', 'marketplace-verify', 'update-apply'],
+    'api/_admin_lib.php' => ['pinned-keys', 'channel', 'compat', 'plugin-trust', 'marketplace-verify', 'update-apply'],
+];
+
+/** Twin of update_channel.frozen_regions: a region opened twice, closed without being
+ *  opened, or never closed is left out. */
+function lumen_ch_frozen_regions(string $text): array {
+    $out = []; $open = []; $broken = [];
+    $lines = explode("\n", $text);
+    foreach ($lines as $i => $line) {
+        if (!preg_match('/LUMEN-FROZEN-(BEGIN|END)\s+([a-z0-9-]+)/', $line, $m)) continue;
+        $name = $m[2];
+        if ($m[1] === 'BEGIN') {
+            if (isset($open[$name]) || isset($out[$name])) $broken[$name] = true;
+            $open[$name] = $i;
+        } else {
+            if (!isset($open[$name])) { $broken[$name] = true; continue; }
+            $start = $open[$name];
+            unset($open[$name]);
+            if (!isset($out[$name])) $out[$name] = implode("\n", array_slice($lines, $start + 1, $i - $start - 1));
+        }
+    }
+    foreach (array_merge(array_keys($open), array_keys($broken)) as $name) unset($out[$name]);
+    return $out;
+}
+
+/** Twin of update_channel.frozen_units on the official spec: {unit: sha256|null}. */
+function lumen_ch_frozen_units(string $root): array {
+    $units = [];
+    foreach (LUMEN_FROZEN_FILES as $rel) {
+        $raw = is_file($root . '/' . $rel) ? @file_get_contents($root . '/' . $rel) : false;
+        $units[$rel] = $raw === false ? null : hash('sha256', str_replace("\r\n", "\n", $raw));
+    }
+    foreach (LUMEN_FROZEN_REGIONS as $rel => $names) {
+        $raw = is_file($root . '/' . $rel) ? @file_get_contents($root . '/' . $rel) : false;
+        $text = $raw === false ? null : str_replace("\r\n", "\n", $raw);
+        if ($text !== null && !preg_match('//u', $text)) $text = null;   // not UTF-8: unreadable, as in Python
+        $regions = $text !== null ? lumen_ch_frozen_regions($text) : [];
+        foreach ($names as $name) {
+            $units[$rel . '#' . $name] = isset($regions[$name]) ? hash('sha256', $regions[$name]) : null;
+        }
+    }
+    return $units;
+}
+
+/** Twin of update_channel.frozen_manifest_lies. */
+function lumen_ch_frozen_manifest_lies(string $root, array $manifest): array {
+    $actual = lumen_ch_frozen_units($root);
+    $lies = [];
+    foreach ((is_array($manifest['units'] ?? null) ? $manifest['units'] : []) as $k => $v) {
+        if (array_key_exists((string)$k, $actual) && $actual[(string)$k] !== $v) $lies[] = (string)$k;
+    }
+    sort($lies, SORT_STRING);
+    return $lies;
+}
+
 // ── Host side ────────────────────────────────────────────────────────────────
 
 function lumen_ch_file(): string { return api_dir() . '/update-channel.json'; }
@@ -3215,13 +3279,16 @@ function lumen_ch_explicit(): ?array {
     return $d;
 }
 
+/** The fork.json the installed release shipped; the channel's fork only once its
+ *  switch is complete (twin of dev_server.py _installed_identity). */
 function lumen_ch_installed_identity(): ?array {
     $ed = lumen_ch_installed_edition();
     if ($ed === LUMEN_OFFICIAL_EDITION) return null;
-    $ch = lumen_ch_explicit();
-    if ($ch && $ch['channel'] === 'fork' && lumen_ch_edition_of($ch['fork']) === $ed) return $ch['fork'];
     $doc = lumen_ch_read_fork_json(admin_root());
-    return ($doc && lumen_ch_edition_of($doc) === $ed) ? $doc : null;
+    if ($doc && lumen_ch_edition_of($doc) === $ed) return $doc;
+    $ch = lumen_ch_explicit();
+    if ($ch && $ch['channel'] === 'fork' && !$ch['pending'] && lumen_ch_edition_of($ch['fork']) === $ed) return $ch['fork'];
+    return null;
 }
 
 function lumen_ch_update_source(): array {
@@ -3237,7 +3304,7 @@ function lumen_ch_update_source(): array {
         return ['channel' => 'fork', 'repo' => $fork['repo'], 'pubkey' => $fork['releasePubkey'],
                 'edition' => lumen_ch_edition_of($fork), 'fork' => $fork, 'pending' => $pending];
     }
-    return ['channel' => 'official', 'repo' => GITHUB_REPO, 'pubkey' => LUMEN_RELEASE_PUBKEY,
+    return ['channel' => 'official', 'repo' => LUMEN_OFFICIAL_REPO, 'pubkey' => LUMEN_RELEASE_PUBKEY,
             'edition' => LUMEN_OFFICIAL_EDITION, 'fork' => null, 'pending' => $pending];
 }
 
@@ -3388,9 +3455,9 @@ function lumen_ch_frozen_from(?string $raw): ?array {
 
 /** @return array{0:?array,1:?string} [frozen manifest, error] */
 function lumen_ch_official_frozen(string $base): array {
-    [$st, $rel, $err] = lumen_ch_gh_api('/repos/' . GITHUB_REPO . '/releases/tags/v' . $base);
+    [$st, $rel, $err] = lumen_ch_gh_api('/repos/' . LUMEN_OFFICIAL_REPO . '/releases/tags/v' . $base);
     if ($st !== 200) return [null, $err];
-    $files = lumen_ch_release_files($rel, GITHUB_REPO);
+    $files = lumen_ch_release_files($rel, LUMEN_OFFICIAL_REPO);
     [$sums, $err] = lumen_ch_signed_sums($files, LUMEN_RELEASE_PUBKEY);
     if ($sums === null) return [null, $err];
     [$raw, $err] = lumen_ch_listed_asset($files, $sums, LUMEN_FROZEN_PREFIX . $base . '.json', 262144);
@@ -3484,6 +3551,11 @@ function lumen_fork_probe_uncached(string $repo): array {
     }
     $identity = lumen_ch_fork_identity($doc);
     $edition = lumen_ch_edition_of($identity);
+    // Another repository with the same name would share the installed edition.
+    $installed = lumen_ch_installed_identity();
+    if ($installed && lumen_ch_edition_of($installed) === $edition && !lumen_ch_same_repo($installed['repo'], $identity['repo'])) {
+        return [409, ['error' => 'edition_in_use', 'edition' => $edition, 'repo' => $installed['repo']]];
+    }
 
     $frozen = ['status' => 'unavailable'];
     [$fraw, $ferr] = lumen_ch_listed_asset($files, $sums, LUMEN_FROZEN_PREFIX . $latest . '.json', 262144);
@@ -3549,7 +3621,7 @@ function lumen_ch_mark_installed(array $installed): void {
     if ($doc['channel'] === 'fork' && !lumen_ch_same_repo($doc['fork']['repo'], $installed['repo'] ?? null)) return;
     $doc['pending'] = false;
     $doc['installedTag'] = $installed['tag'] ?? null;
-    $doc['installedSums'] = $installed['sums'] ?? null;
+    $doc['installedZip'] = $installed['zip'] ?? null;
     $doc['installedAt'] = date('Y-m-d\TH:i:s');
     unset($doc['previous']);
     lumen_ch_write($doc);
@@ -3629,6 +3701,11 @@ function lumen_channel_cancel(): array {
     if (lumen_ch_update_busy()) return [409, ['error' => 'update_running']];
     $doc = lumen_ch_explicit();
     if (!$doc || !$doc['pending']) return [409, ['error' => 'not_pending']];
+    // Part of the new source's files are already in place (an interrupted copy), or all
+    // of them: cancelling would leave the host on a source its code did not come from.
+    if (is_file(admin_root() . '/api/.update-partial.json') || lumen_ch_installed_edition() === lumen_ch_expected_edition($doc)) {
+        return [409, ['error' => 'partial_switch']];
+    }
     $prev = $doc['previous'] ?? null;
     if (is_array($prev) && lumen_ch_channel_problem($prev) === null) {
         $prev['pending'] = false;
@@ -3644,7 +3721,14 @@ function lumen_channel_state(): array {
     $src = lumen_ch_update_source();
     $ch = lumen_ch_explicit() ?? [];
     $f = $src['fork'];
+    $installed = lumen_ch_installed_edition();
+    // On a fork: what going back to the official platform would disable (twin of dev_server.py).
+    $impact = $installed !== LUMEN_OFFICIAL_EDITION
+        ? lumen_ch_plugins_for_edition(admin_max_version(changelog_dir()) ?? '0.0.0', LUMEN_OFFICIAL_EDITION) : null;
+    $partial = is_file(admin_root() . '/api/.update-partial.json')
+        || ($src['pending'] && $installed === $src['edition']);
     return [
+        'officialImpact' => $impact,
         'channel' => $src['channel'], 'explicit' => (bool)$ch, 'pending' => $src['pending'],
         'repo' => $src['repo'], 'edition' => $src['edition'],
         'installedEdition' => lumen_ch_installed_edition(),
@@ -3655,8 +3739,8 @@ function lumen_channel_state(): array {
                         'marketplaceFingerprint' => lumen_ch_key_fingerprint($f['marketplace']['pubkey'])] : null,
         'switchedAt' => $ch['switchedAt'] ?? null, 'installedTag' => $ch['installedTag'] ?? null,
         'installedAt' => $ch['installedAt'] ?? null,
-        'canCancel' => $src['pending'] && !lumen_ch_update_busy(),
-        'official' => ['repo' => GITHUB_REPO, 'fingerprint' => lumen_ch_key_fingerprint(LUMEN_RELEASE_PUBKEY)],
+        'canCancel' => $src['pending'] && !$partial && !lumen_ch_update_busy(),
+        'official' => ['repo' => LUMEN_OFFICIAL_REPO, 'fingerprint' => lumen_ch_key_fingerprint(LUMEN_RELEASE_PUBKEY)],
     ];
 }
 
@@ -4216,6 +4300,8 @@ function mkt_install_run(string $catalogId, string $password, bool $upgrade, boo
     $path = "$placement/$pid"; $targetDir = modules_dir() . "/$placement/$pid";
     if (is_dir($targetDir) && !$upgrade) return [409, ['error' => 'already_installed']];
     if ($upgrade && !is_dir($targetDir)) return [404, ['error' => 'not_installed']];
+    // Updated only from the catalog it came from (twin of dev_server.py).
+    if ($upgrade && plugin_source_of("$placement/$pid") !== OFFICIAL_SOURCE_ID) return [409, ['error' => 'other_source', 'installedFrom' => plugin_source_of("$placement/$pid")]];
     [$c, $cr] = admin_compat_satisfies(admin_max_version(changelog_dir()), $entry['platformCompat'] ?? null);
     if (!$c) return [409, ['error' => 'incompatible', 'detail' => $cr]];
     [$eOk, $eReason] = lumen_edition_ok(lumen_ch_installed_edition(), $entry['edition'] ?? null, false);
@@ -4259,6 +4345,7 @@ function mkt_install_run(string $catalogId, string $password, bool $upgrade, boo
     if ($proot === null) { mkt_rmrf($tmp); return [502, ['error' => 'install_failed', 'detail' => 'extract']]; }
     $meta = admin_read_json("$proot/plugin.json");
     if (!is_array($meta) || (string)($meta['id'] ?? '') !== $pid || (isset($meta['placement']) && $meta['placement'] !== $placement)) { mkt_rmrf($tmp); return [502, ['error' => 'install_failed', 'detail' => 'metadata']]; }
+    if ((($meta['edition'] ?? null) ?: LUMEN_OFFICIAL_EDITION) !== (($entry['edition'] ?? null) ?: LUMEN_OFFICIAL_EDITION)) { mkt_rmrf($tmp); return [502, ['error' => 'install_failed', 'detail' => 'edition']]; }
     admin_make_dir(dirname($targetDir));
     // Park the working copy instead of deleting it: the rename below can still
     // fail, and an operator who asked for an upgrade must never end up with less
@@ -4802,6 +4889,8 @@ function mkt_uninstall_run(string $path): array {
  *  restricted to what can exist on a PHP host) + Python/dev files that have no
  *  business on a PHP deployment (twin of install.php:is_php_host_skip). */
 function admin_update_protected(string $rel): bool {
+    // Case-folded: on a case-insensitive filesystem "API/..." is "api/...".
+    $rel = strtolower($rel);
     static $phpHostSkip = ['dev_server.py', 'fast_server.py', 'ed25519_pure.py', 'start.bat'];
     if (in_array($rel, $phpHostSkip, true)) return true;
     // Operator-edited config: protect only once it exists (a fresh file from the
@@ -4813,10 +4902,11 @@ function admin_update_protected(string $rel): bool {
                           'api/disabled-plugins.json', 'api/quarantined-plugins.json', 'api/plugin-trust.json',
                           'api/.update-pending.json', 'api/.stale-recovery.json', 'api/trusted-proxies.json', 'api/marketplace-state.json',
                           'api/marketplace-sources.json', 'api/plugin-sources.json',
-                          'api/update-channel.json', 'api/plugin-edition-overrides.json', 'api/.fork-probe-cache.json'];
+                          'api/update-channel.json', 'api/plugin-edition-overrides.json', 'api/.fork-probe-cache.json',
+                          'api/.update-partial.json', 'install.php', '.install-lock', '.install-state.json'];
     if (in_array($rel, $stateFiles, true)) return true;
     foreach (['config/pages/', 'api/page-drafts/', 'api/page-versions/', 'api/marketplace-cache/', 'secrets/',
-              'DATA_WEB/', 'logs/', 'backups/', 'js/modules/'] as $prefix) {
+              'data_web/', 'logs/', 'backups/', 'js/modules/', 'uploads/'] as $prefix) {
         if (strpos($rel, $prefix) === 0) return true;
     }
     return false;
@@ -5015,6 +5105,9 @@ function admin_update_check_assets(array $rel, string $latest, ?array $src = nul
  *  (twin of dev_server.py _update_check: same fields, same `mode`). */
 function admin_update_check(): array {
     $src = lumen_ch_update_source();
+    // A channel naming another edition than the code installed is a switch (twin of
+    // dev_server.py _update_check): a switch not complete, or a restored backup.
+    $src['pending'] = $src['pending'] || $src['edition'] !== lumen_ch_installed_edition();
     $current = admin_max_version(changelog_dir()) ?? '0.0.0';
     $chan = ['channel' => $src['channel'], 'repo' => $src['repo'], 'edition' => $src['edition'],
              'installedEdition' => lumen_ch_installed_edition(), 'currentLabel' => lumen_ch_version_label(),
@@ -5038,9 +5131,10 @@ function admin_update_check(): array {
     // A fork may republish a tag with other bytes: the signed SHA256SUMS tells.
     if (!$available && $src['channel'] === 'fork' && $assets['sumsUrl'] && !$assets['assetError']
         && admin_version_tuple($latest) === admin_version_tuple($current)) {
-        $installed = (lumen_ch_explicit() ?? [])['installedSums'] ?? null;
+        $installed = (lumen_ch_explicit() ?? [])['installedZip'] ?? null;
         $now = mkt_fetch_bytes($assets['sumsUrl'], 64 * 1024);
-        if (is_string($installed) && $now !== null && !hash_equals($installed, hash('sha256', $now))) { $available = true; $mode = 'reinstall'; }
+        $zipNow = $now !== null ? (lumen_ch_parse_sums($now)[(string)$assets['assetName']] ?? null) : null;
+        if (is_string($installed) && is_string($zipNow) && !hash_equals($installed, $zipNow)) { $available = true; $mode = 'reinstall'; }
     }
     // One entry per version the update brings, oldest first.
     $changelogs = []; $source = null;
@@ -5099,7 +5193,8 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     $latest = ltrim((string)($rel['tag_name'] ?? ''), 'v');
     if (!lumen_ch_valid_version($latest)) return [502, ['error' => 'release_unreachable', 'reason' => 'bad_tag']];
     $current = admin_max_version(changelog_dir()) ?? '0.0.0';
-    $forced = $src['pending'];
+    // A channel naming another edition than the code installed is a switch.
+    $forced = $src['pending'] || $src['edition'] !== lumen_ch_installed_edition();
     // A fork that republished the installed tag with other bytes is a reinstall.
     if (!$forced && !$reinstall && $src['channel'] === 'fork') {
         $chk = admin_update_check();
@@ -5132,8 +5227,14 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     if ($src['channel'] === 'fork' && !lumen_ch_valid_hex64($pubHex)) return [502, ['error' => 'release_signature_invalid']];
     if ($pubHex !== '') {
         if (!function_exists('sodium_crypto_sign_verify_detached')) return [500, ['error' => 'sodium_unavailable']];
-        $sigHex = $sigUrl !== null ? mkt_fetch_bytes($sigUrl, 4096) : null;
-        $sig = $sigHex !== null ? @hex2bin(trim($sigHex)) : false;
+        // Hex (what CI writes), or the raw 64 bytes (never trimmed: a signature may
+        // begin or end with a byte that reads as whitespace) — as dev_server.py accepts.
+        $sigRaw = $sigUrl !== null ? mkt_fetch_bytes($sigUrl, 4096) : null;
+        $sig = false;
+        if ($sigRaw !== null) {
+            if (preg_match('/^[0-9a-fA-F]{128}$/D', trim($sigRaw))) $sig = hex2bin(trim($sigRaw));
+            elseif (strlen($sigRaw) === 64) $sig = $sigRaw;
+        }
         $pub = @hex2bin($pubHex);
         if ($sig === false || strlen((string)$sig) !== 64 || $pub === false || strlen((string)$pub) !== 32
             || !sodium_crypto_sign_verify_detached($sig, $sums, $pub)) {
@@ -5189,12 +5290,56 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     if (($mismatch = admin_update_check_staged($exDir, $latest)) !== null) { mkt_rmrf($staging); return [500, $mismatch]; }
     if (($edProblem = lumen_ch_staged_edition_problem($exDir, $src)) !== null) {
         mkt_rmrf($staging);
-        return [500, ['error' => 'staging_failed', 'reason' => $edProblem]];
+        return [500, ['error' => $edProblem, 'reason' => $edProblem]];   // the code Python reports too
+    }
+    // A fork's frozen-core manifest (what the operator was shown) must describe the code
+    // it ships (twin of dev_server.py _check_staged_frozen).
+    if ($src['channel'] === 'fork') {
+        $frozenName = LUMEN_FROZEN_PREFIX . $latest . '.json';
+        $sumsMap = lumen_ch_parse_sums($sums);
+        if (isset($sumsMap[$frozenName])) {
+            $fUrl = null;
+            foreach ($rel['assets'] as $a) {
+                if (is_array($a) && ($a['name'] ?? null) === $frozenName && lumen_ch_asset_ok($a['browser_download_url'] ?? null, $src['repo'], 'fork')) $fUrl = (string)$a['browser_download_url'];
+            }
+            $fRaw = $fUrl !== null ? mkt_fetch_bytes($fUrl, 262144) : null;
+            $fDoc = $fRaw !== null && hash_equals($sumsMap[$frozenName], hash('sha256', $fRaw)) ? json_decode($fRaw, true) : null;
+            if (!is_array($fDoc) || lumen_ch_frozen_problem($fDoc) !== null) {
+                mkt_rmrf($staging);
+                return [500, ['error' => 'frozen_manifest_unverified']];
+            }
+            $lies = lumen_ch_frozen_manifest_lies($exDir, $fDoc);
+            if ($lies) {
+                mkt_rmrf($staging);
+                return [500, ['error' => 'frozen_manifest_false', 'units' => array_slice($lies, 0, 10)]];
+            }
+        }
     }
     // The files the release in place shipped: those the new one no longer carries are
-    // removed after the copy (twin of dev_server.py _build_plan deletions).
+    // removed after the copy (twin of dev_server.py _build_plan deletions). The list is
+    // kept in a marker until the copy completes: an interrupted run has already
+    // replaced version.json, and its retry must still remove what the first release
+    // shipped. The marker also tells channel_cancel that the tree is half copied.
+    $partialFile = $root . '/api/.update-partial.json';
+    $partial = lumen_ch_read_json($partialFile, 8 << 20);
     $prevManifest = lumen_ch_read_json($root . '/version.json', 8 << 20);
     $prevFiles = is_array($prevManifest) && is_array($prevManifest['files'] ?? null) ? array_keys($prevManifest['files']) : [];
+    if (is_array($partial) && is_array($partial['prevFiles'] ?? null)) {
+        $prevFiles = array_values(array_unique(array_merge(array_map('strval', $partial['prevFiles']), $prevFiles)));
+    }
+    if (!lumen_write_file_atomic($partialFile, (string)json_encode(['target' => $latest, 'edition' => $src['edition'],
+            'prevFiles' => $prevFiles], JSON_UNESCAPED_SLASHES), 0600)) {
+        mkt_rmrf($staging);
+        return [500, ['error' => 'write_failed', 'path' => 'api/.update-partial.json']];
+    }
+    // Bytes an earlier run parked (*.lumen-new) belong to an older release than this one.
+    $oldPending = lumen_ch_read_json($root . '/api/.update-pending.json', 1 << 20);
+    if (is_array($oldPending)) {
+        foreach ($oldPending as $r) {
+            if (is_string($r) && $r !== '' && strpos($r, '..') === false && $r[0] !== '/') @unlink($root . '/' . $r . '.lumen-new');
+        }
+    }
+    @unlink($root . '/api/.update-pending.json');
 
     // 4. Move files into place, skipping protected paths. Overwriting the very
     //    scripts serving this request is safe under PHP (already compiled). On
@@ -5265,8 +5410,9 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     }
     mkt_rmrf($staging);
     if ($pending) @file_put_contents($root . '/api/.update-pending.json', json_encode(array_values($pending)));
+    @unlink($partialFile);
     admin_opcache_flush($phpWritten);   // else opcache serves the OLD compiled *.php
-    lumen_ch_mark_installed(['tag' => $latest, 'sums' => hash('sha256', $sums), 'edition' => $src['edition'], 'repo' => $src['repo']]);
+    lumen_ch_mark_installed(['tag' => $latest, 'zip' => $expect, 'edition' => $src['edition'], 'repo' => $src['repo']]);
     return [200, ['ok' => true, 'applied' => $latest, 'from' => $current, 'filesUpdated' => $updated,
                   'filesRemoved' => $removed, 'skippedProtected' => $skipped, 'pendingFinalize' => count($pending),
                   'signature' => $pubHex !== '' ? 'verified' : 'sha256-only',

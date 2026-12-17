@@ -152,6 +152,9 @@ function stateButton(p) {
   if (p.installed && p.updateAvailable) {
     return `<button class="adm-btn adm-btn-accent adm-btn-sm" data-act="update" data-id="${id}"><i data-lucide="download"></i> ${escHtml(t('admin.pluginUpdateOne', 'Mettre à jour'))}</button>`;
   }
+  if (p.installed && p.updateBlocked && p.editionMismatch) {
+    return `<span class="adm-tag adm-tag-warn" title="${escHtml(p.compatReason || '')}">${escHtml(t('admin.mktOtherEdition', 'Newer version built for another edition'))}</span>`;
+  }
   if (p.installed && p.updateBlocked) {
     return `<span class="adm-tag adm-tag-warn" title="${escHtml(p.compatReason || '')}">${escHtml(t('admin.pluginUpdateBlocked', 'Nécessite une plateforme plus récente'))}</span>`;
   }

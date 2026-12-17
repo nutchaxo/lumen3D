@@ -23,6 +23,21 @@
 
 ## 1. What a fork is
 
+### Starting a fork (once)
+
+1. Write `fork.json` (below) and generate the two key pairs (§5, §6).
+2. **Decide the fate of every plugin of the checkout.** The ~30 plugins under
+   `js/modules/` are the official ones: they declare no `edition`, so as soon as
+   `fork.json` exists your own dev server refuses them (no render mode, no tool) and
+   `tools/check_fork_contract.py` lists each one as *plugin of another edition*. For
+   each: **adopt** it (set `"edition": "fork_<name>"`, raise its `version`, add the
+   `CHANGELOG.md` section, publish it to your catalog), or **delete** it from your
+   checkout. Adopt at least one shader (`js/modules/shaders/*`), or the 3D viewer of
+   your hosts draws nothing.
+3. Publish your first release (§6). A new host is installed with the official
+   `install.php` (it only knows the official repository), then switched to your fork
+   in admin › Updates › *Update source*.
+
 A fork is a GitHub repository derived from `nutchaxo/lumen3D` that publishes its own
 releases and its own signed plugin catalog. A host follows ONE source, its *update
 channel* (admin › Updates › *Update source*): the official repository, or one fork.
@@ -45,15 +60,18 @@ Its identity is `fork.json` at the repository root:
 
 * `name`: 1–32 characters, `a-z`, `0-9` and inner `-`. It becomes the **edition**
   `fork_<name>` and the version suffix. **Never rename it**: a host pinned your
-  identity, a rename is another fork.
+  identity, a rename is another fork. Pick a name no other fork uses: a host running
+  a fork refuses to switch to another repository with the same name
+  (`edition_in_use`).
 * `repo`: exactly this repository (`owner/name`). The host refuses a `fork.json`
   that names another repository.
 * `base`: the official version the fork is built on (≥ 1.98.0). Raise it when you
   merge a newer official release (§6).
 * The two keys are **yours**, never the official ones. **Never rotate them
-  casually**: every host pinned them when the operator confirmed the switch; a new
-  key makes every host refuse your next release (`fork_identity_changed`) until its
-  operator switches again.
+  casually**: every host pinned them when the operator confirmed the switch; a
+  release signed by a new key fails the signature check on every host
+  (`release_signature_invalid`), and a catalog signed by a new key is refused, until
+  each operator analyses your fork again and switches to it again.
 
 The file is validated by `update_channel.fork_doc_problem` (same rules on the PHP
 twin, region `channel` of `api/_admin_lib.php`).
@@ -64,8 +82,9 @@ twin, region `channel` of `api/_admin_lib.php`).
   `changelog/changelog_X.Y.Z.md` must match the tag (`tools/check_version.py`).
 * Every host shows your version as **`X.Y.Z-fork_<name>`**. `1.98.0` on the official
   repository and `1.98.0` in your fork are two different programs: the suffix is
-  what tells them apart, in the admin, in `/api/health` (`version`, `edition`) and in
-  `version.json` (`edition`, stamped by `tools/build_release.py`).
+  what tells them apart, in the admin and, on a Python host, in `/api/health`
+  (`version`, `edition`). `version.json` records the edition alone (`edition`, stamped
+  by `tools/build_release.py`) beside the plain `web` number.
 * When a host switches to your fork, the update is **forced**: your release is
   installed whatever its number (even an equal or lower one), every file is
   rewritten, and the files of the previous release that yours does not ship are
@@ -80,10 +99,13 @@ twin, region `channel` of `api/_admin_lib.php`).
 
 ## 3. The frozen core — NEVER modify
 
-These units are listed in `update_channel.FROZEN_SPEC`. Their hashes are published
-with every official release (`lumen3d-frozen-<version>.json`) and with yours; the
-admin compares the two before an operator switches, and
-`tools/check_fork_contract.py` fails your CI on any difference.
+These units are listed in `update_channel.FROZEN_SPEC` (PHP twin
+`LUMEN_FROZEN_FILES` / `LUMEN_FROZEN_REGIONS`). Their hashes are published with every
+official release (`lumen3d-frozen-<version>.json`) and with yours; the admin compares
+the two before an operator switches, and `tools/check_fork_contract.py` fails your
+CI on any difference. When a host installs your release, it recomputes the hashes of
+the files it received: a manifest that does not describe them is refused
+(`frozen_manifest_false`), so build it with `tools/build_release.py`, never by hand.
 
 | Unit | Why it is frozen |
 |---|---|
@@ -129,8 +151,11 @@ modes, sidebar sections, canvas panels, exports, graphs) goes in a plugin under
   is an official one: your hosts refuse it, and `publish_plugin.py` refuses to
   publish it from your checkout.
 * An official plugin you want to change: copy it under a **new id**, or keep its id
-  and re-publish it with your edition (your hosts then update it from your catalog).
-  Never publish a plugin with the official edition.
+  and re-publish it with your edition. With the same id, a host that installed the
+  official copy before switching keeps it recorded as coming from the official
+  catalog: it is never updated from yours, and your marketplace offers your copy only
+  once the operator has uninstalled the official one (the admin tells them so). A new
+  id avoids that step. Never publish a plugin with the official edition.
 * Plugin versions follow their own SemVer, with a `CHANGELOG.md` section per version
   (same rules as the official repository, CLAUDE.md rule 1.5).
 
@@ -178,8 +203,9 @@ fork too).
   of your repository. The release workflow verifies the signature against
   `fork.json`, not against the official key (`tools/verify_release_signature.py`).
 * **Never edit the official key constants** (`_RELEASE_PUBKEY_HEX`,
-  `PINNED_PUBKEY`, `LUMEN_RELEASE_PUBKEY`, the marketplace ones): they are frozen,
-  and they are what a host uses to go back to the official platform.
+  `LUMEN_RELEASE_PUBKEY`, the marketplace ones: frozen; `install.php`'s
+  `$PINNED_PUBKEY`: not hashed, same rule): they are what a host uses to go back to
+  the official platform.
 * Each release publishes `fork.json`, `SHA256SUMS(.sig)`, the zip and
   `lumen3d-frozen-<version>.json` (built by `tools/build_release.py`).
 * Merging a newer official release: merge the official tag, keep your `fork.json`

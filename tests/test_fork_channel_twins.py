@@ -20,7 +20,12 @@ dev_server.py (in process) and to a throwaway copy of the PHP tree under
 * after the switch the official plugin is refused for its edition, forcing it lets it
   through discovery with ``editionForced``, unforcing withdraws it;
 * a tag the fork republishes with other bytes is offered as a reinstall;
-* ``official_switch`` / ``channel_cancel`` go back.
+* ``official_switch`` / ``channel_cancel`` go back;
+* a release whose frozen-core manifest hides a change is refused at install
+  (``frozen_manifest_false``), a fork sharing the installed edition from another
+  repository is refused (``edition_in_use``), a switch whose files are in place cannot
+  be cancelled (``partial_switch``), and a PHP copy interrupted after version.json
+  is finished by its retry (``api/.update-partial.json``).
 
 Run: python tests/test_fork_channel_twins.py
 """
@@ -118,7 +123,7 @@ class GitHub:
         self.httpd.server_close()
 
     def release(self, *, name="lab", repo=REPO, version=VERSION, sign_with=FORK_SEED, identity_repo=None,
-                with_identity=True, marker="v1", is_fork=True):
+                with_identity=True, marker="v1", is_fork=True, frozen_lies=False):
         fork = {"schema": "lumen-fork/1", "name": name, "repo": identity_repo or repo, "base": VERSION,
                 "releasePubkey": FORK_PUB,
                 "marketplace": {"catalog": "https://raw.githubusercontent.com/lab/lumen3D/main/marketplace/marketplace-catalog.json",
@@ -138,7 +143,17 @@ class GitHub:
             for k, v in sorted(files.items()):
                 z.writestr(k, v)
         zip_bytes = buf.getvalue()
-        frozen = json.dumps(uc.frozen_manifest(ROOT, version, f"fork_{name}")).encode()
+        # The fork's frozen manifest describes the files it ships (or, to be refused,
+        # claims one of them is the official one).
+        with tempfile.TemporaryDirectory() as tmp:
+            for k, v in files.items():
+                (Path(tmp) / k).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tmp) / k).write_bytes(v)
+            units = uc.frozen_units(Path(tmp))
+        if frozen_lies:
+            units["js/core/plugin-registry.js"] = uc.frozen_units(ROOT)["js/core/plugin-registry.js"]
+        frozen = json.dumps({"schema": uc.FROZEN_SCHEMA, "version": version, "edition": f"fork_{name}",
+                             "units": units}).encode()
         assets = {f"lumen3d-web-{version}.zip": zip_bytes, f"lumen3d-frozen-{version}.json": frozen}
         if with_identity:
             assets["fork.json"] = fork_bytes
@@ -278,7 +293,7 @@ class Cases:
 
         doc = self.channel_doc()
         self.assertEqual((doc["channel"], doc["pending"], doc["installedTag"]), ("fork", False, VERSION))
-        self.assertEqual(doc["installedSums"], hashlib.sha256(rel["sums"]).hexdigest())
+        self.assertEqual(doc["installedZip"], hashlib.sha256(rel["zip"]).hexdigest())
         st, v = self.admin("version")
         self.assertEqual((v["edition"], v["displayVersion"], v["channel"], v["repo"]), ("fork_lab", f"{VERSION}-fork_lab", "fork", REPO))
         st, h, _ = self.call("GET", "/api/health", auth=False) if self.has_health else (200, {"edition": "fork_lab"}, {})
@@ -327,6 +342,44 @@ class Cases:
         self.assertEqual((ch["channel"], ch["pending"]), ("fork", False))
         st, data = self.admin("channel_cancel", {})
         self.assertEqual((st, data["error"]), (409, "not_pending"))
+
+    def test_lying_frozen_manifest_is_refused(self):
+        """What the operator was shown about the frozen core must be true of the code
+        installed: a manifest claiming an edited file is the official one is refused."""
+        self.gh.release(is_fork=False, frozen_lies=True)
+        st, probe = self.admin("fork_probe", {"url": "lab/lumen3D"})
+        self.assertEqual(st, 200, probe)
+        st, data = self.admin("fork_switch", {"url": "lab/lumen3D", "identityHash": probe["identityHash"],
+                                              "confirmName": "lab", "password": PASSWORD})
+        self.assertEqual(st, 200, data)
+        self.assert_frozen_refused(data)
+        self.assertFalse((self.tree / "fork.json").exists(), "nothing of the release was installed")
+
+    def test_same_name_other_fork_is_refused(self):
+        """Two repositories with one name share an edition: switching between them is refused."""
+        fork = {"schema": "lumen-fork/1", "name": "lab", "repo": "other/lumen3D", "base": VERSION, "releasePubkey": FORK_PUB,
+                "marketplace": {"catalog": "https://raw.githubusercontent.com/other/lumen3D/main/m.json", "pubkey": MKT_PUB}}
+        (self.tree / "fork.json").write_text(json.dumps(fork), encoding="utf-8")
+        (self.tree / "version.json").write_text(json.dumps({"web": VERSION, "edition": "fork_lab", "files": {}}), encoding="utf-8")
+        self.touch_edition()
+        self.gh.release()
+        st, data = self.admin("fork_probe", {"url": "lab/lumen3D"})
+        self.assertEqual((st, data.get("error")), (409, "edition_in_use"), data)
+
+    def test_cancel_refused_once_the_new_code_is_in_place(self):
+        """A switch whose files are already installed (only the channel was not marked)
+        cannot be cancelled: the host would follow a source its code did not come from."""
+        self.gh.release()
+        st, probe = self.admin("fork_probe", {"url": "lab/lumen3D"})
+        doc = uc.make_fork_channel(probe["identity"], uc.default_channel(), "t", False)
+        (self.tree / "api" / "update-channel.json").write_text(json.dumps(doc), encoding="utf-8")
+        (self.tree / "fork.json").write_text(json.dumps(probe["identity"]), encoding="utf-8")
+        (self.tree / "version.json").write_text(json.dumps({"web": VERSION, "edition": "fork_lab", "files": {}}), encoding="utf-8")
+        self.touch_edition()
+        st, ch = self.admin("update_channel")
+        self.assertEqual((ch["pending"], ch["canCancel"]), (True, False), ch)
+        st, data = self.admin("channel_cancel", {})
+        self.assertEqual((st, data.get("error")), (409, "partial_switch"), data)
 
     def test_writes_need_a_session(self):
         cookie, self.cookie = self.cookie, None
@@ -402,6 +455,24 @@ class PythonBackend(Cases, unittest.TestCase):
         dev_server._PLUGINS_CACHE["entry"] = None
         dev_server._PLUGINS_WALK["entry"] = None
 
+    def touch_edition(self):
+        dev_server._EDITION_MEMO.clear()
+
+    def assert_frozen_refused(self, data):
+        info = self.started[-1]
+        work = Path(tempfile.mkdtemp(prefix="lumen-fork-dl-"))
+        try:
+            zip_path = work / "release.zip"
+            dev_server._http_download(info["assetUrl"], zip_path)
+            verified = dev_server._verify_release_download(info, zip_path)
+            staged = dev_server._extract_release(zip_path, work / "tree")
+            dev_server._validate_staging(staged, info["latest"], info)
+            with self.assertRaises(dev_server._UpdateError) as cm:
+                dev_server._check_staged_frozen(staged, info, verified["sums"])
+            self.assertEqual(cm.exception.code, "frozen_manifest_false")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
     def after_switch_applied(self, rel):
         """The pipeline's own checks, on the real download, then the tree it installs."""
         info = self.started[-1]
@@ -411,9 +482,10 @@ class PythonBackend(Cases, unittest.TestCase):
         try:
             zip_path = work / "release.zip"
             dev_server._http_download(info["assetUrl"], zip_path)
-            sums_sha = dev_server._verify_release_download(info, zip_path)
+            verified = dev_server._verify_release_download(info, zip_path)
             staged = dev_server._extract_release(zip_path, work / "tree")
             dev_server._validate_staging(staged, info["latest"], info)
+            dev_server._check_staged_frozen(staged, info, verified["sums"])
             # A release signed by anyone else is refused with the fork key.
             with self.assertRaises(dev_server._UpdateError):
                 dev_server._verify_release_download({**info, "releasePubkey": "c" * 64}, zip_path)
@@ -421,7 +493,7 @@ class PythonBackend(Cases, unittest.TestCase):
             for name in ("fork.json", "version.json"):
                 shutil.copy(staged / name, self.tree / name)
             (self.tree / "old-only.txt").unlink()
-            dev_server._channel_mark_installed(self.tree, {"tag": info["latest"], "sums": sums_sha,
+            dev_server._channel_mark_installed(self.tree, {"tag": info["latest"], "zip": verified["zip"],
                                                            "edition": info["edition"], "repo": info["repo"]})
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -476,6 +548,14 @@ class PhpBackend(Cases, unittest.TestCase):
     def touch_plugins(self):
         pass
 
+    def touch_edition(self):
+        pass
+
+    def assert_frozen_refused(self, data):
+        self.assertFalse(data["updateStarted"], data)
+        self.assertEqual(data["update"].get("error"), "frozen_manifest_false", data)
+        self.assertEqual(data["update"].get("units"), ["js/core/plugin-registry.js"])
+
     def after_switch_applied(self, rel):
         self.assertTrue((self.tree / "fork.json").is_file(), "the fork's identity was installed")
         vj = json.loads((self.tree / "version.json").read_text(encoding="utf-8"))
@@ -483,6 +563,28 @@ class PhpBackend(Cases, unittest.TestCase):
         self.assertEqual((self.tree / "css" / "fork.css").read_text(encoding="utf-8"), "v1")
         self.assertFalse((self.tree / "old-only.txt").exists(), "a file only the previous release shipped is removed")
         self.assertFalse((self.tree / "dev_server.py").exists(), "Python files are never written on a PHP host")
+        self.assertFalse((self.tree / "api" / ".update-partial.json").exists(), "the marker goes once the copy completed")
+
+    def test_interrupted_copy_is_finished_by_the_retry(self):
+        """A copy interrupted after version.json was replaced: the retry still removes
+        what the first release shipped (kept in the marker), and until then the switch
+        cannot be cancelled."""
+        (self.tree / "old-only.txt").write_text("shipped by the previous release", encoding="utf-8")
+        (self.tree / "version.json").write_text(json.dumps({"web": VERSION, "edition": "official", "files": {}}), encoding="utf-8")
+        (self.tree / "api" / ".update-partial.json").write_text(json.dumps(
+            {"target": VERSION, "edition": "fork_lab", "prevFiles": ["old-only.txt", "api/admin_credential.json", "../x"]}), encoding="utf-8")
+        self.gh.release()
+        st, probe = self.admin("fork_probe", {"url": "lab/lumen3D"})
+        doc = uc.make_fork_channel(probe["identity"], uc.default_channel(), "t", False)
+        (self.tree / "api" / "update-channel.json").write_text(json.dumps(doc), encoding="utf-8")
+        st, data = self.admin("channel_cancel", {})
+        self.assertEqual((st, data.get("error")), (409, "partial_switch"), data)
+        st, data = self.admin("update_apply", {})
+        self.assertEqual(st, 200, data)
+        self.assertFalse((self.tree / "old-only.txt").exists())
+        self.assertTrue((self.tree / "api" / "admin_credential.json").exists(), "a protected path is never removed")
+        self.assertFalse((self.tree / "api" / ".update-partial.json").exists())
+        self.assertEqual(self.channel_doc()["pending"], False)
 
 
 if __name__ == "__main__":

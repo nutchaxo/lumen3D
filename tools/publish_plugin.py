@@ -50,6 +50,11 @@ SEED_FILE = REPO / "secrets" / "marketplace-signing-seed.hex"
 # A fork's checkout (a valid fork.json at the root) publishes to ITS catalog, signed
 # with ITS key, and only plugins built for its edition: hosts of the official edition
 # refuse them, hosts of the fork take them as their own.
+if (REPO / uc.FORK_ASSET_NAME).exists() and uc.read_fork_json(REPO) is None:
+    # Publishing as the official edition from a fork whose identity is broken would
+    # put the fork's plugins in a catalog its hosts cannot read: stop instead.
+    sys.exit(f"ERROR: {uc.FORK_ASSET_NAME} is not a valid fork identity "
+             f"({uc.fork_doc_problem(uc.read_json(REPO / uc.FORK_ASSET_NAME, 64 * 1024))}); see FORK-RULES.md")
 _FORK = uc.read_fork_json(REPO)
 _EDITION = uc.edition_of(_FORK) if _FORK else uc.OFFICIAL_EDITION
 _PINNED_MKT_KEY = _FORK["marketplace"]["pubkey"] if _FORK else getattr(dev_server, "_MARKETPLACE_PUBKEY_HEX", "")

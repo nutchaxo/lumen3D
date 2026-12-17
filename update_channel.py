@@ -404,6 +404,15 @@ def frozen_manifest(root: Path, version: str, edition: str) -> dict:
             "units": frozen_units(root)}
 
 
+def frozen_manifest_lies(root: Path, manifest: dict) -> list:
+    """Units a release's own frozen manifest describes falsely for the tree it ships
+    (``root``, the staged release). Only the units of the official spec are computed:
+    a manifest naming other paths cannot make the host read them."""
+    actual = frozen_units(root)
+    declared = manifest.get("units") or {}
+    return sorted(k for k, v in declared.items() if k in actual and actual[k] != v)
+
+
 def frozen_manifest_problem(doc) -> str | None:
     if not isinstance(doc, dict) or doc.get("schema") != FROZEN_SCHEMA:
         return "bad_schema"

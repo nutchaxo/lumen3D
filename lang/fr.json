@@ -1571,7 +1571,21 @@
     "updateSwitchPending": "Réinstallation complète depuis la nouvelle source",
     "updateRepublished": "Le fork a republié cette version avec d’autres fichiers",
     "updateReinstallNow": "Réinstaller tous les fichiers maintenant",
-    "updateDowngrade": "Cette version a un numéro INFÉRIEUR à celle installée (v{v})."
+    "updateDowngrade": "Cette version a un numéro INFÉRIEUR à celle installée (v{v}).",
+    "preflightSwitchWarn": "Après le changement de source",
+    "updateErr_fork_identity_changed": "la release téléchargée porte une autre identité de fork que celle que vous avez confirmée (nom, dépôt ou clés) : refusée. Analysez à nouveau le fork.",
+    "updateErr_fork_identity_missing": "la release téléchargée ne contient pas de fork.json valide : ce n'est pas une release du fork choisi.",
+    "updateErr_unexpected_fork_identity": "la release officielle téléchargée contient un fork.json : refusée.",
+    "updateErr_edition_mismatch": "la release téléchargée est marquée pour une autre édition que la source suivie par ce serveur : refusée.",
+    "forkErrWrite": "La source des mises à jour n'a pas pu être enregistrée : vérifiez que le serveur peut écrire dans son dossier api/.",
+    "forkErrSodium": "Ce serveur PHP ne peut pas vérifier les signatures (extension sodium absente) : demandez à l'hébergeur de l'activer.",
+    "pluginEditionMismatch": "Conçu pour une autre édition de la plateforme (officielle ou un fork) : il ne s'installe qu'avec « Forcer l'installation ».",
+    "mktOtherEdition": "Version plus récente conçue pour une autre édition",
+    "officialWarnNoShader": "Aucun mode de rendu ne resterait : la visionneuse 3D n'affiche rien tant qu'un mode de rendu officiel n'est pas installé depuis le marketplace.",
+    "forkErrEditionInUse": "Un autre fork portant le même nom est installé ici : revenez d'abord au dépôt officiel.",
+    "forkErrPartial": "La réinstallation a déjà remplacé une partie des fichiers : elle ne peut plus être annulée. Relancez la réinstallation pour la terminer.",
+    "updateErr_frozen_manifest_false": "le manifeste du cœur figé du fork ne correspond pas au code que sa release contient : refusée.",
+    "updateErr_frozen_manifest_unverified": "le manifeste du cœur figé du fork n'a pas pu être vérifié avec ses empreintes signées : refusée."
   },
   "upl": {
     "title": "Importer des datasets",

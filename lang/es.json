@@ -1571,7 +1571,21 @@
     "updateSwitchPending": "Reinstalación completa desde el nuevo origen",
     "updateRepublished": "El fork volvió a publicar esta versión con otros archivos",
     "updateReinstallNow": "Reinstalar todos los archivos ahora",
-    "updateDowngrade": "Esta versión tiene un número INFERIOR a la instalada (v{v})."
+    "updateDowngrade": "Esta versión tiene un número INFERIOR a la instalada (v{v}).",
+    "preflightSwitchWarn": "Tras el cambio de origen",
+    "updateErr_fork_identity_changed": "la versión descargada lleva otra identidad de fork que la que usted confirmó (nombre, repositorio o claves): rechazada. Vuelva a analizar el fork.",
+    "updateErr_fork_identity_missing": "la versión descargada no contiene un fork.json válido: no es una versión del fork elegido.",
+    "updateErr_unexpected_fork_identity": "la versión oficial descargada contiene un fork.json: rechazada.",
+    "updateErr_edition_mismatch": "la versión descargada está marcada para otra edición que el origen que sigue este servidor: rechazada.",
+    "forkErrWrite": "No se pudo guardar el origen de las actualizaciones: compruebe que el servidor puede escribir en su carpeta api/.",
+    "forkErrSodium": "Este servidor PHP no puede comprobar firmas (falta la extensión sodium): pida al proveedor que la active.",
+    "pluginEditionMismatch": "Creado para otra edición de la plataforma (oficial o un fork): solo se instala con «Forzar la instalación».",
+    "mktOtherEdition": "Versión más reciente creada para otra edición",
+    "officialWarnNoShader": "No quedaría ningún modo de renderizado: el visor 3D no muestra nada hasta que se instale un modo de renderizado oficial desde el marketplace.",
+    "forkErrEditionInUse": "Aquí está instalado otro fork con el mismo nombre: vuelva primero al repositorio oficial.",
+    "forkErrPartial": "La reinstalación ya sustituyó parte de los archivos: ya no se puede cancelar. Vuelva a lanzar la reinstalación para terminarla.",
+    "updateErr_frozen_manifest_false": "el manifiesto del núcleo congelado del fork no corresponde al código que contiene su versión: rechazada.",
+    "updateErr_frozen_manifest_unverified": "no se pudo comprobar el manifiesto del núcleo congelado del fork con sus sumas firmadas: rechazada."
   },
   "upl": {
     "title": "Importar datasets",

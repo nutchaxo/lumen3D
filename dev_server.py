@@ -271,11 +271,11 @@ JOURNAL_FILE = BACKUPS_DIR / "pivot-journal.json"
 # Result of the last completed/rolled-back update, persisted across the restart so
 # the admin UI can report the outcome once the new (or restored) server is up.
 LAST_UPDATE_FILE = BACKUPS_DIR / "last-update.json"
+# LUMEN-FROZEN-BEGIN pinned-keys
 # The curated release artifact (allowlist-built by tools/build_release.py). Preferred
 # over GitHub's raw source zipball: it ships version.json with per-file sha256.
 _RELEASE_ASSET_RE = re.compile(r"^lumen3d-web-.*\.zip$", re.IGNORECASE)
 
-# LUMEN-FROZEN-BEGIN pinned-keys
 # Release AUTHENTICITY (L7): the project signing public key (Ed25519, 32 bytes hex).
 # CI signs the release's SHA256SUMS with the matching private seed (held in the
 # LUMEN_SIGNING_KEY GitHub secret) → SHA256SUMS.sig asset. Before applying an
@@ -352,17 +352,21 @@ def _channel_explicit() -> dict | None:
 
 
 def _installed_identity() -> dict | None:
-    """Fork identity of the installed code (None on the official edition): the fork
-    the operator pinned when its edition is the one installed, else the code's own
-    fork.json (a fork's checkout, or a fork release installed by hand)."""
+    """Fork identity of the installed code (None on the official edition): the
+    fork.json the installed release shipped (every fork release carries the one the
+    operator confirmed). The channel's fork stands in only once its switch is
+    complete: while it is pending, another fork's code may still be the one running,
+    and two forks may share a name (an edition)."""
     ed = _installed_edition()
     if ed == _uc.OFFICIAL_EDITION:
         return None
-    ch = _channel_explicit()
-    if ch and ch.get("channel") == "fork" and _uc.edition_of(ch["fork"]) == ed:
-        return ch["fork"]
     doc = _uc.read_fork_json(ROOT)
-    return doc if doc and _uc.edition_of(doc) == ed else None
+    if doc and _uc.edition_of(doc) == ed:
+        return doc
+    ch = _channel_explicit()
+    if ch and ch.get("channel") == "fork" and not ch["pending"] and _uc.edition_of(ch["fork"]) == ed:
+        return ch["fork"]
+    return None
 
 
 def _update_source() -> dict:
@@ -377,7 +381,7 @@ def _update_source() -> dict:
     if fork:
         return {"channel": "fork", "repo": fork["repo"], "pubkey": fork["releasePubkey"],
                 "edition": _uc.edition_of(fork), "fork": fork, "pending": pending}
-    return {"channel": "official", "repo": GITHUB_REPO, "pubkey": _RELEASE_PUBKEY_HEX,
+    return {"channel": "official", "repo": _uc.OFFICIAL_REPO, "pubkey": _RELEASE_PUBKEY_HEX,
             "edition": _uc.OFFICIAL_EDITION, "fork": None, "pending": pending}
 
 
@@ -4164,6 +4168,10 @@ def _docs_list(force: bool = False) -> dict:
     of PHP's $GLOBALS['lumen_docs_fetched_live']).
     """
     now = time.time()
+    repo = _release_repo()
+    # The listing belongs to one repository: after a channel switch it is fetched again.
+    if _DOCS_CACHE.get("repo") != repo:
+        _DOCS_CACHE.update(payload=None, good=None, repo=repo)
     if (not force and _DOCS_CACHE["payload"]
             and now - _DOCS_CACHE["at"] < _DOCS_CACHE.get("ttl", _DOCS_TTL)):
         return _DOCS_CACHE["payload"]
@@ -4178,7 +4186,6 @@ def _docs_list(force: bool = False) -> dict:
         _DOCS_CACHE.update(at=now, payload=payload, ttl=ttl)
         return payload
 
-    repo = _release_repo()
     url = (f"{_GITHUB_API_BASE}/repos/{repo}/contents/{DOCS_DIR_REMOTE}"
            f"?ref={DOCS_BRANCH}")
     _DOCS_LIVE.fetched = True
@@ -4639,6 +4646,10 @@ def _update_check() -> dict:
     the release is applied whatever its number, every file rewritten) or
     ``reinstall`` (a fork republished the installed tag with other bytes)."""
     src = _update_source()
+    # A channel that names another edition than the code installed (a switch not yet
+    # complete, or an installation restored from a backup of the other source) is
+    # a switch: its release is applied whatever its number.
+    src = {**src, "forced": src["pending"] or src["edition"] != _installed_edition()}
     out = _update_check_raw(src)
     out.update({
         "channel": src["channel"], "repo": src["repo"], "edition": src["edition"],
@@ -4648,9 +4659,9 @@ def _update_check() -> dict:
         "releasePubkey": src["pubkey"],
         # The identity the operator confirmed: the staged tree must carry this one.
         "fork": _uc.fork_identity(src["fork"]) if src["fork"] else None,
-        "forced": src["pending"],
+        "forced": src["forced"],
     })
-    out.setdefault("mode", "switch" if src["pending"] else "update")
+    out.setdefault("mode", "switch" if src["forced"] else "update")
     return out
 
 
@@ -4700,14 +4711,14 @@ def _update_check_raw(src: dict) -> dict:
                 "detail": str(rel.get("tag_name"))[:60]}
     available = bool(latest) and _version_tuple(latest) > _version_tuple(current)
     mode = "update"
-    if latest and src["pending"]:
+    if latest and src.get("forced"):
         # A channel switch: the new source's release replaces every file, whatever
         # the numbers say (the same number on two repositories is two programs).
         available, mode = True, "switch"
     # Prefer the curated runtime artifact (allowlist-built by tools/build_release.py,
     # ships version.json with per-file sha256) over GitHub's raw source zipball, and
     # pick up the SHA256SUMS asset when published so the download can be verified.
-    asset_url = asset_name = sums_url = sig_url = None
+    asset_url = asset_name = sums_url = sig_url = frozen_url = None
     asset_size = None
     asset_error = None
     # The release artifact is named after the tag it was built for. Any other
@@ -4727,6 +4738,8 @@ def _update_check_raw(src: dict) -> dict:
             sums_url = a.get("browser_download_url")
         elif name == "SHA256SUMS.sig":
             sig_url = a.get("browser_download_url")
+        elif latest and name == f"{_uc.FROZEN_ASSET_PREFIX}{latest}.json":
+            frozen_url = a.get("browser_download_url")
     exact = [a for a in candidates if wanted and (a.get("name") or "").lower() == wanted.lower()]
     if asset_error:
         pass
@@ -4741,16 +4754,17 @@ def _update_check_raw(src: dict) -> dict:
         asset_error = "no_release_asset"
     if not asset_error and not sums_url:
         asset_error = "no_checksums"
-    # A fork may republish a tag: same number, other bytes. The signed SHA256SUMS
-    # tells; it is compared with the one the last install verified.
+    # A fork may republish a tag: same number, other bytes. The archive's line in
+    # SHA256SUMS tells (another asset re-uploaded, release notes edited, is not a new
+    # program); it is compared with the archive the last install verified.
     if (latest and not available and src["channel"] == "fork" and sums_url and not asset_error
             and _version_tuple(latest) == _version_tuple(current)):
-        installed = (_channel_explicit() or {}).get("installedSums")
+        installed = (_channel_explicit() or {}).get("installedZip")
         try:
-            sums_now = hashlib.sha256(_fetch_url_bytes(sums_url)).hexdigest()
+            zip_now = _parse_sha256sums(_fetch_url_bytes(sums_url, limit=64 * 1024)).get(asset_name)
         except Exception:
-            sums_now = None
-        if installed and sums_now and sums_now != installed:
+            zip_now = None
+        if installed and zip_now and zip_now != installed:
             available, mode = True, "reinstall"
     # One entry per version the update brings, oldest first. The release body is
     # only the newest changelog, so a host several releases behind reads the
@@ -4781,6 +4795,7 @@ def _update_check_raw(src: dict) -> dict:
         "assetSize": asset_size,
         "sumsUrl": sums_url,
         "sigUrl": sig_url,
+        "frozenUrl": frozen_url,
         "assetError": asset_error,
         "signingConfigured": bool(src["pubkey"]),
         "mode": mode,
@@ -4887,8 +4902,8 @@ def _frozen_doc(raw: bytes) -> dict:
 
 def _official_frozen(base: str) -> dict:
     """The frozen-core hashes of an official release, proven by the official key."""
-    rel = _gh_api(f"/repos/{GITHUB_REPO}/releases/tags/v{base}")
-    files = _release_files(rel, GITHUB_REPO)
+    rel = _gh_api(f"/repos/{_uc.OFFICIAL_REPO}/releases/tags/v{base}")
+    files = _release_files(rel, _uc.OFFICIAL_REPO)
     sums, _ = _signed_sums(files, _RELEASE_PUBKEY_HEX)
     return _frozen_doc(_listed_asset(files, sums, f"{_uc.FROZEN_ASSET_PREFIX}{base}.json", 256 * 1024))
 
@@ -4966,6 +4981,11 @@ def _fork_probe_uncached(repo: str) -> dict:
         raise _ProbeError(422, "fork_too_old", version=latest, base=doc["base"])
     identity = _uc.fork_identity(doc)
     edition = _uc.edition_of(identity)
+    # Another repository with the same name would share the installed edition: its
+    # plugins and forced overrides would pass for this fork's. Go back to official first.
+    installed = _installed_identity()
+    if installed and _uc.edition_of(installed) == edition and not _uc.same_repo(installed["repo"], identity["repo"]):
+        raise _ProbeError(409, "edition_in_use", edition=edition, repo=installed["repo"])
 
     frozen = {"status": "unavailable"}
     try:
@@ -5126,6 +5146,11 @@ def _channel_cancel() -> tuple[int, dict]:
         doc = _channel_explicit()
         if not doc or not doc.get("pending"):
             return 409, {"error": "not_pending"}
+        # The code of the new source is already in place (its reinstall ran, only
+        # the channel was not marked): cancelling would leave it on a source that is
+        # not the one it came from. Running the reinstall again finishes the switch.
+        if _installed_edition() == _uc.expected_edition(doc):
+            return 409, {"error": "partial_switch"}
         prev = doc.get("previous")
         if isinstance(prev, dict) and not _uc.channel_problem(prev):
             prev = {**prev, "pending": False}
@@ -5145,7 +5170,14 @@ def _channel_state() -> dict:
     src = _update_source()
     ch = _channel_explicit() or {}
     fork = src["fork"]
+    installed = _installed_edition()
+    # On a fork: what going back to the official platform would disable, shown before
+    # the operator confirms it (the release to come is not known yet: the installed
+    # version stands in for it, the edition is what decides).
+    impact = (_plugins_for_edition(_max_version(CHANGELOG_DIR) or "0.0.0", _uc.OFFICIAL_EDITION)
+              if installed != _uc.OFFICIAL_EDITION else None)
     return {
+        "officialImpact": impact,
         "channel": src["channel"], "explicit": bool(ch), "pending": src["pending"],
         "repo": src["repo"], "edition": src["edition"],
         "installedEdition": _installed_edition(),
@@ -5157,8 +5189,8 @@ def _channel_state() -> dict:
                  if fork else None),
         "switchedAt": ch.get("switchedAt"), "installedTag": ch.get("installedTag"),
         "installedAt": ch.get("installedAt"),
-        "canCancel": bool(src["pending"]) and not _update_busy(),
-        "official": {"repo": GITHUB_REPO, "fingerprint": _uc.key_fingerprint(_RELEASE_PUBKEY_HEX)},
+        "canCancel": bool(src["pending"]) and installed != src["edition"] and not _update_busy(),
+        "official": {"repo": _uc.OFFICIAL_REPO, "fingerprint": _uc.key_fingerprint(_RELEASE_PUBKEY_HEX)},
     }
 
 
@@ -5226,12 +5258,13 @@ _UPDATE_PROTECT = (
 
 
 def _is_protected_rel(rel: str) -> bool:
-    rel = rel.replace("\\", "/").strip("/")
+    # Case-folded: on a case-insensitive filesystem (Windows, macOS) "API/..." is "api/...".
+    rel = rel.replace("\\", "/").strip("/").casefold()
     for p in _UPDATE_PROTECT:
+        p = p.casefold()
         if rel == p or rel.startswith(p + "/"):
             return True
     return False
-# LUMEN-FROZEN-END update-source
 
 
 class _UpdateError(OSError):
@@ -5321,6 +5354,7 @@ def _start_update():
     except BaseException:
         _UPDATE_STATE["running"] = False
         raise
+# LUMEN-FROZEN-END update-source
 
 
 def _make_backup_zip(backup_path: Path) -> None:
@@ -5488,7 +5522,7 @@ def _verify_release_signature(sums_raw: bytes, info: dict) -> None:
           flush=True)
 
 
-def _verify_release_download(info: dict, zip_path: Path) -> str:
+def _verify_release_download(info: dict, zip_path: Path) -> dict:
     """Integrity + authenticity of a downloaded release, fail-closed.
 
     The asset MUST have its own line in SHA256SUMS and the digest MUST match: an
@@ -5507,8 +5541,9 @@ def _verify_release_download(info: dict, zip_path: Path) -> str:
         raise _UpdateError("release_unverifiable", f"{name} absent de SHA256SUMS — archive non couverte, refusée (fail-closed)")
     if _sha256_file(zip_path) != expected:
         raise _UpdateError("release_unverifiable", "empreinte SHA-256 de l'archive invalide")
-    # What the install verified, kept by the channel to notice a republished tag.
-    return hashlib.sha256(sums_raw).hexdigest()
+    # The authenticated sums (other assets of the release are checked against them)
+    # and the archive digest the channel keeps to notice a republished tag.
+    return {"zip": expected, "sums": _parse_sha256sums(sums_raw)}
 
 
 def _extract_release(zip_path: Path, dest: Path) -> Path:
@@ -5882,6 +5917,10 @@ def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: 
         return False, 409, {"error": "already_installed"}
     if upgrade and not target_dir.exists():
         return False, 404, {"error": "not_installed"}
+    # A plugin is updated only from the catalog it came from: an upload, a third-party
+    # catalog, or the platform catalog of another edition is never replaced from this one.
+    if upgrade and _plugin_source_of(path) != OFFICIAL_SOURCE_ID:
+        return False, 409, {"error": "other_source", "installedFrom": _plugin_source_of(path)}
     ok_c, reason_c = _compat_satisfies(_max_version(CHANGELOG_DIR), entry.get("platformCompat"))
     if not ok_c:
         return False, 409, {"error": "incompatible", "detail": reason_c}
@@ -5942,6 +5981,8 @@ def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: 
             raise OSError("plugin.json id ≠ catalogue")
         if meta.get("placement") and meta["placement"] != placement:
             raise OSError("plugin.json placement ≠ catalogue")
+        if (meta.get("edition") or _uc.OFFICIAL_EDITION) != (entry.get("edition") or _uc.OFFICIAL_EDITION):
+            raise OSError("plugin.json edition ≠ catalogue")
         target_dir.parent.mkdir(parents=True, exist_ok=True)
         if target_dir.exists():
             # Park the working copy instead of deleting it: everything after this
@@ -6644,6 +6685,35 @@ def _staged_edition_problem(staging: Path, info: dict) -> str | None:
     return None
 
 
+def _check_staged_frozen(staging: Path, info: dict, sums: dict) -> None:
+    """A fork's release publishes the hashes of its frozen core, and that is what the
+    operator was shown before switching. They must describe the code it ships: a
+    release whose manifest says "unchanged" about units it changed is refused. A
+    release that publishes no manifest was shown as "not comparable"."""
+    if info.get("channel") != "fork":
+        return
+    name = f"{_uc.FROZEN_ASSET_PREFIX}{info.get('latest')}.json"
+    expected = sums.get(name)
+    if not expected:
+        return
+    url = info.get("frozenUrl")
+    try:
+        raw = _fetch_url_bytes(url, limit=256 * 1024) if url else None
+    except Exception:
+        raw = None
+    if raw is None or hashlib.sha256(raw).hexdigest() != expected:
+        raise _UpdateError("frozen_manifest_unverified", f"{name} illisible ou non conforme à SHA256SUMS")
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        doc = None
+    if _uc.frozen_manifest_problem(doc):
+        raise _UpdateError("frozen_manifest_unverified", f"{name} malformé")
+    lies = _uc.frozen_manifest_lies(staging, doc)
+    if lies:
+        raise _UpdateError("frozen_manifest_false", "manifeste du cœur figé faux pour: " + ", ".join(lies[:10]))
+
+
 def _validate_staging(staging: Path, target: str, info: dict | None = None) -> None:
     """Reject a staged tree that cannot possibly be a working platform BEFORE any
     live file moves. The curated artifact's version.json additionally pins every
@@ -6846,7 +6916,14 @@ def _spawn_pivot() -> None:
     pivot_script = pivot_dir / "lumen3d-pivot.py"
     log_f = None
     try:
-        shutil.copyfile(Path(__file__).resolve(), pivot_script)
+        here = Path(__file__).resolve()
+        shutil.copyfile(here, pivot_script)
+        # The script imports its sibling modules (upload_staging, update_channel…) at
+        # load time: the copy needs them beside it, and taking them from the live tree
+        # it is about to swap would mix two versions.
+        for sib in here.parent.glob("*.py"):
+            if sib.name != here.name and sib.is_file():
+                shutil.copyfile(sib, pivot_dir / sib.name)
         LOGS_DIR.mkdir(exist_ok=True)
         log_f = open(LOGS_DIR / f"update-pivot-{datetime.now():%Y%m%d-%H%M%S}.log",
                      "a", encoding="utf-8")
@@ -6911,7 +6988,7 @@ def _run_update(info: dict) -> None:
         # Authenticity + integrity chain: (pinned key) —sig→ SHA256SUMS —sha256→ zip.
         # Fetch the manifest bytes ONCE: the signature is over those exact bytes, and
         # the zip digest is read from the same bytes we authenticated.
-        sums_sha = _verify_release_download(info, zip_path)
+        verified = _verify_release_download(info, zip_path)
         with zipfile.ZipFile(zip_path) as zf:
             bad = zf.testzip()
         if bad:
@@ -6920,6 +6997,7 @@ def _run_update(info: dict) -> None:
         _set_update("staging", 65, "Préparation de la nouvelle version…")
         staging = _extract_release(zip_path, workdir / "tree")
         _validate_staging(staging, target, info)
+        _check_staged_frozen(staging, info, verified["sums"])
 
         _set_update("verifying", 78, "Contrôle de démarrage de la nouvelle version…")
         _run_offline_check(staging)
@@ -6935,7 +7013,7 @@ def _run_update(info: dict) -> None:
             "host": _SERVE_HOST, "port": _SERVE_PORT,
             "argv": _SERVE_ARGS, "python": sys.executable,
             # What the channel records once the new tree is proven live.
-            "channelInstalled": {"tag": target, "sums": sums_sha, "edition": info.get("edition"),
+            "channelInstalled": {"tag": target, "zip": verified["zip"], "edition": info.get("edition"),
                                  "repo": info.get("repo")},
         })
 
@@ -7155,7 +7233,7 @@ def _channel_mark_installed(root: Path, installed) -> None:
     if doc.get("channel") == "fork" and not _uc.same_repo(doc["fork"]["repo"], installed.get("repo")):
         return
     doc.update({"pending": False, "installedTag": installed.get("tag"),
-                "installedSums": installed.get("sums"),
+                "installedZip": installed.get("zip"),
                 "installedAt": datetime.now().replace(microsecond=0).isoformat()})
     doc.pop("previous", None)
     try:
@@ -11639,7 +11717,21 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
 
 # ── Entry point ────────────────────────────────────────────────────────────────
 
+def _utf8_redirected_output() -> None:
+    """Output redirected to a log file (the update supervisor, the server it starts)
+    takes the locale's encoding — cp1252 on Windows, which cannot write '→' or '…':
+    a print would raise in the middle of a pivot and roll the update back. A console
+    keeps its own encoding."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None and not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
 def main():
+    _utf8_redirected_output()
     parser = argparse.ArgumentParser(description="IRIBHM Platform Dev Server")
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=8080)

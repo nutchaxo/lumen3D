@@ -222,11 +222,11 @@ class DevServer(unittest.TestCase):
     def test_channel_marked_installed(self):
         doc = uc.make_fork_channel(FORK, uc.default_channel(), "t", False)
         dev_server.CHANNEL_FILE.write_text(json.dumps(doc), encoding="utf-8")
-        dev_server._channel_mark_installed(self.tree, {"tag": "1.98.0", "sums": "f" * 64, "edition": "official", "repo": "x/y"})
+        dev_server._channel_mark_installed(self.tree, {"tag": "1.98.0", "zip": "f" * 64, "edition": "official", "repo": "x/y"})
         self.assertTrue(json.loads(dev_server.CHANNEL_FILE.read_text(encoding="utf-8"))["pending"], "another edition is not this switch")
-        dev_server._channel_mark_installed(self.tree, {"tag": "1.98.0", "sums": "f" * 64, "edition": "fork_monlab", "repo": "LAB-OWNER/lumen3D"})
+        dev_server._channel_mark_installed(self.tree, {"tag": "1.98.0", "zip": "f" * 64, "edition": "fork_monlab", "repo": "LAB-OWNER/lumen3D"})
         done = json.loads(dev_server.CHANNEL_FILE.read_text(encoding="utf-8"))
-        self.assertEqual((done["pending"], done["installedTag"], done["installedSums"]), (False, "1.98.0", "f" * 64))
+        self.assertEqual((done["pending"], done["installedTag"], done["installedZip"]), (False, "1.98.0", "f" * 64))
         self.assertNotIn("previous", done)
 
     def test_state_files_are_protected(self):

@@ -110,6 +110,7 @@ export function pluginUpdateErrorText(err, data) {
     bad_password: t('mkt.badPassword', 'Mot de passe incorrect.'),
     not_installed: t('admin.pluginNotInstalled', "Ce plugin n'est plus installé."),
     incompatible: t('admin.pluginUpdateBlocked', 'Nécessite une plateforme plus récente'),
+    edition_mismatch: t('admin.pluginEditionMismatch', 'Built for another edition of the platform (official or a fork): it can only be installed with “Force install”.'),
     install_failed: t('admin.pluginUpdateFailed', 'Échec de la mise à jour (vérification échouée).'),
     catalog_fetch_failed: t('mkt.catalogFail', 'Catalogue inaccessible.'),
     already_installed: t('mkt.alreadyInstalled', 'Déjà installé.'),

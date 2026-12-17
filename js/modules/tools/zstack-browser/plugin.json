@@ -1,7 +1,7 @@
 {
   "id": "zstack-browser",
   "name": "Z-Stack Browser",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "platformCompat": ">=1.55.9",
   "contexts": [
     "page",
@@ -14,6 +14,9 @@
   "icon": "layers-3",
   "order": 40,
   "description": "Browse the Z-stack: opening lays it flat on the screen as seen from above the microscope (animated, smallest turn), a 3D notch shows every kept slice, the cursor shows one slice or a slab of adjustable thickness, two trim handles mask the slices above and below, and a slider turns the slices on screen. Synchronized across compare panels.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "buttonId": "btn-toggle-zstack",
   "i18nTitle": "title",
   "i18nLanguages": [

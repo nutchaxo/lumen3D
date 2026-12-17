@@ -119,6 +119,7 @@ function row(p, isProtected) {
       <div class="adm-plugin-info">
         <div class="adm-plugin-name"><button class="adm-plugin-open" data-path="${escHtml(p.path)}" title="${escHtml(t('admin.pluginRowOpen', 'Voir les détails'))}">${escHtml(p.name || p.id)}</button>${isProtected ? ` <span class="adm-tag">${escHtml(t('admin.protectedPlugin', 'protégé'))}</span>` : ''}${badges(p)}</div>
         <div class="adm-plugin-meta">${meta}${hashShort ? ` · <span class="adm-compat-reason" title="${escHtml(p.trust.hash)}">#${hashShort}</span>` : ''}</div>
+        ${p.description ? `<div class="adm-plugin-desc">${escHtml(p.description)}</div>` : ''}
         ${updateRow(p)}
         ${untrusted ? trustControls(p) : ''}
       </div>

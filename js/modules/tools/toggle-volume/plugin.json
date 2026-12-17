@@ -1,7 +1,7 @@
 {
   "id": "toggle-volume",
   "name": "Hide / Show 3D Volume",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -14,7 +14,10 @@
   "compareSync": "display",
   "icon": "eye-off",
   "order": 30,
-  "description": "Toggle volume cube visibility while keeping slice projections visible.",
+  "description": "Hides or shows the volume cube while the slice projections stay visible. Use it to look at the planes and the measurements without the volume in front of them.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "buttonId": "btn-toggle-volume",
   "i18nTitle": "title",
   "i18nAria": "aria",

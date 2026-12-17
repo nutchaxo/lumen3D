@@ -1,7 +1,7 @@
 {
   "id": "orientation-axes",
   "name": "Orientation Axes",
-  "version": "1.3.6",
+  "version": "1.3.7",
   "platformCompat": ">=1.73.12",
   "contexts": [
     "page",
@@ -13,7 +13,10 @@
   "subtype": "toggle",
   "icon": "compass",
   "order": 25,
-  "description": "Axes d'orientation (rouge 1/2, vert 1/2, bleu 1/2) : gizmo calibrable, axes masquables/renommables, et vue par défaut appliquée à l'ouverture du dataset.",
+  "description": "An interactive orientation gizmo: three coloured axes (red, green and blue, two arms each) that can be calibrated by dragging, hidden or renamed, plus standard views such as anterior, dorsal or ventral to jump to. The calibration and the default view are saved with the dataset from the admin panel and applied when it opens.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "buttonId": "btn-orientation-axes",
   "i18nTitle": "title",
   "i18nLanguages": [

@@ -1,6 +1,6 @@
 {
   "id": "orientation-2d",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": ">=1.51.0",
   "creator": "IRIBHM",
   "placement": "tools",
@@ -25,5 +25,8 @@
   "icon": "compass",
   "order": 26,
   "buttonId": "btn-orientation-2d",
-  "description": "Rotate and mirror a 2D photograph so the anterior points up; the pose is saved with the dataset from the admin panel and remembered in the workspace."
+  "description": "Rotate and mirror a 2D photograph so the anterior points up. The pose is saved with the dataset from the admin panel, so every visitor sees the specimen the same way, and it is remembered in the workspace.",
+  "images": [
+    "assets/cover.webp"
+  ]
 }

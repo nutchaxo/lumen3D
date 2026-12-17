@@ -1,7 +1,7 @@
 {
   "id": "screenshot-sandboxed",
   "name": "Screenshot (sandboxed)",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "platformCompat": ">=1.6.0",
   "contexts": [
     "page"
@@ -13,6 +13,9 @@
   "icon": "camera",
   "order": 31,
   "description": "Reference sandboxed plugin: captures the viewer canvas and downloads it as PNG, running entirely inside a null-origin iframe via capability RPC — no DOM, ctx, or admin-API access.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "sandbox": true,
   "sandboxCapabilities": [
     "toolbar.addButton",

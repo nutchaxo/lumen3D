@@ -1,7 +1,7 @@
 {
   "id": "toggle-axes",
   "name": "Toggle Axes",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -14,7 +14,10 @@
   "compareSync": "display",
   "icon": "corner-down-right",
   "order": 20,
-  "description": "Show or hide the 3D coordinate axes helper.",
+  "description": "Shows or hides the 3D coordinate axes helper in the viewer: a one-click switch for a cleaner view when the axes are not needed.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "buttonId": "btn-toggle-axes",
   "i18nTitle": "title",
   "i18nLanguages": [

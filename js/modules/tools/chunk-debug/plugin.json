@@ -1,7 +1,7 @@
 {
   "id": "chunk-debug",
   "name": "Chunk Debug",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "platformCompat": "1.x",
   "contexts": [
     "page"
@@ -13,6 +13,9 @@
   "icon": "bug",
   "order": 90,
   "description": "Debug overlay: draw brick (chunk) boundaries, inspect each chunk's id / size / pack file on hover, cycle overlapping chunks with Ctrl + wheel, and click to copy a chunk's metadata. Works in 3D, z-stack and oblique-slice modes.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "buttonId": "btn-chunk-debug",
   "requires": [
     "bricks"

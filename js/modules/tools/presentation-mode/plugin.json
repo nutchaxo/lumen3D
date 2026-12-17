@@ -1,7 +1,7 @@
 {
   "id": "presentation-mode",
   "name": "Presentation Mode",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "3d",
@@ -17,7 +17,10 @@
   "subtype": "toggle",
   "icon": "presentation",
   "order": 10,
-  "description": "Toggle fullscreen presentation mode, hiding sidebar and header; Escape or the exit button on the canvas leaves it.",
+  "description": "Toggles a fullscreen presentation view that hides the sidebar and the header so the canvas fills the screen; Escape or the exit button on the canvas brings everything back. Made for talks, demos and clean screenshots.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "buttonId": "btn-presentation",
   "i18nTitle": "title",
   "i18nLanguages": [

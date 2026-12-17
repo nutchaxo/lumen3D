@@ -90,7 +90,7 @@ class StampedTests(_Fixture):
         # The route clears the login counter only for an answer that checked the password.
         src = Path(ds.__file__).read_text(encoding="utf-8")
         i = src.index('elif action in ("install_plugin", "update_plugin"):')
-        block = src[i:i + 1500]
+        block = src[i:i + 2500]
         self.assertIn('"stale_server_code"', block)
         self.assertIn("_brute_clear(ip)", block)
         self.assertLess(block.index('"stale_server_code"'), block.index("_brute_clear(ip)"))

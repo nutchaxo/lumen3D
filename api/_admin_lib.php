@@ -21,7 +21,8 @@ declare(strict_types=1);
 
 const ADMIN_PBKDF2_ITERS = 200000;
 const ADMIN_SESSION_TTL  = 28800; // 8h
-const GITHUB_REPO        = 'nutchaxo/lumen3D';
+const GITHUB_REPO        = 'nutchaxo/lumen3D';   // the OFFICIAL repository; see lumen_ch_release_repo()
+
 
 function admin_root(): string { return dirname(__DIR__); }
 function api_dir(): string { return __DIR__; }
@@ -2393,7 +2394,7 @@ function admin_pipeline_remote_assets(): array {
     static $cache = null;
     if ($cache !== null) return $cache;
 
-    $raw = mkt_fetch_bytes('https://api.github.com/repos/' . GITHUB_REPO . '/releases/latest', 512 * 1024);
+    $raw = mkt_fetch_bytes(lumen_ch_github_api() . '/repos/' . lumen_ch_release_repo() . '/releases/latest', 512 * 1024);
     if ($raw === null) {
         return $cache = ['reason' => 'unreachable', 'detail' => mkt_last_error(), 'editions' => []];
     }
@@ -2522,12 +2523,12 @@ function admin_docs_list(bool $force = false): array {
         }
     }
 
-    $raw = mkt_fetch_bytes('https://api.github.com/repos/' . GITHUB_REPO
+    $raw = mkt_fetch_bytes(lumen_ch_github_api() . '/repos/' . lumen_ch_release_repo()
                            . '/contents/' . DOCS_DIR_REMOTE . '?ref=' . DOCS_BRANCH, 1024 * 1024);
     $GLOBALS['lumen_docs_fetched_live'] = true;
     if ($raw === null) {
         $le = mkt_last_error();
-        $payload = ['docs' => [], 'repo' => GITHUB_REPO,
+        $payload = ['docs' => [], 'repo' => lumen_ch_release_repo(),
                     'error' => (($le['status'] ?? 0) === 403) ? 'rate_limited'
                              : (!empty($le['ca']) ? 'tls_ca_broken' : 'unreachable'),
                     'detail' => (string)($le['curl'] ?: $le['stream'])];
@@ -2544,7 +2545,7 @@ function admin_docs_list(bool $force = false): array {
     }
     $entries = json_decode($raw, true);
     if (!is_array($entries) || !isset($entries[0])) {
-        $payload = ['docs' => [], 'repo' => GITHUB_REPO, 'error' => 'no_folder'];
+        $payload = ['docs' => [], 'repo' => lumen_ch_release_repo(), 'error' => 'no_folder'];
         if (lumen_write_file_atomic($cf, (string)json_encode($payload), 0644)) @chmod($cf, 0644);
         return $payload;
     }
@@ -2580,7 +2581,7 @@ function admin_docs_list(bool $force = false): array {
     }
     usort($docs, function ($a, $b) { return [$b['latest'], $b['id']] <=> [$a['latest'], $a['id']]; });
 
-    $payload = ['docs' => $docs, 'repo' => GITHUB_REPO, 'folder' => DOCS_DIR_REMOTE,
+    $payload = ['docs' => $docs, 'repo' => lumen_ch_release_repo(), 'folder' => DOCS_DIR_REMOTE,
                 'skipped' => array_slice($skipped, 0, 10)];
     if (lumen_write_file_atomic($cf, (string)json_encode($payload), 0644)) @chmod($cf, 0644);
     return $payload;
@@ -2617,7 +2618,7 @@ function admin_doc_send(string $name, bool $inline): void {
     if ($info === null || !isset($known[$name])) {
         admin_json_out(['error' => 'unknown_document'], 404);
     }
-    $url = 'https://raw.githubusercontent.com/' . GITHUB_REPO . '/' . DOCS_BRANCH . '/'
+    $url = 'https://raw.githubusercontent.com/' . lumen_ch_release_repo() . '/' . DOCS_BRANCH . '/'
          . DOCS_DIR_REMOTE . '/' . rawurlencode($name);
     $body = mkt_fetch_bytes($url, 64 * 1024 * 1024);
     if ($body === null) {
@@ -2689,6 +2690,7 @@ function admin_pipeline_send(string $edition) {
     exit;
 }
 
+// LUMEN-FROZEN-BEGIN plugin-trust
 // ── Plugin trust (twin of dev_server.py trust module) ─────────────────────────
 // Canonical hash + classification, so a PHP host gates untrusted plugins like the
 // Python server. Hash MUST match (validated by tests/plugin-trust-vector.json).
@@ -2843,6 +2845,9 @@ function admin_classify_plugin(string $pluginPath, string $modDir, array $approv
     return $base + ['tier' => 'untrusted', 'reason' => 'not approved'];
 }
 
+// LUMEN-FROZEN-END plugin-trust
+
+// LUMEN-FROZEN-BEGIN compat
 // ── Plugin/platform compatibility (twin of js/core/compat.js + dev_server.py) ──
 // Validated against tests/compat-vector.json. Fail-closed: a present-but-unreadable
 // declaration is INCOMPATIBLE. Fail-open only for an unknown platform version.
@@ -2949,14 +2954,736 @@ function admin_compat_satisfies($platformVersion, $decl): array {
     return [false, 'unreadable constraint (wrong type)'];
 }
 
+// LUMEN-FROZEN-END compat
+
 // ── Plugin marketplace (curated, signed, operator-initiated) ──────────────────
 // PHP twin of dev_server.py's marketplace. Reuses the trust helpers above so an
 // install lands in the SAME trust gate as any plugin. SEPARATE key from the core
 // release key (install.php $PINNED_PUBKEY): plugin-signing authority is decoupled.
 // Empty key ⇒ sha256 integrity only + warning; SET ⇒ signature MANDATORY (fail-closed).
+// LUMEN-FROZEN-BEGIN pinned-keys
+// The OFFICIAL pins. What a host actually uses is decided by the `channel` region below
+// (lumen_ch_update_source / lumen_ch_mkt_catalog_url / lumen_ch_mkt_pubkey, region `channel` below).
 const MARKETPLACE_PUBKEY      = '7f5feaddd11dac38c836f556cd7d7b09fe9a7bda307c20e1e062aafa0ab27d3e';
 const MARKETPLACE_CATALOG_URL = 'https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/marketplace-catalog.json';
 const MARKETPLACE_MAX_ZIP     = 8388608;
+/** Pinned Ed25519 release publisher key (hex, 32 bytes). Twin of
+ *  dev_server.py:_RELEASE_PUBKEY_HEX / install.php:$PINNED_PUBKEY. Empty ⇒
+ *  sha256-only (the sums file itself is unauthenticated); set ⇒ signature
+ *  verification is MANDATORY and failures abort the update. */
+const LUMEN_RELEASE_PUBKEY = '9635e20bd09e2dc84830b018a99f3fb051de2f44db97f03e8d5f28e8d769ed79';
+// LUMEN-FROZEN-END pinned-keys
+
+// LUMEN-FROZEN-BEGIN channel
+// ── Update channel and platform edition (web 1.98.0) ─────────────────────────
+// PHP twin of update_channel.py (the rules and the file formats are described
+// there) plus the host side of the dev_server.py section "Switching the update
+// source to a fork". Same vectors as the Python twin: tests/edition-vector.json,
+// tests/fork-doc-vector.json. Kept inside this library (not a file of its own) so
+// that a request landing in the middle of an update never finds one without the other.
+
+const LUMEN_FORK_SCHEMA     = 'lumen-fork/1';
+const LUMEN_CHANNEL_SCHEMA  = 'lumen-update-channel/1';
+const LUMEN_FROZEN_SCHEMA   = 'lumen-frozen/1';
+const LUMEN_OFFICIAL_REPO   = 'nutchaxo/lumen3D';
+const LUMEN_OFFICIAL_EDITION = 'official';
+const LUMEN_FORK_ASSET      = 'fork.json';
+const LUMEN_FROZEN_PREFIX   = 'lumen3d-frozen-';
+const LUMEN_FORK_MIN_PLATFORM = [1, 98, 0];
+const LUMEN_FORK_PROBE_TTL  = 300;
+
+// ── Pure rules (twin of update_channel.py) ───────────────────────────────────
+
+function lumen_ch_is_object($v): bool {
+    return is_array($v) && ($v === [] || array_keys($v) !== range(0, count($v) - 1));
+}
+
+function lumen_ch_parse_repo($text): ?string {
+    if (!is_string($text)) return null;
+    $s = trim($text);
+    if (strlen($s) > 300) return null;
+    if (preg_match('#^(?:https://)?(?:www\.)?github\.com/(.+)$#iD', $s, $m)) {
+        $s = $m[1];
+    } elseif (strpos($s, '://') !== false || stripos($s, 'http:') === 0 || stripos($s, 'git@') === 0) {
+        return null;
+    }
+    $parts = array_values(array_filter(explode('/', $s), fn($p) => $p !== ''));
+    if (count($parts) < 2) return null;
+    [$owner, $repo] = [$parts[0], $parts[1]];
+    if (count($parts) > 2 && !in_array($parts[2], ['tree', 'releases', 'blob'], true)) return null;
+    if (strlen($repo) >= 4 && strtolower(substr($repo, -4)) === '.git') $repo = substr($repo, 0, -4);
+    if (!preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/D', $owner)) return null;
+    if (!preg_match('/^[A-Za-z0-9._-]{1,100}$/D', $repo) || $repo === '.' || $repo === '..') return null;
+    return $owner . '/' . $repo;
+}
+
+function lumen_ch_same_repo($a, $b): bool {
+    return is_string($a) && is_string($b) && strtolower($a) === strtolower($b);
+}
+
+function lumen_ch_is_official_repo($repo): bool { return lumen_ch_same_repo($repo, LUMEN_OFFICIAL_REPO); }
+
+function lumen_ch_valid_name($n): bool {
+    return is_string($n) && preg_match('/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/D', $n) === 1;
+}
+
+function lumen_ch_valid_edition($e): bool {
+    return is_string($e) && preg_match('/^(?:official|fork_[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)$/D', $e) === 1;
+}
+
+function lumen_ch_valid_hex64($v): bool {
+    return is_string($v) && preg_match('/^[0-9a-f]{64}$/D', $v) === 1;
+}
+
+function lumen_ch_valid_version($v): bool {
+    return is_string($v) && preg_match('/^\d{1,4}\.\d{1,5}\.\d{1,6}$/D', $v) === 1;
+}
+
+function lumen_ch_fork_doc_problem($doc): ?string {
+    if (!lumen_ch_is_object($doc)) return 'not_an_object';
+    if (($doc['schema'] ?? null) !== LUMEN_FORK_SCHEMA) return 'bad_schema';
+    if (!lumen_ch_valid_name($doc['name'] ?? null)) return 'bad_name';
+    $repo = $doc['repo'] ?? null;
+    if (!is_string($repo) || lumen_ch_parse_repo($repo) !== $repo) return 'bad_repo';
+    if (lumen_ch_is_official_repo($repo)) return 'official_repo';
+    if (!lumen_ch_valid_version($doc['base'] ?? null)) return 'bad_base';
+    if (!lumen_ch_valid_hex64($doc['releasePubkey'] ?? null)) return 'bad_release_pubkey';
+    $mk = $doc['marketplace'] ?? null;
+    if (!lumen_ch_is_object($mk)) return 'bad_marketplace';
+    $cat = $mk['catalog'] ?? null;
+    if (!is_string($cat) || strpos($cat, 'https://') !== 0 || strlen($cat) > 500 || preg_match('/\s/u', $cat)) return 'bad_marketplace_catalog';
+    if (!lumen_ch_valid_hex64($mk['pubkey'] ?? null)) return 'bad_marketplace_pubkey';
+    return null;
+}
+
+function lumen_ch_fork_identity(array $doc): array {
+    return [
+        'schema' => LUMEN_FORK_SCHEMA, 'name' => $doc['name'], 'repo' => $doc['repo'],
+        'base' => $doc['base'], 'releasePubkey' => $doc['releasePubkey'],
+        'marketplace' => ['catalog' => $doc['marketplace']['catalog'], 'pubkey' => $doc['marketplace']['pubkey']],
+    ];
+}
+
+function lumen_ch_same_identity($a, $b): bool {
+    if (lumen_ch_fork_doc_problem($a) !== null || lumen_ch_fork_doc_problem($b) !== null) return false;
+    return $a['name'] === $b['name'] && lumen_ch_same_repo($a['repo'], $b['repo'])
+        && $a['releasePubkey'] === $b['releasePubkey']
+        && $a['marketplace']['catalog'] === $b['marketplace']['catalog']
+        && $a['marketplace']['pubkey'] === $b['marketplace']['pubkey'];
+}
+
+function lumen_ch_edition_of(array $doc): string { return 'fork_' . $doc['name']; }
+
+function lumen_ch_key_fingerprint(string $hex): string {
+    $h = substr(strtolower($hex), 0, 32);
+    return implode(' ', str_split($h, 4));
+}
+
+function lumen_ch_read_json(string $path, int $limit = 1048576) {
+    if (!is_file($path)) return null;
+    $fh = @fopen($path, 'rb');
+    if ($fh === false) return null;
+    $raw = (string)@fread($fh, $limit + 1);
+    @fclose($fh);
+    if (strlen($raw) > $limit) return null;
+    $d = json_decode($raw, true);
+    return json_last_error() === JSON_ERROR_NONE ? $d : null;
+}
+
+function lumen_ch_read_fork_json(string $root): ?array {
+    $d = lumen_ch_read_json($root . '/' . LUMEN_FORK_ASSET, 65536);
+    return lumen_ch_fork_doc_problem($d) === null ? $d : null;
+}
+
+function lumen_ch_edition_at(string $root): string {
+    $vj = lumen_ch_read_json($root . '/version.json', 8 << 20);
+    if (is_array($vj) && lumen_ch_valid_edition($vj['edition'] ?? null)) return $vj['edition'];
+    $doc = lumen_ch_read_fork_json($root);
+    return $doc ? lumen_ch_edition_of($doc) : LUMEN_OFFICIAL_EDITION;
+}
+
+function lumen_ch_display_version(?string $web, ?string $edition): ?string {
+    if ($web === null || $web === '') return $web;
+    return ($edition === null || $edition === LUMEN_OFFICIAL_EDITION) ? $web : $web . '-' . $edition;
+}
+
+/** @return array{0:bool,1:string} */
+function lumen_edition_ok($platformEdition, $pluginEdition, bool $forced = false): array {
+    if ($platformEdition === null) return [true, 'platform edition unknown — gate disabled'];
+    $pluginEdition = $pluginEdition === null ? LUMEN_OFFICIAL_EDITION : $pluginEdition;
+    if (!lumen_ch_valid_edition($pluginEdition)) {
+        $shown = is_scalar($pluginEdition) ? (string)$pluginEdition : json_encode($pluginEdition);
+        return [false, 'unreadable edition "' . $shown . '"'];
+    }
+    if (!lumen_ch_valid_edition($platformEdition)) return [true, 'platform edition unreadable — gate disabled'];
+    if ($pluginEdition === $platformEdition) return [true, 'same edition'];
+    if ($forced) return [true, "built for $pluginEdition, forced by the operator on $platformEdition"];
+    return [false, "built for $pluginEdition, platform is $platformEdition"];
+}
+
+function lumen_ch_override_valid($row, string $platformEdition, ?string $hash): bool {
+    return is_array($row) && ($row['platformEdition'] ?? null) === $platformEdition
+        && is_string($row['hash'] ?? null) && $hash !== null && $row['hash'] === $hash;
+}
+
+function lumen_ch_default_channel(): array {
+    return ['schema' => LUMEN_CHANNEL_SCHEMA, 'channel' => 'official', 'pending' => false];
+}
+
+function lumen_ch_channel_problem($doc): ?string {
+    if (!lumen_ch_is_object($doc) || ($doc['schema'] ?? null) !== LUMEN_CHANNEL_SCHEMA) return 'bad_schema';
+    $ch = $doc['channel'] ?? null;
+    if ($ch === 'official') return null;
+    if ($ch !== 'fork') return 'bad_channel';
+    if (lumen_ch_fork_doc_problem($doc['fork'] ?? null) !== null) return 'bad_fork';
+    return null;
+}
+
+function lumen_ch_previous_of($doc): ?array {
+    if (!is_array($doc)) return null;
+    unset($doc['previous']);
+    $doc['pending'] = false;
+    return lumen_ch_channel_problem($doc) === null ? $doc : null;
+}
+
+function lumen_ch_make_fork_channel(array $identity, array $previous, string $at, bool $keep): array {
+    return ['schema' => LUMEN_CHANNEL_SCHEMA, 'channel' => 'fork', 'fork' => lumen_ch_fork_identity($identity),
+            'pending' => true, 'switchedAt' => $at, 'keepPlugins' => $keep,
+            'previous' => lumen_ch_previous_of($previous)];
+}
+
+function lumen_ch_make_official_channel(array $previous, string $at): array {
+    return ['schema' => LUMEN_CHANNEL_SCHEMA, 'channel' => 'official', 'pending' => true,
+            'switchedAt' => $at, 'previous' => lumen_ch_previous_of($previous)];
+}
+
+function lumen_ch_expected_edition(array $channel): string {
+    return ($channel['channel'] ?? '') === 'fork' ? lumen_ch_edition_of($channel['fork']) : LUMEN_OFFICIAL_EDITION;
+}
+
+function lumen_ch_frozen_problem($doc): ?string {
+    if (!lumen_ch_is_object($doc) || ($doc['schema'] ?? null) !== LUMEN_FROZEN_SCHEMA) return 'bad_schema';
+    $u = $doc['units'] ?? null;
+    if (!lumen_ch_is_object($u) || count($u) > 500) return 'bad_units';
+    foreach ($u as $k => $v) {
+        if (!is_string($k) || strlen($k) > 200 || !($v === null || lumen_ch_valid_hex64($v))) return 'bad_units';
+    }
+    return null;
+}
+
+function lumen_ch_frozen_diff(array $official, array $fork): array {
+    $o = is_array($official['units'] ?? null) ? $official['units'] : [];
+    $f = is_array($fork['units'] ?? null) ? $fork['units'] : [];
+    ksort($o, SORT_STRING);
+    $modified = []; $missing = [];
+    foreach ($o as $unit => $ov) {
+        if (!array_key_exists($unit, $f) || $f[$unit] === null) {
+            if ($ov !== null) $missing[] = (string)$unit;
+        } elseif ($f[$unit] !== $ov) {
+            $modified[] = (string)$unit;
+        }
+    }
+    return ['modified' => $modified, 'missing' => $missing, 'clean' => !$modified && !$missing];
+}
+
+// ── Host side ────────────────────────────────────────────────────────────────
+
+function lumen_ch_file(): string { return api_dir() . '/update-channel.json'; }
+function lumen_ch_overrides_file(): string { return api_dir() . '/plugin-edition-overrides.json'; }
+function lumen_ch_github_api(): string { return rtrim((string)(getenv('LUMEN_GITHUB_API_BASE') ?: 'https://api.github.com'), '/'); }
+function lumen_ch_github_web(): string { return rtrim((string)(getenv('LUMEN_GITHUB_WEB_BASE') ?: 'https://github.com'), '/'); }
+
+function lumen_ch_installed_edition(): string {
+    static $memo = null;
+    $root = admin_root();
+    $sig = [];
+    foreach (['version.json', LUMEN_FORK_ASSET] as $n) {
+        clearstatcache(true, $root . '/' . $n);
+        $sig[] = is_file($root . '/' . $n) ? (@filemtime($root . '/' . $n) . ':' . @filesize($root . '/' . $n)) : '-';
+    }
+    $sig = implode('|', $sig);
+    if ($memo !== null && $memo[0] === $sig) return $memo[1];
+    $ed = lumen_ch_edition_at($root);
+    $memo = [$sig, $ed];
+    return $ed;
+}
+
+function lumen_ch_explicit(): ?array {
+    $d = lumen_ch_read_json(lumen_ch_file(), 262144);
+    if (!is_array($d) || lumen_ch_channel_problem($d) !== null) return null;
+    $d['pending'] = ($d['pending'] ?? false) === true;
+    return $d;
+}
+
+function lumen_ch_installed_identity(): ?array {
+    $ed = lumen_ch_installed_edition();
+    if ($ed === LUMEN_OFFICIAL_EDITION) return null;
+    $ch = lumen_ch_explicit();
+    if ($ch && $ch['channel'] === 'fork' && lumen_ch_edition_of($ch['fork']) === $ed) return $ch['fork'];
+    $doc = lumen_ch_read_fork_json(admin_root());
+    return ($doc && lumen_ch_edition_of($doc) === $ed) ? $doc : null;
+}
+
+function lumen_ch_update_source(): array {
+    $ch = lumen_ch_explicit();
+    if ($ch !== null) {
+        $fork = $ch['channel'] === 'fork' ? $ch['fork'] : null;
+        $pending = $ch['pending'];
+    } else {
+        $fork = lumen_ch_installed_identity();
+        $pending = false;
+    }
+    if ($fork) {
+        return ['channel' => 'fork', 'repo' => $fork['repo'], 'pubkey' => $fork['releasePubkey'],
+                'edition' => lumen_ch_edition_of($fork), 'fork' => $fork, 'pending' => $pending];
+    }
+    return ['channel' => 'official', 'repo' => GITHUB_REPO, 'pubkey' => LUMEN_RELEASE_PUBKEY,
+            'edition' => LUMEN_OFFICIAL_EDITION, 'fork' => null, 'pending' => $pending];
+}
+
+function lumen_ch_release_repo(): string { return lumen_ch_update_source()['repo']; }
+
+function lumen_ch_mkt_catalog_url(): string {
+    $i = lumen_ch_installed_identity();
+    return $i ? $i['marketplace']['catalog'] : MARKETPLACE_CATALOG_URL;
+}
+
+function lumen_ch_mkt_pubkey(): string {
+    $i = lumen_ch_installed_identity();
+    return $i ? $i['marketplace']['pubkey'] : MARKETPLACE_PUBKEY;
+}
+
+function lumen_ch_mkt_official_name(): string {
+    $i = lumen_ch_installed_identity();
+    return $i ? $i['name'] : 'official';
+}
+
+function lumen_ch_version_label(): ?string {
+    return lumen_ch_display_version(admin_max_version(changelog_dir()), lumen_ch_installed_edition());
+}
+
+/** A fork's assets must be downloads of that very repository's releases. */
+function lumen_ch_asset_ok($url, string $repo, string $channel): bool {
+    if ($channel !== 'fork') return true;
+    $prefix = strtolower(lumen_ch_github_web() . '/' . $repo . '/releases/download/');
+    return is_string($url) && strpos(strtolower($url), $prefix) === 0 && strpos($url, '..') === false;
+}
+
+// ── Plugin edition gate ──────────────────────────────────────────────────────
+
+function lumen_ch_overrides_load(): array {
+    $d = lumen_ch_read_json(lumen_ch_overrides_file(), 262144);
+    $rows = is_array($d) ? ($d['overrides'] ?? null) : null;
+    if (!is_array($rows)) return [];
+    $out = [];
+    foreach ($rows as $k => $v) if (is_string($k) && is_array($v)) $out[$k] = $v;
+    return $out;
+}
+
+function lumen_ch_overrides_save(array $rows): bool {
+    return lumen_write_file_atomic(lumen_ch_overrides_file(),
+        (string)json_encode(['overrides' => (object)$rows], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 0600);
+}
+
+/** @return array{0:bool,1:string,2:bool} [ok, reason, forced] */
+function lumen_plugin_edition_check(array $meta, string $path, ?string $hash, ?string $edition = null, ?array $overrides = null): array {
+    $edition = $edition ?? lumen_ch_installed_edition();
+    $overrides = $overrides ?? lumen_ch_overrides_load();
+    $declared = $meta['edition'] ?? null;
+    [$plainOk] = lumen_edition_ok($edition, $declared, false);
+    $forced = !$plainOk && lumen_ch_override_valid($overrides[$path] ?? null, $edition, $hash);
+    [$ok, $reason] = lumen_edition_ok($edition, $declared, $forced);
+    return [$ok, $reason, $forced];
+}
+
+/** Both gates of an installed plugin (twin of dev_server.py _plugin_compat). */
+function lumen_plugin_compat(array $meta, string $path, ?string $hash, ?string $version = null, ?string $edition = null, ?array $overrides = null): array {
+    $ver = $version ?? admin_max_version(changelog_dir());
+    [$vOk, $vReason] = admin_compat_satisfies($ver, $meta['platformCompat'] ?? null);
+    [$eOk, $eReason, $forced] = lumen_plugin_edition_check($meta, $path, $hash, $edition, $overrides);
+    $reason = !$vOk ? $vReason : (!$eOk ? $eReason : $vReason);
+    return ['compat' => $vOk && $eOk, 'compatReason' => $reason, 'versionOk' => $vOk,
+            'editionOk' => $eOk, 'editionReason' => $eReason, 'editionForced' => $forced,
+            'edition' => is_string($meta['edition'] ?? null) && $meta['edition'] !== '' ? $meta['edition'] : LUMEN_OFFICIAL_EDITION];
+}
+
+function lumen_ch_override_record(string $path, array $meta, $hash, ?string $platformEdition = null): bool {
+    if (!lumen_ch_valid_hex64($hash)) return false;
+    $out = lumen_with_lock(lumen_ch_overrides_file(), function () use ($path, $meta, $hash, $platformEdition) {
+        $rows = lumen_ch_overrides_load();
+        $rows[$path] = ['hash' => $hash, 'pluginEdition' => is_string($meta['edition'] ?? null) ? $meta['edition'] : LUMEN_OFFICIAL_EDITION,
+                        'platformEdition' => $platformEdition ?? lumen_ch_installed_edition(), 'at' => date('Y-m-d\TH:i:s')];
+        return lumen_ch_overrides_save($rows);
+    });
+    return $out === true;
+}
+
+// ── Switching the update source (twin of dev_server.py) ──────────────────────
+
+/** @return array{0:int,1:array|null,2:?string} [status, decoded body, error code] */
+function lumen_ch_gh_api(string $path): array {
+    $raw = mkt_fetch_bytes(lumen_ch_github_api() . $path, 1 << 20);
+    if ($raw === null) {
+        $st = (int)(mkt_last_error()['status'] ?? 0);
+        if ($st === 404) return [404, null, 'not_found'];
+        if ($st === 403 || $st === 429) return [502, null, 'rate_limited'];
+        return [502, null, 'unreachable'];
+    }
+    $d = json_decode($raw, true);
+    if (!lumen_ch_is_object($d)) return [502, null, 'bad_answer'];
+    return [200, $d, null];
+}
+
+function lumen_ch_release_files(array $rel, string $repo): array {
+    $out = [];
+    foreach ((is_array($rel['assets'] ?? null) ? $rel['assets'] : []) as $a) {
+        if (!is_array($a)) continue;
+        $n = $a['name'] ?? null; $u = $a['browser_download_url'] ?? null;
+        if (is_string($n) && lumen_ch_asset_ok($u, $repo, 'fork')) $out[$n] = $u;
+    }
+    return $out;
+}
+
+function lumen_ch_parse_sums(string $raw): array {
+    $out = [];
+    foreach (preg_split('/\r?\n/', $raw) as $line) {
+        $p = preg_split('/\s+/', trim($line));
+        if (count($p) === 2 && preg_match('/^[0-9a-fA-F]{64}$/D', $p[0])) $out[ltrim($p[1], '*')] = strtolower($p[0]);
+    }
+    return $out;
+}
+
+/** @return array{0:?array,1:?string,2:int} [sums, error, status] */
+function lumen_ch_signed_sums(array $files, string $pubkey): array {
+    if (!isset($files['SHA256SUMS'])) return [null, 'no_checksums', 422];
+    if (!isset($files['SHA256SUMS.sig'])) return [null, 'unsigned_release', 422];
+    $raw = mkt_fetch_bytes($files['SHA256SUMS'], 1 << 20);
+    $sig = mkt_fetch_bytes($files['SHA256SUMS.sig'], 4096);
+    if ($raw === null || $sig === null) return [null, 'unreachable', 502];
+    $t = trim($sig);
+    if (preg_match('/^[0-9a-fA-F]{128}$/D', $t)) $sig = (string)hex2bin($t);
+    elseif (strlen($sig) !== 64) $sig = $t;
+    $pub = @hex2bin($pubkey);
+    if (!function_exists('sodium_crypto_sign_verify_detached')) return [null, 'sodium_unavailable', 500];
+    if ($pub === false || strlen($pub) !== 32 || strlen($sig) !== 64 || !sodium_crypto_sign_verify_detached($sig, $raw, $pub)) {
+        return [null, 'signature_invalid', 422];
+    }
+    return [lumen_ch_parse_sums($raw), null, 200];
+}
+
+/** @return array{0:?string,1:?string,2:int} [bytes, error, status] */
+function lumen_ch_listed_asset(array $files, array $sums, string $name, int $limit): array {
+    if (!isset($files[$name]) || !isset($sums[$name])) return [null, 'asset_missing', 422];
+    $data = mkt_fetch_bytes($files[$name], $limit);
+    if ($data === null) return [null, 'unreachable', 502];
+    if (!hash_equals($sums[$name], hash('sha256', $data))) return [null, 'asset_unverified', 422];
+    return [$data, null, 200];
+}
+
+function lumen_ch_frozen_from(?string $raw): ?array {
+    if ($raw === null) return null;
+    $d = json_decode($raw, true);
+    return lumen_ch_frozen_problem($d) === null ? $d : null;
+}
+
+/** @return array{0:?array,1:?string} [frozen manifest, error] */
+function lumen_ch_official_frozen(string $base): array {
+    [$st, $rel, $err] = lumen_ch_gh_api('/repos/' . GITHUB_REPO . '/releases/tags/v' . $base);
+    if ($st !== 200) return [null, $err];
+    $files = lumen_ch_release_files($rel, GITHUB_REPO);
+    [$sums, $err] = lumen_ch_signed_sums($files, LUMEN_RELEASE_PUBKEY);
+    if ($sums === null) return [null, $err];
+    [$raw, $err] = lumen_ch_listed_asset($files, $sums, LUMEN_FROZEN_PREFIX . $base . '.json', 262144);
+    if ($raw === null) return [null, $err];
+    $d = lumen_ch_frozen_from($raw);
+    return $d === null ? [null, 'bad_frozen_manifest'] : [$d, null];
+}
+
+function lumen_ch_identity_hash(array $identity): string {
+    $canon = function ($v) use (&$canon) {
+        if (is_array($v) && lumen_ch_is_object($v)) { ksort($v, SORT_STRING); foreach ($v as $k => $x) $v[$k] = $canon($x); return (object)$v; }
+        return $v;
+    };
+    return hash('sha256', (string)json_encode($canon(lumen_ch_fork_identity($identity)), JSON_UNESCAPED_SLASHES));
+}
+
+function lumen_ch_plugins_for_edition(string $version, string $edition): array {
+    $disabled = admin_load_disabled();
+    $overrides = lumen_ch_overrides_load();
+    $approvals = admin_load_trust(); $manifest = admin_release_manifest();
+    $off = []; $left = 0; $now = 0;
+    foreach (admin_list_plugins() as $p) {
+        $path = $p['path'];
+        $h = admin_classify_plugin($path, modules_dir() . '/' . $path, $approvals, $manifest)['hash'] ?? null;
+        $g = lumen_plugin_compat($p, $path, is_string($h) ? $h : null, $version, $edition, $overrides);
+        $shader = ($p['placement'] ?? '') === 'shaders' && !in_array($path, $disabled, true);
+        if ($shader) $now++;
+        if ($g['compat']) { if ($shader) $left++; continue; }
+        $off[] = ['path' => $path, 'name' => $p['name'] ?? ($p['id'] ?? $path), 'placement' => $p['placement'] ?? null,
+                  'edition' => $g['edition'], 'editionMismatch' => $g['versionOk'] && !$g['editionOk'], 'reason' => $g['compatReason']];
+    }
+    return ['disabled' => $off, 'renderModeLeft' => $left > 0 || $now === 0];
+}
+
+function lumen_ch_probe_cache_file(): string { return admin_private_dir() . '/.fork-probe-cache.json'; }
+
+/** @return array{0:int,1:array} */
+function lumen_fork_probe($urlText, bool $fresh = true): array {
+    $repo = lumen_ch_parse_repo($urlText);
+    if ($repo === null) return [422, ['error' => 'bad_repo_url']];
+    if (lumen_ch_is_official_repo($repo)) return [409, ['error' => 'official_repo']];
+    $key = strtolower($repo);
+    if (!$fresh) {
+        $c = lumen_ch_read_json(lumen_ch_probe_cache_file(), 1 << 20);
+        if (is_array($c) && isset($c[$key]['at'], $c[$key]['result']) && time() - (int)$c[$key]['at'] < LUMEN_FORK_PROBE_TTL) {
+            return [200, $c[$key]['result']];
+        }
+    }
+    [$st, $result] = lumen_fork_probe_uncached($repo);
+    if ($st === 200) {
+        $c = lumen_ch_read_json(lumen_ch_probe_cache_file(), 1 << 20);
+        $c = is_array($c) ? $c : [];
+        $c[$key] = ['at' => time(), 'result' => $result];
+        lumen_write_file_atomic(lumen_ch_probe_cache_file(), (string)json_encode($c, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 0600);
+    }
+    return [$st, $result];
+}
+
+/** @return array{0:int,1:array} */
+function lumen_fork_probe_uncached(string $repo): array {
+    @set_time_limit(120);
+    [$st, $meta, $err] = lumen_ch_gh_api('/repos/' . $repo);
+    if ($st !== 200) return [$st, ['error' => $err]];
+    $canonical = is_string($meta['full_name'] ?? null) ? $meta['full_name'] : $repo;
+    if (lumen_ch_parse_repo($canonical) !== $canonical) return [502, ['error' => 'bad_answer']];
+    $parent = is_array($meta['source'] ?? null) && is_string($meta['source']['full_name'] ?? null) ? $meta['source']['full_name'] : null;
+    $isFork = ($meta['fork'] ?? null) === true && lumen_ch_is_official_repo($parent);
+    [$st, $rel, $err] = lumen_ch_gh_api('/repos/' . $canonical . '/releases/latest');
+    if ($st !== 200) return [$st, ['error' => $err === 'not_found' ? 'no_release' : $err]];
+    $tag = is_string($rel['tag_name'] ?? null) ? $rel['tag_name'] : '';
+    $latest = ltrim($tag, 'v');
+    if (!lumen_ch_valid_version($latest)) return [422, ['error' => 'bad_tag', 'tag' => substr($tag, 0, 40)]];
+    $files = lumen_ch_release_files($rel, $canonical);
+    if (!isset($files[LUMEN_FORK_ASSET])) return [422, ['error' => 'no_fork_identity']];
+    $forkRaw = mkt_fetch_bytes($files[LUMEN_FORK_ASSET], 65536);
+    if ($forkRaw === null) return [502, ['error' => 'unreachable']];
+    $doc = json_decode($forkRaw, true);
+    if (json_last_error() !== JSON_ERROR_NONE) return [422, ['error' => 'bad_fork_identity', 'reason' => 'not_json']];
+    $problem = lumen_ch_fork_doc_problem($doc);
+    if ($problem !== null) return [422, ['error' => 'bad_fork_identity', 'reason' => $problem]];
+    if (!lumen_ch_same_repo($doc['repo'], $canonical)) return [409, ['error' => 'repo_mismatch', 'declared' => $doc['repo'], 'repo' => $canonical]];
+    [$sums, $err, $st] = lumen_ch_signed_sums($files, $doc['releasePubkey']);
+    if ($sums === null) return [$st, ['error' => $err]];
+    if (!isset($sums[LUMEN_FORK_ASSET]) || !hash_equals($sums[LUMEN_FORK_ASSET], hash('sha256', $forkRaw))) {
+        return [422, ['error' => 'asset_unverified', 'asset' => LUMEN_FORK_ASSET]];
+    }
+    $zip = 'lumen3d-web-' . $latest . '.zip';
+    if (!isset($files[$zip]) || !isset($sums[$zip])) return [422, ['error' => 'unverifiable_release', 'reason' => 'no_release_asset']];
+    if (admin_version_tuple($latest) < LUMEN_FORK_MIN_PLATFORM || admin_version_tuple($doc['base']) < LUMEN_FORK_MIN_PLATFORM) {
+        return [422, ['error' => 'fork_too_old', 'version' => $latest, 'base' => $doc['base']]];
+    }
+    $identity = lumen_ch_fork_identity($doc);
+    $edition = lumen_ch_edition_of($identity);
+
+    $frozen = ['status' => 'unavailable'];
+    [$fraw, $ferr] = lumen_ch_listed_asset($files, $sums, LUMEN_FROZEN_PREFIX . $latest . '.json', 262144);
+    $forkFrozen = lumen_ch_frozen_from($fraw);
+    if ($forkFrozen === null) {
+        $frozen['reason'] = $ferr ?? 'bad_frozen_manifest';
+    } else {
+        [$off, $oerr] = lumen_ch_official_frozen($identity['base']);
+        if ($off === null) {
+            $frozen['reason'] = $oerr;
+        } else {
+            $d = lumen_ch_frozen_diff($off, $forkFrozen);
+            $frozen = ['status' => $d['clean'] ? 'clean' : 'modified', 'base' => $identity['base'],
+                       'modified' => $d['modified'], 'missing' => $d['missing']];
+        }
+    }
+
+    $current = admin_max_version(changelog_dir()) ?? '0.0.0';
+    $plugins = lumen_ch_plugins_for_edition($latest, $edition);
+    $downgrade = admin_version_tuple($latest) < admin_version_tuple($current);
+    $warnings = [];
+    if (!$isFork) $warnings[] = 'not_github_fork';
+    if ($downgrade) $warnings[] = 'downgrade';
+    if ($frozen['status'] === 'modified') $warnings[] = 'frozen_modified';
+    elseif ($frozen['status'] === 'unavailable') $warnings[] = 'frozen_unavailable';
+    if ($plugins['disabled']) $warnings[] = 'plugins_disabled';
+    if (!$plugins['renderModeLeft']) $warnings[] = 'no_render_mode';
+    $body = $rel['body'] ?? null;
+    return [200, [
+        'repo' => $canonical, 'isFork' => $isFork, 'parent' => $parent,
+        'htmlUrl' => lumen_ch_github_web() . '/' . $canonical,
+        'tag' => $tag, 'version' => $latest, 'displayVersion' => lumen_ch_display_version($latest, $edition),
+        'publishedAt' => is_string($rel['published_at'] ?? null) ? $rel['published_at'] : null,
+        'notes' => is_string($body) ? admin_utf8_head($body, 20000) : null,
+        'identity' => $identity, 'identityHash' => lumen_ch_identity_hash($identity), 'edition' => $edition,
+        'fingerprint' => lumen_ch_key_fingerprint($identity['releasePubkey']),
+        'marketplaceFingerprint' => lumen_ch_key_fingerprint($identity['marketplace']['pubkey']),
+        'frozen' => $frozen, 'plugins' => $plugins,
+        'current' => $current, 'currentLabel' => lumen_ch_version_label(),
+        'currentEdition' => lumen_ch_installed_edition(),
+        'downgrade' => $downgrade, 'warnings' => $warnings,
+    ]];
+}
+
+function lumen_ch_write(?array $doc): bool {
+    if ($doc === null) return !is_file(lumen_ch_file()) || @unlink(lumen_ch_file());
+    return lumen_write_file_atomic(lumen_ch_file(), (string)json_encode($doc, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 0600);
+}
+
+function lumen_ch_now_doc(): array {
+    $e = lumen_ch_explicit();
+    if ($e !== null) return $e;
+    $i = lumen_ch_installed_identity();
+    if ($i) return ['schema' => LUMEN_CHANNEL_SCHEMA, 'channel' => 'fork', 'fork' => lumen_ch_fork_identity($i), 'pending' => false];
+    return lumen_ch_default_channel();
+}
+
+/** A switch is complete once the new source's release is in place. */
+function lumen_ch_mark_installed(array $installed): void {
+    $doc = lumen_ch_explicit();
+    if ($doc === null) return;
+    if (lumen_ch_expected_edition($doc) !== ($installed['edition'] ?? null)) return;
+    if ($doc['channel'] === 'fork' && !lumen_ch_same_repo($doc['fork']['repo'], $installed['repo'] ?? null)) return;
+    $doc['pending'] = false;
+    $doc['installedTag'] = $installed['tag'] ?? null;
+    $doc['installedSums'] = $installed['sums'] ?? null;
+    $doc['installedAt'] = date('Y-m-d\TH:i:s');
+    unset($doc['previous']);
+    lumen_ch_write($doc);
+}
+
+/** The staged tree must be the channel's edition (twin of _staged_edition_problem). */
+function lumen_ch_staged_edition_problem(string $exDir, array $src): ?string {
+    $vj = lumen_ch_read_json($exDir . '/version.json', 8 << 20);
+    $stamped = is_array($vj) ? ($vj['edition'] ?? null) : null;
+    $forkDoc = lumen_ch_read_json($exDir . '/' . LUMEN_FORK_ASSET, 65536);
+    if ($src['edition'] === LUMEN_OFFICIAL_EDITION) {
+        if ($forkDoc !== null) return 'unexpected_fork_identity';
+        return ($stamped === null || $stamped === LUMEN_OFFICIAL_EDITION) ? null : 'edition_mismatch';
+    }
+    if ($forkDoc === null || lumen_ch_fork_doc_problem($forkDoc) !== null) return 'fork_identity_missing';
+    if (!lumen_ch_same_identity($forkDoc, $src['fork'] ?? null)) return 'fork_identity_changed';
+    if ($stamped !== $src['edition']) return 'edition_mismatch';
+    return null;
+}
+
+function lumen_ch_update_busy(): bool {
+    $lock = @fopen(admin_private_dir() . '/.update.lock', 'c');
+    if ($lock === false) return false;
+    $busy = !@flock($lock, LOCK_EX | LOCK_NB);
+    if (!$busy) @flock($lock, LOCK_UN);
+    @fclose($lock);
+    return $busy;
+}
+
+/** @return array{0:int,1:array} Password already checked by the caller. */
+function lumen_fork_switch(array $body): array {
+    if (lumen_ch_update_busy()) return [409, ['error' => 'update_running']];
+    [$st, $probe] = lumen_fork_probe($body['url'] ?? null, false);
+    if ($st !== 200) return [$st, $probe];
+    if (($body['identityHash'] ?? null) !== $probe['identityHash']) return [409, ['error' => 'identity_changed']];
+    if (trim((string)($body['confirmName'] ?? '')) !== $probe['identity']['name']) return [422, ['error' => 'confirm_mismatch']];
+    $keep = ($body['keepPlugins'] ?? null) === true;
+    $at = date('Y-m-d\TH:i:s');
+    if (!lumen_ch_write(lumen_ch_make_fork_channel($probe['identity'], lumen_ch_now_doc(), $at, $keep))) {
+        return [500, ['error' => 'channel_write_failed']];
+    }
+    $forced = [];
+    if ($keep) {
+        $approvals = admin_load_trust(); $manifest = admin_release_manifest();
+        lumen_with_lock(lumen_ch_overrides_file(), function () use ($probe, $approvals, $manifest, $at, &$forced) {
+            $rows = lumen_ch_overrides_load();
+            foreach (admin_list_plugins() as $p) {
+                if (lumen_edition_ok($probe['edition'], $p['edition'] ?? null, false)[0]) continue;
+                $h = admin_classify_plugin($p['path'], modules_dir() . '/' . $p['path'], $approvals, $manifest)['hash'] ?? null;
+                if (!lumen_ch_valid_hex64($h)) continue;
+                $rows[$p['path']] = ['hash' => $h, 'pluginEdition' => is_string($p['edition'] ?? null) ? $p['edition'] : LUMEN_OFFICIAL_EDITION,
+                                     'platformEdition' => $probe['edition'], 'at' => $at];
+                $forced[] = $p['path'];
+            }
+            return lumen_ch_overrides_save($rows);
+        });
+    }
+    [$ust, $upl] = admin_update_apply_php();
+    return [200, ['ok' => true, 'channel' => lumen_channel_state(), 'pluginsForced' => $forced,
+                  'updateStarted' => $ust === 200, 'updateStatus' => $ust, 'update' => $upl]];
+}
+
+/** @return array{0:int,1:array} Password already checked by the caller. */
+function lumen_official_switch(array $body): array {
+    if (lumen_ch_update_busy()) return [409, ['error' => 'update_running']];
+    if (strtolower(trim((string)($body['confirm'] ?? ''))) !== 'official') return [422, ['error' => 'confirm_mismatch']];
+    $now = lumen_ch_now_doc();
+    if ($now['channel'] === 'official' && lumen_ch_installed_edition() === LUMEN_OFFICIAL_EDITION) return [409, ['error' => 'already_official']];
+    if (!lumen_ch_write(lumen_ch_make_official_channel($now, date('Y-m-d\TH:i:s')))) return [500, ['error' => 'channel_write_failed']];
+    [$ust, $upl] = admin_update_apply_php();
+    return [200, ['ok' => true, 'channel' => lumen_channel_state(),
+                  'updateStarted' => $ust === 200, 'updateStatus' => $ust, 'update' => $upl]];
+}
+
+/** @return array{0:int,1:array} */
+function lumen_channel_cancel(): array {
+    if (lumen_ch_update_busy()) return [409, ['error' => 'update_running']];
+    $doc = lumen_ch_explicit();
+    if (!$doc || !$doc['pending']) return [409, ['error' => 'not_pending']];
+    $prev = $doc['previous'] ?? null;
+    if (is_array($prev) && lumen_ch_channel_problem($prev) === null) {
+        $prev['pending'] = false;
+        $ok = lumen_ch_expected_edition($prev) === lumen_ch_installed_edition() ? lumen_ch_write($prev) : lumen_ch_write(null);
+    } else {
+        $ok = lumen_ch_write(null);
+    }
+    if (!$ok) return [500, ['error' => 'channel_write_failed']];
+    return [200, ['ok' => true, 'channel' => lumen_channel_state()]];
+}
+
+function lumen_channel_state(): array {
+    $src = lumen_ch_update_source();
+    $ch = lumen_ch_explicit() ?? [];
+    $f = $src['fork'];
+    return [
+        'channel' => $src['channel'], 'explicit' => (bool)$ch, 'pending' => $src['pending'],
+        'repo' => $src['repo'], 'edition' => $src['edition'],
+        'installedEdition' => lumen_ch_installed_edition(),
+        'web' => admin_max_version(changelog_dir()), 'displayVersion' => lumen_ch_version_label(),
+        'fork' => $f ? ['name' => $f['name'], 'repo' => $f['repo'], 'base' => $f['base'],
+                        'fingerprint' => lumen_ch_key_fingerprint($f['releasePubkey']),
+                        'marketplace' => $f['marketplace']['catalog'],
+                        'marketplaceFingerprint' => lumen_ch_key_fingerprint($f['marketplace']['pubkey'])] : null,
+        'switchedAt' => $ch['switchedAt'] ?? null, 'installedTag' => $ch['installedTag'] ?? null,
+        'installedAt' => $ch['installedAt'] ?? null,
+        'canCancel' => $src['pending'] && !lumen_ch_update_busy(),
+        'official' => ['repo' => GITHUB_REPO, 'fingerprint' => lumen_ch_key_fingerprint(LUMEN_RELEASE_PUBKEY)],
+    ];
+}
+
+/** @return array{0:int,1:array} */
+function lumen_plugin_force_edition($path, bool $force): array {
+    if (!is_string($path) || !preg_match('#^(tools|channels|shaders|studio)/[A-Za-z0-9_][A-Za-z0-9._-]{0,79}$#D', $path)) return [400, ['error' => 'bad_path']];
+    $dir = modules_dir() . '/' . $path;
+    $meta = lumen_ch_read_json($dir . '/plugin.json', 262144);
+    if (!is_array($meta)) return [404, ['error' => 'not_installed']];
+    $res = lumen_with_lock(lumen_ch_overrides_file(), function () use ($path, $force, $dir, $meta) {
+        $rows = lumen_ch_overrides_load();
+        if ($force) {
+            if (lumen_edition_ok(lumen_ch_installed_edition(), $meta['edition'] ?? null, false)[0]) return [409, ['error' => 'not_needed']];
+            $h = admin_classify_plugin($path, $dir, admin_load_trust(), admin_release_manifest())['hash'] ?? null;
+            if (!lumen_ch_valid_hex64($h)) return [409, ['error' => 'unreadable_plugin']];
+            $rows[$path] = ['hash' => $h, 'pluginEdition' => is_string($meta['edition'] ?? null) ? $meta['edition'] : LUMEN_OFFICIAL_EDITION,
+                            'platformEdition' => lumen_ch_installed_edition(), 'at' => date('Y-m-d\TH:i:s')];
+        } elseif (!array_key_exists($path, $rows)) {
+            return [200, ['ok' => true, 'editionForced' => false]];
+        } else {
+            unset($rows[$path]);
+        }
+        return lumen_ch_overrides_save($rows) ? [200, ['ok' => true, 'editionForced' => $force]] : [500, ['error' => 'overrides_write_failed']];
+    });
+    return is_array($res) ? $res : [500, ['error' => 'overrides_write_failed']];
+}
+// LUMEN-FROZEN-END channel
 
 // ── CA trust store repair (twin of install.php's ca_* helpers) ────────────────
 // Shared hosts sometimes ship a php.ini whose curl.cainfo / openssl.cafile names
@@ -3153,7 +3880,12 @@ function mkt_fetch_to_file(string $url, string $dest, int $limit): bool {
 /** One cURL attempt of mkt_fetch_to_file. */
 /** Protocols cURL may use: https, plus http only for a catalog on a trusted LAN. */
 function mkt_curl_protocols(): int {
-    return (mkt_strict() && mkt_allow_private()) ? (CURLPROTO_HTTPS | CURLPROTO_HTTP) : CURLPROTO_HTTPS;
+    if (mkt_strict() && mkt_allow_private()) return CURLPROTO_HTTPS | CURLPROTO_HTTP;
+    // Test hook only (tests/test_fork_channel_twins.py): a stand-in for GitHub served
+    // over plain HTTP on the loopback. A real host never sets LUMEN_GITHUB_API_BASE.
+    $base = (string)getenv('LUMEN_GITHUB_API_BASE');
+    if (preg_match('#^http://(127\.0\.0\.1|localhost)(:\d+)?(/|$)#', $base)) return CURLPROTO_HTTPS | CURLPROTO_HTTP;
+    return CURLPROTO_HTTPS;
 }
 /** In strict mode, pin the host to the address mkt_url_problem() checked (no DNS rebinding in between). */
 function mkt_curl_pins(): array {
@@ -3235,10 +3967,12 @@ function mkt_curl_fetch(string $url, int $limit, array $caOpts, bool &$caError):
     return null;
 }
 
-/** Verify a detached Ed25519 sig over $data against the pinned marketplace key.
- *  Fail-closed once keyed; true = OK/not-required, false = refused. */
+// LUMEN-FROZEN-BEGIN marketplace-verify
+/** Verify a detached Ed25519 sig over $data against the marketplace key (the official
+ *  pin, or the installed fork's). Fail-closed once keyed; true = OK/not-required. */
 function mkt_verify_signature(string $data, ?string $sigUrl): bool {
-    if (MARKETPLACE_PUBKEY === '') return true;                     // unkeyed: integrity only
+    $pubHex = lumen_ch_mkt_pubkey();
+    if ($pubHex === '') return true;                                 // unkeyed: integrity only
     if (!function_exists('sodium_crypto_sign_verify_detached')) return false;
     if (!$sigUrl) return false;
     $sig = mkt_fetch_bytes($sigUrl, 4096);
@@ -3246,16 +3980,17 @@ function mkt_verify_signature(string $data, ?string $sigUrl): bool {
     $sig = trim($sig);
     if (preg_match('/^[0-9a-fA-F]{128}$/', $sig)) $sig = hex2bin($sig);
     if (strlen($sig) !== 64) return false;
-    $pub = @hex2bin(MARKETPLACE_PUBKEY);
+    $pub = @hex2bin($pubHex);
     return $pub !== false && strlen($pub) === 32 && sodium_crypto_sign_verify_detached($sig, $data, $pub);
 }
 
 /** @return array{0:bool,1:mixed} [ok, plugins | error-string] */
 function mkt_fetch_catalog(): array {
-    if (MARKETPLACE_CATALOG_URL === '') return [false, 'marketplace_not_configured'];
-    $raw = mkt_fetch_bytes(MARKETPLACE_CATALOG_URL, 1 << 20);
+    $url = lumen_ch_mkt_catalog_url();
+    if ($url === '') return [false, 'marketplace_not_configured'];
+    $raw = mkt_fetch_bytes($url, 1 << 20);
     if ($raw === null) return [false, 'catalog_fetch_failed: ' . (mkt_error_payload()['detail'] ?? '?')];
-    if (!mkt_verify_signature($raw, MARKETPLACE_CATALOG_URL . '.sig')) return [false, 'catalog_signature_invalid'];
+    if (!mkt_verify_signature($raw, $url . '.sig')) return [false, 'catalog_signature_invalid'];
     $d = json_decode($raw, true);
     if (!is_array($d) || !isset($d['plugins']) || !is_array($d['plugins'])) return [false, 'invalid_catalog'];
     $refusal = mkt_check_serial($d);
@@ -3274,19 +4009,25 @@ function mkt_state_file(): string { return __DIR__ . '/marketplace-state.json'; 
 function mkt_check_serial(array $doc): ?string {
     $serial = $doc['serial'] ?? 0;
     if (!is_int($serial) || $serial < 0) return 'catalog_invalid_serial';
-    if (MARKETPLACE_PUBKEY === '') return null;
-    $out = lumen_with_lock(mkt_state_file(), function () use ($serial, $doc) {
+    if (lumen_ch_mkt_pubkey() === '') return null;
+    // Each catalog counts its own serials (twin of dev_server.py): the official one in
+    // the historic top-level fields, a fork's catalog in `catalogs[<url>]`.
+    $url = lumen_ch_mkt_catalog_url();
+    $official = $url === MARKETPLACE_CATALOG_URL;
+    $out = lumen_with_lock(mkt_state_file(), function () use ($serial, $doc, $url, $official) {
         $state = admin_read_json(mkt_state_file());
-        $seen = is_array($state) && is_int($state['highestSerial'] ?? null) && $state['highestSerial'] >= 0
-            ? $state['highestSerial'] : 0;
+        $state = is_array($state) ? $state : [];
+        $forks = is_array($state['catalogs'] ?? null) ? $state['catalogs'] : [];
+        $row = $official ? $state : (is_array($forks[$url] ?? null) ? $forks[$url] : []);
+        $seen = is_int($row['highestSerial'] ?? null) && $row['highestSerial'] >= 0 ? $row['highestSerial'] : 0;
         if ($serial < $seen) { mkt_rollback_info(['offered' => $serial, 'seen' => $seen]); return 'catalog_rollback'; }
         if ($serial > $seen) {
             $issued = $doc['issuedAt'] ?? null;
-            lumen_write_file_atomic(mkt_state_file(), (string)json_encode([
-                'highestSerial' => $serial,
-                'issuedAt' => is_string($issued) ? $issued : null,
-                'acceptedAt' => date('Y-m-d\TH:i:s'),
-            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            $newRow = ['highestSerial' => $serial, 'issuedAt' => is_string($issued) ? $issued : null,
+                       'acceptedAt' => date('Y-m-d\TH:i:s')];
+            if ($official) { $state = array_merge($state, $newRow); }
+            else { $forks[$url] = $newRow; $state['catalogs'] = $forks; }
+            lumen_write_file_atomic(mkt_state_file(), (string)json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
         }
         return null;
     });
@@ -3298,6 +4039,7 @@ function mkt_rollback_info(?array $set = null): ?array {
     if ($set !== null) $info = $set;
     return $info;
 }
+// LUMEN-FROZEN-END marketplace-verify
 
 /** The displayable part of a catalog entry, whatever the source put in it (twin of
  *  dev_server._mkt_card_fields): short strings, a lucide icon name, short lists. */
@@ -3316,6 +4058,7 @@ function mkt_card_fields(array $e): array {
         'sandboxCapabilities' => is_array($caps) ? array_values(array_map(fn($x) => admin_utf8_head($x, 60), array_slice(array_filter($caps, 'is_string'), 0, 20))) : null,
         'latestVersion' => (is_string($latest) && preg_match('/^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$/D', $latest)) ? $latest : null,
         'recommended' => ($e['recommended'] ?? null) === true,
+        'edition' => lumen_ch_valid_edition($e['edition'] ?? null) ? $e['edition'] : (($e['edition'] ?? null) === null ? LUMEN_OFFICIAL_EDITION : null),
         'publishedAt' => (is_string($pub) && preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.+-]{0,20}Z?)?$/D', $pub)) ? $pub : null,
     ];
 }
@@ -3333,6 +4076,7 @@ function mkt_list(string $sourceId = OFFICIAL_SOURCE_ID): array {
         return $out;
     }
     $ver = admin_max_version(changelog_dir());
+    $edition = lumen_ch_installed_edition();
     $installed = [];
     foreach (admin_list_plugins() as $p) $installed[$p['path']] = $p;
     $out = [];
@@ -3344,6 +4088,9 @@ function mkt_list(string $sourceId = OFFICIAL_SOURCE_ID): array {
         $knownPlacement = is_string($placement) && in_array($placement, LUMEN_PLUGIN_PLACEMENTS, true);
         $path = $knownPlacement ? "$placement/$pid" : null;
         [$c, $cr] = admin_compat_satisfies($ver, $e['platformCompat'] ?? null);
+        [$eOk, $eReason] = lumen_edition_ok($edition, $e['edition'] ?? null, false);
+        $editionMismatch = $c && !$eOk;
+        if ($c && !$eOk) { $c = false; $cr = $eReason; }
         // A placement this platform does not host can never be installed: say so here
         // so the Install button is disabled instead of failing after the click.
         if (!$knownPlacement) { $c = false; $cr = 'placement ' . (is_string($placement) ? "'" . $placement . "'" : '(none)') . ' is not supported by this platform'; }
@@ -3367,7 +4114,8 @@ function mkt_list(string $sourceId = OFFICIAL_SOURCE_ID): array {
             // Split in two: what the Updates tab may act on, and what it must still
             // show with a reason (a newer version this platform cannot accept).
             'updateAvailable' => $newer && $c, 'updateBlocked' => $newer && !$c,
-            'compat' => $c, 'compatReason' => $cr, 'source' => $src['id'], 'images' => $imgUrls,
+            'compat' => $c, 'compatReason' => $cr, 'editionMismatch' => $editionMismatch,
+            'source' => $src['id'], 'images' => $imgUrls,
             'notes' => admin_plugin_notes_for($e['changelog'] ?? null, $cur, $local !== null),
         ];
     }
@@ -3436,8 +4184,8 @@ function mkt_extract_zip(string $zipPath, string $dest): ?string {
  *  js/modules is left as it was found, which for an upgrade means the working
  *  version is restored rather than the operator losing the plugin.
  *  @return array{0:int,1:array} [httpStatus, payload] */
-function mkt_install(string $catalogId, string $password, bool $upgrade = false): array {
-    return mkt_plugin_op(function () use ($catalogId, $password, $upgrade) { return mkt_install_run($catalogId, $password, $upgrade); });
+function mkt_install(string $catalogId, string $password, bool $upgrade = false, bool $forceEdition = false): array {
+    return mkt_plugin_op(function () use ($catalogId, $password, $upgrade, $forceEdition) { return mkt_install_run($catalogId, $password, $upgrade, $forceEdition); });
 }
 
 /** Serialise installs and uninstalls: two of them racing would swap folders under each other.
@@ -3453,9 +4201,9 @@ function mkt_plugin_op(callable $fn): array {
     }
 }
 
-function mkt_install_run(string $catalogId, string $password, bool $upgrade): array {
+function mkt_install_run(string $catalogId, string $password, bool $upgrade, bool $forceEdition = false): array {
     if (($stale = mkt_stale_guard()) !== null) return $stale;
-    if (MARKETPLACE_CATALOG_URL === '') return [400, ['error' => 'marketplace_not_configured']];
+    if (lumen_ch_mkt_catalog_url() === '') return [400, ['error' => 'marketplace_not_configured']];
     if (!admin_reauth($password)) return [401, ['error' => 'bad_password']];
     $rec = admin_credential();
     [$ok, $res] = mkt_fetch_catalog();
@@ -3470,6 +4218,8 @@ function mkt_install_run(string $catalogId, string $password, bool $upgrade): ar
     if ($upgrade && !is_dir($targetDir)) return [404, ['error' => 'not_installed']];
     [$c, $cr] = admin_compat_satisfies(admin_max_version(changelog_dir()), $entry['platformCompat'] ?? null);
     if (!$c) return [409, ['error' => 'incompatible', 'detail' => $cr]];
+    [$eOk, $eReason] = lumen_edition_ok(lumen_ch_installed_edition(), $entry['edition'] ?? null, false);
+    if (!$eOk && !$forceEdition) return [409, ['error' => 'edition_mismatch', 'detail' => $eReason, 'edition' => $entry['edition'] ?? LUMEN_OFFICIAL_EDITION, 'platformEdition' => lumen_ch_installed_edition()]];
     $assetUrl = $entry['assetUrl'] ?? null; $sumsUrl = $entry['sumsUrl'] ?? null; $sigUrl = $entry['sigUrl'] ?? null;
     if (!$assetUrl) return [400, ['error' => 'no_asset']];
     // Extract UNDER the modules dir (same filesystem as the final target). The final
@@ -3492,7 +4242,7 @@ function mkt_install_run(string $catalogId, string $password, bool $upgrade): ar
     // Trust it and skip the extra per-plugin SHA256SUMS + .sig round-trips (2 fewer GitHub
     // fetches per install — the install was ~12s from 5 sequential raw.githubusercontent
     // requests). Fall back to the detached SHA256SUMS chain when the catalog is unsigned.
-    if (MARKETPLACE_PUBKEY !== '' && !empty($entry['sha256'])) {
+    if (lumen_ch_mkt_pubkey() !== '' && !empty($entry['sha256'])) {
         if (strtolower((string)$entry['sha256']) !== $digest) { mkt_rmrf($tmp); return [502, ['error' => 'install_failed', 'detail' => 'sha256']]; }
     } elseif ($sumsUrl) {
         $sumsRaw = mkt_fetch_bytes($sumsUrl, 1 << 16);
@@ -3562,8 +4312,9 @@ function mkt_install_run(string $catalogId, string $password, bool $upgrade): ar
     }
     mkt_rmrf($tmp);                                        // takes the parked previous version with it
     plugin_source_record($path, OFFICIAL_SOURCE_ID, $meta['version'] ?? null);
+    $forced = !$eOk && lumen_ch_override_record($path, $meta, $serverHash);
     return [200, ['ok' => true, 'path' => $path, 'mode' => $mode,
-                  'version' => $meta['version'] ?? null, 'upgraded' => $upgrade]];
+                  'version' => $meta['version'] ?? null, 'upgraded' => $upgrade, 'editionForced' => $forced]];
 }
 
 // ── Marketplace sources (third-party catalogs) ──────────────────────────────
@@ -3659,8 +4410,9 @@ function mkt_src_fail(string $url): void {
 }
 
 function mkt_official_source(): array {
-    return ['id' => OFFICIAL_SOURCE_ID, 'name' => OFFICIAL_SOURCE_ID, 'url' => MARKETPLACE_CATALOG_URL,
-            'pubkey' => MARKETPLACE_PUBKEY, 'addedAt' => '', 'official' => true];
+    return ['id' => OFFICIAL_SOURCE_ID, 'name' => lumen_ch_mkt_official_name(), 'url' => lumen_ch_mkt_catalog_url(),
+            'pubkey' => lumen_ch_mkt_pubkey(), 'addedAt' => '', 'official' => true,
+            'edition' => lumen_ch_installed_edition()];
 }
 
 function mkt_sources_load(): array {
@@ -3691,7 +4443,8 @@ function mkt_source(?string $id): ?array {
 
 function mkt_source_public(array $s): array {
     return ['id' => $s['id'], 'name' => $s['name'], 'url' => $s['url'], 'official' => (bool)$s['official'],
-            'signed' => !empty($s['pubkey']), 'addedAt' => $s['addedAt'] ?? ''];
+            'signed' => !empty($s['pubkey']), 'addedAt' => $s['addedAt'] ?? '']
+         + (!empty($s['edition']) ? ['edition' => $s['edition']] : []);
 }
 
 function mkt_sources_public(): array {
@@ -3747,7 +4500,7 @@ function mkt_source_add($url, $name, $pubkey, $password): array {
     $cand = ['id' => 's-' . substr(hash('sha256', $url), 0, 10), 'name' => admin_utf8_head($name !== '' ? $name : $host, 60),
              'url' => $url, 'pubkey' => $pubkey, 'addedAt' => date('Y-m-d\TH:i:s'), 'official' => false];
     $rows = mkt_sources_load();
-    if ($url === MARKETPLACE_CATALOG_URL) return [409, ['error' => 'source_exists']];
+    if ($url === lumen_ch_mkt_catalog_url()) return [409, ['error' => 'source_exists']];
     foreach ($rows as $r) { if ($r['id'] === $cand['id']) return [409, ['error' => 'source_exists']]; }
     if (count($rows) >= MKT_MAX_SOURCES) return [409, ['error' => 'too_many_sources', 'limit' => MKT_MAX_SOURCES]];
     [$ok, $res, $detail] = mkt_fetch_source_catalog($cand);
@@ -3794,6 +4547,7 @@ function plugin_source_record(string $path, string $source, $version): void {
         lumen_with_lock(plugin_sources_file(), function () use ($path, $source, $version) {
             $rows = plugin_sources_load();
             $rows[$path] = ['source' => $source, 'version' => (string)$version, 'at' => date('Y-m-d\TH:i:s')];
+            if ($source === OFFICIAL_SOURCE_ID) $rows[$path]['edition'] = lumen_ch_installed_edition();
             plugin_source_save($rows);
             return true;
         });
@@ -3809,11 +4563,19 @@ function plugin_source_forget(string $path): void {
     } catch (\Throwable $e) { }
 }
 function plugin_source_of(string $path): string {
-    $s = plugin_sources_load()[$path]['source'] ?? null;
-    return (is_string($s) && $s !== '') ? $s : OFFICIAL_SOURCE_ID;
+    $rec = plugin_sources_load()[$path] ?? null;
+    $s = is_array($rec) ? ($rec['source'] ?? null) : null;
+    $s = (is_string($s) && $s !== '') ? $s : OFFICIAL_SOURCE_ID;
+    if ($s === OFFICIAL_SOURCE_ID) {
+        // The platform catalog of ANOTHER edition (installed before a switch) is not this one's.
+        $ed = is_array($rec) && lumen_ch_valid_edition($rec['edition'] ?? null) ? $rec['edition'] : LUMEN_OFFICIAL_EDITION;
+        if ($ed !== lumen_ch_installed_edition()) return OFFICIAL_SOURCE_ID . '@' . $ed;
+    }
+    return $s;
 }
 function plugin_source_label(?string $source, array $names): ?string {
     if ($source === null || $source === '') return null;
+    if (strpos($source, OFFICIAL_SOURCE_ID . '@') === 0) return $source;
     return in_array($source, [OFFICIAL_SOURCE_ID, 'custom'], true) ? $source : ($names[$source] ?? $source);
 }
 
@@ -3912,7 +4674,8 @@ function mkt_land_plugin(string $tmp, string $proot, bool $replace, string $sour
     }
     mkt_modes_recursive($targetDir);                       // zip extraction ignores our modes
     $trust = admin_classify_plugin($path, $targetDir, admin_load_trust(), admin_release_manifest());
-    [$c, $cr] = admin_compat_satisfies(admin_max_version(changelog_dir()), $meta['platformCompat'] ?? null);
+    $gate = lumen_plugin_compat($meta, $path, is_string($trust['hash'] ?? null) ? $trust['hash'] : null);
+    [$c, $cr] = [$gate['compat'], $gate['compatReason']];
     mkt_rmrf($tmp);                                        // takes the parked previous version with it
     plugin_source_record($path, $source, $version);
     return [200, ['ok' => true, 'path' => $path, 'id' => $pid, 'placement' => $placement,
@@ -3949,11 +4712,11 @@ function mkt_upload_plugin_run(string $raw, bool $replace): array {
 
 /** Install, or with $upgrade replace, a plugin of a third-party source: placed untrusted.
  *  @return array{0:int,1:array} */
-function mkt_install_source(string $sourceId, string $pluginId, bool $upgrade): array {
-    return mkt_plugin_op(function () use ($sourceId, $pluginId, $upgrade) { return mkt_install_source_run($sourceId, $pluginId, $upgrade); });
+function mkt_install_source(string $sourceId, string $pluginId, bool $upgrade, bool $forceEdition = false): array {
+    return mkt_plugin_op(function () use ($sourceId, $pluginId, $upgrade, $forceEdition) { return mkt_install_source_run($sourceId, $pluginId, $upgrade, $forceEdition); });
 }
 
-function mkt_install_source_run(string $sourceId, string $pluginId, bool $upgrade): array {
+function mkt_install_source_run(string $sourceId, string $pluginId, bool $upgrade, bool $forceEdition = false): array {
     if (($stale = mkt_stale_guard()) !== null) return $stale;
     $src = mkt_source($sourceId);
     if ($src === null || $src['official']) return [404, ['error' => 'unknown_source']];
@@ -3970,6 +4733,8 @@ function mkt_install_source_run(string $sourceId, string $pluginId, bool $upgrad
     if (is_dir($targetDir) && plugin_source_of($path) !== $sourceId) return [409, ['error' => 'other_source', 'path' => $path, 'installedFrom' => plugin_source_of($path)]];
     [$c, $cr] = admin_compat_satisfies(admin_max_version(changelog_dir()), $entry['platformCompat'] ?? null);
     if (!$c) return [409, ['error' => 'incompatible', 'detail' => $cr]];
+    [$eOk, $eReason] = lumen_edition_ok(lumen_ch_installed_edition(), $entry['edition'] ?? null, false);
+    if (!$eOk && !$forceEdition) return [409, ['error' => 'edition_mismatch', 'detail' => $eReason, 'edition' => $entry['edition'] ?? LUMEN_OFFICIAL_EDITION, 'platformEdition' => lumen_ch_installed_edition()]];
     $assetUrl = $entry['assetUrl'] ?? null; $want = $entry['sha256'] ?? null;
     if (!is_string($assetUrl) || $assetUrl === '') return [400, ['error' => 'no_asset']];
     if (!is_string($want) || !preg_match('/^[0-9a-fA-F]{64}$/D', $want)) return [400, ['error' => 'no_hash']];
@@ -3983,7 +4748,9 @@ function mkt_install_source_run(string $sourceId, string $pluginId, bool $upgrad
     if (strtolower(hash_file('sha256', "$tmp/plugin.zip")) !== strtolower($want)) { mkt_rmrf($tmp); return [502, ['error' => 'install_failed', 'detail' => 'sha256']]; }
     $proot = mkt_extract_zip("$tmp/plugin.zip", "$tmp/x");
     if ($proot === null) { mkt_rmrf($tmp); return [502, ['error' => 'install_failed', 'detail' => 'extract']]; }
-    return mkt_land_plugin($tmp, $proot, $upgrade, $sourceId, [$pid, $placement]);
+    [$st, $pl] = mkt_land_plugin($tmp, $proot, $upgrade, $sourceId, [$pid, $placement]);
+    if ($st === 200 && !$eOk) $pl['editionForced'] = lumen_ch_override_record($path, $entry, $pl['hash'] ?? null);
+    return [$st, $pl];
 }
 
 /** @return array{0:int,1:array} */
@@ -4029,12 +4796,8 @@ function mkt_uninstall_run(string $path): array {
 // EXDEV) → move files into place, skipping operator state. Synchronous — the
 // admin UI gets the outcome in the update_apply response itself.
 
-/** Pinned Ed25519 release publisher key (hex, 32 bytes). Twin of
- *  dev_server.py:_RELEASE_PUBKEY_HEX / install.php:$PINNED_PUBKEY. Empty ⇒
- *  sha256-only (the sums file itself is unauthenticated); set ⇒ signature
- *  verification is MANDATORY and failures abort the update. */
-const LUMEN_RELEASE_PUBKEY = '9635e20bd09e2dc84830b018a99f3fb051de2f44db97f03e8d5f28e8d769ed79';
 
+// LUMEN-FROZEN-BEGIN update-apply
 /** Paths an update must never overwrite (twin of dev_server._UPDATE_PROTECT,
  *  restricted to what can exist on a PHP host) + Python/dev files that have no
  *  business on a PHP deployment (twin of install.php:is_php_host_skip). */
@@ -4049,7 +4812,8 @@ function admin_update_protected(string $rel): bool {
     static $stateFiles = ['api/admin_credential.json', 'api/config.json', 'api/stats.json',
                           'api/disabled-plugins.json', 'api/quarantined-plugins.json', 'api/plugin-trust.json',
                           'api/.update-pending.json', 'api/.stale-recovery.json', 'api/trusted-proxies.json', 'api/marketplace-state.json',
-                          'api/marketplace-sources.json', 'api/plugin-sources.json'];
+                          'api/marketplace-sources.json', 'api/plugin-sources.json',
+                          'api/update-channel.json', 'api/plugin-edition-overrides.json', 'api/.fork-probe-cache.json'];
     if (in_array($rel, $stateFiles, true)) return true;
     foreach (['config/pages/', 'api/page-drafts/', 'api/page-versions/', 'api/marketplace-cache/', 'secrets/',
               'DATA_WEB/', 'logs/', 'backups/', 'js/modules/'] as $prefix) {
@@ -4145,7 +4909,9 @@ function admin_update_requested_version($v): string {
  *  'no_update_available' (a normal update with nothing newer), or
  *  'reinstall_version_mismatch' (a reinstall must rewrite exactly the version on disk,
  *  and the one the caller named when it named one: never a different release). */
-function admin_update_target_verdict(string $latest, string $current, bool $reinstall, string $requested = ''): string {
+function admin_update_target_verdict(string $latest, string $current, bool $reinstall, string $requested = '', bool $forced = false): string {
+    // A channel switch applies the new source's release whatever its number.
+    if ($forced) return $latest !== '' ? '' : 'no_update_available';
     if (!$reinstall) return admin_update_target_ok($latest, $current, false) ? '' : 'no_update_available';
     if ($latest === '') return 'no_update_available';
     if ((admin_version_tuple($latest) <=> admin_version_tuple($current)) !== 0) return 'reinstall_version_mismatch';
@@ -4155,16 +4921,22 @@ function admin_update_target_verdict(string $latest, string $current, bool $rein
 
 /** Plugin compatibility report for an update to `$target` (twin of dev_server.py
  *  _update_preflight_report). `blocking` lists the states that must refuse the update. */
-function admin_update_blocking(string $target): array {
+function admin_update_blocking(string $target, ?string $targetEdition = null): array {
     $disabled = admin_load_disabled();
     $current = admin_max_version(changelog_dir());
+    $currentEdition = lumen_ch_installed_edition();
+    $targetEdition = $targetEdition ?? $currentEdition;
+    $overrides = lumen_ch_overrides_load();
+    $approvals = admin_load_trust(); $manifest = admin_release_manifest();
     $shadersSurviving = 0;
     $shadersNow = 0;
     foreach (admin_list_plugins() as $p) {
         $isShader = ($p['placement'] ?? '') === 'shaders' && !in_array($p['path'], $disabled, true);
-        if ($isShader && admin_compat_satisfies($current, $p['platformCompat'] ?? null)[0]) $shadersNow++;
-        [$okT] = admin_compat_satisfies($target, $p['platformCompat'] ?? null);
-        if ($okT && $isShader) $shadersSurviving++;
+        if (!$isShader) continue;
+        $h = admin_classify_plugin($p['path'], modules_dir() . '/' . $p['path'], $approvals, $manifest)['hash'] ?? null;
+        $h = is_string($h) ? $h : null;
+        if (lumen_plugin_compat($p, $p['path'], $h, $current, $currentEdition, $overrides)['compat']) $shadersNow++;
+        if (lumen_plugin_compat($p, $p['path'], $h, $target, $targetEdition, $overrides)['compat']) $shadersSurviving++;
     }
     // Only an update that would LOSE a working render mode is refused.
     return ($target !== '' && $shadersNow > 0 && $shadersSurviving === 0)
@@ -4192,13 +4964,19 @@ function admin_update_apply_php(bool $reinstall = false, $requested = ''): array
  * GitHub's raw source zipball is never a candidate (no SHA256SUMS lists it).
  * @return array{zipUrl:?string,assetName:?string,assetSize:?int,sumsUrl:?string,sigUrl:?string,error:?string}
  */
-function admin_release_assets(array $rel, string $latest): array {
+function admin_release_assets(array $rel, string $latest, ?array $src = null): array {
+    $src = $src ?? lumen_ch_update_source();
     $out = ['zipUrl' => null, 'assetName' => null, 'assetSize' => null, 'sumsUrl' => null, 'sigUrl' => null, 'error' => null];
     $wanted = $latest !== '' ? strtolower("lumen3d-web-$latest.zip") : null;
     $candidates = []; $exact = [];
     foreach ((is_array($rel['assets'] ?? null) ? $rel['assets'] : []) as $a) {
         if (!is_array($a)) continue;
         $n = (string)($a['name'] ?? ''); $u = (string)($a['browser_download_url'] ?? '');
+        if (!lumen_ch_asset_ok($u, $src['repo'], $src['channel'])) {
+            // A fork's release document must point at that repository's own downloads.
+            if (preg_match('/^lumen3d-web-.*\.zip\z/i', $n) || $n === 'SHA256SUMS' || $n === 'SHA256SUMS.sig') $out['error'] = 'foreign_asset_url';
+            continue;
+        }
         if (preg_match('/^lumen3d-web-.*\.zip\z/i', $n)) {
             $candidates[] = $a;
             if ($wanted !== null && strtolower($n) === $wanted) $exact[] = $a;
@@ -4208,7 +4986,9 @@ function admin_release_assets(array $rel, string $latest): array {
             $out['sigUrl'] = $u !== '' ? $u : null;
         }
     }
-    if (count($exact) === 1) {
+    if ($out['error'] !== null) {
+        // foreign_asset_url: nothing of this release is applied
+    } elseif (count($exact) === 1) {
         $out['zipUrl'] = (string)($exact[0]['browser_download_url'] ?? '') ?: null;
         $out['assetName'] = (string)$exact[0]['name'];
         $out['assetSize'] = isset($exact[0]['size']) ? (int)$exact[0]['size'] : null;
@@ -4223,11 +5003,63 @@ function admin_release_assets(array $rel, string $latest): array {
 }
 
 /** The asset fields of update_check, named as dev_server.py names them. */
-function admin_update_check_assets(array $rel, string $latest): array {
-    $a = admin_release_assets($rel, $latest);
+function admin_update_check_assets(array $rel, string $latest, ?array $src = null): array {
+    $src = $src ?? lumen_ch_update_source();
+    $a = admin_release_assets($rel, $latest, $src);
     return ['assetUrl' => $a['zipUrl'], 'assetName' => $a['assetName'], 'assetSize' => $a['assetSize'],
             'sumsUrl' => $a['sumsUrl'], 'sigUrl' => $a['sigUrl'], 'assetError' => $a['error'],
-            'signingConfigured' => LUMEN_RELEASE_PUBKEY !== ''];
+            'signingConfigured' => $src['pubkey'] !== ''];
+}
+
+/** The latest release of the channel's repository and whether it is to be applied
+ *  (twin of dev_server.py _update_check: same fields, same `mode`). */
+function admin_update_check(): array {
+    $src = lumen_ch_update_source();
+    $current = admin_max_version(changelog_dir()) ?? '0.0.0';
+    $chan = ['channel' => $src['channel'], 'repo' => $src['repo'], 'edition' => $src['edition'],
+             'installedEdition' => lumen_ch_installed_edition(), 'currentLabel' => lumen_ch_version_label(),
+             'releasePubkey' => $src['pubkey'], 'forced' => $src['pending']];
+    // Via mkt_fetch_bytes: cURL-first (works with allow_url_fopen OFF) and it repairs a
+    // php.ini CA path that points at a missing bundle.
+    $raw = mkt_fetch_bytes(lumen_ch_github_api() . '/repos/' . $src['repo'] . '/releases/latest', 512 * 1024);
+    if ($raw === null) {
+        // Carry WHY: an unauthenticated GitHub API allows 60 requests/hour per IP, and a
+        // broken CA store looks identical from here.
+        return ['current' => $current, 'latest' => null, 'available' => false, 'mode' => $src['pending'] ? 'switch' : 'update'] + mkt_error_payload() + $chan;
+    }
+    $rel = json_decode($raw, true);
+    if (!is_array($rel) || !isset($rel['tag_name'])) return ['current' => $current, 'latest' => null, 'available' => false, 'noReleases' => true, 'mode' => 'update'] + $chan;
+    $latest = ltrim((string)$rel['tag_name'], 'v');
+    if (!lumen_ch_valid_version($latest)) return ['current' => $current, 'latest' => null, 'available' => false, 'error' => 'bad_tag', 'mode' => 'update'] + $chan;
+    $available = admin_version_tuple($latest) > admin_version_tuple($current);
+    $mode = 'update';
+    if ($src['pending']) { $available = true; $mode = 'switch'; }
+    $assets = admin_update_check_assets($rel, $latest, $src);
+    // A fork may republish a tag with other bytes: the signed SHA256SUMS tells.
+    if (!$available && $src['channel'] === 'fork' && $assets['sumsUrl'] && !$assets['assetError']
+        && admin_version_tuple($latest) === admin_version_tuple($current)) {
+        $installed = (lumen_ch_explicit() ?? [])['installedSums'] ?? null;
+        $now = mkt_fetch_bytes($assets['sumsUrl'], 64 * 1024);
+        if (is_string($installed) && $now !== null && !hash_equals($installed, hash('sha256', $now))) { $available = true; $mode = 'reinstall'; }
+    }
+    // One entry per version the update brings, oldest first.
+    $changelogs = []; $source = null;
+    if ($available) {
+        $bundle = admin_release_notes_bundle($rel);
+        if ($bundle) { $changelogs = admin_select_changelogs($bundle, $current, $latest); $source = 'asset'; }
+        $body = $rel['body'] ?? null;
+        if (!$changelogs && is_string($body) && trim($body) !== '') {
+            $changelogs = [['version' => $latest, 'markdown' => $body]]; $source = 'body';
+        }
+    }
+    return [
+        'current' => $current, 'latest' => $latest, 'available' => $available, 'mode' => $mode,
+        'latestLabel' => lumen_ch_display_version($latest, $src['edition']),
+        'downgrade' => admin_version_tuple($latest) < admin_version_tuple($current),
+        'notes' => $rel['body'] ?? null, 'publishedAt' => $rel['published_at'] ?? null,
+        'changelogs' => $changelogs, 'changelogsSource' => $source,
+        'zipUrl' => $rel['zipball_url'] ?? null, 'htmlUrl' => $rel['html_url'] ?? null,
+    ] + $assets + $chan;
 }
 
 /** A failed apply: the code (and the release-relative path of the file it stopped on, which
@@ -4259,25 +5091,33 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     @set_time_limit(600);
     $root = admin_root();
 
-    // 1. Resolve the latest release + its assets.
-    $raw = mkt_fetch_bytes('https://api.github.com/repos/' . GITHUB_REPO . '/releases/latest', 512 * 1024);
+    // 1. Resolve the latest release of the channel's repository + its assets.
+    $src = lumen_ch_update_source();
+    $raw = mkt_fetch_bytes(lumen_ch_github_api() . '/repos/' . $src['repo'] . '/releases/latest', 512 * 1024);
     $rel = $raw !== null ? json_decode($raw, true) : null;
     if (!is_array($rel) || !is_array($rel['assets'] ?? null)) return [502, ['error' => 'release_unreachable']];
     $latest = ltrim((string)($rel['tag_name'] ?? ''), 'v');
+    if (!lumen_ch_valid_version($latest)) return [502, ['error' => 'release_unreachable', 'reason' => 'bad_tag']];
     $current = admin_max_version(changelog_dir()) ?? '0.0.0';
-    $verdict = admin_update_target_verdict($latest, $current, $reinstall, $requested);
+    $forced = $src['pending'];
+    // A fork that republished the installed tag with other bytes is a reinstall.
+    if (!$forced && !$reinstall && $src['channel'] === 'fork') {
+        $chk = admin_update_check();
+        if (($chk['mode'] ?? '') === 'reinstall' && ($chk['latest'] ?? null) === $latest) $reinstall = true;
+    }
+    $verdict = admin_update_target_verdict($latest, $current, $reinstall, $requested, $forced);
     if ($verdict === 'reinstall_version_mismatch') {
         return [409, ['error' => 'reinstall_version_mismatch', 'current' => $current, 'latest' => $latest, 'requested' => $requested]];
     }
     if ($verdict !== '') {
         return [400, ['error' => 'no_update_available', 'current' => $current, 'latest' => $latest]];
     }
-    $assets = admin_release_assets($rel, $latest);
+    $assets = admin_release_assets($rel, $latest, $src);
     if ($assets['error'] !== null) {
         return [400, ['error' => 'unverifiable_release', 'reason' => $assets['error'], 'latest' => $latest]];
     }
-    if (!$reinstall) {
-        $blocking = admin_update_blocking($latest);
+    if (!$reinstall && !$forced) {
+        $blocking = admin_update_blocking($latest, $src['edition']);
         if ($blocking) return [409, ['error' => 'preflight_blocked', 'blocking' => $blocking]];
     }
     [$zipUrl, $sumsUrl, $sigUrl] = [$assets['zipUrl'], $assets['sumsUrl'], $assets['sigUrl']];
@@ -4286,11 +5126,15 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     //    set) authenticates SHA256SUMS itself — same chain as install.php.
     $sums = mkt_fetch_bytes($sumsUrl, 64 * 1024);
     if ($sums === null) return [502, ['error' => 'sums_unreachable']];
-    if (LUMEN_RELEASE_PUBKEY !== '') {
+    // The key of the channel: the official pin, or the fork key the operator confirmed.
+    // A fork always has one, so a fork release is never accepted unsigned.
+    $pubHex = (string)$src['pubkey'];
+    if ($src['channel'] === 'fork' && !lumen_ch_valid_hex64($pubHex)) return [502, ['error' => 'release_signature_invalid']];
+    if ($pubHex !== '') {
         if (!function_exists('sodium_crypto_sign_verify_detached')) return [500, ['error' => 'sodium_unavailable']];
         $sigHex = $sigUrl !== null ? mkt_fetch_bytes($sigUrl, 4096) : null;
         $sig = $sigHex !== null ? @hex2bin(trim($sigHex)) : false;
-        $pub = @hex2bin(LUMEN_RELEASE_PUBKEY);
+        $pub = @hex2bin($pubHex);
         if ($sig === false || strlen((string)$sig) !== 64 || $pub === false || strlen((string)$pub) !== 32
             || !sodium_crypto_sign_verify_detached($sig, $sums, $pub)) {
             return [502, ['error' => 'release_signature_invalid']];
@@ -4343,6 +5187,14 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     if (!$zip->extractTo($exDir)) { $zip->close(); mkt_rmrf($staging); return [500, ['error' => 'zip_extract_failed']]; }
     $zip->close();
     if (($mismatch = admin_update_check_staged($exDir, $latest)) !== null) { mkt_rmrf($staging); return [500, $mismatch]; }
+    if (($edProblem = lumen_ch_staged_edition_problem($exDir, $src)) !== null) {
+        mkt_rmrf($staging);
+        return [500, ['error' => 'staging_failed', 'reason' => $edProblem]];
+    }
+    // The files the release in place shipped: those the new one no longer carries are
+    // removed after the copy (twin of dev_server.py _build_plan deletions).
+    $prevManifest = lumen_ch_read_json($root . '/version.json', 8 << 20);
+    $prevFiles = is_array($prevManifest) && is_array($prevManifest['files'] ?? null) ? array_keys($prevManifest['files']) : [];
 
     // 4. Move files into place, skipping protected paths. Overwriting the very
     //    scripts serving this request is safe under PHP (already compiled). On
@@ -4402,12 +5254,23 @@ function admin_update_apply_locked(bool $reinstall = false, string $requested = 
     foreach (ADMIN_UPDATE_OBSOLETE as $gone) {
         if (!in_array($gone, $names, true) && is_file($root . '/' . $gone)) @unlink($root . '/' . $gone);
     }
+    $removed = 0;
+    $shipped = array_flip($names);
+    foreach ($prevFiles as $rel) {
+        $rel = str_replace('\\', '/', (string)$rel);
+        if ($rel === '' || isset($shipped[$rel]) || admin_update_protected($rel)) continue;
+        $segs = explode('/', $rel);
+        if (in_array('..', $segs, true) || in_array('.', $segs, true) || in_array('', $segs, true) || $rel[0] === '/') continue;
+        if (is_file($root . '/' . $rel) && @unlink($root . '/' . $rel)) $removed++;
+    }
     mkt_rmrf($staging);
     if ($pending) @file_put_contents($root . '/api/.update-pending.json', json_encode(array_values($pending)));
     admin_opcache_flush($phpWritten);   // else opcache serves the OLD compiled *.php
+    lumen_ch_mark_installed(['tag' => $latest, 'sums' => hash('sha256', $sums), 'edition' => $src['edition'], 'repo' => $src['repo']]);
     return [200, ['ok' => true, 'applied' => $latest, 'from' => $current, 'filesUpdated' => $updated,
-                  'skippedProtected' => $skipped, 'pendingFinalize' => count($pending),
-                  'signature' => LUMEN_RELEASE_PUBKEY !== '' ? 'verified' : 'sha256-only']
+                  'filesRemoved' => $removed, 'skippedProtected' => $skipped, 'pendingFinalize' => count($pending),
+                  'signature' => $pubHex !== '' ? 'verified' : 'sha256-only',
+                  'channel' => $src['channel'], 'edition' => $src['edition'], 'switched' => $forced]
             + ($latest === $current ? ['reinstalled' => true] : [])];
 }
 
@@ -4484,6 +5347,7 @@ function admin_update_finish_pending(): int {
     $GLOBALS['lumen_pending_swapped'] = (int)($GLOBALS['lumen_pending_swapped'] ?? 0) + count($swapped);
     return count($swapped);
 }
+// LUMEN-FROZEN-END update-apply
 
 // ── One-shot migration: relocate inline page drafts out of the public tree ────
 // Documents written before the draft split kept `draft` inside

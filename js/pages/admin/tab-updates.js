@@ -21,6 +21,7 @@ import { API_ADMIN, Utils, t, escHtml, apiFetch, apiFetchStatus, toast, el, refr
 import { fetchPluginUpdates, runPluginUpdates, updateAffordance, updateNotesHtml } from './plugin-update.js';
 import { renderReleaseNotesTree } from './markdown.js';
 import { describeStaleCode } from './stale-code.js';
+import { channelCardHtml, bindChannelCard, loadChannel } from './update-channel.js';
 
 let _versions = null;
 let _check = null;
@@ -40,6 +41,11 @@ let _restartRounds = 0;     // restart probes that ended on the old server with 
 let _sawPivot = false;      // the pipeline reported 'pivoting': the server is about to exit
 let _targetVersion = '';      // version this run installs
 let _startVersion = '';       // version running when the run began
+// Edition the run installs / the one running when it began: a channel switch can keep
+// the version number (1.98.0 official → 1.98.0-fork_x), so the edition is what tells
+// the new server from the old one.
+let _targetEdition = '';
+let _startEdition = '';
 const _bareVersion = (v) => String(v == null ? '' : v).trim().replace(/^v/i, '');
 let _plugins = null;     // marketplace catalog annotated with installed/update status
 let _pluginsBusy = false;
@@ -122,12 +128,22 @@ function updateBlock() {
     <div class="adm-update-state adm-warn"><i data-lucide="shield-alert"></i> ${escHtml(unverifiableMessage(_check.assetError))}</div>`;
   }
 
+  const latestShown = _check.latestLabel || _check.latest;
+  const headline = _check.mode === 'switch'
+    ? `<div class="adm-update-state adm-warn"><i data-lucide="git-fork"></i> ${escHtml(t('admin.updateSwitchPending', 'Full reinstall from the new update source'))} : <b>v${escHtml(latestShown)}</b></div>`
+    : _check.mode === 'reinstall'
+      ? `<div class="adm-update-state adm-warn"><i data-lucide="refresh-cw"></i> ${escHtml(t('admin.updateRepublished', 'The fork republished this version with different files'))} : <b>v${escHtml(latestShown)}</b></div>`
+      : `<div class="adm-update-state adm-avail"><i data-lucide="sparkles"></i> ${escHtml(t('admin.updateAvailable', 'Mise à jour disponible'))} : <b>v${escHtml(latestShown)}</b></div>`;
+  const label = _check.mode === 'update' || !_check.mode
+    ? t('admin.updateNow', 'Mettre à jour maintenant')
+    : t('admin.updateReinstallNow', 'Reinstall every file now');
   return `
-    <div class="adm-update-state adm-avail"><i data-lucide="sparkles"></i> ${escHtml(t('admin.updateAvailable', 'Mise à jour disponible'))} : <b>v${escHtml(_check.latest)}</b></div>
+    ${headline}
+    ${_check.downgrade ? `<div class="adm-update-state adm-warn"><i data-lucide="arrow-down-circle"></i> ${escHtml(t('admin.updateDowngrade', 'This release has a LOWER number than the installed one (v{v}).', { v: _check.currentLabel || _check.current }).replace('{v}', _check.currentLabel || _check.current))}</div>` : ''}
     ${notesBlock()}
     ${_updating ? '' : _preflight ? preflightBlock() : `
     <div class="adm-update-actions">
-      <button class="adm-btn adm-btn-accent" id="btn-update"><i data-lucide="download-cloud"></i> ${escHtml(t('admin.updateNow', 'Mettre à jour maintenant'))}</button>
+      <button class="adm-btn adm-btn-accent" id="btn-update"><i data-lucide="download-cloud"></i> ${escHtml(label)}</button>
       ${_check.htmlUrl ? `<a class="adm-btn adm-btn-ghost" href="${escHtml(_check.htmlUrl)}" target="_blank" rel="noopener"><i data-lucide="external-link"></i> GitHub</a>` : ''}
     </div>
     <div class="adm-update-warn"><i data-lucide="shield"></i> ${escHtml(t('admin.updateWarn', 'Une sauvegarde est créée avant la mise à jour. Vos données (DATA_WEB), identifiants et statistiques sont préservés. Le serveur redémarre à la fin.'))}</div>`}`;
@@ -657,12 +673,15 @@ function render(lastOutcome) {
     <div class="adm-card" style="margin-top:18px">
       <div class="adm-card-head"><i data-lucide="tag"></i><span>${escHtml(t('admin.currentVersion', 'Versions installées'))}</span></div>
       <div class="adm-card-body adm-vchips">
-        ${versionChip('admin.webPlatform', 'Plateforme Web', v.web ? `v${v.web}` : null)}
+        ${versionChip('admin.webPlatform', 'Plateforme Web', (v.displayVersion || v.web) ? `v${v.displayVersion || v.web}` : null)}
+        ${v.edition && v.edition !== 'official' ? versionChip('admin.channelInstalledEdition', 'Edition', v.edition) : ''}
         ${versionChip('admin.preprocess', 'Pipeline de préprocessing', v.preprocess ? `v${v.preprocess}` : null)}
       </div>
     </div>
 
-    <div class="adm-card" style="margin-top:18px">
+    ${channelCardHtml()}
+
+    <div class="adm-card" style="margin-top:18px" id="update-card">
       <div class="adm-card-head"><i data-lucide="cloud-download"></i><span>${escHtml(t('admin.githubUpdate', 'Mise à jour GitHub'))}</span>
         <span class="adm-card-count adm-muted">${escHtml((v.repo) || '')}</span></div>
       <div class="adm-card-body" id="update-body">${updateBlock()}</div>
@@ -694,8 +713,31 @@ function render(lastOutcome) {
   el('btn-ack-update')?.addEventListener('click', ackOutcome);
   bindUpdateBody(root);
   bindPluginUpdates(root);
+  bindChannelCard(root, {
+    onUpdateStarted: followSwitch,
+    onChanged: () => { if (!_updating) recheck(); },
+    onReinstall: () => {
+      el('update-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (_check?.available && !_preflight && !_updating) startPreflight();
+    },
+  });
   refreshIcons(root);
   if (_updating) paintProgress();
+}
+
+/** A channel switch started its forced reinstall server-side: follow it like any update. */
+function followSwitch(target) {
+  _updating = true;
+  _progress = { pct: 0, msg: () => progressLine({ phase: 'starting' }), phase: null };
+  _targetVersion = _bareVersion(target.version || '');
+  _targetEdition = target.edition || '';
+  _startVersion = _bareVersion(_versions?.web || _check?.current);
+  _startEdition = _versions?.edition || 'official';
+  _sawPivot = false;
+  _restartRounds = 0;
+  _preflight = null;
+  render();
+  pollStatus();
 }
 
 let _staleTries = 0;
@@ -803,6 +845,8 @@ async function loadCheck() {
     _restartRounds = 0;
     _targetVersion = _bareVersion(s.target || _check?.latest);
     _startVersion = _bareVersion(_check?.current);
+    _targetEdition = _check?.edition || '';
+    _startEdition = _check?.installedEdition || 'official';
     _sawPivot = s.phase === 'pivoting';
     render();
     pollStatus();
@@ -828,7 +872,7 @@ function recheck() {
     _staleAutoUsed = false;   // a manual re-check rearms the automatic one
     loadVersions().then(() => render());
   }
-  loadCheck(); loadPluginUpdates(); loadPipelinePack();
+  loadCheck(); loadPluginUpdates(); loadPipelinePack(); loadChannel();
 }
 
 async function ackOutcome() {
@@ -887,6 +931,8 @@ async function confirmUpdate() {
   }
   _targetVersion = _bareVersion(_check?.latest);
   _startVersion = _bareVersion(_check?.current);
+  _targetEdition = _check?.edition || '';
+  _startEdition = _check?.installedEdition || _versions?.edition || 'official';
   _sawPivot = false;
   _restartRounds = 0;
   _preflight = null;
@@ -975,8 +1021,13 @@ function pollRestart() {
           // answers too while it is still downloading or verifying. Success needs
           // the new version, or (target unknown) a version change / the pivot.
           const nowV = _bareVersion(h.web);
-          const landed = _targetVersion ? nowV === _targetVersion
-                                        : (_sawPivot || (_startVersion && nowV !== _startVersion));
+          const nowE = h.edition || 'official';
+          // Same number AND same edition as when the run began (a reinstall): only the
+          // pivot proves the new tree is the one answering.
+          const editionOk = !_targetEdition || nowE === _targetEdition;
+          const unchanged = nowV === _startVersion && nowE === (_startEdition || 'official');
+          const landed = _targetVersion ? (nowV === _targetVersion && editionOk && (!unchanged || _sawPivot))
+                                        : (_sawPivot || (_startVersion && (nowV !== _startVersion || (_targetEdition && nowE === _targetEdition && nowE !== _startEdition))));
           if (!rolledBack && !landed) {
             if (Date.now() < deadline) { setTimeout(probe, 1500); return; }
             // Still the old server, no rollback recorded and no pivot seen: the update may
@@ -991,7 +1042,7 @@ function pollRestart() {
             }
           }
           const done = !rolledBack && landed;
-          const web = h.web;
+          const web = h.version || h.web;
           setProgress(100,
             done ? () => `${t('admin.updateSucceeded', 'Mise à jour terminée avec succès. Le serveur a redémarré — reconnectez-vous.')} (v${web})`
                  : () => t('admin.updateRolledBack', "La nouvelle version n'a pas démarré — restauration automatique effectuée. L'ancienne version fonctionne."),
@@ -1017,7 +1068,7 @@ export const UpdatesTab = {
   titleKey: 'admin.navUpdates',
   titleDefault: 'Mises à jour',
   mounted: false,
-  mount() { render(); loadVersions().then(() => render()); loadCheck(); loadPluginUpdates(); loadPipelinePack(); },
+  mount() { render(); loadVersions().then(() => render()); loadCheck(); loadPluginUpdates(); loadPipelinePack(); loadChannel(); },
   activate() {},
   relabel() { render(); },
 };

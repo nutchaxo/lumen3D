@@ -1,0 +1,17 @@
+## [ADDED]
+- **Update from a fork**: the Updates tab has an *Update source* card. An operator can give the address of a GitHub fork of Lumen3D; the platform then takes its releases and its plugins from that fork instead of the official repository, and can go back to the official repository at any time.
+- **Fork analysis before any change**: *Analyse* reads the fork's identity (`fork.json`), checks that its release is signed with the key that file declares, says whether GitHub knows it as a fork of the official repository, compares its frozen core with the official release it is based on, and lists the installed plugins the switch would disable. Nothing is installed by the analysis.
+- **Confirmed, forced switch**: switching needs the fork's name typed and the admin password. The reinstall that follows is forced: every file is rewritten from the new source even when the version number is the same, and the files of the previous release that the new one does not ship are removed. A switch whose reinstall did not complete can be retried or cancelled.
+- **Versions of a fork**: a fork's release `1.98.0` is shown as `1.98.0-fork_<name>` everywhere (admin, `/api/health`, `version.json`), because the same number on two repositories is two different programs. A fork that republishes a tag with other files is offered as a reinstall.
+- **Plugin editions**: a plugin declares the edition it was built for (`"edition": "fork_<name>"` in `plugin.json`, absent = official). A plugin of another edition is incompatible; the operator can force it, for its present files only, with a permanent *unsupported (forced)* badge, from the Plugins tab, from the marketplace, or for every installed plugin at the moment of the switch.
+- **The fork's own marketplace**: on a fork the built-in plugin catalog is the fork's, verified with the fork's catalog key; each catalog keeps its own anti-rollback serial.
+- **Rules for forks (FORK-RULES.md)**: what a fork must never modify (the frozen core: updater, signature checks, plugin gates, sandbox, security policy, dataset formats), where it may add code, and how it versions, signs and publishes. CLAUDE.md sends any agent working in a fork to these rules first.
+- **Frozen-core check**: every release publishes the hashes of its frozen core (`lumen3d-frozen-<version>.json`); `tools/check_fork_contract.py` compares a fork with the official release of its base, in the fork's CI, and the admin shows the same differences before a switch.
+
+## [CHANGED]
+- **Release tooling knows forks**: `tools/build_release.py` stamps the edition in `version.json`, ships and attaches `fork.json` on a fork, and publishes the frozen-core manifest; `tools/verify_release_signature.py` and `tools/publish_plugin.py` use the fork's own keys in a fork's checkout, and the publisher refuses a plugin of another edition.
+- **The PHP updater removes the files a release dropped**: like the Python updater, an update on a PHP host now deletes the files the previous release shipped and the new one no longer contains (protected paths and plugins are never touched).
+- **The update check names its source**: `update_check` answers with the channel, the repository, the edition and a `mode` (`update`, `switch`, `reinstall`); the restart probe tells a new server from the old one by its edition too.
+
+## [FIXED]
+- **Assets of a fork come from the fork**: an update taken from a fork only downloads files from that repository's own release downloads, so a release document cannot point the updater elsewhere.

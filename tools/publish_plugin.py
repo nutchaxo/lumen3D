@@ -40,15 +40,23 @@ except Exception:
 import ed25519_pure as ed                      # noqa: E402
 import tools.build_plugin_release as bpr       # noqa: E402
 import dev_server                              # noqa: E402  (for the pinned catalog URL)
+import update_channel as uc                    # noqa: E402  (a fork publishes to its own catalog)
 
 MARKETPLACE = REPO / "marketplace"
 CATALOG = MARKETPLACE / "marketplace-catalog.json"
 CATALOG_SIG = MARKETPLACE / "marketplace-catalog.json.sig"
 SEED_FILE = REPO / "secrets" / "marketplace-signing-seed.hex"
 
+# A fork's checkout (a valid fork.json at the root) publishes to ITS catalog, signed
+# with ITS key, and only plugins built for its edition: hosts of the official edition
+# refuse them, hosts of the fork take them as their own.
+_FORK = uc.read_fork_json(REPO)
+_EDITION = uc.edition_of(_FORK) if _FORK else uc.OFFICIAL_EDITION
+_PINNED_MKT_KEY = _FORK["marketplace"]["pubkey"] if _FORK else getattr(dev_server, "_MARKETPLACE_PUBKEY_HEX", "")
+
 # Public URL base for the plugin assets, derived from the platform's pinned catalog
 # URL (…/<branch>/marketplace/marketplace-catalog.json → …/<branch>/marketplace).
-_CATALOG_URL = dev_server._MARKETPLACE_CATALOG_URL
+_CATALOG_URL = _FORK["marketplace"]["catalog"] if _FORK else dev_server._MARKETPLACE_CATALOG_URL
 if not _CATALOG_URL:
     sys.exit("ERROR: _MARKETPLACE_CATALOG_URL is empty in dev_server.py — configure the marketplace first.")
 BASE = _CATALOG_URL.rsplit("/", 1)[0]
@@ -69,7 +77,7 @@ def _seed() -> bytes:
     else:
         sys.exit(f"ERROR: no signing seed. Set LUMEN_MARKETPLACE_SIGNING_KEY or create "
                  f"{SEED_FILE.relative_to(REPO)}.")
-    problem = bpr.seed_problem(seed_hex, getattr(dev_server, "_MARKETPLACE_PUBKEY_HEX", ""))
+    problem = bpr.seed_problem(seed_hex, _PINNED_MKT_KEY)
     if problem:
         sys.exit(f"ERROR: {problem}.")
     seed = bytes.fromhex(seed_hex)
@@ -176,6 +184,7 @@ def _entry(meta: dict, info: dict, recommended: bool, placement=None, published_
         "subtype": meta.get("subtype"), "description": meta.get("description", ""),
         "creator": meta.get("creator"), "icon": meta.get("icon"),
         "platformCompat": meta.get("platformCompat"),
+        **({"edition": meta["edition"]} if meta.get("edition") else {}),
         "sandboxCapabilities": meta.get("sandboxCapabilities"),
         "latestVersion": info["version"],
         "assetUrl": f"{BASE}/plugins/{pid}/{info['zip']}",
@@ -214,6 +223,21 @@ def _push(message: str) -> None:
     print(f"✓ pushed to origin/{cur} — LIVE at {_CATALOG_URL}")
 
 
+def edition_problem(declared, edition: str | None = None) -> str | None:
+    """A catalog only carries plugins of its own edition: the official one plugins
+    that declare no `edition` (or "official"), a fork's plugins that declare
+    `"edition": "fork_<name>"`. Anything else would land on the wrong hosts."""
+    edition = _EDITION if edition is None else edition
+    got = uc.OFFICIAL_EDITION if declared is None else declared
+    if not uc.valid_edition(got):
+        return f'plugin.json "edition" {declared!r} is not "official" or "fork_<name>"'
+    if got != edition:
+        return (f'plugin.json "edition" is {got!r} but this checkout publishes to the {edition!r} '
+                f'catalog (set "edition": "{edition}"' + (')' if edition != uc.OFFICIAL_EDITION
+                                                          else ' or remove the field)'))
+    return None
+
+
 def publish(plugin_dir: Path, recommended_arg, push: bool, allow_same_version: bool = False) -> None:
     src = plugin_dir.resolve()
     meta_path = src / "plugin.json"
@@ -225,6 +249,9 @@ def publish(plugin_dir: Path, recommended_arg, push: bool, allow_same_version: b
     pid = meta.get("id")
     if not pid:
         sys.exit("ERROR: plugin.json has no 'id'.")
+    problem = edition_problem(meta.get("edition"))
+    if problem:
+        sys.exit(f"ERROR: {problem}.")
     out = _plugin_folder(pid)
     problem = bpr.version_problem(meta.get("version") or "0.0.0")
     if problem:

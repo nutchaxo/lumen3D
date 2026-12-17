@@ -55,6 +55,35 @@ function trustControls(p) {
   return '';
 }
 
+/** A plugin built for another edition (official on a fork, a fork's plugin on the
+ *  official platform): the operator may run it anyway, for its present bytes. */
+function editionControls(p) {
+  if (p.editionForced) {
+    return `<button class="adm-btn adm-btn-ghost adm-btn-sm adm-edition-force" data-path="${escHtml(p.path)}" data-force="0"><i data-lucide="x-circle"></i> ${escHtml(t('admin.pluginEditionUnforce', 'Stop forcing'))}</button>`;
+  }
+  // Only the edition stands in the way: a platform version the plugin refuses is not forceable.
+  if (p.editionOk === false && p.versionOk !== false) {
+    return `<button class="adm-btn adm-btn-ghost adm-btn-sm adm-edition-force" data-path="${escHtml(p.path)}" data-force="1"><i data-lucide="alert-triangle"></i> ${escHtml(t('admin.pluginEditionForce', 'Force on this platform (unsupported)'))}</button>`;
+  }
+  return '';
+}
+
+async function onForceEdition(path, force) {
+  const p = _plugins.find((x) => x.path === path);
+  if (!p) return;
+  if (force && !confirm(t('admin.pluginEditionForceConfirm', '“{name}” was built for {edition}, not for this platform. It may not work, may break a page, and nobody supports it here. Run it anyway (until its files change)?')
+    .replace('{name}', p.name || p.id).replace('{edition}', p.edition || 'official'))) return;
+  const r = await apiFetchStatus(`${API_ADMIN}?action=plugin_force_edition`, {
+    method: 'POST', body: JSON.stringify({ path, force }),
+  });
+  if (r.ok && r.data?.ok) {
+    toast(force ? t('admin.pluginEditionForcedToast', 'Plugin forced: reload the viewer.') : t('admin.pluginEditionUnforcedToast', 'Plugin no longer forced.'), 'success');
+    load(true);
+  } else {
+    toast(t('admin.pluginEditionForceFailed', 'Could not change the plugin ({code}).').replace('{code}', r.data?.error || r.status), 'error');
+  }
+}
+
 /** Where a plugin came from, as a sentence. */
 function sourceText(p) {
   if (p.source === 'official') return t('admin.pluginSourceOfficial', 'Marketplace officiel');
@@ -75,7 +104,9 @@ function badges(p) {
   const [badgeCls, badgeKey, badgeDef] = TRUST_BADGE[tier] || ['', '', ''];
   const badgeTxt = badgeKey ? t(badgeKey, badgeDef) : '';
   const upd = _updates[p.path];
-  return `${badgeTxt ? ` <span class="adm-tag ${badgeCls}" title="${escHtml((p.trust && p.trust.reason) || '')}">${escHtml(badgeTxt)}</span>` : ''}${p.compat === false ? ` <span class="adm-tag adm-tag-warn" title="${escHtml(p.compatReason || '')}">${escHtml(t('admin.compatIncompatible', 'incompatible'))}</span>` : ''}${upd && upd.updateAvailable ? ` <span class="adm-tag adm-tag-ok">${escHtml(t('mkt.updateBadge', 'màj disponible'))}</span>` : ''}`;
+  const forced = p.editionForced
+    ? ` <span class="adm-tag adm-tag-forced" title="${escHtml(p.editionReason || '')}">${escHtml(t('admin.pluginEditionForced', 'unsupported (forced)'))}</span>` : '';
+  return `${badgeTxt ? ` <span class="adm-tag ${badgeCls}" title="${escHtml((p.trust && p.trust.reason) || '')}">${escHtml(badgeTxt)}</span>` : ''}${forced}${p.compat === false ? ` <span class="adm-tag adm-tag-warn" title="${escHtml(p.compatReason || '')}">${escHtml(t('admin.compatIncompatible', 'incompatible'))}</span>` : ''}${upd && upd.updateAvailable ? ` <span class="adm-tag adm-tag-ok">${escHtml(t('mkt.updateBadge', 'màj disponible'))}</span>` : ''}`;
 }
 
 function updateRow(p) {
@@ -224,6 +255,7 @@ function bindRows(root) {
   root.querySelectorAll('.adm-revoke').forEach((b) => b.addEventListener('click', () => onRevoke(b.dataset.path)));
   root.querySelectorAll('.pupd-one').forEach((b) => b.addEventListener('click', () => onUpdate([{ id: b.dataset.id, source: b.dataset.source }])));
   root.querySelectorAll('.adm-plugin-uninstall').forEach((b) => b.addEventListener('click', () => onUninstall(b.dataset.path)));
+  root.querySelectorAll('.adm-edition-force').forEach((b) => b.addEventListener('click', () => onForceEdition(b.dataset.path, b.dataset.force === '1')));
 }
 
 // ── One plugin's page ─────────────────────────────────────────────────────────
@@ -258,6 +290,7 @@ function renderDetail(root) {
           ${tier === 'untrusted' ? trustControls(p) : ''}
           ${tier === 'untrusted' ? '' : toggleSwitch(p, isProtected)}
           ${(tier === 'approved-trusted' || tier === 'sandboxed') ? trustControls(p) : ''}
+          ${editionControls(p)}
           ${tier === 'bundled' ? '' : `<button class="adm-btn adm-btn-ghost adm-btn-sm adm-plugin-uninstall" data-path="${escHtml(p.path)}"><i data-lucide="trash-2"></i> ${escHtml(t('mkt.uninstall', 'Désinstaller'))}</button>`}
         </div>
       </div>

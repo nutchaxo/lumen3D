@@ -75,6 +75,9 @@ api/.telemetry/
 api/marketplace-state.json
 api/marketplace-sources.json
 api/plugin-sources.json
+api/update-channel.json
+api/plugin-edition-overrides.json
+api/.fork-probe-cache.json
 api/marketplace-cache/
 api/.locks/
 api/.catalog-cache.json

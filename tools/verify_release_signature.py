@@ -48,6 +48,17 @@ def main() -> int:
         print("ERROR: the pinned keys of dev_server.py, install.php and api/_admin_lib.php differ.")
         return 1
 
+    # A fork signs with its own key, the one its fork.json declares (the official pins
+    # above stay the official ones: a fork never edits them, FORK-RULES.md).
+    import update_channel as uc
+    fork = uc.read_fork_json(ROOT)
+    if (ROOT / uc.FORK_ASSET_NAME).exists() and fork is None:
+        print("ERROR: fork.json exists but is not a valid fork identity (see FORK-RULES.md).")
+        return 1
+    signing_key = fork["releasePubkey"] if fork else py_key
+    if fork:
+        print(f"Fork '{fork['name']}': verifying against its releasePubkey {signing_key[:16]}...")
+
     sums, sig = dist / "SHA256SUMS", dist / "SHA256SUMS.sig"
     if not sums.is_file() or not sig.is_file():
         print(f"ERROR: {sums} or {sig} is missing - the release is unsigned.")
@@ -56,11 +67,11 @@ def main() -> int:
     if not re.fullmatch(r"[0-9a-fA-F]{128}", sig_hex):
         print("ERROR: SHA256SUMS.sig is not 128 hex characters.")
         return 1
-    if not ed.verify_hex(py_key, sums.read_bytes(), sig_hex):
+    if not ed.verify_hex(signing_key, sums.read_bytes(), sig_hex):
         print("ERROR: SHA256SUMS.sig does not verify under the pinned public key "
               "(is LUMEN_SIGNING_KEY the seed of that key?).")
         return 1
-    print(f"OK: SHA256SUMS.sig verifies under the pinned key {py_key[:16]}...")
+    print(f"OK: SHA256SUMS.sig verifies under the pinned key {signing_key[:16]}...")
     return 0
 
 

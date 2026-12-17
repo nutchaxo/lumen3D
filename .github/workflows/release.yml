@@ -92,9 +92,9 @@ jobs:
           python tools/build_release.py --version "${GITHUB_REF_NAME#v}" --out dist --commit "${GITHUB_SHA}" --require-signature
 
       - name: Verify SHA256SUMS.sig against the pinned public key
-        # Same key the updater (dev_server.py) and the installer (install.php) pin.
-        # Refuses a release those two would refuse: wrong secret, key not pinned,
-        # pinned keys that disagree.
+        # Same key the updater (dev_server.py) and the installer (install.php) pin —
+        # on a fork, the releasePubkey of its fork.json. Refuses a release the hosts
+        # would refuse: wrong secret, key not pinned, pinned keys that disagree.
         run: python tools/verify_release_signature.py dist
 
       - name: Collect release assets
@@ -103,7 +103,10 @@ jobs:
         # only offer an update if that pack exists as an asset.
         run: |
           set -e
-          ASSETS="dist/lumen3d-web-${GITHUB_REF_NAME#v}.zip dist/SHA256SUMS dist/SHA256SUMS.sig dist/lumen3d-release-notes.json"
+          ASSETS="dist/lumen3d-web-${GITHUB_REF_NAME#v}.zip dist/SHA256SUMS dist/SHA256SUMS.sig dist/lumen3d-release-notes.json dist/lumen3d-frozen-${GITHUB_REF_NAME#v}.json"
+          # A fork's release carries its identity (fork.json): the admin of a host
+          # reads it before switching to the fork (FORK-RULES.md).
+          if [ -f dist/fork.json ]; then ASSETS="$ASSETS dist/fork.json"; fi
           for PACK in dist/lumen3d-pipeline-*.zip; do
             if [ -f "$PACK" ]; then ASSETS="$ASSETS $PACK"; fi
           done

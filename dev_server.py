@@ -73,6 +73,7 @@ import dataset_migrations
 import dataset_integrity
 # The admin "Delete" button: a dataset goes to uploads/trash/ for 60 days.
 import dataset_trash
+import update_channel as _uc
 
 __version__ = "0.16.0"
 
@@ -274,6 +275,7 @@ LAST_UPDATE_FILE = BACKUPS_DIR / "last-update.json"
 # over GitHub's raw source zipball: it ships version.json with per-file sha256.
 _RELEASE_ASSET_RE = re.compile(r"^lumen3d-web-.*\.zip$", re.IGNORECASE)
 
+# LUMEN-FROZEN-BEGIN pinned-keys
 # Release AUTHENTICITY (L7): the project signing public key (Ed25519, 32 bytes hex).
 # CI signs the release's SHA256SUMS with the matching private seed (held in the
 # LUMEN_SIGNING_KEY GitHub secret) → SHA256SUMS.sig asset. Before applying an
@@ -303,6 +305,105 @@ _RELEASE_PUBKEY_HEX = "9635e20bd09e2dc84830b018a99f3fb051de2f44db97f03e8d5f28e8d
 _MARKETPLACE_PUBKEY_HEX = "7f5feaddd11dac38c836f556cd7d7b09fe9a7bda307c20e1e062aafa0ab27d3e"
 _MARKETPLACE_CATALOG_URL = "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/marketplace-catalog.json"
 _MARKETPLACE_MAX_ZIP = 8 * 1024 * 1024      # per-plugin download ceiling
+# LUMEN-FROZEN-END pinned-keys
+
+# LUMEN-FROZEN-BEGIN channel
+# ── Update channel and platform edition (web 1.98.0) ─────────────────────────────
+# The constants above are the OFFICIAL pins. Which repository, release key and
+# catalog this host actually uses is decided here (update_channel.py, twin: region
+# `channel` of api/_admin_lib.php): updates follow the operator's channel
+# (api/update-channel.json), the marketplace follows the edition of the INSTALLED
+# code, so a host never runs official code against a fork's catalog or the reverse.
+CHANNEL_FILE = ROOT / "api" / _uc.CHANNEL_FILE_NAME
+EDITION_OVERRIDES_FILE = ROOT / "api" / _uc.EDITION_OVERRIDES_FILE_NAME
+_CHANNEL_LOCK = threading.RLock()
+# Test hooks: a local stand-in for GitHub (tests/test_fork_channel_twins.py). Real
+# hosts never set them.
+_GITHUB_API_BASE = (os.environ.get("LUMEN_GITHUB_API_BASE") or "https://api.github.com").rstrip("/")
+_GITHUB_WEB_BASE = (os.environ.get("LUMEN_GITHUB_WEB_BASE") or "https://github.com").rstrip("/")
+_EDITION_MEMO: dict = {}
+
+
+def _installed_edition() -> str:
+    """Edition of the code on disk, memoised on the two files that decide it."""
+    sig = []
+    for name in ("version.json", _uc.FORK_ASSET_NAME):
+        try:
+            st = (ROOT / name).stat()
+            sig.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append(None)
+    sig = tuple(sig)
+    hit = _EDITION_MEMO.get("v")
+    if hit and hit[0] == sig:
+        return hit[1]
+    ed = _uc.installed_edition(ROOT)
+    _EDITION_MEMO["v"] = (sig, ed)
+    return ed
+
+
+def _channel_explicit() -> dict | None:
+    """The operator's channel file when there is a valid one, else None."""
+    doc = _uc.read_json(CHANNEL_FILE, 256 * 1024)
+    if doc is None or _uc.channel_problem(doc):
+        return None
+    doc["pending"] = doc.get("pending") is True
+    return doc
+
+
+def _installed_identity() -> dict | None:
+    """Fork identity of the installed code (None on the official edition): the fork
+    the operator pinned when its edition is the one installed, else the code's own
+    fork.json (a fork's checkout, or a fork release installed by hand)."""
+    ed = _installed_edition()
+    if ed == _uc.OFFICIAL_EDITION:
+        return None
+    ch = _channel_explicit()
+    if ch and ch.get("channel") == "fork" and _uc.edition_of(ch["fork"]) == ed:
+        return ch["fork"]
+    doc = _uc.read_fork_json(ROOT)
+    return doc if doc and _uc.edition_of(doc) == ed else None
+
+
+def _update_source() -> dict:
+    """Where releases come from: the operator's channel, else the installed code's own
+    identity, else the official repository."""
+    ch = _channel_explicit()
+    if ch is not None:
+        fork = ch["fork"] if ch.get("channel") == "fork" else None
+        pending = ch["pending"]
+    else:
+        fork, pending = _installed_identity(), False
+    if fork:
+        return {"channel": "fork", "repo": fork["repo"], "pubkey": fork["releasePubkey"],
+                "edition": _uc.edition_of(fork), "fork": fork, "pending": pending}
+    return {"channel": "official", "repo": GITHUB_REPO, "pubkey": _RELEASE_PUBKEY_HEX,
+            "edition": _uc.OFFICIAL_EDITION, "fork": None, "pending": pending}
+
+
+def _release_repo() -> str:
+    return _update_source()["repo"]
+
+
+def _mkt_catalog_url() -> str:
+    ident = _installed_identity()
+    return ident["marketplace"]["catalog"] if ident else _MARKETPLACE_CATALOG_URL
+
+
+def _mkt_pubkey() -> str:
+    ident = _installed_identity()
+    return ident["marketplace"]["pubkey"] if ident else _MARKETPLACE_PUBKEY_HEX
+
+
+def _mkt_official_name() -> str:
+    """What the admin calls the platform's own catalog: `official`, or the fork's name."""
+    ident = _installed_identity()
+    return ident["name"] if ident else "official"
+
+
+def _platform_version_label() -> str | None:
+    return _uc.display_version(_max_version(CHANGELOG_DIR), _installed_edition())
+# LUMEN-FROZEN-END channel
 
 try:
     import ed25519_pure as _ed25519           # vendored, stdlib-only (RFC 8032)
@@ -328,6 +429,7 @@ _TRUST_EPOCH = 0
 # the matching 'nonce-…' here. No 'unsafe-inline'/'unsafe-eval'; no blob: in
 # script-src (a trusted plugin's Blob-URL <script> is allowed by its nonce, so a
 # compromised in-page script still cannot inject an un-nonced blob).
+# LUMEN-FROZEN-BEGIN csp
 def _csp_policy(nonce: str) -> str:
     # script-src collapses to 'self' + the per-request nonce — all libraries are
     # self-hosted under js/vendor/ (no multi-tenant CDN origin remains as an
@@ -357,6 +459,7 @@ def _csp_policy(nonce: str) -> str:
         "frame-src 'self'; child-src 'self'; object-src 'none'; base-uri 'self'; "
         "form-action 'self'; frame-ancestors 'self'"
     )
+# LUMEN-FROZEN-END csp
 # PERF: a synchronous console write per request sits on the response hot path
 # (dozens per page load; the Windows console is slow and serializes across the
 # ThreadingHTTPServer workers). Off by default; enable with --verbose. Errors
@@ -3207,6 +3310,8 @@ def _admin_plugins() -> list:
     disabled = _load_disabled_plugins()
     plugins = _list_plugins()  # raw scan, no manifest write
     ver = _max_version(CHANGELOG_DIR)
+    edition = _installed_edition()
+    overrides = _load_edition_overrides()
     approvals = _load_trust_store()
     manifest = _release_manifest_files()
     sources_rec = _plugin_sources_load()
@@ -3218,8 +3323,8 @@ def _admin_plugins() -> list:
     for p in plugins:
         path = p["path"]
         is_enabled = path not in disabled
-        compat_ok, compat_reason = _compat_satisfies(ver, p.get("platformCompat"))
         trust = _classify_plugin(path, MODULES_DIR / path, approvals, manifest)
+        gate = _plugin_compat(p, path, trust["hash"], ver, edition, overrides)
         out.append({
             "id": p.get("id"),
             "path": path,
@@ -3241,8 +3346,13 @@ def _admin_plugins() -> list:
             "contexts": [x for x in p.get("contexts", []) if isinstance(x, str)][:8] if isinstance(p.get("contexts"), list) else None,
             "sandbox": p.get("sandbox") is True,
             "platformCompat": p.get("platformCompat"),
-            "compat": compat_ok,
-            "compatReason": compat_reason,
+            "compat": gate["compat"],
+            "compatReason": gate["compatReason"],
+            "edition": gate["edition"],
+            "editionOk": gate["editionOk"],
+            "versionOk": gate["versionOk"],
+            "editionReason": gate["editionReason"],
+            "editionForced": gate["editionForced"],
             # Trust surface for the admin approval UI (all plugins, incl. untrusted).
             "trust": {"tier": trust["tier"], "hash": trust["hash"],
                       "mode": trust.get("mode"), "caps": trust.get("caps"),
@@ -3280,6 +3390,8 @@ def _plugin_local_images(path: str, mod_dir: Path, meta: dict) -> list:
 def _plugin_source_label(source, names: dict):
     if not source:
         return None
+    if source.startswith(OFFICIAL_SOURCE_ID + "@"):
+        return source     # the platform catalog of another edition (before a switch)
     return source if source in (OFFICIAL_SOURCE_ID, "custom") else names.get(source, source)
 
 
@@ -3512,6 +3624,7 @@ def _plugin_changelog(path: str):
     return 200, {"path": path, "versions": versions}
 
 
+# LUMEN-FROZEN-BEGIN compat
 # ── Plugin/platform compatibility ──────────────────────────────────────────────
 # Twin of js/core/compat.js — both validated against tests/compat-vector.json;
 # any semantic change must land in the three places at once. Fail-closed: a
@@ -3634,6 +3747,67 @@ def _compat_satisfies(platform_version, decl):
     return False, f"unreadable constraint (type {type(decl).__name__})"
 
 
+def _load_edition_overrides() -> dict:
+    """{plugin path: {hash, pluginEdition, platformEdition, at}} — plugins the
+    operator chose to run on an edition they were not built for."""
+    doc = _uc.read_json(EDITION_OVERRIDES_FILE, 256 * 1024)
+    rows = doc.get("overrides") if isinstance(doc, dict) else None
+    return {k: v for k, v in rows.items() if isinstance(k, str) and isinstance(v, dict)} if isinstance(rows, dict) else {}
+
+
+def _save_edition_overrides(rows: dict) -> bool:
+    try:
+        _atomic_write(EDITION_OVERRIDES_FILE, json.dumps({"overrides": rows}, indent=2, ensure_ascii=False))
+        return True
+    except OSError:
+        return False
+
+
+def _edition_override_record(path: str, meta: dict, content_hash) -> bool:
+    """Remember that the operator runs this exact plugin on this edition although it
+    was built for another one. False when there was nothing to remember or the store
+    could not be written."""
+    if not isinstance(content_hash, str) or not _uc.valid_hex64(content_hash):
+        return False
+    with _PLUGIN_STATE_LOCK:
+        rows = _load_edition_overrides()
+        rows[path] = {"hash": content_hash,
+                      "pluginEdition": meta.get("edition") or _uc.OFFICIAL_EDITION,
+                      "platformEdition": _installed_edition(),
+                      "at": datetime.now().replace(microsecond=0).isoformat()}
+        return _save_edition_overrides(rows)
+
+
+def _plugin_edition_check(meta: dict, path: str, content_hash: str | None,
+                          platform_edition: str | None = None, overrides: dict | None = None):
+    """(ok, reason, forced) of the edition gate for one installed plugin. Twin of
+    api/_admin_lib.php lumen_plugin_edition_check and js/core/compat.js editionOk."""
+    edition = _installed_edition() if platform_edition is None else platform_edition
+    overrides = _load_edition_overrides() if overrides is None else overrides
+    declared = meta.get("edition")
+    plain_ok, _ = _uc.edition_ok(edition, declared, False)
+    forced = (not plain_ok) and _uc.override_valid(overrides.get(path), edition, content_hash)
+    ok, reason = _uc.edition_ok(edition, declared, forced)
+    return ok, reason, forced
+
+
+def _plugin_compat(meta: dict, path: str | None = None, content_hash: str | None = None,
+                   version: str | None = None, platform_edition: str | None = None,
+                   overrides: dict | None = None) -> dict:
+    """Both gates of an installed plugin: the platform version (`platformCompat`) and
+    the edition (`edition`). `compat` is their conjunction."""
+    ver = _max_version(CHANGELOG_DIR) if version is None else version
+    v_ok, v_reason = _compat_satisfies(ver, meta.get("platformCompat"))
+    e_ok, e_reason, forced = _plugin_edition_check(meta, path or "", content_hash,
+                                                    platform_edition, overrides)
+    reason = v_reason if not v_ok else (e_reason if not e_ok else v_reason)
+    return {"compat": v_ok and e_ok, "compatReason": reason, "versionOk": v_ok,
+            "editionOk": e_ok, "editionReason": e_reason, "editionForced": forced,
+            "edition": meta.get("edition") or _uc.OFFICIAL_EDITION}
+# LUMEN-FROZEN-END compat
+
+
+# LUMEN-FROZEN-BEGIN plugin-trust
 # ── Plugin trust (third-party isolation) ────────────────────────────────────────
 # The SERVER is the trust authority: it classifies every plugin (bundled / dev /
 # approved / untrusted), excludes untrusted from discovery, and vouches a content
@@ -3821,6 +3995,9 @@ def _plugin_wants_sandbox(mod_dir: Path) -> bool:
         return False
 
 
+# LUMEN-FROZEN-END plugin-trust
+
+
 def _preprocess_version():
     """Version of the Python preprocessing pipeline the operator can actually obtain.
 
@@ -3899,10 +4076,15 @@ def _version_info() -> dict:
     conclude one of them is wrong.
     """
     code = _code_status()
+    src = _update_source()
     return {
         "web": _max_version(CHANGELOG_DIR),
+        "edition": _installed_edition(),
+        "displayVersion": _platform_version_label(),
+        "channel": src["channel"],
+        "channelPending": src["pending"],
         "preprocess": _preprocess_version(),
-        "repo": GITHUB_REPO,
+        "repo": src["repo"],
         "codeVersion": code["codeVersion"],
         "filesVersion": code["filesVersion"],
         "codeStale": code["stale"],
@@ -3996,21 +4178,22 @@ def _docs_list(force: bool = False) -> dict:
         _DOCS_CACHE.update(at=now, payload=payload, ttl=ttl)
         return payload
 
-    url = (f"https://api.github.com/repos/{GITHUB_REPO}/contents/{DOCS_DIR_REMOTE}"
+    repo = _release_repo()
+    url = (f"{_GITHUB_API_BASE}/repos/{repo}/contents/{DOCS_DIR_REMOTE}"
            f"?ref={DOCS_BRANCH}")
     _DOCS_LIVE.fetched = True
     try:
         entries = _http_get_json(url, timeout=12)
     except urllib.error.HTTPError as e:
         payload = {"docs": [], "error": "rate_limited" if e.code == 403 else "unreachable",
-                   "detail": f"HTTP {e.code}", "repo": GITHUB_REPO}
+                   "detail": f"HTTP {e.code}", "repo": repo}
         return fail(payload, 300.0 if e.code == 403 else _DOCS_ERR_TTL)
     except Exception as e:
-        payload = {"docs": [], "error": "unreachable", "detail": str(e)[:160], "repo": GITHUB_REPO}
+        payload = {"docs": [], "error": "unreachable", "detail": str(e)[:160], "repo": repo}
         return fail(payload, _DOCS_ERR_TTL)
 
     if not isinstance(entries, list):
-        payload = {"docs": [], "error": "no_folder", "repo": GITHUB_REPO}
+        payload = {"docs": [], "error": "no_folder", "repo": repo}
         return fail(payload, _DOCS_TTL)
 
     groups: dict[str, dict] = {}
@@ -4040,7 +4223,7 @@ def _docs_list(force: bool = False) -> dict:
         docs.append(g)
     docs.sort(key=lambda d: (d["latest"], d["id"]), reverse=True)
 
-    payload = {"docs": docs, "repo": GITHUB_REPO, "folder": DOCS_DIR_REMOTE,
+    payload = {"docs": docs, "repo": repo, "folder": DOCS_DIR_REMOTE,
                "skipped": skipped[:10]}
     _DOCS_CACHE.update(at=now, payload=payload, ttl=_DOCS_TTL, good=payload)
     return payload
@@ -4078,7 +4261,7 @@ def _doc_fetch(name: str) -> tuple[bytes, str] | None:
     known = {v["file"] for d in listing.get("docs", []) for v in d["versions"]}
     if name not in known:
         return None
-    url = (f"https://raw.githubusercontent.com/{GITHUB_REPO}/{DOCS_BRANCH}/"
+    url = (f"https://raw.githubusercontent.com/{_release_repo()}/{DOCS_BRANCH}/"
            f"{DOCS_DIR_REMOTE}/{urllib.parse.quote(name)}")
     req = urllib.request.Request(url, headers={"User-Agent": "lumen3d-admin"})
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -4304,11 +4487,12 @@ def _github_latest_release() -> dict:
     allows 60 unauthenticated requests an hour per IP — a shared campus NAT burns
     that fast. One answer serves every caller for five minutes.
     """
-    hit = _RELEASE_CACHE.get("latest")
+    repo = _release_repo()
+    hit = _RELEASE_CACHE.get(("latest", repo.lower()))
     if hit and (time.time() - hit[0]) < _RELEASE_TTL:
         return hit[1]
-    rel = _http_get_json(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest")
-    _RELEASE_CACHE["latest"] = (time.time(), rel)
+    rel = _http_get_json(f"{_GITHUB_API_BASE}/repos/{repo}/releases/latest")
+    _RELEASE_CACHE[("latest", repo.lower())] = (time.time(), rel)
     return rel
 
 
@@ -4447,10 +4631,44 @@ def _pipeline_update_state(info: dict, remote: dict | None = None) -> dict:
             "tag": remote.get("tag")}
 
 
+# LUMEN-FROZEN-BEGIN update-source
 def _update_check() -> dict:
+    """The latest release of the channel's repository and whether it is to be applied.
+
+    `mode`: ``update`` (a newer release), ``switch`` (the operator changed channel:
+    the release is applied whatever its number, every file rewritten) or
+    ``reinstall`` (a fork republished the installed tag with other bytes)."""
+    src = _update_source()
+    out = _update_check_raw(src)
+    out.update({
+        "channel": src["channel"], "repo": src["repo"], "edition": src["edition"],
+        "installedEdition": _installed_edition(),
+        "currentLabel": _platform_version_label(),
+        "latestLabel": _uc.display_version(out.get("latest"), src["edition"]),
+        "releasePubkey": src["pubkey"],
+        # The identity the operator confirmed: the staged tree must carry this one.
+        "fork": _uc.fork_identity(src["fork"]) if src["fork"] else None,
+        "forced": src["pending"],
+    })
+    out.setdefault("mode", "switch" if src["pending"] else "update")
+    return out
+
+
+def _release_asset_ok(url, repo: str, channel: str) -> bool:
+    """A fork's assets must be downloads of THAT repository's releases: its release
+    document is the fork's to write, and it could otherwise point the updater at
+    any address."""
+    if channel != "fork":
+        return True
+    prefix = f"{_GITHUB_WEB_BASE}/{repo}/releases/download/".lower()
+    return isinstance(url, str) and url.lower().startswith(prefix) and ".." not in url
+
+
+def _update_check_raw(src: dict) -> dict:
     current = _max_version(CHANGELOG_DIR) or "0.0.0"
+    repo = src["repo"]
     try:
-        rel = _http_get_json(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest")
+        rel = _http_get_json(f"{_GITHUB_API_BASE}/repos/{repo}/releases/latest")
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return {"current": current, "latest": None, "available": False, "noReleases": True}
@@ -4477,7 +4695,15 @@ def _update_check() -> dict:
         return {"current": current, "latest": None, "available": False,
                 "error": "unreachable", "detail": str(e)}
     latest = (rel.get("tag_name") or "").lstrip("v") or None
+    if latest and not re.fullmatch(r"\d{1,4}\.\d{1,5}\.\d{1,6}", latest):
+        return {"current": current, "latest": None, "available": False, "error": "bad_tag",
+                "detail": str(rel.get("tag_name"))[:60]}
     available = bool(latest) and _version_tuple(latest) > _version_tuple(current)
+    mode = "update"
+    if latest and src["pending"]:
+        # A channel switch: the new source's release replaces every file, whatever
+        # the numbers say (the same number on two repositories is two programs).
+        available, mode = True, "switch"
     # Prefer the curated runtime artifact (allowlist-built by tools/build_release.py,
     # ships version.json with per-file sha256) over GitHub's raw source zipball, and
     # pick up the SHA256SUMS asset when published so the download can be verified.
@@ -4491,6 +4717,10 @@ def _update_check() -> dict:
     candidates = []
     for a in rel.get("assets") or []:
         name = a.get("name") or ""
+        if not _release_asset_ok(a.get("browser_download_url"), repo, src["channel"]):
+            if _RELEASE_ASSET_RE.match(name) or name in ("SHA256SUMS", "SHA256SUMS.sig"):
+                asset_error = "foreign_asset_url"
+            continue
         if _RELEASE_ASSET_RE.match(name):
             candidates.append(a)
         elif name == "SHA256SUMS":
@@ -4498,7 +4728,9 @@ def _update_check() -> dict:
         elif name == "SHA256SUMS.sig":
             sig_url = a.get("browser_download_url")
     exact = [a for a in candidates if wanted and (a.get("name") or "").lower() == wanted.lower()]
-    if len(exact) == 1:
+    if asset_error:
+        pass
+    elif len(exact) == 1:
         a = exact[0]
         asset_url, asset_name, asset_size = a.get("browser_download_url"), a.get("name"), a.get("size")
     elif len(exact) > 1:
@@ -4509,6 +4741,17 @@ def _update_check() -> dict:
         asset_error = "no_release_asset"
     if not asset_error and not sums_url:
         asset_error = "no_checksums"
+    # A fork may republish a tag: same number, other bytes. The signed SHA256SUMS
+    # tells; it is compared with the one the last install verified.
+    if (latest and not available and src["channel"] == "fork" and sums_url and not asset_error
+            and _version_tuple(latest) == _version_tuple(current)):
+        installed = (_channel_explicit() or {}).get("installedSums")
+        try:
+            sums_now = hashlib.sha256(_fetch_url_bytes(sums_url)).hexdigest()
+        except Exception:
+            sums_now = None
+        if installed and sums_now and sums_now != installed:
+            available, mode = True, "reinstall"
     # One entry per version the update brings, oldest first. The release body is
     # only the newest changelog, so a host several releases behind reads the
     # others from the notes asset; a release older than that asset gets its body.
@@ -4539,8 +4782,413 @@ def _update_check() -> dict:
         "sumsUrl": sums_url,
         "sigUrl": sig_url,
         "assetError": asset_error,
-        "signingConfigured": bool(_RELEASE_PUBKEY_HEX),
+        "signingConfigured": bool(src["pubkey"]),
+        "mode": mode,
+        "downgrade": bool(latest) and _version_tuple(latest) < _version_tuple(current),
     }
+
+
+# ── Switching the update source to a fork (web 1.98.0) ──────────────────────────
+# `fork_probe` reads everything a decision needs WITHOUT changing anything: the
+# fork's identity (fork.json, covered by the fork's signed SHA256SUMS), whether
+# GitHub knows it as a fork of the official repository, the frozen core it changed
+# compared with the official release of its base, and the installed plugins it
+# would disable. `fork_switch` re-checks all of it, writes the channel (pending)
+# and starts the forced reinstall; `official_switch` does the same towards the
+# official repository; `channel_cancel` undoes a switch whose reinstall did not
+# complete. Twin: region `channel` of api/_admin_lib.php.
+
+_FORK_PROBE_CACHE: dict = {}
+_FORK_PROBE_TTL = 300.0
+_FORK_PROBE_LOCK = threading.Lock()
+_FORK_MIN_PLATFORM = (1, 98, 0)
+
+
+class _ProbeError(Exception):
+    def __init__(self, status: int, code: str, **extra):
+        super().__init__(code)
+        self.status, self.code, self.extra = status, code, extra
+
+
+def _gh_api(path: str) -> dict:
+    try:
+        data = _http_get_json(f"{_GITHUB_API_BASE}{path}")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise _ProbeError(404, "not_found")
+        if e.code in (403, 429):
+            raise _ProbeError(502, "rate_limited", detail=f"HTTP {e.code}")
+        raise _ProbeError(502, "unreachable", detail=f"HTTP {e.code}")
+    except _ProbeError:
+        raise
+    except Exception as e:
+        raise _ProbeError(502, "unreachable", detail=str(e)[:160])
+    if not isinstance(data, dict):
+        raise _ProbeError(502, "bad_answer")
+    return data
+
+
+def _release_files(rel: dict, repo: str) -> dict:
+    """{asset name: download URL} of a release, only for downloads of that very
+    repository (see _release_asset_ok)."""
+    out = {}
+    for a in rel.get("assets") or []:
+        if not isinstance(a, dict):
+            continue
+        name, url = a.get("name"), a.get("browser_download_url")
+        if isinstance(name, str) and _release_asset_ok(url, repo, "fork"):
+            out[name] = url
+    return out
+
+
+def _parse_detached_sig(raw: bytes) -> bytes:
+    txt = raw.strip()
+    if re.fullmatch(rb"[0-9a-fA-F]{128}", txt):
+        return bytes.fromhex(txt.decode("ascii"))
+    return raw if len(raw) == 64 else txt
+
+
+def _signed_sums(files: dict, pubkey: str) -> tuple[dict, bytes]:
+    if "SHA256SUMS" not in files:
+        raise _ProbeError(422, "no_checksums")
+    if "SHA256SUMS.sig" not in files:
+        raise _ProbeError(422, "unsigned_release")
+    try:
+        raw = _fetch_url_bytes(files["SHA256SUMS"])
+        sig = _parse_detached_sig(_fetch_url_bytes(files["SHA256SUMS.sig"], limit=4096))
+    except Exception as e:
+        raise _ProbeError(502, "unreachable", detail=str(e)[:160])
+    if _ed25519 is None or not _ed25519.verify(bytes.fromhex(pubkey), raw, sig):
+        raise _ProbeError(422, "signature_invalid")
+    return _parse_sha256sums(raw), raw
+
+
+def _listed_asset(files: dict, sums: dict, name: str, limit: int) -> bytes:
+    if name not in files or name not in sums:
+        raise _ProbeError(422, "asset_missing", asset=name)
+    try:
+        data = _fetch_url_bytes(files[name], limit=limit)
+    except Exception as e:
+        raise _ProbeError(502, "unreachable", detail=str(e)[:160])
+    if hashlib.sha256(data).hexdigest() != sums[name]:
+        raise _ProbeError(422, "asset_unverified", asset=name)
+    return data
+
+
+def _frozen_doc(raw: bytes) -> dict:
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise _ProbeError(422, "bad_frozen_manifest")
+    if _uc.frozen_manifest_problem(doc):
+        raise _ProbeError(422, "bad_frozen_manifest")
+    return doc
+
+
+def _official_frozen(base: str) -> dict:
+    """The frozen-core hashes of an official release, proven by the official key."""
+    rel = _gh_api(f"/repos/{GITHUB_REPO}/releases/tags/v{base}")
+    files = _release_files(rel, GITHUB_REPO)
+    sums, _ = _signed_sums(files, _RELEASE_PUBKEY_HEX)
+    return _frozen_doc(_listed_asset(files, sums, f"{_uc.FROZEN_ASSET_PREFIX}{base}.json", 256 * 1024))
+
+
+def _identity_hash(identity: dict) -> str:
+    return hashlib.sha256(json.dumps(_uc.fork_identity(identity), sort_keys=True,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _plugins_for_edition(target_version: str, target_edition: str) -> dict:
+    """The installed plugins a switch to `target_edition` disables, and whether a
+    render mode survives it."""
+    disabled = _load_disabled_plugins()
+    overrides = _load_edition_overrides()
+    approvals, manifest = _load_trust_store(), _release_manifest_files()
+    off, shaders_left, shaders_now = [], 0, 0
+    for p in _list_plugins():
+        path = p.get("path")
+        h = _classify_plugin(path, MODULES_DIR / path, approvals, manifest)["hash"]
+        g = _plugin_compat(p, path, h, target_version, target_edition, overrides)
+        enabled_shader = p.get("placement") == "shaders" and path not in disabled
+        shaders_now += 1 if enabled_shader else 0
+        if g["compat"]:
+            shaders_left += 1 if enabled_shader else 0
+            continue
+        off.append({"path": path, "name": p.get("name") or p.get("id") or path,
+                    "placement": p.get("placement"), "edition": g["edition"],
+                    "editionMismatch": g["versionOk"] and not g["editionOk"],
+                    "reason": g["compatReason"]})
+    return {"disabled": off, "renderModeLeft": shaders_left > 0 or shaders_now == 0}
+
+
+def _fork_probe_uncached(repo: str) -> dict:
+    meta = _gh_api(f"/repos/{repo}")
+    canonical = meta.get("full_name") if isinstance(meta.get("full_name"), str) else repo
+    if _uc.parse_repo(canonical) != canonical:
+        raise _ProbeError(502, "bad_answer")
+    source = meta.get("source") if isinstance(meta.get("source"), dict) else {}
+    parent = source.get("full_name") if isinstance(source.get("full_name"), str) else None
+    is_fork = meta.get("fork") is True and _uc.is_official_repo(parent)
+    try:
+        rel = _gh_api(f"/repos/{canonical}/releases/latest")
+    except _ProbeError as e:
+        if e.code == "not_found":
+            raise _ProbeError(404, "no_release")
+        raise
+    tag = rel.get("tag_name") if isinstance(rel.get("tag_name"), str) else ""
+    latest = tag.lstrip("v")
+    if not re.fullmatch(r"\d{1,4}\.\d{1,5}\.\d{1,6}", latest):
+        raise _ProbeError(422, "bad_tag", tag=tag[:40])
+    files = _release_files(rel, canonical)
+    if _uc.FORK_ASSET_NAME not in files:
+        raise _ProbeError(422, "no_fork_identity")
+    try:
+        fork_raw = _fetch_url_bytes(files[_uc.FORK_ASSET_NAME], limit=64 * 1024)
+        doc = json.loads(fork_raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise _ProbeError(422, "bad_fork_identity", reason="not_json")
+    except Exception as e:
+        raise _ProbeError(502, "unreachable", detail=str(e)[:160])
+    problem = _uc.fork_doc_problem(doc)
+    if problem:
+        raise _ProbeError(422, "bad_fork_identity", reason=problem)
+    if not _uc.same_repo(doc["repo"], canonical):
+        raise _ProbeError(409, "repo_mismatch", declared=doc["repo"], repo=canonical)
+    # The key fork.json declares must be the one that signed the release that ships it.
+    sums, _ = _signed_sums(files, doc["releasePubkey"])
+    if hashlib.sha256(fork_raw).hexdigest() != sums.get(_uc.FORK_ASSET_NAME):
+        raise _ProbeError(422, "asset_unverified", asset=_uc.FORK_ASSET_NAME)
+    zip_name = f"lumen3d-web-{latest}.zip"
+    if zip_name not in files or zip_name not in sums:
+        raise _ProbeError(422, "unverifiable_release", reason="no_release_asset")
+    if (_version_tuple(latest) < _FORK_MIN_PLATFORM
+            or _version_tuple(doc["base"]) < _FORK_MIN_PLATFORM):
+        raise _ProbeError(422, "fork_too_old", version=latest, base=doc["base"])
+    identity = _uc.fork_identity(doc)
+    edition = _uc.edition_of(identity)
+
+    frozen = {"status": "unavailable"}
+    try:
+        fork_frozen = _frozen_doc(_listed_asset(files, sums, f"{_uc.FROZEN_ASSET_PREFIX}{latest}.json", 256 * 1024))
+        official = _official_frozen(identity["base"])
+        diff = _uc.frozen_diff(official, fork_frozen)
+        frozen = {"status": "clean" if diff["clean"] else "modified", "base": identity["base"],
+                  "modified": diff["modified"], "missing": diff["missing"]}
+    except _ProbeError as e:
+        frozen = {"status": "unavailable", "reason": e.code}
+
+    current = _max_version(CHANGELOG_DIR) or "0.0.0"
+    plugins = _plugins_for_edition(latest, edition)
+    warnings = []
+    if not is_fork:
+        warnings.append("not_github_fork")
+    if _version_tuple(latest) < _version_tuple(current):
+        warnings.append("downgrade")
+    if frozen["status"] == "modified":
+        warnings.append("frozen_modified")
+    elif frozen["status"] == "unavailable":
+        warnings.append("frozen_unavailable")
+    if plugins["disabled"]:
+        warnings.append("plugins_disabled")
+    if not plugins["renderModeLeft"]:
+        warnings.append("no_render_mode")
+    body = rel.get("body")
+    return {
+        "repo": canonical, "isFork": is_fork, "parent": parent,
+        "htmlUrl": f"{_GITHUB_WEB_BASE}/{canonical}",
+        "tag": tag, "version": latest, "displayVersion": _uc.display_version(latest, edition),
+        "publishedAt": rel.get("published_at") if isinstance(rel.get("published_at"), str) else None,
+        "notes": body[:20000] if isinstance(body, str) else None,
+        "identity": identity, "identityHash": _identity_hash(identity), "edition": edition,
+        "fingerprint": _uc.key_fingerprint(identity["releasePubkey"]),
+        "marketplaceFingerprint": _uc.key_fingerprint(identity["marketplace"]["pubkey"]),
+        "frozen": frozen, "plugins": plugins,
+        "current": current, "currentLabel": _platform_version_label(),
+        "currentEdition": _installed_edition(),
+        "downgrade": _version_tuple(latest) < _version_tuple(current),
+        "warnings": warnings,
+    }
+
+
+def _fork_probe(url_text, fresh: bool = True) -> tuple[int, dict]:
+    repo = _uc.parse_repo(url_text)
+    if repo is None:
+        return 422, {"error": "bad_repo_url"}
+    if _uc.is_official_repo(repo):
+        return 409, {"error": "official_repo"}
+    key = repo.lower()
+    now = time.monotonic()
+    with _FORK_PROBE_LOCK:
+        hit = _FORK_PROBE_CACHE.get(key)
+        if hit and not fresh and now - hit[0] < _FORK_PROBE_TTL:
+            return 200, hit[1]
+    try:
+        result = _fork_probe_uncached(repo)
+    except _ProbeError as e:
+        return e.status, {"error": e.code, **e.extra}
+    with _FORK_PROBE_LOCK:
+        _FORK_PROBE_CACHE[key] = (now, result)
+    return 200, result
+
+
+def _channel_write(doc: dict | None) -> bool:
+    try:
+        if doc is None:
+            CHANNEL_FILE.unlink(missing_ok=True)
+        else:
+            _atomic_write(CHANNEL_FILE, json.dumps(doc, indent=2, ensure_ascii=False))
+        return True
+    except OSError:
+        return False
+
+
+def _channel_now_doc() -> dict:
+    """The channel in force, as a document (an implicit one is spelled out)."""
+    explicit = _channel_explicit()
+    if explicit is not None:
+        return explicit
+    ident = _installed_identity()
+    if ident:
+        return {"schema": _uc.CHANNEL_SCHEMA, "channel": "fork", "fork": _uc.fork_identity(ident),
+                "pending": False}
+    return _uc.default_channel()
+
+
+def _update_busy() -> bool:
+    return bool(_UPDATE_STATE.get("running")) or JOURNAL_FILE.exists()
+
+
+def _fork_switch(body: dict) -> tuple[int, dict]:
+    if not _verify_password(str(body.get("password") or ""), (_load_credential() or {}).get("password_pbkdf2") or ""):
+        return 401, {"error": "bad_password"}
+    if _update_busy():
+        return 409, {"error": "update_running"}
+    status, probe = _fork_probe(body.get("url"), fresh=False)
+    if status != 200:
+        return status, probe
+    if body.get("identityHash") != probe["identityHash"]:
+        return 409, {"error": "identity_changed"}
+    if str(body.get("confirmName") or "").strip() != probe["identity"]["name"]:
+        return 422, {"error": "confirm_mismatch"}
+    keep = body.get("keepPlugins") is True
+    at = datetime.now().replace(microsecond=0).isoformat()
+    with _CHANNEL_LOCK:
+        doc = _uc.make_fork_channel(probe["identity"], _channel_now_doc(), at, keep)
+        if not _channel_write(doc):
+            return 500, {"error": "channel_write_failed"}
+    forced = []
+    if keep:
+        # The operator chose to keep running the plugins of the previous edition:
+        # each one is accepted, for its present bytes, on the edition to come.
+        approvals, manifest = _load_trust_store(), _release_manifest_files()
+        with _PLUGIN_STATE_LOCK:
+            rows = _load_edition_overrides()
+            for p in _list_plugins():
+                path = p["path"]
+                if _uc.edition_ok(probe["edition"], p.get("edition"), False)[0]:
+                    continue
+                h = _classify_plugin(path, MODULES_DIR / path, approvals, manifest)["hash"]
+                if _uc.valid_hex64(h):
+                    rows[path] = {"hash": h, "pluginEdition": p.get("edition") or _uc.OFFICIAL_EDITION,
+                                  "platformEdition": probe["edition"], "at": at}
+                    forced.append(path)
+            _save_edition_overrides(rows)
+    ok, st, pl = _start_update()
+    return 200, {"ok": True, "channel": _channel_state(), "pluginsForced": forced,
+                 "updateStarted": ok, "updateStatus": st, "update": pl}
+
+
+def _official_switch(body: dict) -> tuple[int, dict]:
+    if not _verify_password(str(body.get("password") or ""), (_load_credential() or {}).get("password_pbkdf2") or ""):
+        return 401, {"error": "bad_password"}
+    if _update_busy():
+        return 409, {"error": "update_running"}
+    if str(body.get("confirm") or "").strip().lower() != "official":
+        return 422, {"error": "confirm_mismatch"}
+    now_doc = _channel_now_doc()
+    if now_doc.get("channel") == "official" and _installed_edition() == _uc.OFFICIAL_EDITION:
+        return 409, {"error": "already_official"}
+    at = datetime.now().replace(microsecond=0).isoformat()
+    with _CHANNEL_LOCK:
+        if not _channel_write(_uc.make_official_channel(now_doc, at)):
+            return 500, {"error": "channel_write_failed"}
+    ok, st, pl = _start_update()
+    return 200, {"ok": True, "channel": _channel_state(),
+                 "updateStarted": ok, "updateStatus": st, "update": pl}
+
+
+def _channel_cancel() -> tuple[int, dict]:
+    """Undo a switch whose reinstall has not completed (the code on disk is still
+    the previous source's)."""
+    if _update_busy():
+        return 409, {"error": "update_running"}
+    with _CHANNEL_LOCK:
+        doc = _channel_explicit()
+        if not doc or not doc.get("pending"):
+            return 409, {"error": "not_pending"}
+        prev = doc.get("previous")
+        if isinstance(prev, dict) and not _uc.channel_problem(prev):
+            prev = {**prev, "pending": False}
+            # Back to the source the installed code came from: nothing to reinstall.
+            if _uc.expected_edition(prev) == _installed_edition():
+                ok = _channel_write(prev)
+            else:
+                ok = _channel_write(None)
+        else:
+            ok = _channel_write(None)
+    if not ok:
+        return 500, {"error": "channel_write_failed"}
+    return 200, {"ok": True, "channel": _channel_state()}
+
+
+def _channel_state() -> dict:
+    src = _update_source()
+    ch = _channel_explicit() or {}
+    fork = src["fork"]
+    return {
+        "channel": src["channel"], "explicit": bool(ch), "pending": src["pending"],
+        "repo": src["repo"], "edition": src["edition"],
+        "installedEdition": _installed_edition(),
+        "web": _max_version(CHANGELOG_DIR), "displayVersion": _platform_version_label(),
+        "fork": ({"name": fork["name"], "repo": fork["repo"], "base": fork["base"],
+                  "fingerprint": _uc.key_fingerprint(fork["releasePubkey"]),
+                  "marketplace": fork["marketplace"]["catalog"],
+                  "marketplaceFingerprint": _uc.key_fingerprint(fork["marketplace"]["pubkey"])}
+                 if fork else None),
+        "switchedAt": ch.get("switchedAt"), "installedTag": ch.get("installedTag"),
+        "installedAt": ch.get("installedAt"),
+        "canCancel": bool(src["pending"]) and not _update_busy(),
+        "official": {"repo": GITHUB_REPO, "fingerprint": _uc.key_fingerprint(_RELEASE_PUBKEY_HEX)},
+    }
+
+
+def _plugin_force_edition(path, force: bool) -> tuple[int, dict]:
+    safe = _safe_plugin_path(path) if isinstance(path, str) else None
+    if not safe:
+        return 400, {"error": "bad_path"}
+    placement, folder = safe
+    mod_dir = MODULES_DIR / placement / folder
+    meta = _uc.read_json(mod_dir / "plugin.json", 256 * 1024)
+    if not isinstance(meta, dict):
+        return 404, {"error": "not_installed"}
+    with _PLUGIN_STATE_LOCK:
+        rows = _load_edition_overrides()
+        if force:
+            if _uc.edition_ok(_installed_edition(), meta.get("edition"), False)[0]:
+                return 409, {"error": "not_needed"}
+            h = _classify_plugin(path, mod_dir, _load_trust_store(), _release_manifest_files())["hash"]
+            if not _uc.valid_hex64(h):
+                return 409, {"error": "unreadable_plugin"}
+            rows[path] = {"hash": h, "pluginEdition": meta.get("edition") or _uc.OFFICIAL_EDITION,
+                          "platformEdition": _installed_edition(),
+                          "at": datetime.now().replace(microsecond=0).isoformat()}
+        elif rows.pop(path, None) is None:
+            return 200, {"ok": True, "editionForced": False}
+        if not _save_edition_overrides(rows):
+            return 500, {"error": "overrides_write_failed"}
+    global _TRUST_EPOCH
+    _TRUST_EPOCH += 1
+    return 200, {"ok": True, "editionForced": bool(force)}
 
 
 # Paths (relative, posix) the update pipeline must NEVER touch — not in the backup
@@ -4557,6 +5205,8 @@ _UPDATE_PROTECT = (
     "api/marketplace-state.json",   # highest marketplace catalog serial seen (anti-rollback)
     "api/marketplace-sources.json", "api/plugin-sources.json",   # the operator's catalogs, where each plugin came from
     "api/marketplace-cache",        # catalog pictures kept by hash
+    "api/update-channel.json",      # the operator's update source (official / a fork)
+    "api/plugin-edition-overrides.json",   # plugins the operator runs on another edition
     "api/page-drafts",   # unpublished page drafts (private half of config/pages/*)
     "api/page-versions", # version history of the pages (restores a deleted page)
     "secrets",          # Ed25519 signing seeds — never shipped, never overwritten
@@ -4581,6 +5231,7 @@ def _is_protected_rel(rel: str) -> bool:
         if rel == p or rel.startswith(p + "/"):
             return True
     return False
+# LUMEN-FROZEN-END update-source
 
 
 class _UpdateError(OSError):
@@ -4655,7 +5306,10 @@ def _start_update():
             return False, 400, {"error": "unverifiable_release",
                                 "reason": info.get("assetError") or "no_release_asset",
                                 "info": info}
-        blocking = _update_preflight_report(info.get("latest")).get("blocking") or []
+        # A channel switch is applied whatever the plugins say: the operator saw the
+        # list of plugins it disables before confirming it.
+        blocking = ([] if info.get("mode") == "switch" else
+                    _update_preflight_report(info.get("latest"), info.get("edition")).get("blocking") or [])
         if blocking:
             _UPDATE_STATE["running"] = False
             return False, 409, {"error": "preflight_blocked", "blocking": blocking}
@@ -4786,6 +5440,7 @@ def _fetch_sha256sums(url: str) -> dict:
     return _parse_sha256sums(_fetch_url_bytes(url))
 
 
+# LUMEN-FROZEN-BEGIN release-verify
 def _verify_release_signature(sums_raw: bytes, info: dict) -> None:
     """Authenticity gate (L7). The detached SHA256SUMS.sig must verify against the
     PINNED public key (_RELEASE_PUBKEY_HEX) over the EXACT bytes of SHA256SUMS.
@@ -4794,7 +5449,14 @@ def _verify_release_signature(sums_raw: bytes, info: dict) -> None:
     With no key pinned, this is a no-op except for a loud "unsigned" warning — the
     integrity chain (sha256) still holds, but authenticity is not proven.
     """
-    if not _RELEASE_PUBKEY_HEX:
+    # The key of the channel the release was looked up on (update_check puts it in
+    # `info`): the official pin, or the fork key the operator confirmed. A fork
+    # always has one (update_channel.fork_doc_problem), so a fork release is never
+    # accepted unsigned.
+    pubkey = info["releasePubkey"] if "releasePubkey" in info else _RELEASE_PUBKEY_HEX
+    if info.get("channel") == "fork" and not _uc.valid_hex64(pubkey):
+        raise _UpdateError("signature_invalid", "canal fork sans clé de signature (fail-closed)")
+    if not pubkey:
         print("MAJ: clé de signature non configurée — vérification d'intégrité "
               "seule (sha256), authenticité NON prouvée. Voir tools/gen_signing_key.py.",
               flush=True)
@@ -4820,13 +5482,13 @@ def _verify_release_signature(sums_raw: bytes, info: dict) -> None:
             sig = txt
     except Exception as e:
         raise _UpdateError("signature_invalid", f"signature illisible: {e}")
-    if not _ed25519.verify(bytes.fromhex(_RELEASE_PUBKEY_HEX), sums_raw, sig):
+    if not _ed25519.verify(bytes.fromhex(pubkey), sums_raw, sig):
         raise _UpdateError("signature_invalid", "signature de release invalide — authenticité refusée (fail-closed)")
-    print(f"MAJ: signature de release vérifiée (Ed25519, clé {_RELEASE_PUBKEY_HEX[:16]}…).",
+    print(f"MAJ: signature de release vérifiée (Ed25519, clé {pubkey[:16]}…).",
           flush=True)
 
 
-def _verify_release_download(info: dict, zip_path: Path) -> None:
+def _verify_release_download(info: dict, zip_path: Path) -> str:
     """Integrity + authenticity of a downloaded release, fail-closed.
 
     The asset MUST have its own line in SHA256SUMS and the digest MUST match: an
@@ -4845,6 +5507,8 @@ def _verify_release_download(info: dict, zip_path: Path) -> None:
         raise _UpdateError("release_unverifiable", f"{name} absent de SHA256SUMS — archive non couverte, refusée (fail-closed)")
     if _sha256_file(zip_path) != expected:
         raise _UpdateError("release_unverifiable", "empreinte SHA-256 de l'archive invalide")
+    # What the install verified, kept by the channel to notice a republished tag.
+    return hashlib.sha256(sums_raw).hexdigest()
 
 
 def _extract_release(zip_path: Path, dest: Path) -> Path:
@@ -4868,15 +5532,19 @@ def _extract_release(zip_path: Path, dest: Path) -> Path:
     if len(entries) == 1 and (entries[0] / "dev_server.py").exists():
         return entries[0]
     raise OSError("archive invalide: dev_server.py introuvable à la racine")
+# LUMEN-FROZEN-END release-verify
 
 
 # ── Plugin marketplace (curated, signed, operator-initiated) ─────────────────────
 
+# LUMEN-FROZEN-BEGIN marketplace-verify
 def _verify_marketplace_signature(data_raw: bytes, sig_url) -> None:
     """Verify a detached Ed25519 signature over data_raw against the PINNED marketplace
     key. Fail-closed once keyed (missing/invalid sig ⇒ refuse); no-op + warning when
-    unkeyed. Twin of _verify_release_signature, but with the SEPARATE marketplace key."""
-    if not _MARKETPLACE_PUBKEY_HEX:
+    unkeyed. Twin of _verify_release_signature, but with the SEPARATE marketplace key
+    (the official pin, or the catalog key of the installed fork)."""
+    pubkey = _mkt_pubkey()
+    if not pubkey:
         print("MARKETPLACE: clé non configurée — intégrité sha256 seule, authenticité "
               "NON prouvée. Voir tools/gen_signing_key.py.", flush=True)
         return
@@ -4892,7 +5560,7 @@ def _verify_marketplace_signature(data_raw: bytes, sig_url) -> None:
         sig = raw
     else:
         sig = txt
-    if not _ed25519.verify(bytes.fromhex(_MARKETPLACE_PUBKEY_HEX), data_raw, sig):
+    if not _ed25519.verify(bytes.fromhex(pubkey), data_raw, sig):
         raise OSError("signature marketplace invalide — authenticité refusée (fail-closed)")
 
 
@@ -4917,24 +5585,36 @@ def _marketplace_check_serial(doc: dict) -> None:
     serial = doc.get("serial", 0)
     if isinstance(serial, bool) or not isinstance(serial, int) or serial < 0:
         raise OSError("catalog_invalid_serial")
-    if not _MARKETPLACE_PUBKEY_HEX:
+    if not _mkt_pubkey():
         return
+    # Each catalog counts its own serials: the official one keeps the historic
+    # top-level fields, a fork's catalog has its own row (keyed by its URL), so
+    # switching edition neither trips nor resets the other's anti-rollback.
+    url = _mkt_catalog_url()
+    official = url == _MARKETPLACE_CATALOG_URL
     with _MARKETPLACE_STATE_LOCK:
         try:
             state = json.loads(MARKETPLACE_STATE_FILE.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             state = {}
-        seen = state.get("highestSerial", 0) if isinstance(state, dict) else 0
+        state = state if isinstance(state, dict) else {}
+        forks = state.get("catalogs") if isinstance(state.get("catalogs"), dict) else {}
+        row = state if official else (forks.get(url) if isinstance(forks.get(url), dict) else {})
+        seen = row.get("highestSerial", 0)
         seen = seen if isinstance(seen, int) and not isinstance(seen, bool) and seen >= 0 else 0
         if serial < seen:
             raise MarketplaceRollback(serial, seen)
         if serial > seen:
             issued = doc.get("issuedAt")
-            _atomic_write(MARKETPLACE_STATE_FILE, json.dumps({
-                "highestSerial": serial,
-                "issuedAt": issued if isinstance(issued, str) else None,
-                "acceptedAt": datetime.now().isoformat(timespec="seconds"),
-            }, indent=2))
+            new_row = {"highestSerial": serial,
+                       "issuedAt": issued if isinstance(issued, str) else None,
+                       "acceptedAt": datetime.now().isoformat(timespec="seconds")}
+            if official:
+                state.update(new_row)
+            else:
+                forks[url] = new_row
+                state["catalogs"] = forks
+            _atomic_write(MARKETPLACE_STATE_FILE, json.dumps(state, indent=2))
 
 
 def _fetch_marketplace_catalog() -> list:
@@ -4942,16 +5622,18 @@ def _fetch_marketplace_catalog() -> list:
     The catalog itself is signed (URL + '.sig') so the LIST of what-to-install is not
     forgeable, not just each release; its serial is then checked against the highest
     this host has accepted (anti-rollback)."""
-    if not _MARKETPLACE_CATALOG_URL:
+    url = _mkt_catalog_url()
+    if not url:
         raise OSError("marketplace_not_configured")
-    raw = _fetch_url_bytes(_MARKETPLACE_CATALOG_URL, limit=1 << 20)
-    _verify_marketplace_signature(raw, _MARKETPLACE_CATALOG_URL + ".sig")
+    raw = _fetch_url_bytes(url, limit=1 << 20)
+    _verify_marketplace_signature(raw, url + ".sig")
     data = json.loads(raw.decode("utf-8"))
     plugins = data.get("plugins") if isinstance(data, dict) else None
     if not isinstance(plugins, list):
         raise OSError("catalogue marketplace invalide")
     _marketplace_check_serial(data)
     return plugins
+# LUMEN-FROZEN-END marketplace-verify
 
 
 def _clip(v, n):
@@ -4975,6 +5657,7 @@ def _mkt_card_fields(e: dict) -> dict:
         "sandboxCapabilities": ([c[:60] for c in caps[:20] if isinstance(c, str)] if isinstance(caps, list) else None),
         "latestVersion": latest if isinstance(latest, str) and re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,39}", latest) else None,
         "recommended": e.get("recommended") is True,
+        "edition": e.get("edition") if _uc.valid_edition(e.get("edition")) else (_uc.OFFICIAL_EDITION if e.get("edition") is None else None),
         "publishedAt": (e.get("publishedAt") if isinstance(e.get("publishedAt"), str)
                         and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.+-]{0,20}Z?)?", e["publishedAt"]) else None),
     }
@@ -5009,6 +5692,7 @@ def _marketplace_list(source_id: str = "official") -> dict:
     except Exception as e:
         return {**base, "error": str(e), "plugins": []}
     ver = _max_version(CHANGELOG_DIR)
+    edition = _installed_edition()
     installed = {p["path"]: p for p in _list_plugins()}
     out = []
     for e in entries:
@@ -5019,6 +5703,10 @@ def _marketplace_list(source_id: str = "official") -> dict:
         known_placement = isinstance(placement, str) and placement in PLUGIN_PLACEMENTS
         path = f"{placement}/{pid}" if known_placement else None
         ok_c, reason_c = _compat_satisfies(ver, e.get("platformCompat"))
+        ed_ok, ed_reason = _uc.edition_ok(edition, e.get("edition"), False)
+        edition_mismatch = ok_c and not ed_ok
+        if ok_c and not ed_ok:
+            ok_c, reason_c = False, ed_reason
         if not known_placement:
             # Can never be installed here: disable the button instead of failing after the click.
             ok_c = False
@@ -5038,6 +5726,8 @@ def _marketplace_list(source_id: str = "official") -> dict:
                      "updateAvailable": newer and ok_c,
                      "updateBlocked": newer and not ok_c,
                      "compat": ok_c, "compatReason": reason_c,
+                     # Only the edition stands in the way: the operator may force it.
+                     "editionMismatch": edition_mismatch,
                      "source": src["id"],
                      "images": [f"api/admin.php?action=marketplace_image&source={src['id']}"
                                 f"&id={urllib.parse.quote(pid, safe='')}&n={i}" for i in range(n_img)
@@ -5148,16 +5838,18 @@ def _sweep_stale_staging(folder: Path, prefix: str, max_age: float = 3600.0) -> 
         shutil.rmtree(p, ignore_errors=True)
 
 
-def _install_marketplace_plugin(catalog_id: str, password: str, upgrade: bool = False):
+def _install_marketplace_plugin(catalog_id: str, password: str, upgrade: bool = False,
+                                force_edition: bool = False):
     if not _PLUGIN_OP_LOCK.acquire(blocking=False):
         return False, 409, {"error": "plugin_busy"}
     try:
-        return _install_marketplace_plugin_locked(catalog_id, password, upgrade)
+        return _install_marketplace_plugin_locked(catalog_id, password, upgrade, force_edition)
     finally:
         _PLUGIN_OP_LOCK.release()
 
 
-def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: bool = False):
+def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: bool = False,
+                                       force_edition: bool = False):
     """Install — or with upgrade=True, replace in place — a first-party plugin from
     the signed catalog. Operator-initiated, re-auth'd, verified fail-closed; on ANY
     failure js/modules is left untouched, which for an upgrade means the working
@@ -5167,7 +5859,7 @@ def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: 
     stale = _stale_code_problem()
     if stale:
         return False, 409, stale
-    if not _MARKETPLACE_CATALOG_URL:
+    if not _mkt_catalog_url():
         return False, 400, {"error": "marketplace_not_configured"}
     if not _verify_password(password or "", (_load_credential() or {}).get("password_pbkdf2") or ""):
         return False, 401, {"error": "bad_password"}
@@ -5193,6 +5885,11 @@ def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: 
     ok_c, reason_c = _compat_satisfies(_max_version(CHANGELOG_DIR), entry.get("platformCompat"))
     if not ok_c:
         return False, 409, {"error": "incompatible", "detail": reason_c}
+    ed_ok, ed_reason = _uc.edition_ok(_installed_edition(), entry.get("edition"), False)
+    if not ed_ok and not force_edition:
+        return False, 409, {"error": "edition_mismatch", "detail": ed_reason,
+                            "edition": entry.get("edition") or _uc.OFFICIAL_EDITION,
+                            "platformEdition": _installed_edition()}
     asset_url, sums_url, sig_url = entry.get("assetUrl"), entry.get("sumsUrl"), entry.get("sigUrl")
     if not asset_url:
         return False, 400, {"error": "no_asset"}
@@ -5223,7 +5920,7 @@ def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: 
         # AUTHENTICATED — trust it and skip the per-plugin SHA256SUMS + .sig fetches (2 fewer
         # sequential GitHub round-trips per install; the install was ~12s from 5 raw requests).
         # Fall back to the detached SHA256SUMS chain when the catalog is unsigned.
-        if _MARKETPLACE_PUBKEY_HEX and entry.get("sha256"):
+        if _mkt_pubkey() and entry.get("sha256"):
             if str(entry["sha256"]).lower() != digest:
                 raise OSError("sha256 du zip ≠ catalogue (signé)")
         elif sums_url:
@@ -5276,8 +5973,10 @@ def _install_marketplace_plugin_locked(catalog_id: str, password: str, upgrade: 
     global _TRUST_EPOCH
     _TRUST_EPOCH += 1
     _plugin_source_record(path, OFFICIAL_SOURCE_ID, meta.get("version"))
+    forced = not ed_ok and _edition_override_record(path, meta, server_hash)
     return True, 200, {"ok": True, "path": path, "mode": mode,
-                       "version": meta.get("version"), "upgraded": bool(upgrade)}
+                       "version": meta.get("version"), "upgraded": bool(upgrade),
+                       "editionForced": bool(forced)}
 
 
 # ── Marketplace sources (third-party catalogs) ────────────────────────────────
@@ -5419,8 +6118,9 @@ def _mkt_sources_save(rows: list) -> bool:
 
 
 def _mkt_official_source() -> dict:
-    return {"id": OFFICIAL_SOURCE_ID, "name": OFFICIAL_SOURCE_ID, "url": _MARKETPLACE_CATALOG_URL,
-            "pubkey": _MARKETPLACE_PUBKEY_HEX, "addedAt": "", "official": True}
+    return {"id": OFFICIAL_SOURCE_ID, "name": _mkt_official_name(), "url": _mkt_catalog_url(),
+            "pubkey": _mkt_pubkey(), "addedAt": "", "official": True,
+            "edition": _installed_edition()}
 
 
 def _mkt_source(source_id):
@@ -5434,7 +6134,8 @@ def _mkt_source(source_id):
 
 def _mkt_source_public(src: dict) -> dict:
     return {"id": src["id"], "name": src["name"], "url": src["url"], "official": bool(src["official"]),
-            "signed": bool(src.get("pubkey")), "addedAt": src.get("addedAt", "")}
+            "signed": bool(src.get("pubkey")), "addedAt": src.get("addedAt", ""),
+            **({"edition": src["edition"]} if src.get("edition") else {})}
 
 
 def _mkt_sources_public() -> list:
@@ -5512,7 +6213,7 @@ def _mkt_source_add(url, name, pubkey, password):
             "official": False}
     with _MKT_SRC_LOCK:
         rows = _mkt_sources_load()
-        if url == _MARKETPLACE_CATALOG_URL or any(r["id"] == cand["id"] for r in rows):
+        if url == _mkt_catalog_url() or any(r["id"] == cand["id"] for r in rows):
             return False, 409, {"error": "source_exists"}
         if len(rows) >= _MKT_MAX_SOURCES:
             return False, 409, {"error": "too_many_sources", "limit": _MKT_MAX_SOURCES}
@@ -5564,6 +6265,10 @@ def _plugin_source_record(path: str, source: str, version) -> None:
     with _PLUGIN_SRC_LOCK:
         rows = _plugin_sources_load()
         rows[path] = {"source": source, "version": str(version or ""), "at": datetime.now().replace(microsecond=0).isoformat()}
+        if source == OFFICIAL_SOURCE_ID:
+            # The platform catalog is the official one OR a fork's: which edition it
+            # served is part of where the plugin came from.
+            rows[path]["edition"] = _installed_edition()
         try:
             PLUGIN_SOURCES_FILE.parent.mkdir(parents=True, exist_ok=True)
             _atomic_write(PLUGIN_SOURCES_FILE, json.dumps({"plugins": rows}, indent=2, ensure_ascii=False))
@@ -5584,7 +6289,15 @@ def _plugin_source_forget(path: str) -> None:
 def _plugin_source_of(path: str) -> str:
     rec = _plugin_sources_load().get(path)
     s = rec.get("source") if rec else None
-    return s if isinstance(s, str) and s else OFFICIAL_SOURCE_ID
+    s = s if isinstance(s, str) and s else OFFICIAL_SOURCE_ID
+    if s == OFFICIAL_SOURCE_ID:
+        # A plugin of the platform catalog of ANOTHER edition (installed before a
+        # switch) is not this catalog's: it is never updated from it.
+        ed = rec.get("edition") if rec else None
+        ed = ed if _uc.valid_edition(ed) else _uc.OFFICIAL_EDITION
+        if ed != _installed_edition():
+            return f"{OFFICIAL_SOURCE_ID}@{ed}"
+    return s
 
 
 # ── Pictures of the catalogs ───────────────────────────────────────────────────
@@ -5733,7 +6446,8 @@ def _land_plugin(tmp_root: Path, proot: Path, replace: bool, source: str, expect
         _rename_retry(proot, target_dir)
         moved = True
         trust = _classify_plugin(path, target_dir, _load_trust_store(), _release_manifest_files())
-        ok_c, reason_c = _compat_satisfies(_max_version(CHANGELOG_DIR), meta.get("platformCompat"))
+        gate = _plugin_compat(meta, path, trust["hash"])
+        ok_c, reason_c = gate["compat"], gate["compatReason"]
         declared = sorted(_plugin_declared_caps(target_dir))
     except Exception as e:
         return _abort(500, {"error": "upload_failed", "detail": str(e)[:160]})
@@ -5794,16 +6508,16 @@ def _upload_plugin_locked(raw: bytes, replace: bool):
     return _land_plugin(tmp_root, proot, replace, "custom")
 
 
-def _install_source_plugin(source_id: str, plugin_id: str, upgrade: bool):
+def _install_source_plugin(source_id: str, plugin_id: str, upgrade: bool, force_edition: bool = False):
     if not _PLUGIN_OP_LOCK.acquire(blocking=False):
         return False, 409, {"error": "plugin_busy"}
     try:
-        return _install_source_plugin_locked(source_id, plugin_id, upgrade)
+        return _install_source_plugin_locked(source_id, plugin_id, upgrade, force_edition)
     finally:
         _PLUGIN_OP_LOCK.release()
 
 
-def _install_source_plugin_locked(source_id: str, plugin_id: str, upgrade: bool):
+def _install_source_plugin_locked(source_id: str, plugin_id: str, upgrade: bool, force_edition: bool = False):
     """Install, or with ``upgrade`` replace, a plugin of a third-party source. The package
     must match the sha256 its catalog entry declares and passes the marketplace
     extraction; it is then placed untrusted (see _land_plugin). Returns (ok, status, payload)."""
@@ -5835,6 +6549,11 @@ def _install_source_plugin_locked(source_id: str, plugin_id: str, upgrade: bool)
     ok_c, reason_c = _compat_satisfies(_max_version(CHANGELOG_DIR), entry.get("platformCompat"))
     if not ok_c:
         return False, 409, {"error": "incompatible", "detail": reason_c}
+    ed_ok, ed_reason = _uc.edition_ok(_installed_edition(), entry.get("edition"), False)
+    if not ed_ok and not force_edition:
+        return False, 409, {"error": "edition_mismatch", "detail": ed_reason,
+                            "edition": entry.get("edition") or _uc.OFFICIAL_EDITION,
+                            "platformEdition": _installed_edition()}
     asset_url, want = entry.get("assetUrl"), entry.get("sha256")
     if not isinstance(asset_url, str) or not asset_url:
         return False, 400, {"error": "no_asset"}
@@ -5852,7 +6571,10 @@ def _install_source_plugin_locked(source_id: str, plugin_id: str, upgrade: bool)
     except Exception as e:
         shutil.rmtree(tmp_root, ignore_errors=True)
         return False, 502, {"error": "install_failed", "detail": str(e)[:160]}
-    return _land_plugin(tmp_root, proot, upgrade, source_id, expect=(pid, placement))
+    ok, status, payload = _land_plugin(tmp_root, proot, upgrade, source_id, expect=(pid, placement))
+    if ok and not ed_ok:
+        payload["editionForced"] = _edition_override_record(path, entry, payload.get("hash"))
+    return ok, status, payload
 
 
 def _uninstall_marketplace_plugin(path: str):
@@ -5898,7 +6620,31 @@ def _uninstall_marketplace_plugin_locked(path: str):
     return True, 200, {"ok": True}
 
 
-def _validate_staging(staging: Path, target: str) -> None:
+# LUMEN-FROZEN-BEGIN update-apply
+def _staged_edition_problem(staging: Path, info: dict) -> str | None:
+    """The staged tree must be the edition of the channel it was taken from: a fork
+    release carries the fork.json the operator confirmed (same name, repository and
+    keys) and is stamped with that edition; an official release carries no fork.json."""
+    expected = info.get("edition") or _uc.OFFICIAL_EDITION
+    vj = _uc.read_json(staging / "version.json", 8 << 20)
+    stamped = vj.get("edition") if isinstance(vj, dict) else None
+    fork_doc = _uc.read_json(staging / _uc.FORK_ASSET_NAME, 64 * 1024)
+    if expected == _uc.OFFICIAL_EDITION:
+        if fork_doc is not None:
+            return "unexpected_fork_identity"
+        # Releases older than 1.98.0 carry no edition; they are official by construction.
+        return None if stamped in (None, _uc.OFFICIAL_EDITION) else "edition_mismatch"
+    pinned = (info.get("fork") or {})
+    if fork_doc is None or _uc.fork_doc_problem(fork_doc):
+        return "fork_identity_missing"
+    if not _uc.same_identity(fork_doc, pinned):
+        return "fork_identity_changed"
+    if stamped != expected:
+        return "edition_mismatch"
+    return None
+
+
+def _validate_staging(staging: Path, target: str, info: dict | None = None) -> None:
     """Reject a staged tree that cannot possibly be a working platform BEFORE any
     live file moves. The curated artifact's version.json additionally pins every
     shipped file to a sha256 — verify all of them."""
@@ -5911,6 +6657,10 @@ def _validate_staging(staging: Path, target: str) -> None:
     # malicious release pre-approve an attacker plugin. Reject such an artifact.
     if (staging / "api" / "plugin-trust.json").exists():
         raise OSError("artefact rejeté: contient api/plugin-trust.json (pré-approbation interdite)")
+    if info is not None:
+        problem = _staged_edition_problem(staging, info)
+        if problem:
+            raise _UpdateError(problem, f"artefact rejeté: édition ({problem})")
     staged_version = _max_version(staging / "changelog")
     if staged_version != target:
         raise OSError(f"version stagée {staged_version!r} ≠ cible {target!r} (release mal taguée)")
@@ -5981,7 +6731,7 @@ def _build_plan(staging: Path) -> dict:
     return {"files": files, "deletions": deletions}
 
 
-def _update_preflight_report(target: str | None) -> dict:
+def _update_preflight_report(target: str | None, target_edition: str | None = None) -> dict:
     """Bidirectional compat gate, CORE side: before updating the platform to
     `target`, report which installed plugins would become incompatible (they get
     quarantined by discovery after the swap — reversible by a later plugin or
@@ -5989,32 +6739,42 @@ def _update_preflight_report(target: str | None) -> dict:
     today, losing the last enabled render mode (the viewer needs ≥1 shader)."""
     if not target:
         target = (_update_check() or {}).get("latest")
+    if target_edition is None:
+        target_edition = _update_source()["edition"]
     current = _max_version(CHANGELOG_DIR)
+    current_edition = _installed_edition()
+    target_edition = target_edition or current_edition
     disabled = _load_disabled_plugins()
+    overrides = _load_edition_overrides()
+    approvals, manifest = _load_trust_store(), _release_manifest_files()
     ok, will_quarantine, blocking = [], [], []
     shaders_surviving = 0
     shaders_now = 0
     for p in _list_plugins():
         path = p.get("path")
-        if (p.get("placement") == "shaders" and path not in disabled
-                and _compat_satisfies(current, p.get("platformCompat"))[0]):
+        h = _classify_plugin(path, MODULES_DIR / path, approvals, manifest)["hash"]
+        now = _plugin_compat(p, path, h, current, current_edition, overrides)
+        then = _plugin_compat(p, path, h, target, target_edition, overrides)
+        if p.get("placement") == "shaders" and path not in disabled and now["compat"]:
             shaders_now += 1
-        ok_target = _compat_satisfies(target, p.get("platformCompat"))[0]
         entry = {"path": path, "name": p.get("name") or p.get("id"),
-                 "platformCompat": p.get("platformCompat")}
-        if ok_target:
+                 "platformCompat": p.get("platformCompat"), "edition": then["edition"]}
+        if then["compat"]:
             ok.append(entry)
             if p.get("placement") == "shaders" and path not in disabled:
                 shaders_surviving += 1
         else:
-            entry["okNow"] = _compat_satisfies(current, p.get("platformCompat"))[0]
+            entry["okNow"] = now["compat"]
+            entry["reason"] = then["compatReason"]
+            entry["editionMismatch"] = then["versionOk"] and not then["editionOk"]
             will_quarantine.append(entry)
     # Only an update that would LOSE a working render mode is refused; a host with no
     # usable shader today loses nothing.
     if target and shaders_now > 0 and shaders_surviving == 0:
         blocking.append({"reason": "no_render_mode",
                          "detail": "Aucun mode de rendu (shader) ne resterait compatible — le viewer serait inutilisable."})
-    return {"target": target, "current": current, "ok": ok,
+    return {"target": target, "current": current, "targetEdition": target_edition,
+            "currentEdition": current_edition, "ok": ok,
             "willQuarantine": will_quarantine, "blocking": blocking}
 
 
@@ -6151,7 +6911,7 @@ def _run_update(info: dict) -> None:
         # Authenticity + integrity chain: (pinned key) —sig→ SHA256SUMS —sha256→ zip.
         # Fetch the manifest bytes ONCE: the signature is over those exact bytes, and
         # the zip digest is read from the same bytes we authenticated.
-        _verify_release_download(info, zip_path)
+        sums_sha = _verify_release_download(info, zip_path)
         with zipfile.ZipFile(zip_path) as zf:
             bad = zf.testzip()
         if bad:
@@ -6159,7 +6919,7 @@ def _run_update(info: dict) -> None:
 
         _set_update("staging", 65, "Préparation de la nouvelle version…")
         staging = _extract_release(zip_path, workdir / "tree")
-        _validate_staging(staging, target)
+        _validate_staging(staging, target, info)
 
         _set_update("verifying", 78, "Contrôle de démarrage de la nouvelle version…")
         _run_offline_check(staging)
@@ -6174,6 +6934,9 @@ def _run_update(info: dict) -> None:
             "plan": plan, "applied": 0,
             "host": _SERVE_HOST, "port": _SERVE_PORT,
             "argv": _SERVE_ARGS, "python": sys.executable,
+            # What the channel records once the new tree is proven live.
+            "channelInstalled": {"tag": target, "sums": sums_sha, "edition": info.get("edition"),
+                                 "repo": info.get("repo")},
         })
 
         _set_update("pivoting", 90, "Basculement vers la nouvelle version…", persist=True)
@@ -6377,10 +7140,37 @@ def _verify_tree_manifest(root: Path, expected_version) -> bool:
     return True
 
 
+def _channel_mark_installed(root: Path, installed) -> None:
+    """A switch is complete once the new source's release is live: the next update
+    is an ordinary one again. Only the channel that was switched is marked (the
+    edition and repository must still be the ones in the file)."""
+    if not isinstance(installed, dict):
+        return
+    path = root / "api" / _uc.CHANNEL_FILE_NAME
+    doc = _uc.read_json(path, 256 * 1024)
+    if doc is None or _uc.channel_problem(doc):
+        return
+    if _uc.expected_edition(doc) != installed.get("edition"):
+        return
+    if doc.get("channel") == "fork" and not _uc.same_repo(doc["fork"]["repo"], installed.get("repo")):
+        return
+    doc.update({"pending": False, "installedTag": installed.get("tag"),
+                "installedSums": installed.get("sums"),
+                "installedAt": datetime.now().replace(microsecond=0).isoformat()})
+    doc.pop("previous", None)
+    try:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(str(tmp), str(path))
+    except OSError:
+        pass   # the next update would be a forced one again: harmless
+
+
 def _finalize_success(journal_file: Path, j: dict, root: Path) -> None:
     _write_result(root, {"phase": "done", "target": j.get("target"),
                          "message": f"Mise à jour vers {j.get('target')} terminée.",
                          "at": datetime.now().isoformat()})
+    _channel_mark_installed(root, j.get("channelInstalled"))
     journal_file.unlink(missing_ok=True)
     # The workdir (tmp-<ts>/: release.zip + now mostly-empty staged tree) is done;
     # the old-tree mirror stays as a manual-rollback grace window (pruned keep=2).
@@ -6578,6 +7368,9 @@ def _reconcile_pivot() -> None:
         print(f"  [update] ATTENTION: réconciliation impossible ({e}) — voir backups/pivot-journal.json")
 
 
+# LUMEN-FROZEN-END update-apply
+
+
 # ── Offline self-check (`--check [--root DIR]`) ─────────────────────────────────
 
 def _check_main(root_arg) -> int:
@@ -6644,6 +7437,9 @@ def _check_main(root_arg) -> int:
                 okc, rc = _compat_satisfies(version, meta.get("platformCompat"))
                 if not okc:
                     warnings.append(f"plugin {placement}/{mod_dir.name}: incompatible ({rc})")
+                oke, re_ = _uc.edition_ok(_uc.installed_edition(root), meta.get("edition"), False)
+                if not oke:
+                    warnings.append(f"plugin {placement}/{mod_dir.name}: autre édition ({re_})")
             except ValueError as e:
                 warnings.append(f"plugin {placement}/{mod_dir.name}: plugin.json illisible ({e})")
 
@@ -8872,7 +9668,8 @@ def _plugins_walk_digest() -> str:
 def _plugins_signature() -> str:
     h = hashlib.sha256()
     h.update(f"{_DEV_TRUST}|{_TRUST_EPOCH}|{MODULES_DIR}".encode("utf-8", "surrogatepass"))
-    for f in (TRUST_FILE, ROOT / "version.json", DISABLED_PLUGINS_FILE, CHANGELOG_DIR):
+    for f in (TRUST_FILE, ROOT / "version.json", DISABLED_PLUGINS_FILE, CHANGELOG_DIR,
+              EDITION_OVERRIDES_FILE, ROOT / _uc.FORK_ASSET_NAME):
         try:
             st = os.stat(f)
             h.update(f"|{f.name}:{st.st_mtime_ns}:{st.st_size}".encode("utf-8", "surrogatepass"))
@@ -9024,6 +9821,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
             # trustEpoch drives the viewers' live revocation of sandboxed plugins;
             # whether this host runs in dev-trust is nobody else's business.
             payload = {"ok": True, "web": _max_version(CHANGELOG_DIR), "server": __version__,
+                       "edition": _installed_edition(), "version": _platform_version_label(),
                        "trustEpoch": _TRUST_EPOCH}
             last = _read_last_update()
             if last and last.get("phase") in ("done", "rolled_back"):
@@ -9305,6 +10103,8 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
             ver = _max_version(CHANGELOG_DIR)
             approvals = _load_trust_store()
             manifest = _release_manifest_files()
+            edition = _installed_edition()
+            overrides = _load_edition_overrides()
             # Fail-closed on hosts with an API: incompatible OR untrusted plugins are
             # filtered out of discovery, so an untrusted index.js is never even a load
             # candidate (defense in depth — the real containment is the CSP, INV-1).
@@ -9319,9 +10119,17 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                 trust = _classify_plugin(p["path"], MODULES_DIR / p["path"], approvals, manifest)
                 if trust["tier"] == "untrusted":
                     continue
+                # Edition gate: a plugin built for another edition runs only when the
+                # operator forced these exact bytes on this edition.
+                ed_ok, _ed_reason, ed_forced = _plugin_edition_check(p, p["path"], trust["hash"],
+                                                                     edition, overrides)
+                if not ed_ok:
+                    continue
                 p["trust"] = {"tier": trust["tier"], "hash": trust["hash"],
                               "mode": trust.get("mode"), "caps": trust.get("caps"),
                               "files": sorted(trust["files"].keys())}
+                if ed_forced:
+                    p["trust"]["editionForced"] = True
                 plugins.append(p)
             _write_plugins_manifest(plugins)
             body = json.dumps({"plugins": plugins, "devTrust": _DEV_TRUST,
@@ -9653,7 +10461,9 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                                      "approve_plugin", "revoke_plugin",
                                      "install_plugin", "update_plugin", "uninstall_plugin",
                                      "upload_plugin", "marketplace_source_add", "marketplace_source_remove",
-                                     "repair_permissions", "stale_fix"}),
+                                     "repair_permissions", "stale_fix",
+                                     "fork_probe", "fork_switch", "official_switch",
+                                     "channel_cancel", "plugin_force_edition"}),
     }
 
     def _is_endpoint_write(self, path: str, action: str) -> bool:
@@ -10610,14 +11420,16 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                     # A third-party plugin is placed untrusted: nothing to re-authenticate,
                     # the password is asked when the operator approves its content.
                     ok2, st2, pl2 = _install_source_plugin(str(source), b.get("id", ""),
-                                                           upgrade=(action == "update_plugin"))
+                                                           upgrade=(action == "update_plugin"),
+                                                           force_edition=b.get("forceEdition") is True)
                     self._json(st2, pl2)
                     return
                 ip = self._bf_gate()     # a password re-check, throttled like a login
                 if ip is None:
                     return
                 ok2, st2, pl2 = _install_marketplace_plugin(b.get("id", ""), b.get("password", ""),
-                                                            upgrade=(action == "update_plugin"))
+                                                            upgrade=(action == "update_plugin"),
+                                                            force_edition=b.get("forceEdition") is True)
                 # The throttle is reset only by an answer that checked the password: a
                 # refusal that comes before the check proves nothing about the caller.
                 if st2 != 401 and pl2.get("error") not in ("stale_server_code", "marketplace_not_configured", "plugin_busy"):
@@ -10634,6 +11446,27 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                 self._json(st2, pl2)
             elif action == "version":
                 self._json(200, _version_info())
+            elif action == "update_channel":
+                self._json(200, _channel_state())
+            elif action == "fork_probe":
+                st2, pl2 = _fork_probe((body or {}).get("url"), fresh=(body or {}).get("fresh") is not False)
+                self._json(st2, pl2)
+            elif action in ("fork_switch", "official_switch"):
+                ip = self._bf_gate()     # a password re-check, throttled like a login
+                if ip is None:
+                    return
+                fn = _fork_switch if action == "fork_switch" else _official_switch
+                st2, pl2 = fn(body or {})
+                if st2 != 401:
+                    _brute_clear(ip)
+                self._json(st2, pl2)
+            elif action == "channel_cancel":
+                st2, pl2 = _channel_cancel()
+                self._json(st2, pl2)
+            elif action == "plugin_force_edition":
+                b = body or {}
+                st2, pl2 = _plugin_force_edition(b.get("path"), b.get("force") is True)
+                self._json(st2, pl2)
             elif action == "stale_fix":
                 self._json(200, _stale_fix())
             elif action == "pipeline_info":

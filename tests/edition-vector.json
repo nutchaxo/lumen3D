@@ -1,0 +1,126 @@
+{
+  "_comment": "Shared conformance vector of the TWIN edition gates (update_channel.edition_ok, api/_admin_lib.php lumen_edition_ok, js/core/compat.js editionOk). plugin null = field absent; platform null = unknown platform (static host without version.json).",
+  "cases": [
+    {
+      "platform": "official",
+      "plugin": null,
+      "forced": false,
+      "expect": true,
+      "why": "absent edition = official, same edition"
+    },
+    {
+      "platform": "official",
+      "plugin": "official",
+      "forced": false,
+      "expect": true,
+      "why": "explicit official"
+    },
+    {
+      "platform": "fork_monlab",
+      "plugin": null,
+      "forced": false,
+      "expect": false,
+      "why": "official plugin on a fork"
+    },
+    {
+      "platform": "fork_monlab",
+      "plugin": null,
+      "forced": true,
+      "expect": true,
+      "why": "official plugin forced on a fork"
+    },
+    {
+      "platform": "fork_monlab",
+      "plugin": "fork_monlab",
+      "forced": false,
+      "expect": true,
+      "why": "the fork's own plugin"
+    },
+    {
+      "platform": "official",
+      "plugin": "fork_monlab",
+      "forced": false,
+      "expect": false,
+      "why": "a fork's plugin on the official platform"
+    },
+    {
+      "platform": "official",
+      "plugin": "fork_monlab",
+      "forced": true,
+      "expect": true,
+      "why": "forced the other way"
+    },
+    {
+      "platform": "fork_monlab",
+      "plugin": "fork_other",
+      "forced": false,
+      "expect": false,
+      "why": "another fork's plugin"
+    },
+    {
+      "platform": "fork_a-b",
+      "plugin": "fork_a-b",
+      "forced": false,
+      "expect": true,
+      "why": "dash inside a name"
+    },
+    {
+      "platform": "official",
+      "plugin": "Official",
+      "forced": false,
+      "expect": false,
+      "why": "case matters: unreadable edition"
+    },
+    {
+      "platform": "official",
+      "plugin": "fork_",
+      "forced": true,
+      "expect": false,
+      "why": "malformed edition is never forceable"
+    },
+    {
+      "platform": "official",
+      "plugin": "fork_-x",
+      "forced": false,
+      "expect": false,
+      "why": "name cannot start with a dash"
+    },
+    {
+      "platform": "official",
+      "plugin": 3,
+      "forced": true,
+      "expect": false,
+      "why": "wrong type, fail-closed"
+    },
+    {
+      "platform": "official",
+      "plugin": [
+        "official"
+      ],
+      "forced": false,
+      "expect": false,
+      "why": "a list is not an edition"
+    },
+    {
+      "platform": "official",
+      "plugin": "",
+      "forced": false,
+      "expect": false,
+      "why": "empty string is not absent"
+    },
+    {
+      "platform": null,
+      "plugin": "fork_x",
+      "forced": false,
+      "expect": true,
+      "why": "unknown platform edition: gate inert"
+    },
+    {
+      "platform": "garbage!",
+      "plugin": "fork_x",
+      "forced": false,
+      "expect": true,
+      "why": "unreadable platform edition: gate inert"
+    }
+  ]
+}

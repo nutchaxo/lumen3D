@@ -273,6 +273,9 @@ const PluginRegistry = (() => {
     const platformVer = (typeof Compat !== 'undefined' && Compat.platformVersion)
       ? await Compat.platformVersion()
       : null;
+    const platformEd = (typeof Compat !== 'undefined' && Compat.platformEdition)
+      ? await Compat.platformEdition()
+      : null;
     // Only a plugin WITHOUT a server vouch (a static host) is checked against the
     // release manifest; on a Python/PHP host every plugin is vouched, and the
     // manifest (one hash per shipped file) is never needed. Fetched on first use,
@@ -356,6 +359,16 @@ const PluginRegistry = (() => {
           if (!compat.ok) {
             _quarantine(modPath, 'incompatible', compat.reason);
             return;
+          }
+          // Edition gate: a plugin of another edition (official on a fork, or the
+          // reverse) runs only when the server vouches that the operator forced it.
+          if (Compat.editionOk) {
+            const forced = !!(_discoveredVouch.get(modPath)?.editionForced);
+            const ed = Compat.editionOk(platformEd, meta.edition, forced);
+            if (!ed.ok) {
+              _quarantine(modPath, 'incompatible', ed.reason);
+              return;
+            }
           }
         }
 

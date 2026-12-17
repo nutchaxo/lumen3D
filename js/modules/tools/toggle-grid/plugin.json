@@ -1,7 +1,7 @@
 {
   "id": "toggle-grid",
   "name": "Toggle Grid",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -14,7 +14,10 @@
   "compareSync": "display",
   "icon": "grid",
   "order": 10,
-  "description": "Cycle through grid display modes: none → normal → fine.",
+  "description": "Cycles through the grid display modes: none, normal, fine. The reference grid helps to read position and scale in the volume; switch it off for figures.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "buttonId": "btn-toggle-grid",
   "i18nTitle": "title",
   "i18nAria": "aria",

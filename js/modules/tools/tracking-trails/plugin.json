@@ -1,7 +1,7 @@
 {
   "id": "tracking-trails",
   "name": "Tracking Trails",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "live"
@@ -20,6 +20,9 @@
   "icon": "route",
   "order": 45,
   "description": "Draws the trajectory of every tracked cell over the volume: the path already travelled up to the current frame (optionally the path ahead), coloured by region or by speed, following the volume's clipping and stabilisation.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "buttonId": "btn-tracking-trails",
   "i18nTitle": "title",
   "i18nLanguages": [

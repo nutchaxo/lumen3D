@@ -1,7 +1,7 @@
 {
   "id": "fluorescence",
   "name": "🔬 Fluorescence",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -12,7 +12,10 @@
   "renderModeValue": 1,
   "default": true,
   "order": 10,
-  "description": "Additive emission MIP per-channel, mimicking Imaris fluorescence rendering.",
+  "description": "The default render mode: every channel adds its own light along the ray, the way a fluorescence microscope or Imaris shows a maximum-intensity view. Bright structures glow and nothing hides what lies behind it.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "i18nLanguages": [
     "en",
     "fr",

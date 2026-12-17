@@ -1,5 +1,8 @@
 # Changelog — Advanced Studio
 
+## 1.8.4 - 2026-12-17
+- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot.
+
 ## 1.8.3
 - **An image being loaded is a window of its own, with its own progress bar**: opening a stack (Z Project, Stack, from the original TIFF or the processed volume) creates the image window at once and shows a loading card in the middle of it (what is being read, the percentage, a Cancel button), instead of one bar at the bottom of the screen. Closing the window, or Cancel, stops only that load.
 - **Several images can load at the same time**: a load no longer holds the busy state of the commands, so another command can be started on another image while a first one is still downloading; the second image opens as a second window with its own bar.

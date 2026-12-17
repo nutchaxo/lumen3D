@@ -1,7 +1,7 @@
 {
   "id": "tracking-surface",
   "name": "Tracking Surface",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "platformCompat": ">=1.60.7",
   "dataTypes": [
     "live"
@@ -21,6 +21,9 @@
   "icon": "shell",
   "order": 46,
   "description": "Shows the specimen surface exported with the cell tracking (model.glb) inside the volume, per timepoint and in the frame of reference on screen: uniform, local cell density or region colouring, the volume's own clipping, and an oblique cut plane with a filled cap.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "buttonId": "btn-tracking-surface",
   "i18nTitle": "title",
   "i18nLanguages": [

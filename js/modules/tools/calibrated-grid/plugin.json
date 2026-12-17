@@ -1,6 +1,6 @@
 {
   "id": "calibrated-grid",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": ">=1.51.0",
   "creator": "IRIBHM",
   "placement": "tools",
@@ -25,5 +25,8 @@
   "icon": "grid-3x3",
   "order": 12,
   "buttonId": "btn-calibrated-grid",
-  "description": "Overlay a physical grid (1-2-5 steps in µm or mm) on a 2D photograph: none → coarse → fine."
+  "description": "Overlays a physical grid on a 2D photograph, with 1-2-5 steps in µm or mm: none, coarse, then fine. The spacing follows the calibration of the picture, so the grid works as a ruler to read sizes against.",
+  "images": [
+    "assets/cover.webp"
+  ]
 }

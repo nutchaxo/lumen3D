@@ -1,7 +1,7 @@
 {
   "id": "gaussian-filter",
   "name": "Gaussian Filter",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -11,7 +11,10 @@
   "placement": "channels",
   "subtype": "per-channel",
   "order": 20,
-  "description": "Per-channel Gaussian blur/denoising slider.",
+  "description": "Smooths one channel with an in-plane Gaussian blur (each Z slice in X and Y, never along Z) to calm the noise before you look closer. One slider sets sigma in voxels of the displayed level. The filter only changes what is shown, runs in a worker so the page stays responsive, and is available when the volume is held in a dense texture.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "i18nLanguages": [
     "en",
     "fr",

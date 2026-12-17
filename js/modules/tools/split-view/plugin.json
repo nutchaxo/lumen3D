@@ -1,6 +1,6 @@
 {
   "id": "split-view",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "platformCompat": ">=1.51.0",
   "creator": "IRIBHM",
   "placement": "tools",
@@ -24,5 +24,8 @@
   "icon": "columns-2",
   "order": 20,
   "buttonId": "btn-split-view",
-  "description": "Open a second 2D photograph beside the current one, with pan and zoom linked at physical scale."
+  "description": "Opens a second 2D photograph beside the current one, with pan and zoom linked at the same physical scale. Compare two specimens or two stainings at a glance without losing the calibration.",
+  "images": [
+    "assets/cover.webp"
+  ]
 }

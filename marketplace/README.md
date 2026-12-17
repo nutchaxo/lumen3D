@@ -102,6 +102,11 @@ re-signature d'un paquet inchangé le garde). La page de l'admin ne charge que d
 propre origine : l'image passe par la plateforme (`marketplace_image`), qui la vérifie (sha256 du
 catalogue, type réel du fichier) avant de la servir.
 
+Les couvertures des plugins de la plateforme sont des dessins schématiques (pas des captures), générés
+par `python tools/gen_plugin_illustrations.py [id…]` dans `js/modules/<placement>/<id>/assets/cover.webp`
+et déclarés par `"images": ["assets/cover.webp"]`. `tests/test_plugin_metadata.py` exige pour chaque plugin
+une description, une image valide et une section de CHANGELOG pour sa version.
+
 ## Ajouter une autre marketplace
 
 Dans l'admin, *Plugins* › *Marketplace* › *Ajouter une marketplace* : on colle l'adresse du

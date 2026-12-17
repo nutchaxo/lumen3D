@@ -1,7 +1,7 @@
 {
   "id": "structure-dvr",
   "name": "🏗️ Structure (DVR)",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -11,7 +11,10 @@
   "placement": "shaders",
   "renderModeValue": 0,
   "order": 20,
-  "description": "Direct Volume Rendering with depth/occlusion compositing.",
+  "description": "Direct volume rendering with depth and occlusion compositing, to show the shape of a structure rather than the sum of its light. Near material hides far material, so surfaces, cavities and layers are easy to read.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "i18nLanguages": [
     "en",
     "fr",

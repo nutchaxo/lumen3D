@@ -1,7 +1,7 @@
 {
   "id": "decompose-channels",
   "name": "Decompose by Channel",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "platformCompat": "1.x",
   "contexts": [
     "page"
@@ -12,7 +12,10 @@
   "subtype": "toggle",
   "icon": "layout-grid",
   "order": 30,
-  "description": "Open side-by-side channel decomposition view.",
+  "description": "Opens a side-by-side view with one panel per channel, so each signal can be looked at on its own and compared with the others without them in the way. In the Compare page every channel can be given its own panel.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "buttonId": "btn-toggle-decomposition",
   "i18nTitle": "title",
   "i18nAria": "aria",

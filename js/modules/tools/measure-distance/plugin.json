@@ -1,7 +1,7 @@
 {
   "id": "measure-distance",
   "name": "Measure Distance",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "platformCompat": ">=1.53.0",
   "dataTypes": [
     "3d",
@@ -18,7 +18,10 @@
   "subtype": "tool",
   "icon": "ruler",
   "order": 20,
-  "description": "Pick two 3D surface points to measure calibrated physical distance in µm.",
+  "description": "Pick two points on the visible surface of a volume and read their calibrated distance in micrometres. Points are placed on what is actually displayed, and a pick with nothing under the cursor is refused rather than guessed. Measurements are kept per dataset and exported as CSV from the Download Center.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "tool": "measure",
   "i18nTitle": "title",
   "shortcut": "m",

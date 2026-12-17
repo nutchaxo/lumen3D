@@ -1,7 +1,7 @@
 {
   "id": "natural-fluorescence",
   "name": "Natural Fluorescence",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "platformCompat": "1.x",
   "contexts": [
     "page",
@@ -11,7 +11,10 @@
   "placement": "shaders",
   "renderModeValue": 2,
   "order": 15,
-  "description": "Emission-absorption rendering: each fluorophore glows in its own colour and dense structures occlude what lies behind them.",
+  "description": "Emission-absorption rendering: each fluorophore glows in its own colour while dense structures occlude what lies behind them. It gives a more physical, depth-aware look than a plain additive view, which makes it easier to read how structures overlap in 3D.",
+  "images": [
+    "assets/cover.webp"
+  ],
   "i18nLanguages": [
     "en",
     "fr",

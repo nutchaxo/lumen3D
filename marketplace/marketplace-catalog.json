@@ -1,92 +1,162 @@
 {
   "version": 1,
-  "serial": 43,
-  "issuedAt": "2026-12-04T09:57:31Z",
+  "serial": 73,
+  "issuedAt": "2026-12-17T15:49:28Z",
   "plugins": [
     {
       "id": "gaussian-filter",
       "name": "Gaussian Filter",
       "placement": "channels",
       "subtype": "per-channel",
-      "description": "Per-channel Gaussian blur/denoising slider.",
+      "description": "Smooths one channel with an in-plane Gaussian blur (each Z slice in X and Y, never along Z) to calm the noise before you look closer. One slider sets sigma in voxels of the displayed level. The filter only changes what is shown, runs in a worker so the page stays responsive, and is available when the volume is held in a dense texture.",
       "creator": "IRIBHM",
       "icon": null,
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.2",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/plugin-gaussian-filter-1.0.2.zip",
+      "latestVersion": "1.0.3",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/plugin-gaussian-filter-1.0.3.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/SHA256SUMS.sig",
-      "sha256": "39c34abb1e4a155bdb5e5bfa9a6abd8819ce41dd2eea1d2b11933057bb3c38b8",
-      "recommended": true
+      "sha256": "bebbcdefdc2ee1064e98909b6db84b13d611b06a55be54d6718a33d29bba94a6",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.3",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/gaussian-filter/img-0.webp",
+          "sha256": "2057c4ec6e34603061802e1515df42b3cbf72ac072fec5c29df35c7275b0e8e2"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "histogram",
       "name": "Histogram Controls",
       "placement": "channels",
       "subtype": "per-channel",
-      "description": "Per-channel intensity histogram and min/max/gamma sliders.",
+      "description": "Shows the intensity histogram of each channel with minimum and maximum handles and a gamma slider, so the display window can be set by eye. It follows the channels and the quality on screen and never alters the stored data.",
       "creator": "IRIBHM",
       "icon": null,
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.3",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/plugin-histogram-1.1.3.zip",
+      "latestVersion": "1.1.4",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/plugin-histogram-1.1.4.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/SHA256SUMS.sig",
-      "sha256": "7e644630a44596a30de272894bf11895a0b4343393fb7ff6aa6caa03204bd707",
-      "recommended": true
+      "sha256": "878f5caa1de29f08a63aa915ea11d093f41ff5ccc06c66b629a0c2a4c3659310",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.1.4",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/histogram/img-0.webp",
+          "sha256": "40d89095b2d2c9d87dde5fe0b7fe72ffe2e6df7c3e934682fc8b9940d619808a"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "fluorescence",
       "name": "🔬 Fluorescence",
       "placement": "shaders",
       "subtype": null,
-      "description": "Additive emission MIP per-channel, mimicking Imaris fluorescence rendering.",
+      "description": "The default render mode: every channel adds its own light along the ray, the way a fluorescence microscope or Imaris shows a maximum-intensity view. Bright structures glow and nothing hides what lies behind it.",
       "creator": "IRIBHM",
       "icon": null,
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.2",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/plugin-fluorescence-1.0.2.zip",
+      "latestVersion": "1.0.3",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/plugin-fluorescence-1.0.3.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/SHA256SUMS.sig",
-      "sha256": "30350d81857ef51af60be96925719a4d79e6d3b53892b8232cc255c332ad265b",
-      "recommended": true
+      "sha256": "1caace9eabcfad77037aae09b73bfd7b1657dd1450748f2f6ea7e632e7cddfa6",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.3",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/fluorescence/img-0.webp",
+          "sha256": "277df6a99c4222f0412dfa657e6324f7c6e0a7d230a85156a127139ffe4d56e7"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "natural-fluorescence",
       "name": "Natural Fluorescence",
       "placement": "shaders",
       "subtype": null,
-      "description": "Emission-absorption rendering: each fluorophore glows in its own colour and dense structures occlude what lies behind them.",
+      "description": "Emission-absorption rendering: each fluorophore glows in its own colour while dense structures occlude what lies behind them. It gives a more physical, depth-aware look than a plain additive view, which makes it easier to read how structures overlap in 3D.",
       "creator": "IRIBHM",
       "icon": null,
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.0",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/plugin-natural-fluorescence-1.0.0.zip",
+      "latestVersion": "1.0.1",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/plugin-natural-fluorescence-1.0.1.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/SHA256SUMS.sig",
-      "sha256": "809271ab08fce689c99920d6b93cf74cf44a4714088a88b196c7c4ef406d0da0",
-      "recommended": true
+      "sha256": "1e4ea8eb2d36c67c3b01a988e681db5cbd49d407242419eef78ef58d910e5f48",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.1",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/natural-fluorescence/img-0.webp",
+          "sha256": "c4a682ffb7684aff4e9d5bfd34723fd810255cd7f01844e60360e7b08532fc9e"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "structure-dvr",
       "name": "🏗️ Structure (DVR)",
       "placement": "shaders",
       "subtype": null,
-      "description": "Direct Volume Rendering with depth/occlusion compositing.",
+      "description": "Direct volume rendering with depth and occlusion compositing, to show the shape of a structure rather than the sum of its light. Near material hides far material, so surfaces, cavities and layers are easy to read.",
       "creator": "IRIBHM",
       "icon": null,
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.2",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/plugin-structure-dvr-1.0.2.zip",
+      "latestVersion": "1.0.3",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/plugin-structure-dvr-1.0.3.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/SHA256SUMS.sig",
-      "sha256": "17370dfc0deb57db619d806d77bdfc14e53f8fa01dc2af038a6c95aef0331d02",
-      "recommended": true
+      "sha256": "5f4d4dbc32e9030ccacbd2dedfcaa7b4c377e583729a55b556651c3c46c85beb",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.3",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/structure-dvr/img-0.webp",
+          "sha256": "bec434b50404ad14217901221c0ac83857729d9ca71afdae6c7ce37368a554a8"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "advanced-studio",
@@ -98,29 +168,102 @@
       "icon": "microscope",
       "platformCompat": ">=1.88.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.8.3",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/plugin-advanced-studio-1.8.3.zip",
+      "latestVersion": "1.8.4",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/plugin-advanced-studio-1.8.4.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/SHA256SUMS.sig",
-      "sha256": "5ed7ad542a8db2e21196d74699267abee966d3f3d5bed4868573252c1ed3a95d",
-      "recommended": true
+      "sha256": "9e10d72f587cbf8b4336dc0416f32d61f9c54d494857497a76fc28870b661d5c",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.8.4",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        },
+        {
+          "version": "1.8.3",
+          "date": null,
+          "notes": "- **An image being loaded is a window of its own, with its own progress bar**: opening a stack (Z Project, Stack, from the original TIFF or the processed volume) creates the image window at once and shows a loading card in the middle of it (what is being read, the percentage, a Cancel button), instead of one bar at the bottom of the screen. Closing the window, or Cancel, stops only that load.\n- **Several images can load at the same time**: a load no longer holds the busy state of the commands, so another command can be started on another image while a first one is still downloading; the second image opens as a second window with its own bar.\n- **Z Project always opens one composite**: the *Process channels separately* option of 1.8.2 is gone. The flattened image is one composite with an element per channel (channel slider, Image › Color › Split Channels when separate images are wanted).\n- **Tick boxes are on the same line as their text**: in the Studio's dialogs a tick box and its label were stacked on two lines."
+        },
+        {
+          "version": "1.8.2",
+          "date": null,
+          "notes": "- **Process channels separately when flattening a stack**: the Z Project dialog gained a *Process channels separately* option, shown when the figure has several channels (removed again in 1.8.3)."
+        },
+        {
+          "version": "1.8.1",
+          "date": null,
+          "notes": "- **Stability release, 100 findings fixed**: session restore reports per image and never deletes a stored session because one image could not be restored; every memory reservation is made before the allocation and released exactly once; long passes (colocalisation, stack statistics, inserting planes, median cut) can be cancelled; macro arrays are capped like ImageJ's *Out of memory*; oversized files are refused before they are read."
+        },
+        {
+          "version": "1.8.0",
+          "date": null,
+          "notes": "- **The last ImageJ 1.54p / Fiji commands**: 3D filters and 3D Project, Orthogonal Views, FFT extras (FD Math, Inverse, Redisplay), Shadows and the 34 Fiji lookup tables, Calibration Bar and Label, Window/Level and Color Balance, Color Threshold, the LUT editor, the gel analyzer, Line Graph, Surface Plot, Plot XY Profile, Magic Montage, and the Fiji tools Skeletonize 2D/3D, 3D Objects Counter, Temporal-Color Code, Anisotropic Diffusion 2D and Bleach Correction."
+        },
+        {
+          "version": "1.7.0",
+          "date": null,
+          "notes": "- **ImageJ macros are finished**: extension points for macro extensions, `open` / `save` / `raw` / `newImage` hooks, sequences, Bio-Formats-style reading of TIFF, BMP/PGM/FITS/GIF/AVI and LSM files, batch Convert and Measure, and the Overlay, Plot, Fit and text functions."
+        },
+        {
+          "version": "1.6.0",
+          "date": null,
+          "notes": "- **Macro Recorder, `#@` parameters, installed and startup macros, Batch and Math macros**: the Recorder writes what you do as a macro, `#@` parameters open their own dialog, macros can be installed in the menus or run at startup, and the Batch and Math macro dialogs are available."
+        },
+        {
+          "version": "1.5.0",
+          "date": null,
+          "notes": "- **Macros read and write your files**: file functions of a macro act on folders you grant in the Macro Editor's Files section, never on the server, the datasets or the network."
+        },
+        {
+          "version": "1.4.0",
+          "date": null,
+          "notes": "- **ImageJ macros in the Studio**: `.ijm` macros run in the Studio's worker, with an editor, a Log window and a Macro Error window."
+        },
+        {
+          "version": "1.3.0",
+          "date": null,
+          "notes": "- **ImageJ stacks**: images are channels × slices × frames with the StackWindow sliders, the Image › Stacks, Hyperstacks, Type and Color menus, 24-bit RGB images, the *Process Stack?* question, and TIFF stacks and hyperstacks read and written as ImageJ does."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/advanced-studio/img-0.webp",
+          "sha256": "693d1a5880e13160219943f0effcc271f20e339ca933b882071366b9f3a8efbd"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "calibrated-grid",
       "name": "Calibrated Grid",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Overlay a physical grid (1-2-5 steps in µm or mm) on a 2D photograph: none → coarse → fine.",
+      "description": "Overlays a physical grid on a 2D photograph, with 1-2-5 steps in µm or mm: none, coarse, then fine. The spacing follows the calibration of the picture, so the grid works as a ruler to read sizes against.",
       "creator": "IRIBHM",
       "icon": "grid-3x3",
       "platformCompat": ">=1.51.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/plugin-calibrated-grid-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/plugin-calibrated-grid-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/SHA256SUMS.sig",
-      "sha256": "05556c8e90e68b75f9f4fb36fca53b5515a5688e5e72b0bd3bcf1980be97e2b0",
-      "recommended": false
+      "sha256": "4205fc34d444c4ad46a1e0e99b856143e3c1817a7f5affdad7a1080560e73a59",
+      "recommended": false,
+      "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/calibrated-grid/img-0.webp",
+          "sha256": "824fdc8f1d5432d6fe0738eccea50ce638d4948e0a7763a2c13d65811b180cab"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "chunk-debug",
@@ -132,63 +275,119 @@
       "icon": "bug",
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.2.1",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/plugin-chunk-debug-1.2.1.zip",
+      "latestVersion": "1.2.2",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/plugin-chunk-debug-1.2.2.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/SHA256SUMS.sig",
-      "sha256": "5d0d63564454b8e74f0949f74c9e71dfea3376ec17f59a843c4b341bc23ba3c3",
-      "recommended": false
+      "sha256": "423c4f05d15bad4812734d99dc52a72a776dfa28b25aa04fbf6a398cb28cec77",
+      "recommended": false,
+      "changelog": [
+        {
+          "version": "1.2.2",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/chunk-debug/img-0.webp",
+          "sha256": "09212dcda4b3306365cb754ef2f6be414d28213a2de1bb3dcac81dd21b57a9b3"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "decompose-channels",
       "name": "Decompose by Channel",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Open side-by-side channel decomposition view.",
+      "description": "Opens a side-by-side view with one panel per channel, so each signal can be looked at on its own and compared with the others without them in the way. In the Compare page every channel can be given its own panel.",
       "creator": "IRIBHM",
       "icon": "layout-grid",
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.2",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/plugin-decompose-channels-1.0.2.zip",
+      "latestVersion": "1.0.3",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/plugin-decompose-channels-1.0.3.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/SHA256SUMS.sig",
-      "sha256": "e2b454c3e051aedc6cd98bb01b6d0eacfd9242a8fc9bb30173cf8a6bb86ddcc2",
-      "recommended": true
+      "sha256": "43d2690b653577f53c7a303f34476ad0c2544165d487ff06ab8c1323c86db61a",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.3",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/decompose-channels/img-0.webp",
+          "sha256": "cb778be3f7371822ac5fe4fd96379fe807901923f87db22f4f5e9fdd71bb693d"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "display-adjust",
       "name": "Display Adjustments",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Non-destructive brightness, contrast, gamma, white balance and background flattening for a 2D photograph.",
+      "description": "Non-destructive brightness, contrast, gamma, white balance and background flattening for a 2D photograph, with a live preview. Nothing is written to the file: the adjustments only change what the screen shows and can be reset in one click.",
       "creator": "IRIBHM",
       "icon": "sliders-horizontal",
       "platformCompat": ">=1.51.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.2",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/plugin-display-adjust-1.0.2.zip",
+      "latestVersion": "1.0.3",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/plugin-display-adjust-1.0.3.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/SHA256SUMS.sig",
-      "sha256": "fe9e06a1461cda909cae49de123a996e0f61f9a38c751a3067c7985706c2981c",
-      "recommended": false
+      "sha256": "461e43da2e863e371be4b4a4ab3c8cf2489357ada3f408f296bb6275999a3018",
+      "recommended": false,
+      "changelog": [
+        {
+          "version": "1.0.3",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/display-adjust/img-0.webp",
+          "sha256": "fcf618560d95d1c3448d94231bf02a9377460eec8ed27ad0fea21f7ea9ce1ef3"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "download-center",
       "name": "Download Center",
       "placement": "tools",
       "subtype": "action",
-      "description": "Open the Download Center: a file explorer over the dataset's download/ folder plus generated exports (measurements, metadata, annotations, figures, workspace).",
+      "description": "Opens the Download Center: a file explorer over the dataset's download/ folder (original files, TIFF, projections, archives), the OME-Zarr export of the lossless levels, and generated exports such as the measurements CSV, metadata, annotations, figures and the workspace.",
       "creator": "IRIBHM",
       "icon": "download",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.3.2",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/plugin-download-center-1.3.2.zip",
+      "latestVersion": "1.3.3",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/plugin-download-center-1.3.3.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/SHA256SUMS.sig",
-      "sha256": "cd0beb7aebdd9a686f006edf5c97ff7f9a8a9cd686d77b02db0d9ca5ac6216f3",
-      "recommended": true
+      "sha256": "d3238b27feec2b15ac0a3e53ddbc506b5eb1962a6cd638847780a5698545616a",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.3.3",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/download-center/img-0.webp",
+          "sha256": "e3a9aee83c2e09e06bc9535d2c922e4e6c008f0cfe7781e13d957e56e48f27e7"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "figure-panel",
@@ -200,12 +399,26 @@
       "icon": "layout-template",
       "platformCompat": ">=1.51.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.5",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/plugin-figure-panel-1.1.5.zip",
+      "latestVersion": "1.1.6",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/plugin-figure-panel-1.1.6.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/SHA256SUMS.sig",
-      "sha256": "157d8460b5de91e20a162ed417aba9a92875d347a6db8bd6fcde87319c0271f3",
-      "recommended": false
+      "sha256": "9e488fc49a50aa14678fa55934e1bedfee9f60527a2cc213e1364040028d1ced",
+      "recommended": false,
+      "changelog": [
+        {
+          "version": "1.1.6",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/figure-panel/img-0.webp",
+          "sha256": "14985c80d8a79429337b2b681e884588360c35977a351b273dcebdb57844f30a"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "graphs",
@@ -217,97 +430,181 @@
       "icon": "line-chart",
       "platformCompat": ">=1.80.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.1",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/plugin-graphs-1.1.1.zip",
+      "latestVersion": "1.1.2",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/plugin-graphs-1.1.2.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/SHA256SUMS.sig",
-      "sha256": "c9c205c8ce8e2b6144ec14b9467c31038e4a31dfc741c4e55ba6089538964ef5",
-      "recommended": true
+      "sha256": "4168d11edcc01ae74c481fc4104288753c64448251ffbf33e1bcbfc1052ab882",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.1.2",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/graphs/img-0.webp",
+          "sha256": "34eb4897d78e3b55544e687888742a4f24d95d7d1b6fc121fa1c5906694bf9ed"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "measure-distance",
       "name": "Measure Distance",
       "placement": "tools",
       "subtype": "tool",
-      "description": "Pick two 3D surface points to measure calibrated physical distance in µm.",
+      "description": "Pick two points on the visible surface of a volume and read their calibrated distance in micrometres. Points are placed on what is actually displayed, and a pick with nothing under the cursor is refused rather than guessed. Measurements are kept per dataset and exported as CSV from the Download Center.",
       "creator": "IRIBHM",
       "icon": "ruler",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.6",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/plugin-measure-distance-1.1.6.zip",
+      "latestVersion": "1.1.7",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/plugin-measure-distance-1.1.7.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/SHA256SUMS.sig",
-      "sha256": "a4ab099a5dff3ea041bae7d289112adfc8bcac6d597d659095163c7451b5d2f1",
-      "recommended": true
+      "sha256": "d5967f90a16698dc20c2602cdf174dfefb6cdc26a6e7fbd2eb9e0fd966ea78de",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.1.7",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/measure-distance/img-0.webp",
+          "sha256": "163347fef9abd3e657da2beed9e8d11213a63ff7b1b4b609fc34257fc77800f9"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "orientation-2d",
       "name": "Orientation 2D",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Rotate and mirror a 2D photograph so the anterior points up; the pose is saved with the dataset from the admin panel and remembered in the workspace.",
+      "description": "Rotate and mirror a 2D photograph so the anterior points up. The pose is saved with the dataset from the admin panel, so every visitor sees the specimen the same way, and it is remembered in the workspace.",
       "creator": "IRIBHM",
       "icon": "compass",
       "platformCompat": ">=1.51.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/plugin-orientation-2d-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/plugin-orientation-2d-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/SHA256SUMS.sig",
-      "sha256": "ad0a08a256f1b4134662849501805b00048d9a13ef9d4d7de16f51dcc7b46764",
-      "recommended": false
+      "sha256": "790e19c201e77fa8949c260f848af69be5296d038dd54e8b144e1fd3c5a5c5e0",
+      "recommended": false,
+      "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-2d/img-0.webp",
+          "sha256": "fab22b87e0bb6666ad1e3ce7df9c5afd458f78a804a9e1bde04ea6795db9bd32"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "orientation-axes",
       "name": "Orientation Axes",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Axes d'orientation (rouge 1/2, vert 1/2, bleu 1/2) : gizmo calibrable, axes masquables/renommables, et vue par défaut appliquée à l'ouverture du dataset.",
+      "description": "An interactive orientation gizmo: three coloured axes (red, green and blue, two arms each) that can be calibrated by dragging, hidden or renamed, plus standard views such as anterior, dorsal or ventral to jump to. The calibration and the default view are saved with the dataset from the admin panel and applied when it opens.",
       "creator": "IRIBHM",
       "icon": "compass",
       "platformCompat": ">=1.73.12",
       "sandboxCapabilities": null,
-      "latestVersion": "1.3.6",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/plugin-orientation-axes-1.3.6.zip",
+      "latestVersion": "1.3.7",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/plugin-orientation-axes-1.3.7.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/SHA256SUMS.sig",
-      "sha256": "7343180f1046f99bfbc64fb0db8b73bf467c49b15f3e05139e21705928d2521b",
-      "recommended": true
+      "sha256": "9e215198d7c7697373de5e611de93a2b8c3952c33204852b60a463e28de4d77d",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.3.7",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/orientation-axes/img-0.webp",
+          "sha256": "e222a41ac920e44344cf74f7694bba96e3c571674cf7d85a7ebeb5d67b45ed97"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "presentation-mode",
       "name": "Presentation Mode",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Toggle fullscreen presentation mode, hiding sidebar and header; Escape or the exit button on the canvas leaves it.",
+      "description": "Toggles a fullscreen presentation view that hides the sidebar and the header so the canvas fills the screen; Escape or the exit button on the canvas brings everything back. Made for talks, demos and clean screenshots.",
       "creator": "IRIBHM",
       "icon": "presentation",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/plugin-presentation-mode-1.1.4.zip",
+      "latestVersion": "1.1.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/plugin-presentation-mode-1.1.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/SHA256SUMS.sig",
-      "sha256": "3bb32dd0f652d40d300db72ee92c8c05e85409d66166c54dd1c26b080caddd3a",
-      "recommended": true
+      "sha256": "9e76b19aaceeaa7abf2ba6fdafde097b811f0d892f4af20a9b8477416cf9c9e2",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.1.5",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/presentation-mode/img-0.webp",
+          "sha256": "8fba59460b13960b405a06661e9b68edff0519df2a8b1a384a708ae1558868ff"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "screenshot",
       "name": "Screenshot",
       "placement": "tools",
       "subtype": "action",
-      "description": "Capture the current 3D view as a PNG image.",
+      "description": "Captures the current 3D view as a PNG image and downloads it. The view is rendered at that moment, so the file shows exactly what is on screen, without the interface around it.",
       "creator": "IRIBHM",
       "icon": "camera",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.5",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/plugin-screenshot-1.1.5.zip",
+      "latestVersion": "1.1.6",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/plugin-screenshot-1.1.6.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/SHA256SUMS.sig",
-      "sha256": "8a78e4d82ae9086d95f7731d15052a6f1a703faef166bf626a970cea9120cd3c",
-      "recommended": true
+      "sha256": "1034f21bdb9fdbc3ee35d1e006d17f9c165f85fa862a52da12cc6ea7715ef6c8",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.1.6",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot/img-0.webp",
+          "sha256": "daacee4366180565113962022a382fc3f9dc628764cdc1391e3dbfe197387ac0"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "screenshot-sandboxed",
@@ -325,97 +622,181 @@
         "ui.download",
         "ui.toast"
       ],
-      "latestVersion": "1.0.1",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/plugin-screenshot-sandboxed-1.0.1.zip",
+      "latestVersion": "1.0.2",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/plugin-screenshot-sandboxed-1.0.2.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/SHA256SUMS.sig",
-      "sha256": "e8898b9c4483d0b8bb3bc3b6c694e441cd2602870570d6331858238d871f6fd3",
-      "recommended": false
+      "sha256": "95186a765e4de63cbce2737534b9234fb62f95aaa79345aa3d8532652cfb9b54",
+      "recommended": false,
+      "changelog": [
+        {
+          "version": "1.0.2",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/screenshot-sandboxed/img-0.webp",
+          "sha256": "6893da81553d76ee2fe16b15af0ec71473d0c0b7c7d1ee6f554915f6b8394e67"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "slice-inspector",
       "name": "Slice through Volume",
       "placement": "tools",
       "subtype": "tool",
-      "description": "Interactive oblique cross-section inspector: the GPU-rendered slice takes the main view while the tool is open, the 3D view moves into the panel to drag the plane. Excludes the Z-stack browser.",
+      "description": "Interactive oblique cross-section inspector: while the tool is open the GPU-rendered slice takes the main view, with an exact scale bar, and the 3D view moves into a small square of the panel where the plane is dragged. Cut the volume along any orientation, then open the section in the Studio. It excludes the Z-stack browser.",
       "creator": "IRIBHM",
       "icon": "scissors",
       "platformCompat": ">=1.55.2",
       "sandboxCapabilities": null,
-      "latestVersion": "1.1.1",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/plugin-slice-inspector-1.1.1.zip",
+      "latestVersion": "1.1.2",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/plugin-slice-inspector-1.1.2.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/SHA256SUMS.sig",
-      "sha256": "29619fe3b296ce3ccb8e4a46d79e2f9558d2db3adc6b0db6d911595d2b696fde",
-      "recommended": true
+      "sha256": "b5baa7634a3612a1c7ec0bc9a39a865faad696e3d4eb7b7cc69ffe518585960c",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.1.2",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/slice-inspector/img-0.webp",
+          "sha256": "8befc7f17fdc4647c26eec9aca0ff38476b867fac187260e8e61229524c3d564"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "split-view",
       "name": "Split View",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Open a second 2D photograph beside the current one, with pan and zoom linked at physical scale.",
+      "description": "Opens a second 2D photograph beside the current one, with pan and zoom linked at the same physical scale. Compare two specimens or two stainings at a glance without losing the calibration.",
       "creator": "IRIBHM",
       "icon": "columns-2",
       "platformCompat": ">=1.51.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/plugin-split-view-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/plugin-split-view-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/SHA256SUMS.sig",
-      "sha256": "48074dba3e518d4238ddccd0d4f9ce8b2e1d1e4c576b675bd242bb36b69df1a0",
-      "recommended": false
+      "sha256": "af583c0c0238524929a41ab5b9df775d58685a6ea4986ca1f2e422e8c9809772",
+      "recommended": false,
+      "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/split-view/img-0.webp",
+          "sha256": "d88366b2a4904b91d7b6e357ef511aa192998710202af36522f1da4431fdfffe"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "toggle-axes",
       "name": "Toggle Axes",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Show or hide the 3D coordinate axes helper.",
+      "description": "Shows or hides the 3D coordinate axes helper in the viewer: a one-click switch for a cleaner view when the axes are not needed.",
       "creator": "IRIBHM",
       "icon": "corner-down-right",
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.2",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/plugin-toggle-axes-1.0.2.zip",
+      "latestVersion": "1.0.3",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/plugin-toggle-axes-1.0.3.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/SHA256SUMS.sig",
-      "sha256": "fb82fe2424f7702f48649ca339c532fa8b3ee6602eb3ced3d509ab0a4fbdf896",
-      "recommended": true
+      "sha256": "5622dc84e65f0540621027071ea50e18942cce98a197b005c037d31b5e81698a",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.3",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-axes/img-0.webp",
+          "sha256": "6ff69837f3893e16ae34f0fcd7151dd4c953d619a51842f7fe6e9f052c861537"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "toggle-grid",
       "name": "Toggle Grid",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Cycle through grid display modes: none → normal → fine.",
+      "description": "Cycles through the grid display modes: none, normal, fine. The reference grid helps to read position and scale in the volume; switch it off for figures.",
       "creator": "IRIBHM",
       "icon": "grid",
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.3",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/plugin-toggle-grid-1.0.3.zip",
+      "latestVersion": "1.0.4",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/plugin-toggle-grid-1.0.4.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/SHA256SUMS.sig",
-      "sha256": "bcd59f4038bee7dfbc9a41a681cb299e8f0c513988b410b20fe8fa2db4ad3088",
-      "recommended": true
+      "sha256": "9d23b758635d0a2cbcab87df10e5c6f1666eb4af4ddc1d28d2e00e8dbf080c13",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.4",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-grid/img-0.webp",
+          "sha256": "0ea67d045ae2c5bf3515b70ca1b994272234439ac14f13d72d20a03e45ac993b"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "toggle-volume",
       "name": "Hide / Show 3D Volume",
       "placement": "tools",
       "subtype": "toggle",
-      "description": "Toggle volume cube visibility while keeping slice projections visible.",
+      "description": "Hides or shows the volume cube while the slice projections stay visible. Use it to look at the planes and the measurements without the volume in front of them.",
       "creator": "IRIBHM",
       "icon": "eye-off",
       "platformCompat": "1.x",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.2",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/plugin-toggle-volume-1.0.2.zip",
+      "latestVersion": "1.0.3",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/plugin-toggle-volume-1.0.3.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/SHA256SUMS.sig",
-      "sha256": "203a9f622069d4b4751b271ab7757e5aaba1e92409bb7c8287f8675d8ba2fa13",
-      "recommended": true
+      "sha256": "2be0dfe0752af4477e043d7b45205b4cea2842d0bacf6fb9caacac551d96b28e",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.3",
+          "date": "2026-12-17",
+          "notes": "- **A fuller description**: the plugin now says what it does and when to use it, shown in the plugin list, its page and the marketplace.\n- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/toggle-volume/img-0.webp",
+          "sha256": "18dd331707a627d42181d26af3ab007ec51ded72c7f6038111ec02916f69e243"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "tracking-charts",
@@ -427,12 +808,26 @@
       "icon": "bar-chart-2",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/plugin-tracking-charts-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/plugin-tracking-charts-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/SHA256SUMS.sig",
-      "sha256": "40d219ab66b3637ec7152fa1713b5b1ab00adf2e8d84152841d3b32a9a912d12",
-      "recommended": true
+      "sha256": "646ffe43226ab6c05e0aed1033067b7f8d0f4dd9973c07b07b32cb0f87971bca",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-charts/img-0.webp",
+          "sha256": "38caf5e91f1b6092ff575526730a713383b7c2f4ebf278a0d7bd1a40d434bf62"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "tracking-inspector",
@@ -444,12 +839,26 @@
       "icon": "scan-search",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.3",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/plugin-tracking-inspector-1.0.3.zip",
+      "latestVersion": "1.0.4",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/plugin-tracking-inspector-1.0.4.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/SHA256SUMS.sig",
-      "sha256": "e1fcacfca012e326c69c6ff9ae9dc5718134c4c93982d872a925a3ca2f85dca3",
-      "recommended": true
+      "sha256": "d55009a927fb23e8d18df4f6316d7cbc113707cf6705124ecd83642cac2f68c2",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.4",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-inspector/img-0.webp",
+          "sha256": "343f8405c012a99c0530bd2b5531e33c84c748988f31e3caf1dbe61f27a18d4a"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "tracking-measure",
@@ -461,12 +870,26 @@
       "icon": "move-horizontal",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/plugin-tracking-measure-1.0.4.zip",
+      "latestVersion": "1.0.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/plugin-tracking-measure-1.0.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/SHA256SUMS.sig",
-      "sha256": "7c4bf4209b2a772f17b76fa06ea471e57426ee54155f55033b883cd128737b4f",
-      "recommended": true
+      "sha256": "b5c1a7d833d4bd11dd41f8fcc41bfc5d3e4ac65ca7d06ccabd3e0d28d8094282",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.5",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-measure/img-0.webp",
+          "sha256": "5f02f54acc75108e61d65afd1a8da18ac838b8b9bbba06554430bbb81f831e64"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "tracking-surface",
@@ -478,12 +901,26 @@
       "icon": "shell",
       "platformCompat": ">=1.60.7",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.5",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/plugin-tracking-surface-1.0.5.zip",
+      "latestVersion": "1.0.6",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/plugin-tracking-surface-1.0.6.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/SHA256SUMS.sig",
-      "sha256": "1d226e9f253f6c0c43b5ca2cd7b4959600c7f8ad2a81c740c3f193065205ba40",
-      "recommended": true
+      "sha256": "29528674683a4f90c7e9f68c9713851fbdd52bbf4970077c45ed047042d0e17b",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.6",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-surface/img-0.webp",
+          "sha256": "90a6d634db76c46bd52fc1cde8b486774bc279e5696ac102e1e56698c542d475"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "tracking-trails",
@@ -495,12 +932,26 @@
       "icon": "route",
       "platformCompat": ">=1.53.0",
       "sandboxCapabilities": null,
-      "latestVersion": "1.0.3",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/plugin-tracking-trails-1.0.3.zip",
+      "latestVersion": "1.0.4",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/plugin-tracking-trails-1.0.4.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/SHA256SUMS.sig",
-      "sha256": "2029dfe8ab20d55146e5a556b1f95a4c2cb6609bf20e97f903d2f81479814167",
-      "recommended": true
+      "sha256": "45943abc410b13064f7ce85953076c9674bf45a7a89c4c339d98746e8c742d39",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.0.4",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/tracking-trails/img-0.webp",
+          "sha256": "ed0ced55f3c998b8804ce7810486b919bc869772c077095b54d6bd38fcc39713"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     },
     {
       "id": "zstack-browser",
@@ -512,12 +963,26 @@
       "icon": "layers-3",
       "platformCompat": ">=1.55.9",
       "sandboxCapabilities": null,
-      "latestVersion": "1.2.4",
-      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/plugin-zstack-browser-1.2.4.zip",
+      "latestVersion": "1.2.5",
+      "assetUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/plugin-zstack-browser-1.2.5.zip",
       "sumsUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/SHA256SUMS",
       "sigUrl": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/SHA256SUMS.sig",
-      "sha256": "210522cdc3f0d3cfcf318cd5fff55d7e0905fc1e8ec0324867c4536b80d428d1",
-      "recommended": true
+      "sha256": "88621018adc74cdde9ef460065bdb1eddc158d4c7b8b5fde106195b7ce970141",
+      "recommended": true,
+      "changelog": [
+        {
+          "version": "1.2.5",
+          "date": "2026-12-17",
+          "notes": "- **An example illustration**: a cover picture (`assets/cover.webp`, declared as `images` in `plugin.json`) shown in the Plugins tab and the marketplace. It is a schematic drawing of what the plugin does, not a screenshot."
+        }
+      ],
+      "images": [
+        {
+          "url": "https://raw.githubusercontent.com/nutchaxo/lumen3D/main/marketplace/plugins/zstack-browser/img-0.webp",
+          "sha256": "96bf77ab24df0103de7bc6ade2bf9aee102bd3a7ab1a2b224e764c006185b58b"
+        }
+      ],
+      "publishedAt": "2026-12-17"
     }
   ]
 }

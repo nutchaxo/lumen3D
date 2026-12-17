@@ -177,11 +177,13 @@ const Rz = (t) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0
     for (const k of ['spin', 'spinTitle']) assert.equal(typeof zs[k], 'string', `${code}: zstack ${k}`);
   }
   assert.ok(/id="zstack-spin"[^>]*min="0" max="360"/.test(read('viewer.html')), 'the spin slider spans a full turn');
+  // A plugin is published alone and its version keeps rising: pin a floor, never an exact number.
+  const atLeast = (v, floor) => { const a = v.split('.').map(Number), b = floor.split('.').map(Number); for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] > b[i]; } return true; };
   const zs = JSON.parse(read('js/modules/tools/zstack-browser/plugin.json'));
-  assert.equal(zs.version, '1.2.4');
+  assert.ok(atLeast(zs.version, '1.2.4'), `zstack-browser ${zs.version} must stay at or above the version that knows spin tilt`);
   assert.equal(zs.platformCompat, '>=1.55.9', 'the browser needs the core that knows spin tilt');
   const ori = JSON.parse(read('js/modules/tools/orientation-axes/plugin.json'));
-  assert.equal(ori.version, '1.3.6');
+  assert.ok(atLeast(ori.version, '1.3.6'), `orientation-axes ${ori.version} must stay at or above the version that centres the gizmo`);
   assert.equal(ori.platformCompat, '>=1.73.12', 'the gizmo centre needs the core that reports the mass centre');
 }
 

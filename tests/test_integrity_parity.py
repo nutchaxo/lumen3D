@@ -48,6 +48,34 @@ def build(web: Path):
     (web / "3d" / "NoMeta").mkdir(parents=True)
     _put(web / "3d" / "Torn" / "metadata.json", "{not json")
 
+    # A data update killed between its two renames: bricks/ moved aside, the new tree
+    # not yet in place. The dataset cannot open: an error naming both folders.
+    volume = {"name": "V", "type": "3d", "dimensions": {"x": 64, "y": 64, "z": 64, "c": 1},
+              "channels": [{"name": "c0"}], "formatVersion": 4}
+    swap = web / "3d" / "MidSwap"
+    _put(swap / "metadata.json", dict(volume, id="3d/MidSwap"))
+    _put(swap / ".bricks5-incoming" / "manifest.json", {})
+    _put(swap / "bricks.v4-old" / "manifest.json", {})
+    # The old tree left behind after the swap, with no update running: a warning.
+    left = web / "3d" / "Leftover"
+    _put(left / "metadata.json", dict(volume, id="3d/Leftover"))
+    _put(left / "bricks" / "manifest.json", {})
+    _put(left / "bricks.v4-old" / "manifest.json", {})
+    # The same folders while the update's journal says it is assembling: its work.
+    busy = web / "3d" / "Busy"
+    _put(busy / "metadata.json", dict(volume, id="3d/Busy"))
+    _put(busy / "bricks" / "manifest.json", {})
+    _put(busy / ".bricks5-incoming" / "manifest.json", {})
+    _put(web.parent / "uploads" / "migrations" / "3d__Busy__m005-matrix.json",
+         {"migration": "m005-matrix", "state": "assembling"})
+
+
+def _levels(web: Path, ds_id: str) -> dict:
+    """{code: level} of the update findings of one dataset (Python engine)."""
+    r = di.handle("check", {"dataset": ds_id})[1]["result"]
+    return {f["code"]: (f["level"], f.get("detail"), f.get("files")) for f in r["findings"]
+            if f["code"] in ("interrupted_update", "update_in_progress")}
+
 
 def py_report(web: Path):
     dm.configure(ROOT, data_web=web, uploads_dir=web.parent / "uploads")
@@ -67,7 +95,13 @@ $out = [];
 foreach (lumen_int_list()['datasets'] as $d) {
     $r = lumen_int_handle('check', ['dataset' => $d['id']])[1]['result'];
     $codes = array_column($r['findings'], 'code'); sort($codes);
-    $out[$r['id']] = [$r['status'], $codes];
+    $upd = [];
+    foreach ($r['findings'] as $f) {
+        if (in_array($f['code'], ['interrupted_update', 'update_in_progress'], true)) {
+            $upd[$f['code']] = [$f['level'], $f['detail'] ?? null, $f['files'] ?? null];
+        }
+    }
+    $out[$r['id']] = [$r['status'], $codes, (object)$upd];
 }
 echo json_encode($out);
 """
@@ -88,9 +122,12 @@ class IntegrityParity(unittest.TestCase):
             drv.write_text(PHP_DRIVER)
             res = subprocess.run([PHP, str(drv), str(root)], capture_output=True, text=True, timeout=120)
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout[-500:])
-            php = {k: (v[0], v[1]) for k, v in json.loads(res.stdout).items()}
+            raw = json.loads(res.stdout)
+            php = {k: (v[0], v[1]) for k, v in raw.items()}
             py = py_report(web)
             self.assertEqual(py, php)
+            for ds_id in ("3d/MidSwap", "3d/Leftover", "3d/Busy"):
+                self.assertEqual({c: tuple(x) for c, x in raw[ds_id][2].items()}, _levels(web, ds_id), ds_id)
 
             self.assertEqual(py["2d/Good"], ("ok", []))
             status, codes = py["2d/Bad"]
@@ -100,6 +137,13 @@ class IntegrityParity(unittest.TestCase):
                 self.assertIn(expected, codes)
             self.assertIn("missing_metadata", py["3d/NoMeta"][1])
             self.assertIn("metadata_not_json", py["3d/Torn"][1])
+
+            self.assertEqual(_levels(web, "3d/MidSwap")["interrupted_update"],
+                             ("error", "m005-matrix", [".bricks5-incoming", "bricks.v4-old"]))
+            self.assertEqual(_levels(web, "3d/Leftover")["interrupted_update"],
+                             ("warn", "m005-matrix", ["bricks.v4-old"]))
+            self.assertEqual(_levels(web, "3d/Busy"),
+                             {"update_in_progress": ("info", "m005-matrix", [".bricks5-incoming"])})
 
 
 if __name__ == "__main__":

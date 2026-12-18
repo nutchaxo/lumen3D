@@ -6363,6 +6363,23 @@ def registry() -> list:
     return [dict(m) for m in MIGRATIONS]
 
 
+def _interrupted_swap(type_dir: str, folder: str, ds_dir: Path, code: str):
+    """The migration (m004 or m005) whose finalize stopped between the two renames of its
+    swap, recognised exactly as plan_job recognises it: the plan fails for want of a
+    bricks manifest, and that migration's journal is `swapped` or its incoming folder is
+    there. None otherwise."""
+    if code not in ("no_manifest", "manifest_invalid"):
+        return None
+    for mid in (M004, M005):
+        try:
+            j = _load_journal(journal_path(type_dir, folder, mid))
+        except MigrationError:
+            continue
+        if j is not None and (j.get("state") == "swapped" or (ds_dir / _SWAP_DIRS[mid][0]).is_dir()):
+            return mid
+    return None
+
+
 def dataset_status(type_dir: str, folder: str, ds_dir: Path) -> dict:
     """One dataset row of `status`: version, pending migrations (in order; a missing or
     invalid structure that the version claims is a pending `repair`), the jobs, and an
@@ -6381,9 +6398,20 @@ def dataset_status(type_dir: str, folder: str, ds_dir: Path) -> dict:
     try:
         plan = _plan_for(row["id"])
     except MigrationError as exc:
-        row["problem"] = exc.code
-        if exc.detail:
-            row["problemDetail"] = exc.detail[:300]
+        interrupted = _interrupted_swap(type_dir, folder, ds_dir, exc.code)
+        if interrupted is None:
+            row["problem"] = exc.code
+            if exc.detail:
+                row["problemDetail"] = exc.detail[:300]
+        else:
+            # Stopped between the two renames of its swap: bricks/ is aside, the new tree
+            # waits in its incoming folder. plan_job resumes exactly this state, so the
+            # dataset is listed with that update to finish (then the ones after it), not
+            # filed among the datasets that have nothing to do.
+            row["interrupted"] = interrupted
+            after = next(m["to"] for m in MIGRATIONS if m["id"] == interrupted)
+            row["pending"] = [m["id"] for m in MIGRATIONS if type_dir in m["types"]
+                              and (m["id"] == interrupted or m["from"] >= after)]
         for m in MIGRATIONS:
             try:
                 j = _load_journal(journal_path(type_dir, folder, m["id"]))

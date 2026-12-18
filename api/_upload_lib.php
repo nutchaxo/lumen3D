@@ -1868,6 +1868,9 @@ function lumen_up_write_metadata($type, $folder, $meta): array {
         // Read and merged under the lock: two saves must not merge against one base.
         $existing = lumen_read_json_doc("$dir/metadata.json") ?: [];
         $merged = array_merge($existing, array_diff_key($meta, array_flip(LUMEN_UP_COMPUTED)));
+        // formatVersion describes the files the pipeline produced; an edit never changes it.
+        if (array_key_exists('formatVersion', $existing)) $merged['formatVersion'] = $existing['formatVersion'];
+        else unset($merged['formatVersion']);
         if (isset($merged['volumeSources'])) {
             $merged['volumeSources'] = lumen_canonical_volume_sources($merged['volumeSources'], $type, $folder)[0];
         }

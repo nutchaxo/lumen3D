@@ -3014,6 +3014,7 @@
     "rerun": "Repetir",
     "running": "Comprobando…",
     "checking": "Comprobando…",
+    "checkedAt": "Comprobado a las {time}",
     "onlyProblems": "Solo datasets con hallazgos",
     "sumOk": "Correctos",
     "sumWarn": "Avisos",
@@ -3030,6 +3031,10 @@
     "nothingShown": "Ningún dataset que mostrar.",
     "staged": "importación",
     "code": {
+      "interrupted_update": "Una actualización de datos se detuvo antes de terminar.",
+      "update_in_progress": "Una actualización de datos está trabajando en este dataset.",
+      "no_manifest": "Las actualizaciones de datos no pueden leer este dataset: falta bricks/manifest.json.",
+      "bad_dataset": "La carpeta del dataset es un enlace a un lugar fuera de la carpeta de su tipo: las actualizaciones de datos no pueden leerla.",
       "dataset_missing": "La carpeta del dataset no existe.",
       "check_failed": "La propia comprobación ha fallado",
       "missing_metadata": "Falta metadata.json.",
@@ -3075,6 +3080,9 @@
     "recheck": "Volver a comprobar",
     "howToFix": "Para corregir:",
     "fix": {
+      "interrupted_update": "Abre Data updates: si el dataset aparece, reanuda o ejecuta su actualización. Si está al día y se abre correctamente, las carpetas listadas son restos y se pueden borrar.",
+      "no_manifest": "Si se interrumpió una actualización (ver arriba), reanúdala desde Data updates; si no, reimporta el dataset.",
+      "bad_dataset": "Pon la propia carpeta del dataset en la carpeta de su tipo, en lugar de un enlace.",
       "check_failed": "El servidor no pudo terminar la comprobación. Si el detalle habla de memoria o tiempo, sube memory_limit / max_execution_time de PHP; si indica HTTP 5xx o respuesta vacía, el alojamiento cortó la petición: usa «Volver a comprobar» solo en este dataset.",
       "missing_metadata": "Reimporta el dataset o restaura su metadata.json desde una copia.",
       "metadata_": "Abre el dataset en Datasets y guárdalo de nuevo, o corrige metadata.json a mano.",

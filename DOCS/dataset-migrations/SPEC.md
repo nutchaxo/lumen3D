@@ -488,6 +488,14 @@ levels by the level's XY size: "512" = the finest level with `max(x,y) ≤ 768`,
 * `m004` refuses (`trees_differ`) a timelapse whose frames differ in dimensions.
 * Damaged v3 bricks cannot be repaired by m004 (the v2 source is gone): reported as
   `problem: bricks_v3_invalid`, not as a pending repair.
+* A finalize of m004 or m005 stopped between the two renames of its swap (bricks/ moved
+  aside, the new tree still in its incoming folder) is not a problem: the status row says
+  `interrupted: <migration id>` and lists that migration, then every later one, as pending
+  (web 1.100.1). The test is the one `plan` uses to resume it (the plan fails with
+  `no_manifest` / `manifest_invalid`, and that migration's journal is `swapped` or its
+  incoming folder exists), so the tab's Resume reaches `plan` + `finalize`, which complete
+  the swap. `formatVersion` is server-owned like `type`: a dataset save keeps the stored
+  value whatever the body carries (both backends, published and staged).
 * `plan` returns the units runnable **now** (`units`), with counts `runnable` / `pending`; for
   m004 also `levels: [{dimensions, voxelSize, gridSize, halveZ, units, done}]`. A level-k unit of
   a tree/channel is runnable once every lower level of that tree/channel is done; an early

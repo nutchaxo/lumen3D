@@ -77,6 +77,21 @@ class DatasetMetaIdentity(unittest.TestCase):
         self.assertEqual(dev_server._save_dataset("3d/demo", {"type": "volume"})[0], 200)
         self.assertEqual(self._stored()["type"], "3d")
 
+    def test_save_keeps_the_stored_format_version(self):
+        """A draft opened before a data update still carries the old version: saving it
+        must not put that version back over the converted files (twin:
+        tests/test_datasets_save_php.php)."""
+        self._write({**self.pipeline, "formatVersion": 6})
+        self.assertEqual(dev_server._save_dataset("3d/demo", {"name": "Edited", "formatVersion": 4})[0], 200)
+        m = self._stored()
+        self.assertEqual(m["formatVersion"], 6)
+        self.assertEqual(m["name"], "Edited")
+
+    def test_save_never_adds_a_format_version(self):
+        self._write(self.pipeline)
+        self.assertEqual(dev_server._save_dataset("3d/demo", {"formatVersion": 6})[0], 200)
+        self.assertNotIn("formatVersion", self._stored())
+
     # ── Files already damaged are repaired on disk at boot, nobody re-saves them ──
     def _boot_env(self):
         # The boot pass also looks at uploads/, stats and config: point them at the

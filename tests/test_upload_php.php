@@ -210,6 +210,16 @@ $onDisk = lumen_up_read_json(lumen_up_dataset_dir('3d', 'DS') . '/metadata.json'
 $leaked = array_intersect(LUMEN_UP_COMPUTED, array_keys($onDisk));
 check('computed view fields never reach metadata.json', $leaked === []);
 
+// formatVersion describes the files the pipeline produced: a stale draft posting
+// another value leaves it as it is (twin: tests/test_upload_staging.py).
+$fvPath = lumen_up_dataset_dir('3d', 'DS') . '/metadata.json';
+$fvDoc = lumen_up_read_json($fvPath);
+$fvDoc['formatVersion'] = 6;
+file_put_contents($fvPath, json_encode($fvDoc));
+[$st, ] = lumen_up_write_metadata('3d', 'DS', ['name' => 'Renamed by operator', 'formatVersion' => 4]);
+check('an edit keeps the pipeline formatVersion', $st === 200
+    && (lumen_up_read_json($fvPath)['formatVersion'] ?? null) === 6);
+
 // The editor's view points volume sources at the session-gated blob proxy; saved
 // back verbatim they survived publication and answered 401 to every visitor.
 $proxy = 'api/upload.php?action=blob&ds=3d%2FDS&path=';

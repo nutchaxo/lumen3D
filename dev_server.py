@@ -8382,6 +8382,9 @@ def _body_id_mismatch(dataset_id, body) -> bool:
     return strip(posted) != strip(dataset_id if isinstance(dataset_id, str) else "")
 
 
+_NO_FORMAT = object()
+
+
 def _save_dataset_locked(dataset_id: str, body: dict):
     """Returns (http_status, payload). Never creates a dataset: the folder must exist
     with a readable metadata.json (a deleted or swapped-out dataset answers 404)."""
@@ -8406,11 +8409,19 @@ def _save_dataset_locked(dataset_id: str, body: dict):
         body = {}
 
     stored_gallery = existing.get("gallery")
+    stored_format = existing.get("formatVersion", _NO_FORMAT)
     try:
         _gallery_sync_thumbs(ds_dir, generate=False)
     except Exception:
         pass
     existing.update(body)
+    # formatVersion is written by the pipeline and raised by the data updates
+    # (dataset_migrations._bump_metadata), never by the editor: a draft opened before an
+    # update would otherwise put the old version back over the converted files.
+    if stored_format is _NO_FORMAT:
+        existing.pop("formatVersion", None)
+    else:
+        existing["formatVersion"] = stored_format
     existing["id"]          = f"{type_dir}/{folder}"   # one id shape everywhere: '<type>/<folder>'
     existing["type"]        = type_dir
     existing["folderName"]  = folder

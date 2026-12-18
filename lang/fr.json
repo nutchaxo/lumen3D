@@ -3014,6 +3014,7 @@
     "rerun": "Relancer",
     "running": "Vérification…",
     "checking": "Vérification…",
+    "checkedAt": "Vérifié à {time}",
     "onlyProblems": "Seulement les datasets avec des constats",
     "sumOk": "Sains",
     "sumWarn": "Avertissements",
@@ -3030,6 +3031,10 @@
     "nothingShown": "Aucun dataset à afficher.",
     "staged": "import",
     "code": {
+      "interrupted_update": "Une mise à jour des données s’est arrêtée avant la fin.",
+      "update_in_progress": "Une mise à jour des données travaille sur ce dataset.",
+      "no_manifest": "Les mises à jour des données ne peuvent pas lire ce dataset : bricks/manifest.json est absent.",
+      "bad_dataset": "Le dossier du dataset est un lien vers un emplacement hors de son dossier de type : les mises à jour des données ne peuvent pas le lire.",
       "dataset_missing": "Le dossier du dataset n’existe pas.",
       "check_failed": "La vérification elle-même a échoué",
       "missing_metadata": "metadata.json est absent.",
@@ -3075,6 +3080,9 @@
     "recheck": "Revérifier",
     "howToFix": "Pour corriger :",
     "fix": {
+      "interrupted_update": "Ouvre Data updates : si le dataset y figure, reprends ou lance sa mise à jour. S’il est à jour et s’ouvre correctement, les dossiers listés sont des restes et peuvent être supprimés.",
+      "no_manifest": "Si une mise à jour a été interrompue (voir plus haut), reprends-la depuis Data updates ; sinon réimporte le dataset.",
+      "bad_dataset": "Place le dossier du dataset lui-même dans son dossier de type, au lieu d’un lien.",
       "check_failed": "Le serveur n’a pas pu terminer la vérification. Si le détail parle de mémoire ou de temps, augmente memory_limit / max_execution_time de PHP ; s’il indique HTTP 5xx ou une réponse vide, l’hébergeur a coupé la requête — utilise « Revérifier » sur ce dataset seul.",
       "missing_metadata": "Réimporte le dataset, ou restaure son metadata.json depuis une sauvegarde.",
       "metadata_": "Ouvre le dataset dans Datasets et enregistre-le à nouveau, ou corrige metadata.json à la main.",

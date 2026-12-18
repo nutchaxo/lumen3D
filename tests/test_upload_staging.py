@@ -726,6 +726,20 @@ class TestOperatorEdits(StagingCase):
         self.assertEqual(pl.get("skipped"), "locked")
         self.assertEqual(us.read_staged_metadata("3d", "DS")["name"], "Renamed by operator")
 
+    def test_an_edit_keeps_the_pipeline_format_version(self):
+        """formatVersion describes the files the pipeline produced: an edit posting
+        another value (a stale draft) leaves it as it is (twin: tests/test_upload_php.php)."""
+        self.stage_complete()
+        meta_path = us.staging_dataset_dir("3d", "DS") / "metadata.json"
+        doc = json.loads(meta_path.read_text(encoding="utf-8"))
+        doc["formatVersion"] = 6
+        meta_path.write_text(json.dumps(doc), encoding="utf-8")
+        st, _ = us.write_staged_metadata("3d", "DS", {"name": "Edited", "formatVersion": 4})
+        self.assertEqual(st, 200)
+        stored = us.read_staged_metadata("3d", "DS")
+        self.assertEqual(stored["formatVersion"], 6)
+        self.assertEqual(stored["name"], "Edited")
+
     def test_an_edit_cannot_make_the_metadata_invalid(self):
         self.stage_complete()
         st, pl = us.write_staged_metadata("3d", "DS", {"channels": []})

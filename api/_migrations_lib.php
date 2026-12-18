@@ -3341,6 +3341,8 @@ function lumen_mig_status_sig(string $type, string $folder, string $dir): string
     clearstatcache();
     $stat(__FILE__);
     foreach (['metadata.json', LUMEN_MIG_PREVIOUS_BRICKS . '/manifest.json'] as $rel) $stat("$dir/$rel");
+    // The folders an update swaps through: an interrupted swap is told from a broken tree by them.
+    foreach (LUMEN_MIG_SWAP_DIRS as [$incoming, , $old]) { $stat("$dir/$incoming"); $stat("$dir/$old"); }
     // Packs live 3 levels down in bricks/ (tNNN/lK/cC of a v3 timelapse), 4 in a live v5/v6
     // tree (tNNN/l{k}/{col}/c{c}); planes and MIP packs directly in planes/ and mips/ (or planes/tNNN/).
     foreach (['bricks' => $type === 'live' ? 4 : 3, 'planes' => 1, 'mips' => 1] as $root => $maxDepth) {
@@ -3377,6 +3379,24 @@ function lumen_mig_dataset_status(string $type, string $folder, string $dir): ar
     return $row;
 }
 
+/**
+ * The migration (m004 or m005) whose finalize stopped between the two renames of its swap,
+ * recognised exactly as lumen_mig_plan recognises it. Twin of
+ * dataset_migrations._interrupted_swap; null otherwise.
+ */
+function lumen_mig_interrupted_swap(string $type, string $folder, string $dir, string $code): ?string {
+    if (!in_array($code, ['no_manifest', 'manifest_invalid'], true)) return null;
+    foreach ([LUMEN_M004, LUMEN_M005] as $mid) {
+        try {
+            $j = lumen_mig_load_journal(lumen_mig_journal_path($type, $folder, $mid));
+        } catch (LumenMigError $e) {
+            continue;
+        }
+        if ($j !== null && (($j['state'] ?? null) === 'swapped' || is_dir("$dir/" . LUMEN_MIG_SWAP_DIRS[$mid][0]))) return $mid;
+    }
+    return null;
+}
+
 function lumen_mig_dataset_status_compute(string $type, string $folder, string $dir): array {
     $meta = lumen_mig_read_metadata($dir);
     $fv = lumen_mig_format_version($meta);
@@ -3390,8 +3410,21 @@ function lumen_mig_dataset_status_compute(string $type, string $folder, string $
     try {
         $plan = lumen_mig_plan_for($row['id']);
     } catch (LumenMigError $e) {
-        $row['problem'] = $e->codeName;
-        if ($e->detail !== null) $row['problemDetail'] = substr($e->detail, 0, 300);
+        $interrupted = lumen_mig_interrupted_swap($type, $folder, $dir, $e->codeName);
+        if ($interrupted === null) {
+            $row['problem'] = $e->codeName;
+            if ($e->detail !== null) $row['problemDetail'] = substr($e->detail, 0, 300);
+        } else {
+            // Stopped between the two renames of its swap: lumen_mig_plan resumes exactly
+            // this state, so the dataset is listed with that update to finish (then the
+            // ones after it), not filed among the datasets that have nothing to do.
+            $row['interrupted'] = $interrupted;
+            $after = 0;
+            foreach (LUMEN_MIGRATIONS as $m) if ($m['id'] === $interrupted) $after = $m['to'];
+            foreach (LUMEN_MIGRATIONS as $m) {
+                if (in_array($type, $m['types'], true) && ($m['id'] === $interrupted || $m['from'] >= $after)) $row['pending'][] = $m['id'];
+            }
+        }
         foreach (LUMEN_MIGRATIONS as $m) {
             try { $j = lumen_mig_load_journal(lumen_mig_journal_path($type, $folder, $m['id'])); } catch (LumenMigError $e2) { $j = null; }
             if ($j !== null) $row['jobs'][] = lumen_mig_summary($j);

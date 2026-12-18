@@ -3014,6 +3014,7 @@
     "rerun": "Opnieuw uitvoeren",
     "running": "Bezig met controleren…",
     "checking": "Bezig met controleren…",
+    "checkedAt": "Gecontroleerd om {time}",
     "onlyProblems": "Alleen datasets met bevindingen",
     "sumOk": "In orde",
     "sumWarn": "Waarschuwingen",
@@ -3030,6 +3031,10 @@
     "nothingShown": "Geen dataset om te tonen.",
     "staged": "import",
     "code": {
+      "interrupted_update": "Een data-update is gestopt voordat hij klaar was.",
+      "update_in_progress": "Een data-update werkt aan deze dataset.",
+      "no_manifest": "De data-updates kunnen deze dataset niet lezen: bricks/manifest.json ontbreekt.",
+      "bad_dataset": "De datasetmap is een koppeling naar een plek buiten de map van zijn type: de data-updates kunnen hem niet lezen.",
       "dataset_missing": "De datasetmap bestaat niet.",
       "check_failed": "De controle zelf is mislukt",
       "missing_metadata": "metadata.json ontbreekt.",
@@ -3075,6 +3080,9 @@
     "recheck": "Opnieuw controleren",
     "howToFix": "Oplossen:",
     "fix": {
+      "interrupted_update": "Open Data updates: staat de dataset in de lijst, hervat of start dan zijn update. Is hij bijgewerkt en opent hij correct, dan zijn de genoemde mappen resten en mogen ze weg.",
+      "no_manifest": "Is een update onderbroken (zie hierboven), hervat hem dan via Data updates; importeer de dataset anders opnieuw.",
+      "bad_dataset": "Zet de datasetmap zelf in de map van zijn type, in plaats van een koppeling.",
       "check_failed": "De server kon de controle niet afronden. Noemt het detail geheugen of tijd, verhoog dan memory_limit / max_execution_time van PHP; staat er HTTP 5xx of een leeg antwoord, dan heeft de host het verzoek afgebroken: gebruik «Opnieuw controleren» alleen op deze dataset.",
       "missing_metadata": "Importeer de dataset opnieuw of herstel metadata.json uit een back-up.",
       "metadata_": "Open de dataset in Datasets en sla hem opnieuw op, of corrigeer metadata.json met de hand.",

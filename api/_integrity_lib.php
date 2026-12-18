@@ -94,6 +94,32 @@ function lumen_int_leftovers(string $dir): array {
     return $out;
 }
 
+/**
+ * The folders a data update swaps through (LUMEN_MIG_SWAP_DIRS). Twin of
+ * dataset_integrity._update_leftovers: work in progress while the update's journal
+ * says assembling or swapped, otherwise an update that stopped between two steps; an
+ * error when the live folder is missing (the dataset cannot open until it is finished).
+ */
+function lumen_int_update_leftovers(string $type, string $folder, string $dir): array {
+    $out = [];
+    foreach (LUMEN_MIG_SWAP_DIRS as $mid => [$incoming, $live, $old]) {
+        $names = array_values(array_unique(array_filter([$incoming, $old], fn($n) => is_dir("$dir/$n"))));
+        if (!$names) continue;
+        sort($names);
+        try {
+            $j = lumen_mig_load_journal(lumen_mig_journal_path($type, $folder, $mid));
+        } catch (LumenMigError $e) {
+            $j = null;
+        }
+        $liveMissing = !is_dir("$dir/$live");
+        $working = is_array($j) && in_array($j['state'] ?? null, ['running', 'assembling', 'swapped'], true);
+        $out[] = ($working && !$liveMissing)
+            ? lumen_int_finding('info', 'update_in_progress', $mid, $names)
+            : lumen_int_finding($liveMissing ? 'error' : 'warn', 'interrupted_update', $mid, $names);
+    }
+    return $out;
+}
+
 function lumen_int_unexpected(string $dir, string $type): array {
     $stray = [];
     foreach (LUMEN_INT_PIPELINE_TREES as $tree) {
@@ -152,6 +178,7 @@ function lumen_int_check_published(string $type, string $folder): array {
             $findings[] = lumen_int_finding('warn', !empty($st['repair']) ? 'needs_repair' : 'not_latest_format', implode(',', $st['pending']));
         }
         $findings = array_merge($findings, lumen_int_split_errors(lumen_up_check_bricks($dir)));
+        $findings = array_merge($findings, lumen_int_update_leftovers($type, $folder, $dir));
         $stray = lumen_int_unexpected($dir, $type);
         if ($stray) $findings[] = lumen_int_finding('warn', 'unexpected_files', null, $stray);
     } else {

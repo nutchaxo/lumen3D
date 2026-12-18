@@ -104,6 +104,19 @@ file_put_contents("$ds/metadata.json", json_encode($damaged));
 check('a wrong stored type is overridden', (get_dataset_meta('3d/demo', $ds)['type'] ?? null) === '3d');
 check('a missing file is null, not an error', get_dataset_meta('3d/absent', "$root/DATA_WEB/3d/absent") === null);
 
+section('save: formatVersion belongs to the files, never to the editor');
+// A draft opened before a data update still carries the old version: saving it must
+// not put that version back over the converted files (the dataset would then claim
+// format 4 while its bricks are format 6).
+file_put_contents("$ds/metadata.json", json_encode($pipeline + ['formatVersion' => 6]));
+[$st] = save_dataset_meta('3d/demo', $ds, ['name' => 'Edited', 'formatVersion' => 4]);
+check('save answers 200', $st === 200);
+check('the stored formatVersion is kept', (stored($ds)['formatVersion'] ?? null) === 6);
+check('the edit itself is written', (stored($ds)['name'] ?? null) === 'Edited');
+file_put_contents("$ds/metadata.json", json_encode($pipeline));
+save_dataset_meta('3d/demo', $ds, ['formatVersion' => 6]);
+check('a posted formatVersion is not added to a file that has none', !array_key_exists('formatVersion', stored($ds)));
+
 section('list: configured under either spelling');
 file_put_contents("$ds/metadata.json", json_encode(['name' => 'Demo', 'type' => '3d', 'configured' => true]));
 @mkdir("$root/DATA_WEB/3d/legacy", 0777, true);

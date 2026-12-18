@@ -114,6 +114,31 @@ def _leftovers(ds_dir: Path) -> list[dict]:
     return out
 
 
+def _update_leftovers(type_dir: str, folder: str, ds_dir: Path) -> list[dict]:
+    """The folders a data update swaps through (dataset_migrations._SWAP_DIRS: the new
+    structure is built in an incoming folder, the live one is moved aside, then the
+    incoming one takes its place). While the update's journal says it is assembling or
+    swapping they are its work in progress; otherwise the update stopped between two of
+    those steps. Without the live folder (bricks/, planes/ or mips/) the dataset cannot
+    open until the update is finished: an error, not a warning."""
+    out = []
+    for mid, (incoming, live, old) in dm._SWAP_DIRS.items():
+        names = sorted({n for n in (incoming, old) if (ds_dir / n).is_dir()})
+        if not names:
+            continue
+        try:
+            j = dm._load_journal(dm.journal_path(type_dir, folder, mid))
+        except dm.MigrationError:
+            j = None
+        live_missing = not (ds_dir / live).is_dir()
+        working = isinstance(j, dict) and j.get("state") in ("running", "assembling", "swapped")
+        if working and not live_missing:
+            out.append(_finding("info", "update_in_progress", mid, files=names))
+        else:
+            out.append(_finding("error" if live_missing else "warn", "interrupted_update", mid, files=names))
+    return out
+
+
 def _unexpected_files(ds_dir: Path, type_dir: str) -> list[str]:
     stray = []
     for tree in PIPELINE_TREES:
@@ -170,6 +195,7 @@ def check_published(type_dir: str, folder: str) -> dict:
             findings.append(_finding("warn", "needs_repair" if st.get("repair") else "not_latest_format",
                                      ",".join(st["pending"])))
         findings.extend(_split_errors(us._check_bricks(ds_dir)))
+        findings.extend(_update_leftovers(type_dir, folder, ds_dir))
         stray = _unexpected_files(ds_dir, type_dir)
         if stray:
             findings.append(_finding("warn", "unexpected_files", files=stray))

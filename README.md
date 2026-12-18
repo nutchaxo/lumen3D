@@ -19,7 +19,7 @@ A dataset is one of three kinds:
 
 It was designed and built by **Morgan CLIMENT** for the **IRIBHM** lab at the **Université Libre de Bruxelles (ULB)**, which images mouse embryos. It is now a **white-label** product: brand, texts, theme, pages, legal notices and plugins are all set from an admin panel, without code.
 
-> **Current versions** — Web platform `1.96.2` · Pipeline `0.23.3` · Data format `6`.
+> **Current versions** — Web platform `1.100.1` · Pipeline `0.23.3` · Data format `6`.
 > The web version is the newest file in `changelog/` (there is no version constant in the code). The pipeline version is `preprocess/run_preprocess.py:__version__`.
 
 **In short**

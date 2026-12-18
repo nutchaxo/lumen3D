@@ -3623,11 +3623,13 @@ def _plugin_changelog_digest(text) -> list:
             for e in items[:PLUGIN_NOTES_MAX_VERSIONS]]
 
 
-def _plugin_notes_for(changelog, installed_version, installed: bool) -> list:
+def _plugin_notes_for(changelog, installed_version, installed: bool, history: bool = False) -> list:
     """The notes of a catalog entry to show on its card. Installed: every version
     NEWER than the one on disk (what the update brings; none when up to date).
-    Not installed: the latest version only. The entry is signed, but its shape is
-    still checked: a card must never carry anything but short strings."""
+    Not installed: the latest version only. ``history`` = the whole digest, newest
+    first, whatever is installed (the version history of the plugin's page). The entry
+    is signed, but its shape is still checked: a card must never carry anything but
+    short strings."""
     items = []
     for it in changelog if isinstance(changelog, list) else []:
         if (isinstance(it, dict) and isinstance(it.get("version"), str) and it["version"]
@@ -3637,7 +3639,9 @@ def _plugin_notes_for(changelog, installed_version, installed: bool) -> list:
                           "date": d if isinstance(d, str) and _PLUGIN_CL_DATE_RE.fullmatch(d) else None,
                           "notes": it["notes"][:PLUGIN_NOTES_MAX_CHARS + 16]})
     items.sort(key=lambda i: _version_tuple(i["version"]), reverse=True)
-    if installed:
+    if history:
+        pass
+    elif installed:
         if installed_version:
             cur = _version_tuple(installed_version)
             items = [i for i in items if _version_tuple(i["version"]) > cur]
@@ -5814,7 +5818,8 @@ def _marketplace_list(source_id: str = "official") -> dict:
                               f"&id={urllib.parse.quote(pid, safe='')}&n=logo"
                               if isinstance(logo_e, dict) and isinstance(logo_e.get("url"), str) else None),
                      "sections": _plugin_sections_clean(e.get("sections"), len(shown)),
-                     "notes": _plugin_notes_for(e.get("changelog"), cur, local is not None)})
+                     "notes": _plugin_notes_for(e.get("changelog"), cur, local is not None),
+                     "history": _plugin_notes_for(e.get("changelog"), None, False, history=True)})
         out.append(card)
     return {**base, "plugins": out}
 

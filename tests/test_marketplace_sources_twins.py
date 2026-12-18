@@ -292,6 +292,7 @@ class Cases:
         card = data["plugins"][0]
         self.assertEqual((card["id"], card["source"], card["installed"], card["publishedAt"]), ("market-tool", sid, False, "2026-12-10"))
         self.assertEqual([n["version"] for n in card["notes"]], ["1.0.0"])
+        self.assertEqual([n["version"] for n in card["history"]], ["1.0.0"], "the version history is on the card")
         self.assertEqual(len(card["images"]), 1)
         self.assertEqual(card["imageCaptions"], ["A real capture"])
         # the Description block: an image index out of range is dropped, an empty section is not kept

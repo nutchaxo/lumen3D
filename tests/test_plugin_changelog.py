@@ -60,6 +60,14 @@ class ParserTests(unittest.TestCase):
                 got = ds._plugin_notes_for(case["changelog"], case["installedVersion"], case["installed"])
                 self.assertEqual([i["version"] for i in got], case["expect"])
 
+    def test_history_is_the_whole_digest_whatever_is_installed(self):
+        cl = [{"version": "1.0.0", "notes": "a"}, {"version": "1.2.0", "notes": "c"}, {"version": "1.1.0", "notes": "b"}]
+        for installed, cur in ((True, "1.2.0"), (True, None), (False, None)):
+            got = ds._plugin_notes_for(cl, cur, installed, history=True)
+            self.assertEqual([i["version"] for i in got], ["1.2.0", "1.1.0", "1.0.0"], (installed, cur))
+        self.assertEqual(ds._plugin_notes_for(cl, "1.2.0", True), [], "an up-to-date plugin has nothing to update to")
+        self.assertEqual(ds._plugin_notes_for([{"version": "9" * 500, "notes": "n" * 100000}], None, False, history=True)[0]["version"][:1], "9")
+
     def test_clip_cuts_at_a_line_end(self):
         line = "- **Entry**: " + "x" * 90
         text = "\n".join([line] * 200)

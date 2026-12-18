@@ -6442,8 +6442,9 @@ def dataset_status(type_dir: str, folder: str, ds_dir: Path) -> dict:
     return row
 
 
-def status() -> dict:
-    datasets = []
+def _scan_targets() -> list:
+    """Every published dataset folder as (type, folder, path), in the order the tab lists them."""
+    out = []
     for type_dir in ALL_TYPES:
         base = DATA_WEB / type_dir
         if not base.is_dir():
@@ -6451,9 +6452,83 @@ def status() -> dict:
         for ds_dir in sorted(base.iterdir(), key=lambda p: p.name.lower()):
             if ds_dir.name.startswith(".") or not ds_dir.is_dir() or not _SAFE_FOLDER_RE.match(ds_dir.name):
                 continue
-            datasets.append(dataset_status(type_dir, ds_dir.name, ds_dir))
+            out.append((type_dir, ds_dir.name, ds_dir))
+    return out
+
+
+def status() -> dict:
+    datasets = [dataset_status(type_dir, folder, ds_dir) for type_dir, folder, ds_dir in _scan_targets()]
     return {"ok": True, "latest": LATEST, "migrations": registry(), "datasets": datasets,
             "server": server_capabilities()}
+
+
+# The progressive form of `status` (what lets the Data updates tab show a real progress bar and
+# the dataset it is reading): `scan_list` names every dataset without opening any of them, then
+# `scan_rows` reads some rows at a time. A request reads at most SCAN_ROWS_MAX rows and stops
+# early once SCAN_BUDGET_S seconds are spent (always after at least one row), handing the ids it
+# did not reach back in `rest` — a cold row cache on a slow disk never outlasts a request.
+SCAN_ROWS_MAX = 16
+SCAN_BUDGET_S = 6.0
+READ_ACTIONS = ("status", "scan_list", "scan_rows")
+
+
+def scan_list() -> dict:
+    return {"ok": True, "latest": LATEST, "migrations": registry(), "server": server_capabilities(),
+            "datasets": [{"id": f"{t}/{f}", "type": t, "folder": f} for t, f, _ in _scan_targets()]}
+
+
+def _scan_ids(ids) -> list:
+    """The dataset ids of a `scan_rows` request: a list, or the comma-separated query value.
+    Nothing is trimmed (the page only sends ids it was given): empty items are dropped, the
+    rest is looked up as written, the same on both backends."""
+    if isinstance(ids, str):
+        ids = ids.split(",")
+    if not isinstance(ids, (list, tuple)):
+        raise MigrationError("bad_dataset")
+    ids = [i for i in ids if isinstance(i, str) and i]
+    if not ids or len(ids) > SCAN_ROWS_MAX:
+        raise MigrationError("bad_dataset")
+    return ids
+
+
+def _problem_row(type_dir: str, folder: str, problem: str, detail=None) -> dict:
+    """A status row for a dataset that could not be read: nothing pending, the cause in `problem`."""
+    row = {"id": f"{type_dir}/{folder}", "type": type_dir, "folder": folder, "name": folder, "formatVersion": 1,
+           "pending": [], "repair": False, "trees": 0, "job": None, "jobs": [],
+           "estimate": {"units": 0, "bytes": 0}, "problem": problem}
+    if detail:
+        row["problemDetail"] = str(detail)[:300]
+    return row
+
+
+def scan_rows(ids) -> dict:
+    """The `status` rows of `ids`, in request order. An id that is not a dataset id, or whose
+    folder no longer exists, answers `{id, gone: true}`. A listed folder that cannot be read
+    answers a row whose `problem` says why (`bad_dataset`: it leads outside the data folder;
+    `status_failed`: reading it raised) — as `status` did — so one unreadable dataset never
+    fails the request and never vanishes from the tab."""
+    ids = _scan_ids(ids)
+    t0 = time.monotonic()
+    rows, rest = [], []
+    for i, ds_id in enumerate(ids):
+        if rows and time.monotonic() - t0 > SCAN_BUDGET_S:
+            rest = ids[i:]
+            break
+        type_dir, _, folder = ds_id.partition("/")
+        if type_dir not in ALL_TYPES or folder in ("", ".", "..") or not _SAFE_FOLDER_RE.match(folder):
+            rows.append({"id": ds_id, "gone": True})
+            continue
+        try:
+            type_dir, folder, ds_dir = _resolve_dataset(ds_id)
+        except MigrationError as exc:
+            rows.append({"id": ds_id, "gone": True} if exc.code == "no_dataset"
+                        else _problem_row(type_dir, folder, exc.code))
+            continue
+        try:
+            rows.append(dataset_status(type_dir, folder, ds_dir))
+        except Exception as exc:
+            rows.append(_problem_row(type_dir, folder, "status_failed", f"{type(exc).__name__}: {exc}"))
+    return {"ok": True, "rows": rows, "rest": rest}
 
 
 def _probe_v3_encode() -> bool:
@@ -6516,6 +6591,10 @@ def handle(action: str, params: dict, body, raw: bytes | None = None) -> tuple[i
     try:
         if action == "status":
             return 200, status()
+        if action == "scan_list":
+            return 200, scan_list()
+        if action == "scan_rows":
+            return 200, scan_rows(params.get("datasets"))
         if action == "plan":
             return 200, {"ok": True, **plan_job(body.get("dataset"), body.get("migration"),
                                                  body.get("offset", 0), body.get("limit", 10000))}

@@ -2,7 +2,7 @@
 /* CLI driver of the PHP migrations engine for the cross-backend tests
    (tests/test_mig_php_parity.py). Not a test itself.
      php tests/mig_php_driver.php <request.json>
-   request: { dataWeb, uploads, private, zeroBudgetFloor?, execLimit?, ops: [ {op, …} ] } → prints a JSON list
+   request: { dataWeb, uploads, private, zeroBudgetFloor?, execLimit?, scanBudget?, ops: [ {op, …} ] } → prints a JSON list
    (execLimit: max_execution_time as the engine sees it, LUMEN_MIG_EXEC_LIMIT):
      {op:'handle', action, params?, body?, rawFile?}   → [status, payload]
      {op:'unit_tiles', dataset, unit}                  → {z: base64 PNG} (server executor)
@@ -19,6 +19,7 @@ define('LUMEN_UPLOADS_DIR', $req['uploads']);
 define('LUMEN_PRIVATE_DIR', $req['private']);
 if (!empty($req['zeroBudgetFloor'])) define('LUMEN_MIG_BUDGET_FLOOR', 0);
 if (isset($req['execLimit'])) define('LUMEN_MIG_EXEC_LIMIT', (int)$req['execLimit']);
+if (isset($req['scanBudget'])) $GLOBALS['lumen_mig_scan_budget'] = (float)$req['scanBudget'];   // scan_rows time budget (s)
 @mkdir($req['private'], 0777, true);
 require __DIR__ . '/../api/_migrations_lib.php';
 

@@ -10807,7 +10807,8 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
     def _handle_migrations(self, parsed, body, raw):
         """api/migrations.php — dataset format upgrades (SPEC DOCS/dataset-migrations).
         Every action needs the admin session; the mutating ones POST + CSRF (checked
-        again here for the GET path, which only serves `status`)."""
+        again here for the GET path, which only serves the read actions: `status`, `scan_list`,
+        `scan_rows`)."""
         params = dict(urllib.parse.parse_qsl(parsed.query))
         action = params.get("action", "")
         session = _get_session(self._token())
@@ -10858,7 +10859,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                 except (BrokenPipeError, ConnectionResetError):
                     self.close_connection = True
             return
-        elif action != "status" or self.command != "GET":
+        elif action not in dataset_migrations.READ_ACTIONS or self.command != "GET":
             self._json(400, {"error": "Unknown action"})
             return
         _migrations_bind()

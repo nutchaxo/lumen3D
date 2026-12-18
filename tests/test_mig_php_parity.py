@@ -152,12 +152,12 @@ class Tree:
         dm.configure(self.base, data_web=self.data_web, uploads_dir=self.uploads)
         return dm
 
-    def php(self, ops, zero_floor=False):
+    def php(self, ops, zero_floor=False, extra=None):
         req = self.base / "req.json"
         req.write_text(json.dumps({"dataWeb": str(self.data_web).replace("\\", "/"),
                                    "uploads": str(self.uploads).replace("\\", "/"),
                                    "private": str(self.private).replace("\\", "/"),
-                                   "zeroBudgetFloor": zero_floor, "ops": ops}), encoding="utf-8")
+                                   "zeroBudgetFloor": zero_floor, "ops": ops, **(extra or {})}), encoding="utf-8")
         r = subprocess.run([*PHP, str(DRIVER), str(req)], capture_output=True, text=True, timeout=900)
         if r.returncode != 0:
             raise AssertionError(f"php driver failed: {r.stdout[-2000:]} {r.stderr[-2000:]}")

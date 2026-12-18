@@ -8382,6 +8382,9 @@ def _body_id_mismatch(dataset_id, body) -> bool:
     return strip(posted) != strip(dataset_id if isinstance(dataset_id, str) else "")
 
 
+_NO_FORMAT = object()
+
+
 def _save_dataset_locked(dataset_id: str, body: dict):
     """Returns (http_status, payload). Never creates a dataset: the folder must exist
     with a readable metadata.json (a deleted or swapped-out dataset answers 404)."""
@@ -8406,11 +8409,19 @@ def _save_dataset_locked(dataset_id: str, body: dict):
         body = {}
 
     stored_gallery = existing.get("gallery")
+    stored_format = existing.get("formatVersion", _NO_FORMAT)
     try:
         _gallery_sync_thumbs(ds_dir, generate=False)
     except Exception:
         pass
     existing.update(body)
+    # formatVersion is written by the pipeline and raised by the data updates
+    # (dataset_migrations._bump_metadata), never by the editor: a draft opened before an
+    # update would otherwise put the old version back over the converted files.
+    if stored_format is _NO_FORMAT:
+        existing.pop("formatVersion", None)
+    else:
+        existing["formatVersion"] = stored_format
     existing["id"]          = f"{type_dir}/{folder}"   # one id shape everywhere: '<type>/<folder>'
     existing["type"]        = type_dir
     existing["folderName"]  = folder
@@ -10807,7 +10818,8 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
     def _handle_migrations(self, parsed, body, raw):
         """api/migrations.php — dataset format upgrades (SPEC DOCS/dataset-migrations).
         Every action needs the admin session; the mutating ones POST + CSRF (checked
-        again here for the GET path, which only serves `status`)."""
+        again here for the GET path, which only serves the read actions: `status`, `scan_list`,
+        `scan_rows`)."""
         params = dict(urllib.parse.parse_qsl(parsed.query))
         action = params.get("action", "")
         session = _get_session(self._token())
@@ -10858,7 +10870,7 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
                 except (BrokenPipeError, ConnectionResetError):
                     self.close_connection = True
             return
-        elif action != "status" or self.command != "GET":
+        elif action not in dataset_migrations.READ_ACTIONS or self.command != "GET":
             self._json(400, {"error": "Unknown action"})
             return
         _migrations_bind()

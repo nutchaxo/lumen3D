@@ -2395,6 +2395,11 @@ def write_staged_metadata(type_dir: str, folder: str, meta: dict) -> tuple[int, 
         existing = _read_json(ds_dir / "metadata.json") or {}
         merged = dict(existing)
         merged.update({k: v for k, v in meta.items() if k not in _COMPUTED_META_KEYS})
+        # formatVersion describes the files the pipeline produced; an edit never changes it.
+        if "formatVersion" in existing:
+            merged["formatVersion"] = existing["formatVersion"]
+        else:
+            merged.pop("formatVersion", None)
         if "volumeSources" in merged:
             merged["volumeSources"], _ = canonical_volume_sources(merged["volumeSources"], type_dir, folder)
         merged["type"] = type_dir

@@ -19,7 +19,7 @@ A dataset is one of three kinds:
 
 It was designed and built by **Morgan CLIMENT** for the **IRIBHM** lab at the **Université Libre de Bruxelles (ULB)**, which images mouse embryos. It is now a **white-label** product: brand, texts, theme, pages, legal notices and plugins are all set from an admin panel, without code.
 
-> **Current versions** — Web platform `1.96.2` · Pipeline `0.23.3` · Data format `6`.
+> **Current versions** — Web platform `1.100.1` · Pipeline `0.23.3` · Data format `6`.
 > The web version is the newest file in `changelog/` (there is no version constant in the code). The pipeline version is `preprocess/run_preprocess.py:__version__`.
 
 **In short**
@@ -28,8 +28,9 @@ It was designed and built by **Morgan CLIMENT** for the **IRIBHM** lab at the **
 - A **vanilla JavaScript client** (Three.js + a custom WebGL2 ray-marcher) draws only the bricks you can see.
 - Everything works **offline**: no CDN, no tracking, no third-party request.
 - The platform **updates itself** (signed releases), installs **plugins** from a signed catalogue, and **upgrades old datasets** in place.
+- It can be **forked**: a host can follow a fork's releases and plugin catalogue instead of the official ones, and come back at any time.
 
-**Contents** — [Features](#-key-features) · [Architecture](#-technical-architecture) · [Code layout](#-codebase-organization) · [Quick start](#-quick-start) · [White-label](#-white-label-configuration) · [Security](#-security--offline) · [Updates](#-updates--releases) · [Performance](#-performance--telemetry) · [i18n](#-internationalization-i18n)
+**Contents** — [Features](#-key-features) · [Architecture](#-technical-architecture) · [Code layout](#-codebase-organization) · [Quick start](#-quick-start) · [White-label](#-white-label-configuration) · [Security](#-security--offline) · [Updates](#-updates--releases) · [Forks](#-forks) · [Performance](#-performance--telemetry) · [i18n](#-internationalization-i18n)
 
 ---
 
@@ -130,29 +131,34 @@ Details: [`preprocess/README.md`](preprocess/README.md).
 
 - **Auto-discovered**: drop a folder with `plugin.json` + `index.js` in `js/modules/<placement>/<id>/`. No manifest to edit, no build step.
 - **Four placements**: `tools` (toolbar), `channels` (per-channel controls), `shaders` (render modes), `studio` (Studio views).
-- **Signed catalogue**: plugins are not in the release. They install from an Ed25519-signed marketplace (`marketplace/`, 30 plugins) through the admin **Catalog** tab.
-- **One command to publish**: `python tools/publish_plugin.py <dir> --push` (see [`marketplace/README.md`](marketplace/README.md)).
-- **One-click updates** from the **Updates**, **Plugins** and **Catalog** tabs. The button only shows when a newer version exists *and* fits your platform. A blocked update is shown with its reason. The old copy is restored if anything fails.
-- **Compatibility**: `platformCompat` in `plugin.json` says which platform versions a plugin supports.
+- **Signed catalogue**: plugins are not in the release. They install from an Ed25519-signed marketplace (`marketplace/`, 30 plugins).
+- **One Plugins tab**: the admin lists installed plugins, opens a page per plugin (description, pictures, release notes, approval, updates), and opens the **marketplace** view from its header. The old *Catalog* tab is gone.
+- **A plugin presents itself**: `plugin.json` carries a `logo`, captioned `images` (the first is the card cover) and `sections` (a short Description with titles, bullets and pictures). The 30 official plugins show real captures of the viewer.
+- **Its own release notes**: every plugin has a `CHANGELOG.md`. The newest sections ride in the signed catalogue, so the admin shows what an update brings *before* it is installed.
+- **Ships alone**: a change confined to one plugin raises only that plugin's version and is published with `python tools/publish_plugin.py <dir> --push`. No platform release is needed (see [`marketplace/README.md`](marketplace/README.md)).
+- **Other marketplaces**: an operator can add third-party catalogues (https only, public addresses, optional Ed25519 key). A plugin from such a catalogue lands **unapproved**, and is only ever updated from the catalogue it came from.
+- **Custom plugins without FTP**: *Upload a custom plugin* takes a zip from the admin. It lands untrusted until the operator approves its content hash.
+- **One-click updates** from the **Updates** and **Plugins** tabs. The button only shows when a newer version exists *and* fits your platform. A blocked update is shown with its reason. The old copy is restored if anything fails.
+- **Compatibility**: `platformCompat` in `plugin.json` says which platform versions a plugin supports; `edition` says which edition (official or a fork) it is built for.
 - **Scoping**: `dataTypes` limits a plugin to `3d`, `2d` or `live`. `contexts` says where it works: `page`, `panel` (inside Compare) or `compare` (the Compare page itself).
 - **Light on requests**: plugin files are cached for a week and the Studio loads on first use.
 
 ### 7. White-label and no-code administration
 
 - **Configuration in `config/`**: brand, theme, pages, legal text and navigation are stored there, and filled in by the admin panel.
-- **18 admin tabs** in four groups:
+- **17 admin tabs** in four groups:
 
 | Group | Tabs |
 |---|---|
 | **Data** | Datasets · Import · Data updates · Data integrity · Data types · Statistics · Storage |
 | **Public site** | Identity · Appearance · Pages · Page import / export · Legal |
-| **Extensions** | Plugins · Catalog |
+| **Extensions** | Plugins (with the marketplace view) |
 | **System** | Updates · Pipeline · Security · Documentation |
 
 - **First-run wizard**: five steps (account, identity, theme, texts, plugins).
 - **Visual page editor**: edit the *real* page (nav, footer, theme) with 27 widget types, drafts, autosave, undo/redo. Page **versions** (up to 50 per page), import and export are in their own tab.
 - **Import from the browser**: drag the folder the pipeline produced into **Import**. It uploads in resumable, hash-checked chunks, with no SFTP. A dataset is openable minutes into a long transfer, and nothing is public until you publish.
-- **Data updates**: old datasets are upgraded in place to the latest format, in a browser worker or on the server (chosen after a short speed test). The job is resumable and can be paused.
+- **Data updates**: old datasets are upgraded in place to the latest format, in a browser worker or on the server (chosen after a short speed test). The job is resumable and can be paused. The tab scans the datasets visibly, a few per request, instead of waiting for one long answer.
 - **Data integrity**: a read-only check-up of each dataset (missing or extra files, format).
 - **Trash**: a deleted dataset stays 60 days in a trash, and can be restored.
 - **Gallery**: annotated captures can be attached to a dataset.
@@ -166,6 +172,7 @@ Details: [`preprocess/README.md`](preprocess/README.md).
 - **Safe self-update**: the new version is staged, health-checked, and rolled back automatically on failure. On a PHP host an update is a single request.
 - **Stale code is detected**: if the running code is older than the files on disk, the Updates tab says so and offers a repair.
 - **Signed releases**: each release is checked with an Ed25519 signature, and refused if it fails.
+- **Update source: official or a fork**: in *Updates › Update source*, a host can follow a GitHub fork instead of the official repository (see [Forks](#-forks)).
 
 ### 9. Zero-touch catalogue
 
@@ -258,6 +265,8 @@ graph TD
 ├── upload_staging.py       # Browser-import engine
 ├── dataset_trash.py        # 60-day trash
 ├── dataset_integrity.py    # Read-only dataset check-up
+├── update_channel.py       # Update source (official or a fork), editions, frozen-core spec
+├── FORK-RULES.md           # Rules a fork must keep to stay updatable
 ├── install.php             # One-file installer
 ├── ed25519_pure.py         # Vendored Ed25519 (stdlib only)
 ├── dev_server.py           # Recommended server: static files + API + self-updater
@@ -411,6 +420,8 @@ The public side has no user accounts. The platform is defensive by design and wo
 - **Sandbox**: approved third-party UI plugins can run in a null-origin iframe with limited permissions.
 - **The trust verdict travels separately** from the plugin's own files, so a plugin cannot grade itself.
 - **Quarantine**: a plugin whose `init()` does not finish in 15 s, or that reuses an id, is quarantined.
+- **Third-party sources**: a plugin from an added marketplace or an upload is never approved for the operator. Every URL reached for a third party must be https and resolve to public addresses; no redirect is followed. Pictures are checked by hash and magic bytes (never SVG).
+- **Edition gate**: a plugin built for another edition (official vs a fork) is refused unless the operator forces it for those exact bytes.
 
 **Releases**
 
@@ -432,11 +443,32 @@ Specs: [`DOCS/update-system/`](DOCS/update-system/), [`DOCS/plugin-sandbox/`](DO
 ## 🔄 Updates & Releases
 
 - **Platform update**: the **Updates** tab runs a staged, health-checked update with automatic rollback. Each version it brings shows its own release notes.
-- **Plugin updates**: the same tab lists newer *compatible* plugin versions. Update one by one, or all at once.
+- **Plugin updates**: the same tab lists newer *compatible* plugin versions, with their release notes. Update one by one, or all at once.
 - **Data updates**: a separate, resumable process that upgrades datasets to a newer format. It never touches the software.
 - **Publish a release**: CI runs all tests, builds the zip, signs it, then publishes. `tools/make_release.py` checks, tags and pushes. Runbook: [`DOCS/update-system/RELEASING.md`](DOCS/update-system/RELEASING.md).
-- **Publish a plugin**: `python tools/publish_plugin.py <plugin-dir> --push`.
+- **Publish a plugin**: `python tools/publish_plugin.py <plugin-dir> --push`, then merge `dev` into `main` (the catalogue is served from `main`). No tag, no platform release.
 - **Publish a document**: drop `YYMMDD - IDENTIFIER - LANG.pdf` in `DOCS/`. The admin Documentation tab lists it on the next load.
+
+---
+
+## 🍴 Forks
+
+Lumen3D can be forked **without losing updates**. A fork is a GitHub repository that identifies itself with a `fork.json` (name, repository, official base version, release key, plugin catalogue and its key).
+
+**For an operator**
+
+- *Updates › Update source* probes a fork: its signed release, the plugins it would disable, and whether it kept the **frozen core** untouched compared with the official release it is based on. Every rule the fork broke is shown in red before you switch.
+- Switching is a **forced reinstall**, confirmed by typing the fork's name and your password. Files of the previous release that the new one lacks are removed. Your data, configuration and credentials are kept.
+- The installed code has an **edition**: `official`, or `fork_<name>`. It is shown as `<version>-fork_<name>` and in `/api/health`.
+- **Updates follow the chosen channel; the marketplace follows the installed edition.** A fork has its own signed plugin catalogue.
+- Going back to the official platform is one action (*official_switch*), and a switch can be cancelled until it completes.
+
+**For a fork's developer**
+
+- Read [`FORK-RULES.md`](FORK-RULES.md) first. The **frozen core** (whole files and marked regions, listed in `update_channel.py`) must stay byte-identical; core changes are **additive only**; new features go in plugins.
+- Every plugin of a fork declares `"edition": "fork_<name>"` and is published to the fork's own catalogue with `tools/publish_plugin.py`, signed with the fork's marketplace key.
+- `python tools/check_fork_contract.py` must say *Contract kept* before every commit; it compares the fork with the official release of its base.
+- Each release publishes `lumen3d-frozen-<version>.json` and, for a fork, `fork.json`, both covered by the signed `SHA256SUMS`.
 
 ---
 

@@ -137,6 +137,19 @@ ce catalogue ; l'adresse est enregistrée dans `api/marketplace-sources.json` (c
   inactif, et l'opérateur approuve son contenu exact (mot de passe) dans la liste des plugins ;
 - un plugin n'est mis à jour que depuis la source dont il vient.
 
+## Éditions : plateforme officielle ou fork
+
+Un plugin est construit pour une **édition** : `plugin.json#edition` (absent = `official`, sinon
+`fork_<nom>`). Une installation dont l'édition diffère le refuse comme incompatible, sauf si
+l'opérateur le force pour ces octets exacts (`api/plugin-edition-overrides.json`). Conséquences :
+
+- la marketplace suit l'édition **installée** : un hôte qui a basculé sur un fork lit le catalogue
+  et la clé déclarés par le `fork.json` de ce fork, plus celui-ci ;
+- dans un fork, `publish_plugin.py` signe avec la clé marketplace du fork et refuse un plugin
+  d'une autre édition ; les plugins officiels doivent être adoptés (`edition`, `version`,
+  `CHANGELOG.md`) ou retirés du fork ;
+- règles complètes : [`FORK-RULES.md`](../FORK-RULES.md) §4–§5.
+
 ## Plugins personnalisés — sans marketplace ni FTP
 
 Un plugin qui n'est pas dans le catalogue (le tien, ou celui d'un labo voisin) s'ajoute depuis

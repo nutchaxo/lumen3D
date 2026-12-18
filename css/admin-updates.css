@@ -6,7 +6,7 @@
 .dupd-block { display: block; }
 .dupd-head-btn { margin-left: auto; }
 .dupd-note { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; }
-.dupd-note i { width: 14px; height: 14px; flex-shrink: 0; }
+.dupd-note i, .dupd-note svg { width: 14px; height: 14px; flex-shrink: 0; }
 
 /* ── Progress bars (speed test, datasets) ─────────────────────── */
 .dupd-bar { position: relative; height: 10px; border-radius: 999px; background: rgba(127, 127, 160, 0.16); overflow: hidden; }
@@ -132,7 +132,58 @@
 .dupd-ds-list + .dupd-fold, .dupd-empty + .dupd-fold { margin-top: 12px; }
 .dupd-done-list, .dupd-migs, .dupd-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .dupd-done-list li { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
-.dupd-done-list i { width: 14px; height: 14px; color: var(--adm-success-text); align-self: center; flex-shrink: 0; }
+.dupd-done-list i, .dupd-done-list svg { width: 14px; height: 14px; color: var(--adm-success-text); align-self: center; flex-shrink: 0; }
+.dupd-done-list li.has-problem i, .dupd-done-list li.has-problem svg { color: var(--adm-warning-text); }
+.dupd-done-list li { flex-wrap: wrap; }
+.dupd-done-name { min-width: 0; overflow-wrap: anywhere; }
+.dupd-done-why { flex-basis: 100%; padding-left: 22px; }
+/* While the scan runs the open fold keeps a height of its own: three hundred names must not push the page away. */
+.dupd-done-list.is-live { max-height: 320px; overflow-y: auto; }
+/* Datasets with a problem and nothing to convert: listed apart, with the reason. */
+.dupd-check { margin-top: 12px; }
+.dupd-check-title { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--adm-warning-text); }
+.dupd-check-title i, .dupd-check-title svg { width: 14px; height: 14px; flex-shrink: 0; }
+.dupd-check + .dupd-fold { margin-top: 12px; }
+
+/* ── Scan: the first read of the tab (progress, dataset being read, what it found) ─────────── */
+.dupd-scan { margin-bottom: 16px; border-color: var(--adm-border-active); }
+.dupd-scan .dupd-bar { height: 12px; }
+/* No count yet (the listing is on its way): a segment sweeps the track instead of a width. */
+.dupd-bar.is-indeterminate > span { width: 38%; background-size: 100% 100%; animation: dupd-sweep 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite; transition: none; }
+@keyframes dupd-sweep { from { transform: translateX(-100%); } to { transform: translateX(263%); } }
+.dupd-scan-now { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 26px; margin-top: 14px; font-size: 13px; }
+.dupd-scan-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.dupd-scan-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; }
+.dupd-tallies { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.dupd-tally {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; font-variant-numeric: tabular-nums; background: rgba(127, 127, 160, 0.1); color: var(--adm-text-sec);
+}
+.dupd-tally i, .dupd-tally svg { width: 13px; height: 13px; flex-shrink: 0; }
+/* The accent itself is decorative (it does not reach 4.5:1 as 12 px text): the words stay in the text colour, the icon carries it. */
+.dupd-tally.is-todo { background: var(--adm-accent-subtle); color: var(--adm-text); }
+.dupd-tally.is-todo i, .dupd-tally.is-todo svg { color: var(--adm-accent); }
+.dupd-tally.is-ok { background: rgba(52, 211, 153, 0.14); color: var(--adm-success-text); }
+.dupd-tally.is-warn { background: rgba(251, 191, 36, 0.15); color: var(--adm-warning-text); }
+/* After the scan: one quiet line (when it ran and what it found), the way a finished download rests. */
+.dupd-scan-done { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 14px; font-size: 12.5px; color: var(--adm-text-sec); }
+.dupd-scan-done > i, .dupd-scan-done > svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--adm-success-text); }
+.dupd-scan-done.is-stopped > i, .dupd-scan-done.is-stopped > svg { color: var(--adm-warning-text); }
+.dupd-scan-done.is-stopped { color: var(--adm-warning-text); }
+.dupd-scan-failed { display: flex; align-items: center; gap: 6px; margin: -6px 0 14px; }
+.dupd-scan-failed i, .dupd-scan-failed svg { width: 14px; height: 14px; flex-shrink: 0; }
+.dupd-scan-stop { margin-left: 10px; }
+.dupd-scan-stop i, .dupd-scan-stop svg { width: 13px; height: 13px; }
+/* The stock spinner is a white ring made for filled buttons: on a card it is invisible in the light theme. */
+.dupd-scan-now .spinner, #dataset-updates-root .adm-loading .spinner { border-color: var(--adm-border); border-top-color: var(--adm-accent); }
+.dupd-none-yet { margin: 0; padding: 10px 2px; }
+/* A dataset that has just been read slides in; its delay is set inline from its age, so a redraw of the list does not restart it. */
+.dupd-ds.is-new, .dupd-done-list li.is-new { animation: dupd-arrive 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+@keyframes dupd-arrive { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .dupd-bar.is-indeterminate > span { animation: none; width: 100%; opacity: 0.45; }
+  .dupd-ds.is-new, .dupd-done-list li.is-new { animation: none; }
+}
 .dupd-migs li { display: flex; gap: 10px; align-items: flex-start; }
 .dupd-migs p { margin: 2px 0 0; }
 .dupd-log { margin-bottom: 10px; }

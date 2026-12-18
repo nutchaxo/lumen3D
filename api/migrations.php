@@ -3,7 +3,9 @@
  * Lumen3D — dataset migrations API (PHP twin of the dev_server.py route)
  * ======================================================================
  *   GET  ?action=status
- *   POST ?action=plan       { dataset, migration, offset?, limit? }
+ *   GET  ?action=scan_list                      every dataset (id, type, folder) + registry + capability, nothing opened
+ *   GET  ?action=scan_rows&datasets=a/b,c/d     up to 16 status rows; ids not reached in the time budget come back in `rest`
+ *   POST ?action=plan      { dataset, migration, offset?, limit? }
  *   POST ?action=unit_put&dataset=&migration=&unit=&dry=0|1     RAW body = unit blob
  *   POST ?action=unit_run   { dataset, migration, maxSeconds, dry }
  *   POST ?action=finalize   { dataset, migration, maxSeconds? }   (complete:false ⇒ call again)
@@ -52,12 +54,16 @@ if (in_array($action, LUMEN_MIG_WRITE_ACTIONS, true) || in_array($action, LUMEN_
     if ($method !== 'POST') admin_json_out(['error' => 'Method not allowed (use POST)'], 405);
     if (!$csrfOk)           admin_json_out(['error' => 'Invalid or missing CSRF token'], 403);
     lumen_mig_ensure_dirs();
-} elseif ($action === 'status') {
-    lumen_migrate_dataset_types();
+} elseif (in_array($action, defined('LUMEN_MIG_READ_ACTIONS') ? LUMEN_MIG_READ_ACTIONS : ['status'], true)) {
+    // (An update copies files one by one: this entry point may run beside the previous library.)
+    if ($method !== 'GET') admin_json_out(['error' => 'Method not allowed (use GET)'], 405);
+    // Once per scan, in its first request: the metadata pass reads one small file per dataset,
+    // which every scan_rows would otherwise repeat.
+    if ($action !== 'scan_rows') lumen_migrate_dataset_types();
 }
 
 $params = [];
-foreach (['dataset', 'migration', 'unit', 'dry', 'offset', 'total'] as $k) {
+foreach (['dataset', 'datasets', 'migration', 'unit', 'dry', 'offset', 'total'] as $k) {
     $v = lumen_str($_GET[$k] ?? null);
     if ($v !== null) $params[$k] = $v;
 }
@@ -95,11 +101,12 @@ if (in_array($action, LUMEN_MIG_BINARY_ACTIONS, true)) {
 }
 
 switch ($action) {
-case 'status': case 'plan': case 'unit_put': case 'unit_run': case 'finalize': case 'cancel': case 'bench': case 'unit_inputs':
+case 'status': case 'scan_list': case 'scan_rows': case 'plan': case 'unit_put': case 'unit_run': case 'finalize': case 'cancel': case 'bench': case 'unit_inputs':
 case 'speedtest': case 'speedtest_put': case 'drop_previous': case 'unit_inputs_many': case 'unit_put_many': case 'unit_put_part':
     $t0 = microtime(true);
     [$status, $payload] = lumen_mig_handle($action, $params, $body);
-    if ($action === 'status') header('Server-Timing: ' . lumen_mig_status_server_timing((microtime(true) - $t0) * 1000));
+    // The total and the slowest datasets: what a slow tab (status, or a scan's rows) is diagnosed from in the network panel.
+    if ($action === 'status' || $action === 'scan_rows') header('Server-Timing: ' . lumen_mig_status_server_timing((microtime(true) - $t0) * 1000));
     admin_json_out($payload, $status);
 }
 

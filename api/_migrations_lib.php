@@ -3341,6 +3341,8 @@ function lumen_mig_status_sig(string $type, string $folder, string $dir): string
     clearstatcache();
     $stat(__FILE__);
     foreach (['metadata.json', LUMEN_MIG_PREVIOUS_BRICKS . '/manifest.json'] as $rel) $stat("$dir/$rel");
+    // The folders an update swaps through: an interrupted swap is told from a broken tree by them.
+    foreach (LUMEN_MIG_SWAP_DIRS as [$incoming, , $old]) { $stat("$dir/$incoming"); $stat("$dir/$old"); }
     // Packs live 3 levels down in bricks/ (tNNN/lK/cC of a v3 timelapse), 4 in a live v5/v6
     // tree (tNNN/l{k}/{col}/c{c}); planes and MIP packs directly in planes/ and mips/ (or planes/tNNN/).
     foreach (['bricks' => $type === 'live' ? 4 : 3, 'planes' => 1, 'mips' => 1] as $root => $maxDepth) {
@@ -3377,6 +3379,24 @@ function lumen_mig_dataset_status(string $type, string $folder, string $dir): ar
     return $row;
 }
 
+/**
+ * The migration (m004 or m005) whose finalize stopped between the two renames of its swap,
+ * recognised exactly as lumen_mig_plan recognises it. Twin of
+ * dataset_migrations._interrupted_swap; null otherwise.
+ */
+function lumen_mig_interrupted_swap(string $type, string $folder, string $dir, string $code): ?string {
+    if (!in_array($code, ['no_manifest', 'manifest_invalid'], true)) return null;
+    foreach ([LUMEN_M004, LUMEN_M005] as $mid) {
+        try {
+            $j = lumen_mig_load_journal(lumen_mig_journal_path($type, $folder, $mid));
+        } catch (LumenMigError $e) {
+            continue;
+        }
+        if ($j !== null && (($j['state'] ?? null) === 'swapped' || is_dir("$dir/" . LUMEN_MIG_SWAP_DIRS[$mid][0]))) return $mid;
+    }
+    return null;
+}
+
 function lumen_mig_dataset_status_compute(string $type, string $folder, string $dir): array {
     $meta = lumen_mig_read_metadata($dir);
     $fv = lumen_mig_format_version($meta);
@@ -3390,8 +3410,21 @@ function lumen_mig_dataset_status_compute(string $type, string $folder, string $
     try {
         $plan = lumen_mig_plan_for($row['id']);
     } catch (LumenMigError $e) {
-        $row['problem'] = $e->codeName;
-        if ($e->detail !== null) $row['problemDetail'] = substr($e->detail, 0, 300);
+        $interrupted = lumen_mig_interrupted_swap($type, $folder, $dir, $e->codeName);
+        if ($interrupted === null) {
+            $row['problem'] = $e->codeName;
+            if ($e->detail !== null) $row['problemDetail'] = substr($e->detail, 0, 300);
+        } else {
+            // Stopped between the two renames of its swap: lumen_mig_plan resumes exactly
+            // this state, so the dataset is listed with that update to finish (then the
+            // ones after it), not filed among the datasets that have nothing to do.
+            $row['interrupted'] = $interrupted;
+            $after = 0;
+            foreach (LUMEN_MIGRATIONS as $m) if ($m['id'] === $interrupted) $after = $m['to'];
+            foreach (LUMEN_MIGRATIONS as $m) {
+                if (in_array($type, $m['types'], true) && ($m['id'] === $interrupted || $m['from'] >= $after)) $row['pending'][] = $m['id'];
+            }
+        }
         foreach (LUMEN_MIGRATIONS as $m) {
             try { $j = lumen_mig_load_journal(lumen_mig_journal_path($type, $folder, $m['id'])); } catch (LumenMigError $e2) { $j = null; }
             if ($j !== null) $row['jobs'][] = lumen_mig_summary($j);
@@ -3463,6 +3496,30 @@ function lumen_mig_status_server_timing(float $totalMs): string {
     return implode(', ', $out);
 }
 
+/** The published dataset folders of one type, in the order the tab lists them (case-insensitive name). */
+function lumen_mig_scan_folders(string $type): array {
+    $base = data_web() . '/' . $type;
+    if (!is_dir($base)) return [];
+    $names = array_values(array_filter(@scandir($base) ?: [], fn($n) => $n !== '' && $n[0] !== '.'
+        && preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]*$/D', $n) && is_dir("$base/$n")));
+    usort($names, fn($a, $b) => strcmp(strtolower($a), strtolower($b)));
+    return $names;
+}
+
+/** The row of a dataset that could not be read: nothing pending, the cause in `problem` (twin of dataset_migrations._problem_row). */
+function lumen_mig_problem_row(string $type, string $folder, string $problem, ?string $detail = null): array {
+    $row = ['id' => "$type/$folder", 'type' => $type, 'folder' => $folder, 'name' => $folder,
+            'formatVersion' => 1, 'pending' => [], 'repair' => false, 'trees' => 0, 'job' => null, 'jobs' => [],
+            'estimate' => ['units' => 0, 'bytes' => 0], 'problem' => $problem];
+    if ($detail !== null && $detail !== '') $row['problemDetail'] = substr($detail, 0, 300);
+    return $row;
+}
+
+/** The row of a dataset whose status could not be computed: one unreadable dataset never fails the tab. */
+function lumen_mig_failed_row(string $type, string $folder, Throwable $e): array {
+    return lumen_mig_problem_row($type, $folder, 'status_failed', get_class($e) . ': ' . $e->getMessage());
+}
+
 function lumen_mig_status(): array {
     $GLOBALS['lumen_mig_status_ms'] = [];
     $t0 = microtime(true);
@@ -3478,23 +3535,14 @@ function lumen_mig_status(): array {
     $total = 0;
     $partial = false;
     foreach (['3d', '2d', 'live'] as $type) {
-        $base = data_web() . '/' . $type;
-        if (!is_dir($base)) continue;
-        $names = array_values(array_filter(@scandir($base) ?: [], fn($n) => $n !== '' && $n[0] !== '.'
-            && preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]*$/D', $n) && is_dir("$base/$n")));
-        usort($names, fn($a, $b) => strcmp(strtolower($a), strtolower($b)));
-        foreach ($names as $folder) {
+        foreach (lumen_mig_scan_folders($type) as $folder) {
             $total++;
             if ($partial || microtime(true) - $t0 > $budget) { $partial = true; continue; }
             $t1 = microtime(true);
             try {
-                $datasets[] = lumen_mig_dataset_status($type, $folder, "$base/$folder");
+                $datasets[] = lumen_mig_dataset_status($type, $folder, data_web() . "/$type/$folder");
             } catch (Throwable $e) {
-                // One unreadable dataset must not take the whole tab down with a 500.
-                $datasets[] = ['id' => "$type/$folder", 'type' => $type, 'folder' => $folder, 'name' => $folder,
-                               'formatVersion' => 1, 'pending' => [], 'repair' => false, 'trees' => 0, 'job' => null, 'jobs' => [],
-                               'estimate' => ['units' => 0, 'bytes' => 0], 'problem' => 'status_failed',
-                               'problemDetail' => substr(get_class($e) . ': ' . $e->getMessage(), 0, 300)];
+                $datasets[] = lumen_mig_failed_row($type, $folder, $e);
             }
             $GLOBALS['lumen_mig_status_ms']["$type/$folder"] = (microtime(true) - $t1) * 1000;
         }
@@ -3503,6 +3551,73 @@ function lumen_mig_status(): array {
             'datasets' => $datasets, 'server' => lumen_mig_capabilities()];
     if ($partial) $out += ['partial' => true, 'total' => $total];
     return $out;
+}
+
+/**
+ * The progressive form of `status` (twin of dataset_migrations.scan_list / scan_rows), what lets
+ * the Data updates tab show a real progress bar and the dataset it is reading. `scan_list` names
+ * every dataset without opening any; `scan_rows` reads some rows at a time: at most
+ * LUMEN_MIG_SCAN_ROWS_MAX per request, stopping once the budget is spent (always after at least
+ * one row) and handing the ids it did not reach back in `rest`.
+ */
+const LUMEN_MIG_SCAN_ROWS_MAX = 16;
+const LUMEN_MIG_READ_ACTIONS = ['status', 'scan_list', 'scan_rows'];
+
+function lumen_mig_scan_list(): array {
+    $items = [];
+    foreach (['3d', '2d', 'live'] as $type) {
+        foreach (lumen_mig_scan_folders($type) as $folder) $items[] = ['id' => "$type/$folder", 'type' => $type, 'folder' => $folder];
+    }
+    return ['ok' => true, 'latest' => LUMEN_MIG_LATEST, 'migrations' => LUMEN_MIGRATIONS,
+            'server' => lumen_mig_capabilities(), 'datasets' => $items];
+}
+
+/** Seconds a scan_rows request may spend before handing the rest back (a quarter of the host's limit, 2–6 s). */
+function lumen_mig_scan_budget(): float {
+    if (isset($GLOBALS['lumen_mig_scan_budget'])) return (float)$GLOBALS['lumen_mig_scan_budget'];
+    $limit = (int)ini_get('max_execution_time');
+    return $limit > 0 ? max(2.0, min(6.0, $limit * 0.25)) : 6.0;
+}
+
+function lumen_mig_scan_rows($ids): array {
+    if (is_string($ids)) $ids = explode(',', $ids);
+    if (!is_array($ids)) throw new LumenMigError('bad_dataset');
+    // Nothing is trimmed (the page only sends ids it was given): empty items are dropped, the rest is looked up as written.
+    $ids = array_values(array_filter($ids, fn($i) => is_string($i) && $i !== ''));
+    if (!$ids || count($ids) > LUMEN_MIG_SCAN_ROWS_MAX) throw new LumenMigError('bad_dataset');
+    // The rows of a cold cache are what a short web limit used to cut (status raises it the same way).
+    $limit = (int)ini_get('max_execution_time');
+    if (PHP_SAPI !== 'cli' && $limit > 0 && $limit < 60 && function_exists('set_time_limit')) @set_time_limit(60);
+    $GLOBALS['lumen_mig_status_ms'] = [];
+    $budget = lumen_mig_scan_budget();
+    $t0 = microtime(true);
+    $rows = [];
+    $rest = [];
+    foreach ($ids as $i => $id) {
+        if ($rows && microtime(true) - $t0 > $budget) { $rest = array_slice($ids, $i); break; }
+        [$type, $folder] = array_pad(explode('/', $id, 2), 2, '');
+        if (!in_array($type, LUMEN_DATASET_TYPES, true) || $folder === '' || $folder === '.' || $folder === '..'
+            || !preg_match('/^[A-Za-z0-9_][A-Za-z0-9._-]*$/D', $folder)) {
+            $rows[] = ['id' => $id, 'gone' => true];
+            continue;
+        }
+        try {
+            lumen_mig_resolve($id);
+        } catch (LumenMigError $e) {
+            // A folder that is gone is gone; one that leads outside the data folder stays a row with its problem, as in `status`.
+            $rows[] = $e->codeName === 'no_dataset' ? ['id' => $id, 'gone' => true] : lumen_mig_problem_row($type, $folder, $e->codeName);
+            continue;
+        }
+        $t1 = microtime(true);
+        try {
+            // The unresolved path, as `status` and the Integrity tab pass it: the row cache's signature embeds the path text.
+            $rows[] = lumen_mig_dataset_status($type, $folder, data_web() . "/$type/$folder");
+        } catch (Throwable $e) {
+            $rows[] = lumen_mig_failed_row($type, $folder, $e);
+        }
+        $GLOBALS['lumen_mig_status_ms']["$type/$folder"] = (microtime(true) - $t1) * 1000;
+    }
+    return ['ok' => true, 'rows' => $rows, 'rest' => $rest];
 }
 
 // ── Dispatch (api/migrations.php) ────────────────────────────────────────────
@@ -3533,6 +3648,10 @@ function lumen_mig_handle(string $action, array $params, array $body, ?string $r
         switch ($action) {
             case 'status':
                 return [200, lumen_mig_status()];
+            case 'scan_list':
+                return [200, lumen_mig_scan_list()];
+            case 'scan_rows':
+                return [200, lumen_mig_scan_rows($params['datasets'] ?? null)];
             case 'plan':
                 return [200, lumen_mig_plan($body['dataset'] ?? null, $body['migration'] ?? null, $body['offset'] ?? 0, $body['limit'] ?? 10000)];
             case 'unit_put':

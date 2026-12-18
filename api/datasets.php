@@ -528,6 +528,11 @@ function save_dataset_meta(string $id, string $ds_dir, array $body): array {
         $meta   = $stored;
         gallery_sync_thumbs($ds_dir);
         foreach ($body as $k => $v) $meta[$k] = $v;
+        // formatVersion is written by the pipeline and raised by the data updates
+        // (lumen_mig_bump_metadata), never by the editor: a draft opened before an update
+        // would otherwise put the old version back over the converted files.
+        if (array_key_exists('formatVersion', $stored)) $meta['formatVersion'] = $stored['formatVersion'];
+        else unset($meta['formatVersion']);
         [$type, $folder] = explode('/', $id, 2);
         $meta['id']           = $type . '/' . $folder;
         $meta['type']         = $type;

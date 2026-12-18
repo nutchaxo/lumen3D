@@ -26,6 +26,8 @@ let _done = 0;
 let _runToken = 0;
 let _filter = 'all';       // 'all' | 'problems'
 let _listError = false;    // the last run could not load the list of datasets
+let _ranAt = null;         // when the last check-up started (Date)
+let _refreshing = false;   // rows whose verdict depends on the data updates are being re-read
 const _openDetails = new Set();   // dsParam of the rows whose findings are unfolded
 // Keyboard focus that the last rebuild could not put back (its control was disabled or
 // absent while a check ran); taken up again by a later rebuild if focus is still lost.
@@ -54,6 +56,26 @@ function fixText(code) {
 }
 
 function statusOf(row) { return row.result ? row.result.status : 'pending'; }
+
+function fmtTime(date) {
+  try { return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); } catch { return ''; }
+}
+
+// Findings that a data update clears or changes: the format of a dataset, and the folders
+// an update works in.
+const UPDATE_CODES = new Set(['not_latest_format', 'needs_repair', 'interrupted_update', 'update_in_progress']);
+
+/**
+ * A row whose verdict a data update can change since it was read: below the latest format,
+ * or naming an update's work. Data updates converts datasets while this tab keeps its
+ * results, so such a row would keep saying "v4" after the conversion finished.
+ */
+export function dependsOnUpdates(result, latest) {
+  if (!result) return false;
+  const v = result.format && result.format.version;
+  if (Number.isInteger(v) && Number.isInteger(latest) && v < latest) return true;
+  return (result.findings || []).some((f) => UPDATE_CODES.has(f.code));
+}
 
 function counts() {
   const c = { ok: 0, warn: 0, error: 0, pending: 0 };
@@ -145,7 +167,9 @@ function render() {
   const c = counts();
   const shown = _rows.filter((r) => _filter === 'all' || ['warn', 'error'].includes(statusOf(r)));
   const progress = _running && _rows.length
-    ? `<span class="adm-muted">${_done} / ${_rows.length}</span>` : '';
+    ? `<span class="adm-muted">${_done} / ${_rows.length}</span>`
+    : _ranAt && _rows.length
+      ? `<span class="adm-muted">${escHtml(tp('dint.checkedAt', 'Checked at {time}', { time: fmtTime(_ranAt) }))}</span>` : '';
   const stat = (label, value, cls) => `
     <div class="adm-stat-card"><div class="adm-stat-top"><span class="adm-stat-label">${escHtml(label)}</span></div>
     <div class="adm-stat-value adm-int-${cls}">${value}</div></div>`;
@@ -244,6 +268,39 @@ async function recheck(param) {
   }
 }
 
+/**
+ * Re-read, in place, the rows a data update may have changed since the check-up ran
+ * (dependsOnUpdates): coming back to this tab after converting datasets shows their
+ * new format instead of the one read before. Only those rows: one request each.
+ */
+async function refreshUpdatedRows() {
+  if (_running || _refreshing || !_rows.length) return;
+  const token = _runToken;
+  const todo = _rows.filter((r) => !r.busy && dependsOnUpdates(r.result, _latest));
+  if (!todo.length) return;
+  _refreshing = true;
+  todo.forEach((r) => { r.busy = true; });
+  render();
+  let next = 0;
+  const worker = async () => {
+    while (token === _runToken && next < todo.length) {
+      const row = todo[next++];
+      const r = await fetchCheck(row);
+      row.busy = false;
+      if (token !== _runToken) return;
+      row.result = r;
+      render();
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: PARALLEL }, worker));
+  } finally {
+    todo.forEach((r) => { r.busy = false; });
+    _refreshing = false;
+    if (token === _runToken) render();
+  }
+}
+
 async function run() {
   if (_running) return;
   const token = ++_runToken;
@@ -251,6 +308,7 @@ async function run() {
   _done = 0;
   _rows = [];
   _listError = false;
+  _ranAt = new Date();
   _openDetails.clear();
   render();
   try {
@@ -285,6 +343,6 @@ export const DatasetIntegrityTab = {
   titleDefault: 'Data integrity',
   mounted: false,
   mount() { render(); },
-  activate() { render(); },
+  activate() { render(); refreshUpdatedRows(); },
   relabel() { render(); },
 };

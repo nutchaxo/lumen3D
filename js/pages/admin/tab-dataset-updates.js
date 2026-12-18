@@ -38,6 +38,7 @@ import {
   runSpeedtest, speedtestScores, SPEEDTEST_SECONDS, netGovernor,
 } from './migration-runner.js';
 import { TabCoordinator } from './migration-tabs.js';
+import { runScan, placeRow, keepListed, scanEta } from './dupd-scan.js';
 
 const V = (() => { try { return new URL(import.meta.url).search; } catch (_) { return ''; } })();
 const TAB_ID = 'dataset-updates';
@@ -61,7 +62,14 @@ function t(key, def, params) {
 // Every request of this tab (status, plan, unit_run…) and of its workers shares the page's
 // network governor: a bounded number in flight and per second, slowed down when the host
 // stops answering, so the operator's address is never taken for a flood.
-const api = createApi((url, init) => netGovernor.run(() => apiFetchStatus(url, init)));
+// The answer carries `ms`, the time of the network leg alone (the governor's wait for a turn is not
+// the host's speed): the scan sizes its batches from it.
+const api = createApi((url, init) => netGovernor.run(async () => {
+  const t0 = Date.now();
+  const r = await apiFetchStatus(url, init);
+  if (r && typeof r === 'object') r.ms = Date.now() - t0;
+  return r;
+}));
 netGovernor.onChange = () => schedulePaint();
 // The other admin tabs of this browser: one request quota, one tab per dataset (SPEC §7.3).
 // Another tab took or left a dataset: its buttons and the counts change, so the whole view is redrawn.
@@ -78,6 +86,10 @@ function elsewhere(id) { return !laneOf(id) && tabs.heldElsewhere(id); }
 let _status = null;
 let _loading = false;
 let _loadError = null;
+// The visible scan (scanAll): the one running, or the last one that finished (its summary stays).
+let _scan = null;
+let _scanSeq = 0;
+let _reloadAfterScan = false;
 const _lanes = { browser: null, server: null };   // Runner per executor
 const _progress = new Map();                       // dataset id → last progress event
 // Sources (the shared pool, each lane's API calls) currently waiting for the link.
@@ -203,6 +215,24 @@ function errorText(code, detail) {
   return base || t('dupd.errUnknown', 'unknown error');
 }
 /**
+ * What is wrong with a dataset the server could not read or that is inconsistent (`row.problem`), in
+ * words. The detail (an exception text, a server path) never reaches the page: it goes to the console
+ * where the row arrives. Only the file-level details of a damaged brick tree are shown, as before.
+ */
+const PROBLEMS = {
+  no_manifest: () => t('dupd.errNoManifest', 'the dataset has no brick manifest'),
+  manifest_invalid: () => t('dupd.errManifestInvalid', 'the brick manifest of the dataset is not valid'),
+  bricks_v3_invalid: () => t('dupd.errBricksInvalid', 'the brick files of the dataset are inconsistent'),
+  bricks_v5_invalid: () => t('dupd.errBricksInvalid', 'the brick files of the dataset are inconsistent'),
+  status_failed: () => t('dupd.errStatusFailed', 'this dataset could not be read'),
+  bad_dataset: () => t('dupd.errBadDataset', 'the folder of this dataset leads outside the data folder'),
+};
+const PROBLEM_DETAIL = new Set(['manifest_invalid', 'bricks_v3_invalid', 'bricks_v5_invalid']);
+function problemText(code, detail) {
+  const base = PROBLEMS[code] ? PROBLEMS[code]() : t('dupd.errProblem', 'this dataset has a problem (the browser console has the details)');
+  return detail && PROBLEM_DETAIL.has(code) ? `${base} (${detail})` : base;
+}
+/**
  * A failure the browser met (a job, a retry, the speed test) in words. Its exception text
  * ("Failed to fetch", a worker's message) is English and technical: it goes to the console
  * where it happens, and only a code this tab knows is put into words.
@@ -230,7 +260,14 @@ function readJson(key, fallback) {
 function keepPreviousOn() { return storageGet(KEEP_PREV_KEY) === '1'; }
 
 const _foldOpen = new Map();   // fold key -> open, kept across full repaints
-function foldOpen(key, dflt) { return (_foldOpen.has(key) ? _foldOpen.get(key) : dflt) ? ' open' : ''; }
+// What each fold was last drawn as: a `toggle` that only confirms it (the browser fires one when a
+// fold is inserted already open) is not the operator's choice and must not be remembered as one.
+const _foldRendered = new Map();
+function foldOpen(key, dflt) {
+  const open = !!(_foldOpen.has(key) ? _foldOpen.get(key) : dflt);
+  _foldRendered.set(key, open);
+  return open ? ' open' : '';
+}
 
 function readLog() { const v = readJson(LOG_KEY, []); return Array.isArray(v) ? v : []; }
 function pushLog(entry) {
@@ -464,7 +501,8 @@ async function freshLoad() {
 }
 
 function updateDatasets(ids) {
-  if (!_status) return;
+  // "Update all" waits for the scan: the list is not complete before it ends. A row already read can go.
+  if (!_status || (!ids && (isScanning() || scanIncomplete()))) return;
   const list = (ids ? ids.map(dsById).filter(Boolean) : datasets()).filter((ds) => needsWork(ds) && !laneOf(ds.id) && !elsewhere(ds.id));
   if (!list.length) { if (!ids) toast(t('dupd.nothing', 'Everything is up to date.'), 'info'); return; }
   const stuck = new Set();
@@ -523,7 +561,7 @@ function resumeAll() { for (const x of EXECS) { const r = _lanes[x]; if (r && r.
 // ── Speed test ────────────────────────────────────────────────────────────────
 
 async function runSpeed() {
-  if (_speed.running || anyActive() || !_status) return;
+  if (_speed.running || anyActive() || isScanning() || !_status) return;
   const serverCap = serverCapability(_status.server, SPEEDTEST_SERVER_MIGRATION);
   _speed = { running: true, elapsed: 0, live: null, result: speedResult() || false };
   paint();
@@ -655,7 +693,7 @@ function speedCard() {
     verdict = `<p class="dupd-speed-verdict"><i data-lucide="sparkles"></i><span>${escHtml(text)}</span></p>
       <p class="adm-muted dupd-small">${escHtml(t('dupd.speedWhen', 'Tested on {when}.', { when }))}</p>`;
   }
-  const blocked = anyActive();
+  const blocked = anyActive() || isScanning();
   return `<div class="adm-card-head"><i data-lucide="gauge"></i><span>${escHtml(t('dupd.speedTitle', 'Speed test'))}</span>
       <button class="adm-btn ${r ? 'adm-btn-ghost' : 'adm-btn-accent'} adm-btn-sm dupd-head-btn" data-dupd="speed" ${_speed.running || blocked ? 'disabled' : ''}>
         ${_speed.running ? '<span class="spinner spinner-sm"></span>' : '<i data-lucide="play"></i>'}
@@ -664,7 +702,7 @@ function speedCard() {
       <p class="adm-muted dupd-small dupd-speed-intro">${escHtml(t('dupd.speedIntro', 'Both executors convert the same test block (a synthetic 64³ brick) for {s} seconds at the same time; the browser also downloads and uploads it, in batches, as it would in a real update. The higher score converts faster. No dataset is read or modified.', { s: SPEEDTEST_SECONDS }))}</p>
       <div class="dupd-races">${rows}</div>
       ${verdict}
-      ${blocked && !_speed.running ? `<p class="adm-muted dupd-small">${escHtml(t('dupd.speedBlocked', 'Available when no update is running.'))}</p>` : ''}
+      ${blocked && !_speed.running ? `<p class="adm-muted dupd-small">${escHtml(isScanning() && !anyActive() ? t('dupd.speedScanning', 'Available once the scan is done.') : t('dupd.speedBlocked', 'Available when no update is running.'))}</p>` : ''}
     </div>`;
 }
 
@@ -782,7 +820,8 @@ function datasetRow(ds) {
     : !ds.job ? ` · ${remainingUnits(ds)} ${escHtml(t('dupd.units', 'units'))} · ${fmtMB(est.bytes)}`
       : ` · ${fmtMB(est.bytesTotal || est.bytes)}${est.bytesTotal && est.bytes < est.bytesTotal
         ? ` ${escHtml(t('dupd.mbLeft', '({mb} left)', { mb: fmtMB(est.bytes) }))}` : ''}`;
-  return `<article class="dupd-ds ${active ? 'is-active' : ''}">
+  const arr = arrival(ds.id);
+  return `<article class="dupd-ds ${active ? 'is-active' : ''}${arr.cls}"${arr.style}>
     <div class="dupd-ds-main">
       <div class="dupd-ds-id">
         <span class="dupd-ds-name">${escHtml(dsName(ds))}</span>
@@ -790,7 +829,7 @@ function datasetRow(ds) {
           · ${escHtml(t('dupd.formatFromTo', 'format {a} → {b}', { a: ds.formatVersion || 1, b: latest }))}${size}</span>
       </div>
       <div class="dupd-ds-steps">${stepChips(ds)}</div>
-      ${ds.problem ? `<p class="adm-warn dupd-small dupd-ds-problem"><i data-lucide="alert-triangle"></i>${escHtml(errorText(ds.problem, ds.problemDetail))}</p>` : ''}
+      ${ds.problem ? `<p class="adm-warn dupd-small dupd-ds-problem"><i data-lucide="alert-triangle"></i>${escHtml(problemText(ds.problem, ds.problemDetail))}</p>` : ''}
     </div>
     <div class="dupd-ds-ctrl">
       ${execSwitch(ds, active)}
@@ -862,18 +901,61 @@ async function dropPrevious(id) {
   await load();
 }
 
+/** A row that just arrived during a scan: it fades in for NEW_MS, however often the list is redrawn meanwhile. */
+const NEW_MS = 900;
+function arrival(id) {
+  const at = _scan && _scan.arrived.get(id);
+  const age = at ? Date.now() - at : NEW_MS;
+  return age < NEW_MS ? { cls: ' is-new', style: ` style="animation-delay:-${Math.max(0, Math.round(age))}ms"` } : { cls: '', style: '' };
+}
+
+function isScanning() { return !!(_scan && _scan.active); }
+
+/** The scan's running count of what it found: to update / up to date / to look at. */
+function scanTally() {
+  const out = { todo: 0, ok: 0, check: 0 };
+  for (const ds of datasets()) {
+    if (needsWork(ds)) out.todo++;
+    else if (ds.problem) out.check++;
+    else out.ok++;
+  }
+  return out;
+}
+
+/** A scan that stopped (the host or the session gave out, or the operator pressed Stop) before reading everything. */
+function scanIncomplete() {
+  return !!(_scan && !_scan.active && _scan.finishedAt && _scan.state !== 'done' && _scan.state !== 'legacy');
+}
+
 function datasetsCard() {
+  const scanning = isScanning();
+  const incomplete = scanIncomplete();
   const todo = datasets().filter(needsWork);
-  const done = datasets().filter((ds) => !needsWork(ds));
+  const check = datasets().filter((ds) => !needsWork(ds) && ds.problem);
+  const done = datasets().filter((ds) => !needsWork(ds) && !ds.problem);
   const idle = todo.filter((ds) => !laneOf(ds.id) && !elsewhere(ds.id));
-  const bulk = idle.length > 1 ? `<div class="dupd-bulk"><span class="adm-muted dupd-small">${escHtml(t('dupd.bulk', 'All on:'))}</span>
+  const bulk = idle.length > 1 && !scanning && !incomplete ? `<div class="dupd-bulk"><span class="adm-muted dupd-small">${escHtml(t('dupd.bulk', 'All on:'))}</span>
       ${EXECS.map((x) => `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="exec-all" data-exec="${x}"><i data-lucide="${execIcon(x)}"></i> ${escHtml(execName(x))}</button>`).join('')}</div>` : '';
+  // While the scan runs, or after one that stopped early, the lists are not final: no "everything is
+  // up to date" verdict. The up-to-date fold is open while the scan runs so datasets can be watched arriving.
   const list = todo.length
     ? `<div class="dupd-ds-list">${todo.map(datasetRow).join('')}</div>`
-    : `<div class="dupd-empty"><i data-lucide="check-circle-2"></i><p>${escHtml(datasets().length ? t('dupd.allUpToDate', 'Every dataset is in the latest format.') : t('dupd.noDatasets', 'No published volume dataset.'))}</p></div>`;
-  const upToDate = done.length && todo.length
-    ? `<details class="dupd-fold" data-dupd-fold="uptodate"${foldOpen('uptodate', false)}><summary>${escHtml(t('dupd.upToDateN', 'Up to date ({n})', { n: done.length }))}</summary>
-        <ul class="dupd-done-list">${done.map((ds) => `<li><i data-lucide="check"></i>${escHtml(dsName(ds))}<span class="adm-muted dupd-small">${escHtml(typeLabel(ds.type))} · ${escHtml(t('dupd.formatN', 'format {v}', { v: ds.formatVersion || 1 }))}</span></li>`).join('')}</ul></details>`
+    : scanning
+      ? `<p class="adm-muted dupd-small dupd-none-yet">${escHtml(t('dupd.scanNoneYet', 'Nothing to update so far…'))}</p>`
+      : incomplete || check.length ? ''
+        : `<div class="dupd-empty"><i data-lucide="check-circle-2"></i><p>${escHtml(datasets().length ? t('dupd.allUpToDate', 'Every dataset is in the latest format.') : t('dupd.noDatasets', 'No published volume dataset.'))}</p></div>`;
+  const listRow = (ds, problem) => {
+    const arr = arrival(ds.id);
+    return `<li class="${problem ? 'has-problem' : ''}${arr.cls}"${arr.style}><i data-lucide="${problem ? 'alert-triangle' : 'check'}"></i><span class="dupd-done-name">${escHtml(dsName(ds))}</span><span class="adm-muted dupd-small">${escHtml(typeLabel(ds.type))} · ${escHtml(t('dupd.formatN', 'format {v}', { v: ds.formatVersion || 1 }))}</span>${problem ? `<span class="adm-warn dupd-small dupd-done-why">${escHtml(problemText(ds.problem, ds.problemDetail))}</span>` : ''}</li>`;
+  };
+  // Datasets with a problem and nothing to convert: listed apart, with the reason, never among the up-to-date ones.
+  const toCheck = check.length
+    ? `<div class="dupd-check"><h3 class="dupd-check-title"><i data-lucide="alert-triangle"></i>${escHtml(t('dupd.checkListN', 'To check ({n})', { n: check.length }))}</h3>
+        <ul class="dupd-done-list dupd-check-list">${check.map((ds) => listRow(ds, true)).join('')}</ul></div>`
+    : '';
+  const upToDate = done.length && (todo.length || check.length || scanning)
+    ? `<details class="dupd-fold" data-dupd-fold="uptodate"${foldOpen('uptodate', scanning)}><summary>${escHtml(t('dupd.upToDateN', 'Up to date ({n})', { n: done.length }))}</summary>
+        <ul class="dupd-done-list${scanning ? ' is-live' : ''}">${done.map((ds) => listRow(ds, false)).join('')}</ul></details>`
     : '';
   return `<div class="adm-card dupd-card">
     <div class="adm-card-head"><i data-lucide="database"></i><span>${escHtml(t('dupd.datasets', 'Datasets to update'))}</span>
@@ -882,6 +964,7 @@ function datasetsCard() {
       ${keepPreviousBox()}
       <div data-dupd-lanes>${laneStrip()}</div>
       ${list}
+      ${toCheck}
       ${upToDate}
       ${previousCard()}
     </div>
@@ -917,10 +1000,80 @@ function infoCard() {
   </div>`;
 }
 
+/** What a row's arrival adds to the markup (the fade-in class and its inline delay): not a change of content. */
+const ARRIVAL_MARKUP = / is-new| style="animation-delay:-\d+ms"/g;
+
+/** The control with the keyboard focus inside `root`, as a selector that finds its replacement after a redraw. */
+function rememberFocus(root) {
+  const a = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!a || !a.dataset || typeof root.contains !== 'function' || !root.contains(a)) return null;
+  const q = (v) => String(v).replace(/["\\]/g, '\\$&');
+  if (a.dataset.dupd) {
+    return `[data-dupd="${q(a.dataset.dupd)}"]${a.dataset.id ? `[data-id="${q(a.dataset.id)}"]` : ''}${a.dataset.exec ? `[data-exec="${q(a.dataset.exec)}"]` : ''}`;
+  }
+  if (a.dataset.dupdKeep !== undefined) return '[data-dupd-keep]';
+  const fold = a.parentElement && a.parentElement.dataset && a.parentElement.dataset.dupdFold;
+  return fold ? `details[data-dupd-fold="${q(fold)}"] > summary` : null;
+}
+
+/**
+ * `html` into `node`, unless it only differs by the arrival decoration of rows (a row fading in keeps
+ * running its own animation: a redraw every 200 ms would restart it, and would drop the keyboard
+ * focus and a half-made click for nothing). The focused control, if any, is focused again after a redraw.
+ */
+function setInner(node, html) {
+  if (!node) return false;
+  const sig = html.replace(ARRIVAL_MARKUP, '');
+  if (node._dupdSig === sig) return false;
+  const focus = rememberFocus(node);
+  node._dupdSig = sig;
+  node.innerHTML = html;
+  refreshIcons(node);
+  if (focus && typeof node.querySelector === 'function') {
+    const again = node.querySelector(focus);
+    if (again && typeof again.focus === 'function') again.focus({ preventScroll: true });
+  }
+  return true;
+}
+
+/**
+ * While a scan runs: the page head, the scan card and the lists are redrawn (the speed test and
+ * the formats below do not move). Rows that arrived keep their fade-in across redraws (`arrival`).
+ */
+function paintScan() {
+  const host = root();
+  if (!host || !_status || !_scan) return;
+  for (const [id, at] of _scan.arrived) if (Date.now() - at >= NEW_MS) _scan.arrived.delete(id);
+  setInner(host.querySelector('#dupd-head'), pageHeadInner());
+  paintScanCard(host.querySelector('#dupd-scan'));
+  setInner(host.querySelector('#dupd-datasets'), datasetsCard());
+}
+
+/** The scan card, its bar moving from where it was to where it is (the card is redrawn, the bar would jump). */
+function paintScanCard(node) {
+  if (!node) return;
+  const canLook = typeof node.querySelector === 'function';
+  const was = canLook ? node.querySelector('.dupd-bar:not(.is-indeterminate) > span') : null;
+  const from = was && was.style ? was.style.width : '';
+  if (!setInner(node, scanCard()) || !from || !canLook) return;
+  const bar = node.querySelector('.dupd-bar:not(.is-indeterminate) > span');
+  if (!bar || !bar.style || bar.style.width === from) return;
+  const to = bar.style.width;
+  bar.style.width = from;
+  void bar.offsetWidth;          // the starting width must be laid out before the new one, or there is nothing to animate
+  bar.style.width = to;
+}
+
 /** Repaints only what moves while units complete: the live part of each row and the lane strip. */
 function paintLive() {
   const host = root();
-  if (!host || !_status) return;
+  if (!host) return;
+  if (!_status) {
+    // Before the listing arrives only the scan card has anything to say (a clock, not a count).
+    if (isScanning()) paintScanCard(host.querySelector('#dupd-scan'));
+    return;
+  }
+  if (isScanning()) { paintScan(); return; }
   const byId = new Map(datasets().map((d) => [d.id, d]));
   const log = readLog();
   host.querySelectorAll('[data-dupd-live]').forEach((node) => {
@@ -943,6 +1096,99 @@ function paintLive() {
   }
 }
 
+/** The title, the sub-title and the buttons of the page; the buttons wait for a scan to end. */
+function pageHeadInner() {
+  const scanning = isScanning() || scanIncomplete();   // a scan that stopped early leaves a partial list: not a basis for "all"
+  const idle = datasets().filter((ds) => needsWork(ds) && !laneOf(ds.id) && !elsewhere(ds.id) && execOf(ds));
+  const lanesBtn = isRunning()
+    ? `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="pause"><i data-lucide="pause"></i> ${escHtml(t('dupd.pauseAll', 'Pause'))}</button>`
+    : isPaused() ? `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="resume"><i data-lucide="play"></i> ${escHtml(t('dupd.resumeAll', 'Resume'))}</button>` : '';
+  return `<div>
+        <h2 class="adm-page-title">${escHtml(t('dupd.title', 'Data updates'))}</h2>
+        <p class="adm-page-sub">${escHtml(t('dupd.sub', 'Bring published datasets up to the current data format. Choose for each dataset whether this browser or the server converts it: two datasets on different executors are converted at the same time. The original data is never modified, and an update can be paused and resumed at any time.'))}</p>
+      </div>
+      <div class="dupd-row">
+        <button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="refresh" title="${escHtml(t('dupd.refresh', 'Refresh'))}" ${isScanning() ? 'disabled' : ''}><i data-lucide="refresh-cw"></i> ${escHtml(t('dupd.refresh', 'Refresh'))}</button>
+        ${lanesBtn}
+        <button class="adm-btn adm-btn-accent" data-dupd="update-all" ${idle.length && !scanning ? '' : 'disabled'}><i data-lucide="download"></i> ${escHtml(idle.length && !scanning ? t('dupd.updateAllN', 'Update all ({n})', { n: idle.length }) : t('dupd.updateAll', 'Update all'))}</button>
+      </div>`;
+}
+
+/** A progress bar for a scan: determinate once the listing says how many datasets there are. */
+function scanBar(pct, determinate) {
+  const label = escHtml(t('dupd.scanAria', 'Scan progress'));
+  if (!determinate) return `<div class="dupd-bar is-run is-indeterminate" role="progressbar" aria-label="${label}"><span></span></div>`;
+  const p = Math.max(0, Math.min(100, pct || 0));
+  return `<div class="dupd-bar is-run" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.toFixed(0)}"><span style="width:${p.toFixed(2)}%"></span></div>`;
+}
+
+/**
+ * The scan's own card: a progress bar that is exact (datasets read / datasets listed), the name of
+ * the dataset being read, and what has been found so far. When it ends it shrinks to one line.
+ */
+function scanCard() {
+  const s = _scan;
+  if (!s) return '';
+  const tally = _status ? scanTally() : { todo: 0, ok: 0, check: 0 };
+  const pills = `<span class="dupd-tally is-todo"><i data-lucide="download"></i>${escHtml(t('dupd.pendingCount', '{n} to update', { n: tally.todo }))}</span>
+      <span class="dupd-tally is-ok"><i data-lucide="check"></i>${escHtml(t('dupd.scanOkN', '{n} up to date', { n: tally.ok }))}</span>
+      ${tally.check ? `<span class="dupd-tally is-warn"><i data-lucide="alert-triangle"></i>${escHtml(t('dupd.scanCheckN', '{n} to check', { n: tally.check }))}</span>` : ''}`;
+  if (s.active) {
+    const determinate = s.phase === 'scanning' && s.total > 0;
+    const done = Math.min(s.done, s.total);
+    const pct = determinate ? (100 * done) / s.total : 0;
+    const paced = !!netGovernor.holding;
+    // The time left is only worth saying while the host answers at its own pace.
+    const eta = determinate && !paced && s.readStartedAt ? scanEta(done, s.total, Date.now() - s.readStartedAt) : null;
+    let now;
+    if (!determinate) {
+      now = `<span class="spinner spinner-sm"></span><span>${escHtml(s.legacy ? t('dupd.scanLegacy', 'Reading the datasets…') : t('dupd.scanListing', 'Listing the datasets…'))}</span>`;
+    } else if (s.batch.length) {
+      const first = s.batch[0];
+      now = `<span class="spinner spinner-sm"></span><span class="adm-muted">${escHtml(t('dupd.scanNow', 'Now reading'))}</span>
+        <b class="dupd-scan-name">${escHtml(first.folder || first.id)}</b>
+        <span class="adm-muted dupd-small">${escHtml(s.batch.length > 1 ? t('dupd.scanMore', '+ {n} more', { n: s.batch.length - 1 }) : typeLabel(first.type))}</span>`;
+    } else {
+      now = `<span class="spinner spinner-sm"></span><span>${escHtml(t('dupd.scanListing', 'Listing the datasets…'))}</span>`;
+    }
+    return `<section class="adm-card dupd-card dupd-scan is-active" aria-busy="true">
+      <div class="adm-card-head"><i data-lucide="scan-search"></i><span>${escHtml(t('dupd.scanTitle', 'Scanning the datasets'))}</span>
+        <span class="adm-card-count">${determinate ? `${done} / ${s.total} · ${fmtNum(pct, 0)} %` : ''}</span>
+        ${s.legacy ? '' : `<button class="adm-btn adm-btn-ghost adm-btn-sm dupd-scan-stop" data-dupd="scan-stop" ${s.cancelled ? 'disabled' : ''}><i data-lucide="x"></i> ${escHtml(t('dupd.scanStop', 'Stop'))}</button>`}</div>
+      <div class="adm-card-body">
+        ${scanBar(pct, determinate)}
+        <div class="dupd-scan-now">${now}</div>
+        <div class="dupd-scan-foot"><div class="dupd-tallies">${pills}</div>
+          ${eta !== null ? `<span class="adm-muted dupd-small">${escHtml(t('dupd.etaLeft', '{t} left', { t: fmtDuration(eta) }))}</span>` : ''}</div>
+        ${paced ? `<p class="adm-muted dupd-small dupd-note"><i data-lucide="timer"></i>${escHtml(t('dupd.paced', 'The host is answering slowly: requests are paced down so that it does not block this address.'))}</p>` : ''}
+      </div></section>`;
+  }
+  if (!s.finishedAt || !_status) return '';
+  const secs = (s.finishedAt - s.startedAt) / 1000;
+  const names = s.failed.slice(0, 4).map((f) => f.item.folder || f.item.id).join(', ') + (s.failed.length > 4 ? '…' : '');
+  const warn = (text) => `<p class="adm-warn dupd-small dupd-scan-failed"><i data-lucide="alert-triangle"></i>${escHtml(text)}</p>`;
+  const failed = s.failed.length
+    ? warn(s.failed.length === 1
+      ? t('dupd.scanFailedOne', 'A dataset could not be read ({names}). Refresh to try again.', { names })
+      : t('dupd.scanFailedN', '{n} datasets could not be read ({names}). Refresh to try again.', { n: s.failed.length, names }))
+    : '';
+  if (scanIncomplete()) {
+    // Never the success line: what was not read is not "read", and the lists below are not the whole catalogue.
+    return `<div class="dupd-scan-done is-stopped" role="status"><i data-lucide="alert-triangle"></i>
+      <span>${escHtml(s.total > 0
+        ? t('dupd.scanStopped', 'Scan stopped after {done} of {total} datasets. Refresh to read the rest.', { done: Math.min(s.done, s.total), total: s.total })
+        : t('dupd.loadFailed', 'Could not read the update status ({status}).', { status: s.status || t('dupd.network', 'network') }))}</span>
+      <div class="dupd-tallies">${pills}</div></div>${failed}`;
+  }
+  // Datasets read: the listed ones, less those that could not be read and those removed meanwhile.
+  const read = Math.max(0, s.total - s.failed.length - s.gone);
+  return `<div class="dupd-scan-done" role="status"><i data-lucide="check-circle-2"></i>
+      <span>${escHtml(read === 1
+        ? t('dupd.scanDoneOne', '1 dataset read in {t}', { t: fmtDuration(secs) })
+        : t('dupd.scanDone', '{n} datasets read in {t}', { n: read, t: fmtDuration(secs) }))}</span>
+      <div class="dupd-tallies">${pills}</div></div>${failed}`;
+}
+
 function paint() {
   const host = root();
   if (!host) return;
@@ -950,29 +1196,113 @@ function paint() {
     host.innerHTML = _loadError
       ? `<div class="adm-card"><div class="adm-card-body"><p class="adm-error">${escHtml(_loadError)}</p>
          <button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="refresh">${escHtml(t('dupd.refresh', 'Refresh'))}</button></div></div>`
-      : '<div class="adm-loading"><span class="spinner"></span></div>';
+      : isScanning()
+        ? `<div class="adm-page-head" id="dupd-head">${pageHeadInner()}</div><div id="dupd-scan">${scanCard()}</div>`
+        : '<div class="adm-loading"><span class="spinner"></span></div>';
+    refreshIcons(host);
     return;
   }
-  const idle = datasets().filter((ds) => needsWork(ds) && !laneOf(ds.id) && !elsewhere(ds.id) && execOf(ds));
-  const lanesBtn = isRunning()
-    ? `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="pause"><i data-lucide="pause"></i> ${escHtml(t('dupd.pauseAll', 'Pause'))}</button>`
-    : isPaused() ? `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="resume"><i data-lucide="play"></i> ${escHtml(t('dupd.resumeAll', 'Resume'))}</button>` : '';
+  if (_scan) for (const [id, at] of _scan.arrived) if (Date.now() - at >= NEW_MS) _scan.arrived.delete(id);
   host.innerHTML = `
-    <div class="adm-page-head">
-      <div>
-        <h2 class="adm-page-title">${escHtml(t('dupd.title', 'Data updates'))}</h2>
-        <p class="adm-page-sub">${escHtml(t('dupd.sub', 'Bring published datasets up to the current data format. Choose for each dataset whether this browser or the server converts it: two datasets on different executors are converted at the same time. The original data is never modified, and an update can be paused and resumed at any time.'))}</p>
-      </div>
-      <div class="dupd-row">
-        <button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="refresh" title="${escHtml(t('dupd.refresh', 'Refresh'))}"><i data-lucide="refresh-cw"></i> ${escHtml(t('dupd.refresh', 'Refresh'))}</button>
-        ${lanesBtn}
-        <button class="adm-btn adm-btn-accent" data-dupd="update-all" ${idle.length ? '' : 'disabled'}><i data-lucide="download"></i> ${escHtml(idle.length ? t('dupd.updateAllN', 'Update all ({n})', { n: idle.length }) : t('dupd.updateAll', 'Update all'))}</button>
-      </div>
-    </div>
+    <div class="adm-page-head" id="dupd-head">${pageHeadInner()}</div>
+    <div id="dupd-scan">${scanCard()}</div>
+    <div id="dupd-datasets">${datasetsCard()}</div>
     <section class="adm-card dupd-card dupd-speed" id="dupd-speed">${speedCard()}</section>
-    ${datasetsCard()}
     ${infoCard()}`;
   refreshIcons(host);
+}
+
+/**
+ * The tab's visible read, on opening and on Refresh: every dataset is named at once, then read a
+ * few at a time while the page shows how far it is, the dataset being read, and the "to update" /
+ * "up to date" lists filling up as each row arrives (js/pages/admin/dupd-scan.js). A second scan
+ * keeps the rows already on screen until their dataset has been read again. Resolves when it ends.
+ */
+function scanAll() {
+  if (isScanning()) return _scan.promise;
+  const scan = {
+    id: ++_scanSeq, active: true, state: 'running', phase: 'listing', total: 0, done: 0, gone: 0, batch: [], legacy: false,
+    cancelled: false, status: 0, startedAt: Date.now(), readStartedAt: 0, finishedAt: 0, failed: [], order: new Map(),
+    arrived: new Map(), promise: null,
+  };
+  _scan = scan;
+  _loadError = null;
+  scan.promise = runVisibleScan(scan)
+    .catch((err) => {
+      console.error('Data updates scan failed:', err);
+      scan.state = 'error';
+      if (!_status) _loadError = t('dupd.loadFailed', 'Could not read the update status ({status}).', { status: t('dupd.network', 'network') });
+    })
+    .finally(() => {
+      scan.active = false;
+      scan.batch = [];
+      scan.finishedAt = Date.now();
+      paint();
+      // An event (a job finishing) asked for a silent read while the scan ran: it goes now, so the
+      // rows reflect the latest state rather than what the scan read before the event. The scan's
+      // promise covers it: whoever waited for fresh rows gets them.
+      if (_reloadAfterScan) { _reloadAfterScan = false; return load(); }
+      return undefined;
+    });
+  paint();
+  return scan.promise;
+}
+
+async function runVisibleScan(scan) {
+  while (_loading) await new Promise((res) => setTimeout(res, 100));   // a silent read in flight finishes first
+  const sync = (st) => { scan.done = st.done; scan.total = st.total; };
+  const out = await runScan({
+    api,
+    shouldStop: () => _scan !== scan || scan.cancelled,
+    onList: (data, items, st) => {
+      sync(st);
+      scan.order = new Map(items.map((d, i) => [d.id, i]));
+      scan.phase = 'scanning';
+      _status = { ...data, datasets: keepListed(datasets(), scan.order) };
+      probeBrowser();
+      paint();
+    },
+    onScanning: (batch, st) => {
+      sync(st);
+      scan.batch = batch;
+      if (!scan.readStartedAt) scan.readStartedAt = Date.now();
+      schedulePaint();
+    },
+    onRow: (row, _item, st) => {
+      sync(st);
+      if (row.problem) console.error('Data updates:', row.id, row.problem, row.problemDetail || '');
+      if (!_status.datasets.some((d) => d.id === row.id)) scan.arrived.set(row.id, Date.now());
+      placeRow(_status.datasets, scan.order, row);
+      schedulePaint();
+    },
+    onGone: (item, st) => {
+      sync(st);
+      scan.gone++;
+      _status.datasets = _status.datasets.filter((d) => d.id !== item.id);
+      schedulePaint();
+    },
+    onFail: (item, why, st) => {
+      sync(st);
+      scan.failed.push({ item, ...why });
+      console.error('Data updates: could not read', item.id, why);
+      schedulePaint();
+    },
+  });
+  scan.state = out.state;
+  scan.status = out.status || 0;
+  if (out.state === 'legacy') {
+    // A server that predates the scan (an update still landing, a stale opcache): the one-shot read.
+    scan.legacy = true;
+    paint();
+    await loadOnce();
+    scan.total = scan.done = datasets().length;
+    scan.gone = 0;
+  } else if (out.state === 'error') {
+    console.error('Data updates scan stopped:', out.status, out.code);
+    const msg = t('dupd.loadFailed', 'Could not read the update status ({status}).', { status: out.status || t('dupd.network', 'network') });
+    if (_status) toast(msg, 'error'); else _loadError = msg;
+  }
+  scan.failed = out.failed.length ? out.failed : scan.failed;
 }
 
 let _reloadAgain = false;
@@ -980,6 +1310,11 @@ let _loadPromise = null;
 
 /** A read asked for while another runs is not dropped: one more pass follows it. */
 async function load() {
+  // A scan reads everything itself; an event that wants fresh rows waits for it, then reads again.
+  if (isScanning()) {
+    _reloadAfterScan = true;
+    return _scan.promise;
+  }
   if (_loading) {
     _reloadAgain = true;
     return _loadPromise;
@@ -1030,7 +1365,8 @@ function bindRoot() {
     if (!b || b.disabled) return;
     const id = b.dataset.id;
     switch (b.dataset.dupd) {
-      case 'refresh': load(); break;
+      case 'refresh': scanAll(); break;
+      case 'scan-stop': if (isScanning()) { _scan.cancelled = true; schedulePaint(); } break;
       case 'update-all': updateDatasets(null); break;
       case 'update': updateDatasets([id]); break;
       case 'retry': retryDataset(id); break;
@@ -1056,7 +1392,10 @@ function bindRoot() {
   // toggle does not bubble: capture it at the root.
   host.addEventListener('toggle', (e) => {
     const d = e.target;
-    if (d && d.dataset && d.dataset.dupdFold) _foldOpen.set(d.dataset.dupdFold, d.open);
+    const key = d && d.dataset && d.dataset.dupdFold;
+    if (!key || d.open === _foldRendered.get(key)) return;
+    _foldOpen.set(key, d.open);
+    _foldRendered.set(key, d.open);   // what the page shows now: the next toggle is judged against it
   }, true);
   host.addEventListener('change', (e) => {
     const box = e.target.closest('[data-dupd-keep]');
@@ -1066,6 +1405,9 @@ function bindRoot() {
 
 export const DatasetUpdatesTab = {
   mount() { bindRoot(); paint(); },
-  activate() { bindRoot(); load(); },
+  // Coming back while updates RUN: the rows are kept fresh by the lanes' own events, and a scan of
+  // every dataset beside them would only add requests. Otherwise (idle, or paused lanes whose rows
+  // nobody refreshes) the tab reads everything, visibly.
+  activate() { bindRoot(); if (_status && isRunning()) load(); else scanAll(); },
   relabel() { paint(); },
 };

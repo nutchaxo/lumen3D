@@ -542,7 +542,7 @@ class Engine(unittest.TestCase):
                     "js/core/plane-codec.js", "js/core/plane-loader.js",
                     "js/workers/plane-decode-worker.js", "js/workers/migration-worker.js",
                     "js/migrations/m002-planes.js", "js/pages/admin/migration-runner.js",
-                    "js/pages/admin/tab-dataset-updates.js", "css/admin-updates.css",
+                    "js/pages/admin/tab-dataset-updates.js", "js/pages/admin/dupd-scan.js", "css/admin-updates.css",
                     "js/migrations/speedtest-brick.webp"):
             self.assertIn(rel, shipped)
         sys.path.insert(0, os.path.join(ROOT, "tools"))

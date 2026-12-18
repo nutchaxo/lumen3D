@@ -126,6 +126,8 @@ JSON answers. Session lock released after authentication (cf. `session_write_clo
 | action | method | input | output |
 |---|---|---|---|
 | `status` | GET | — | `{ latest, migrations:[registry entries], datasets:[{ id, type, folder, formatVersion, pending:[ids], repair:bool, trees, job: journal summary or null, estimate:{units, bytes} }], server: { available, reasons:[codes], webpDecode, pngEncode, limits:{ maxExecutionTime, memoryLimitBytes } } }` |
+| `scan_list` | GET | — | the first half of the progressive scan (§9.1), web 1.100.0: `{ latest, migrations, server, datasets:[{ id, type, folder }] }` — every published dataset folder in the order `status` lists them (types `3d`, `2d`, `live`; names sorted case-insensitively; hidden folders, names outside the id grammar and plain files left out), **nothing opened**, so it costs one directory read per type. The PHP route also runs the one-shot dataset-type / metadata-identity pass here (and only here) |
+| `scan_rows` | GET | query `datasets=a/b,c/d` (1–16 ids, comma separated, looked up as written: nothing is trimmed) | `{ rows:[status row, …], rest:[ids not reached] }` — the same rows `status` holds, in request order. An id that is not a dataset id, or whose folder no longer exists, answers `{ id, gone: true }`. A listed folder that cannot be read stays a row, as in `status`: `problem: "bad_dataset"` when it leads outside the data folder (a link), `problem: "status_failed"` when reading it raised (`problemDetail` = the exception, for the console, never for the page). Neither fails the request. The server stops once its time budget is spent (Python `SCAN_BUDGET_S` = 6 s; PHP min(6 s, a quarter of `max_execution_time`, ≥ 2 s) — always after at least one row) and hands the ids it did not reach back in `rest`. 0 or more than 16 ids → 400 `bad_dataset` |
 | `plan` | POST | `{ dataset, migration }` | journal summary `{ total, empty, done, units:[pending keys] (paged: offset/limit) }` |
 | `unit_put` | POST (binary, `Content-Type: application/octet-stream`) | query `dataset, migration, unit, dry=0/1`; body = **unit blob** (§5.1) | `{ ok, done, total }` (`dry=1`: body read and discarded — upload benchmark) |
 | `unit_run` | POST | `{ dataset, migration, maxSeconds (≤ 20, clamped to max_execution_time − 5), dry }` | `{ processed:[keys], done, total, seconds, bytesRead }` |
@@ -292,6 +294,47 @@ Test `tests/js/test_mig_tabs.mjs`.
 * Generic: nothing in the tab is specific to `m002-planes` except the handler module the
   browser executor loads for that id.
 
+### 9.1 The scan (web 1.100.0)
+
+`status` answers every dataset in one request, so the tab could show nothing until the last row was
+computed (tens of seconds on a cold PHP row cache). Opening the tab and *Refresh* now run a visible
+scan (`js/pages/admin/dupd-scan.js`, pure; wired in `tab-dataset-updates.js` `scanAll`):
+
+* `scan_list` names every dataset, then `scan_rows` reads their rows a few at a time. The counts are
+  exact (datasets read / datasets listed), so the progress bar is real; the card names the dataset
+  being read (the first of the batch and "+ n more"), and the *to update* / *up to date* lists fill
+  as each row arrives (rows already on screen from a previous scan stay until their dataset is read
+  again; a dataset that vanished is dropped).
+* **Request budget** (the host bans an address that floods it, §7.2): the batch is adaptive — one
+  dataset first, then as many as fit in about 1.2 s at the cost of one dataset (answer time / rows),
+  at most doubling per answer, never above 16: 34 datasets take six requests on a warm cache, and a
+  host with a 200 ms round trip shares it across a batch. A dataset that costs a second or more stays
+  alone (a cold cache: the name shown is the dataset being read); an answer over 1.5 s goes back to
+  one. The time that counts is the network leg alone (`r.ms`, measured inside the governor): the wait
+  for a turn says nothing about the host. Every request goes through the page's `NetGovernor` and
+  gives up after 30 s (`SCAN_TIMEOUT_MS`).
+* A request that fails with a 429 or a 5xx is retried twice (0.7 s, 1.4 s), then a batch is split
+  into single datasets so only the culprit is lost; a dataset that cannot be read is listed in the
+  summary line and the scan goes on. Two unreadable datasets in a row end the scan. No answer at all
+  (status 0) ends it once the retries of one request are spent; a 401/403 ends it at once (the
+  shell's sign-in card appears). The card has a *Stop* button, shows the "host answering slowly" note
+  while the governor holds requests back, and hides the time left then.
+* **A scan that ends early never claims what it did not read**: the summary line becomes "Scan
+  stopped after n of N datasets. Refresh to read the rest.", the lists carry no "every dataset is in
+  the latest format" verdict, and *Update all* stays disabled until a scan completes.
+* Datasets with a problem and nothing to convert (`problem` set, `pending` empty) are listed apart
+  under *To check (n)* with a sentence (a code is mapped to a translated one, the exception text goes
+  to the console), counted by their own pill, and left out of the *Up to date* count.
+* *Update all*, *Refresh* and the speed test wait for the end of the scan; a row already read can be
+  updated at once. Events during a scan (a job finishing) ask for a silent `status` read that runs
+  right after it; the scan's promise covers it.
+* Redraws never restart a row's fade-in, keep the keyboard focus on the control that had it, and keep
+  a fold as the operator left it (`_foldOpen` / `_foldRendered`).
+* A server that does not know the scan actions (code older than 1.100.0, a stale opcache) answers its
+  unknown-action error: the tab falls back to the one-shot `status` read.
+* Coming back to the tab while updates RUN does not rescan (the lanes keep the rows fresh); with
+  paused or no lanes it does.
+
 ## 10. Tests (minimum)
 * Format parity: the three encoders' tiles decode to identical pixels; pack headers
   identical; Python and PHP finalize produce identical `planes/` trees from the same tile store.
@@ -445,6 +488,14 @@ levels by the level's XY size: "512" = the finest level with `max(x,y) ≤ 768`,
 * `m004` refuses (`trees_differ`) a timelapse whose frames differ in dimensions.
 * Damaged v3 bricks cannot be repaired by m004 (the v2 source is gone): reported as
   `problem: bricks_v3_invalid`, not as a pending repair.
+* A finalize of m004 or m005 stopped between the two renames of its swap (bricks/ moved
+  aside, the new tree still in its incoming folder) is not a problem: the status row says
+  `interrupted: <migration id>` and lists that migration, then every later one, as pending
+  (web 1.100.1). The test is the one `plan` uses to resume it (the plan fails with
+  `no_manifest` / `manifest_invalid`, and that migration's journal is `swapped` or its
+  incoming folder exists), so the tab's Resume reaches `plan` + `finalize`, which complete
+  the swap. `formatVersion` is server-owned like `type`: a dataset save keeps the stored
+  value whatever the body carries (both backends, published and staged).
 * `plan` returns the units runnable **now** (`units`), with counts `runnable` / `pending`; for
   m004 also `levels: [{dimensions, voxelSize, gridSize, halveZ, units, done}]`. A level-k unit of
   a tree/channel is runnable once every lower level of that tree/channel is done; an early

@@ -1675,8 +1675,11 @@ async function saveDatasetNow() {
   // editor's to set: it is derived from the directory the dataset lives in and
   // re-asserted server-side on every write. Posting it back could only ever
   // persist a stale or inconsistent value, so it is left out of the payload.
+  // `formatVersion` is the pipeline's and the data updates' (they raise it when a
+  // conversion completes): a draft opened before an update would put the old version
+  // back, and the dataset would then claim a format its files no longer have.
   const snapshot = deepClone(_draft);
-  const { type: _serverOwnedType, ...payload } = snapshot;
+  const { type: _serverOwnedType, formatVersion: _serverOwnedFormat, ...payload } = snapshot;
   const data = await apiFetch(`${API_DATASETS}?action=save&id=${encodeURIComponent(savedId)}`,
     { method: 'POST', body: JSON.stringify(payload) });
 

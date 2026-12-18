@@ -22,6 +22,8 @@
 
 'use strict';
 
+import { SCAN_TIMEOUT_MS } from './dupd-scan.js';
+
 export const API_MIGRATIONS = 'api/migrations.php';
 const PLAN_PAGE = 5000;
 const SERVER_SLICE_SECONDS = 20;
@@ -337,10 +339,15 @@ export function chooseExecutor({ choice, caps, bench }) {
 
 /** Thin client over /api/migrations.php; `request(url, init)` → { ok, status, data }. */
 export function createApi(request, base = API_MIGRATIONS) {
-  const get = (action, params) => request(`${base}?${new URLSearchParams({ action, ...(params || {}) })}`, { method: 'GET' });
+  const get = (action, params, extra) => request(`${base}?${new URLSearchParams({ action, ...(params || {}) })}`, { method: 'GET', ...(extra || {}) });
   const postJson = (action, body) => request(`${base}?action=${action}`, { method: 'POST', body: JSON.stringify(body || {}) });
   return {
     status: () => get('status'),
+    // The progressive scan of the Data updates tab (js/pages/admin/dupd-scan.js): every dataset
+    // named at once, then their rows a few at a time (at most 16 ids per request).
+    // A request that has not answered after SCAN_TIMEOUT_MS is given up (a stalled connection must not hold the scan for ever).
+    scanList: () => get('scan_list', null, { timeoutMs: SCAN_TIMEOUT_MS }),
+    scanRows: (ids) => get('scan_rows', { datasets: ids.join(',') }, { timeoutMs: SCAN_TIMEOUT_MS }),
     async plan(dataset, migration) {
       // Paged: the journal of a large live dataset lists tens of thousands of keys.
       let offset = 0;

@@ -56,6 +56,9 @@ try {
 
     foreach ($vector['notesFor'] as $case) {
         $got = array_map(fn($i) => $i['version'], admin_plugin_notes_for($case['changelog'], $case['installedVersion'], $case['installed']));
+        $hist = array_map(fn($i) => $i['version'], admin_plugin_notes_for($case['changelog'], $case['installedVersion'], $case['installed'], true));
+        $sorted = $hist; usort($sorted, fn($a, $b) => admin_version_tuple($b) <=> admin_version_tuple($a));
+        check('history keeps every version, newest first: ' . $case['name'], $hist === $sorted && count($hist) >= count($got));
         check('notesFor: ' . $case['name'], $got === $case['expect']);
     }
 

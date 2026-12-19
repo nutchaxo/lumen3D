@@ -2169,7 +2169,7 @@ function admin_plugin_notes_clip(string $notes): string {
 /** The notes of a catalog entry to show on its card. Installed: every version NEWER
  *  than the one on disk (none when up to date). Not installed: the latest only. The
  *  entry is signed, its shape is still checked. */
-function admin_plugin_notes_for($changelog, ?string $installedVersion, bool $installed): array {
+function admin_plugin_notes_for($changelog, ?string $installedVersion, bool $installed, bool $history = false): array {
     $items = [];
     foreach (is_array($changelog) ? $changelog : [] as $it) {
         if (is_array($it) && is_string($it['version'] ?? null) && $it['version'] !== '' && is_string($it['notes'] ?? null)) {
@@ -2179,7 +2179,9 @@ function admin_plugin_notes_for($changelog, ?string $installedVersion, bool $ins
         }
     }
     usort($items, fn($a, $b) => admin_version_tuple($b['version']) <=> admin_version_tuple($a['version']));
-    if ($installed) {
+    if ($history) {
+        // the whole digest, newest first: the version history of the plugin's page
+    } elseif ($installed) {
         if ($installedVersion !== null && $installedVersion !== '') {
             $cur = admin_version_tuple($installedVersion);
             $items = array_values(array_filter($items, fn($i) => admin_version_tuple($i['version']) > $cur));
@@ -4208,6 +4210,7 @@ function mkt_list(string $sourceId = OFFICIAL_SOURCE_ID): array {
             'source' => $src['id'], 'images' => $imgUrls, 'imageCaptions' => $imgCaps, 'logo' => $logoUrl,
             'sections' => plugin_sections_clean($e['sections'] ?? null, count($imgUrls)),
             'notes' => admin_plugin_notes_for($e['changelog'] ?? null, $cur, $local !== null),
+            'history' => admin_plugin_notes_for($e['changelog'] ?? null, null, false, true),
         ];
     }
     return $base + ['plugins' => $out];

@@ -1168,6 +1168,7 @@
     "pluginRowOpen": "Details bekijken",
     "pluginScreens": "Illustraties",
     "pluginDescription": "Beschrijving",
+    "pluginHistory": "Versiegeschiedenis",
     "pluginSourceCustom": "Eigen plugin (verzonden als .zip)",
     "pluginSourceManual": "Met de hand op de server geplaatst",
     "pluginSourceMarket": "Marketplace \"{name}\"",

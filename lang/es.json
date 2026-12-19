@@ -1180,6 +1180,7 @@
     "pluginRowOpen": "Ver los detalles",
     "pluginScreens": "Ilustraciones",
     "pluginDescription": "Descripción",
+    "pluginHistory": "Historial de versiones",
     "pluginSourceCustom": "Plugin personalizado (enviado como .zip)",
     "pluginSourceManual": "Depositado a mano en el servidor",
     "pluginSourceMarket": "Marketplace «{name}»",

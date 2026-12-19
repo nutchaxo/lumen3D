@@ -137,10 +137,12 @@ function compatBadge(p) {
     : `<span class="adm-tag adm-tag-ok">${escHtml(t('admin.mktCompatible', 'compatible'))}</span>`;
 }
 
+// A card in the list shows the plugin's own logo, never one of its screenshots; the
+// screenshots are the gallery of its page.
 function cover(p, big = false) {
-  const src = p.images && p.images[big ? _shot : 0];
+  const src = big && p.images && p.images[_shot];
   return src
-    ? `<img class="mkt-img" src="${escHtml(src)}" alt="${escHtml((p.imageCaptions && p.imageCaptions[big ? _shot : 0]) || '')}" loading="lazy">`
+    ? `<img class="mkt-img" src="${escHtml(src)}" alt="${escHtml((p.imageCaptions && p.imageCaptions[_shot]) || '')}" loading="lazy">`
     : `<div class="mkt-ph">${logoHtml(p, 'lg')}</div>`;
 }
 
@@ -173,7 +175,7 @@ function card(p) {
   return `<article class="mkt-card" data-act="open" data-id="${escHtml(p.id)}" tabindex="0" role="button" aria-label="${escHtml(p.name || p.id)}">
       <div class="mkt-cover">${cover(p)}</div>
       <div class="mkt-card-body">
-        <div class="mkt-card-title">${logoHtml(p, 'xs')}<b>${escHtml(p.name || p.id)}</b>${p.latestVersion ? `<span class="mkt-ver">v${escHtml(p.latestVersion)}</span>` : ''}</div>
+        <div class="mkt-card-title"><b>${escHtml(p.name || p.id)}</b>${p.latestVersion ? `<span class="mkt-ver">v${escHtml(p.latestVersion)}</span>` : ''}</div>
         <div class="mkt-card-meta">${escHtml(p.creator || '')}${p.creator && when ? ' · ' : ''}${escHtml(when)}</div>
         <p class="mkt-card-desc">${escHtml(p.description || '')}</p>
         <div class="mkt-card-foot">
@@ -310,11 +312,13 @@ function renderDetail() {
           ${caps}
         </dl>
         ${p.sections && p.sections.length ? `<a class="mkt-jump" href="#mkt-description">${escHtml(t('admin.pluginDescription', 'Description'))} ↓</a>` : ''}
-        ${p.notes && p.notes.length ? `<h3 class="mkt-sub">${escHtml(p.installed ? t('admin.pluginWhatsNew', 'Nouveautés') : t('admin.pluginLatestNotes', 'Dernière version'))}</h3>${notesHtml(p.notes)}` : ''}
+        ${p.installed && p.notes && p.notes.length ? `<h3 class="mkt-sub">${escHtml(t('admin.pluginWhatsNew', 'Nouveautés'))}</h3>${notesHtml(p.notes)}` : ''}
       </div>
     </div>
     ${p.sections && p.sections.length ? `<div class="adm-card" id="mkt-description" style="margin-top:16px"><div class="adm-card-head"><i data-lucide="book-open"></i><span>${escHtml(t('admin.pluginDescription', 'Description'))}</span></div>
-      <div class="adm-card-body plg-desc">${descriptionHtml({ ...p, description: '' })}</div></div>` : ''}`;
+      <div class="adm-card-body plg-desc">${descriptionHtml(p, { intro: false })}</div></div>` : ''}
+    ${p.history && p.history.length ? `<div class="adm-card" id="mkt-history" style="margin-top:16px"><div class="adm-card-head"><i data-lucide="history"></i><span>${escHtml(t('admin.pluginHistory', 'Historique des versions'))}</span></div>
+      <div class="adm-card-body">${notesHtml(p.history)}</div></div>` : ''}`;
   refreshIcons(_root);
 }
 

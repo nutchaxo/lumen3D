@@ -164,7 +164,7 @@ export function sectionTextHtml(text) {
  * picture; the pictures no section uses follow as a gallery. `p.images` are same-origin
  * URLs, `p.imageCaptions` their captions, `p.sections` already cleaned by the server.
  */
-export function descriptionHtml(p) {
+export function descriptionHtml(p, { intro = true } = {}) {
   const shots = Array.isArray(p.images) ? p.images : [];
   const caps = Array.isArray(p.imageCaptions) ? p.imageCaptions : [];
   const secs = Array.isArray(p.sections) ? p.sections : [];
@@ -176,7 +176,8 @@ export function descriptionHtml(p) {
     </section>`).join('');
   const rest = shots.map((_s, i) => i).filter((i) => !used.has(i));
   const gallery = rest.length ? `<div class="plg-gallery">${rest.map(fig).join('')}</div>` : '';
-  return `<p class="plg-intro">${escHtml(p.description || t('admin.pluginNoDescription', 'Aucune description.'))}</p>${blocks}${gallery}`;
+  const lead = intro ? `<p class="plg-intro">${escHtml(p.description || t('admin.pluginNoDescription', 'Aucune description.'))}</p>` : '';
+  return `${lead}${blocks}${gallery}`;
 }
 
 /**

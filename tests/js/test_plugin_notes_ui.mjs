@@ -21,6 +21,17 @@ globalThis.fetch = async (url, init) => {
 const mod = await import(pathToFileURL(path.join(ROOT, 'js/pages/admin/plugin-update.js')).href);
 const { notesHtml, updateNotesHtml, uploadPluginFile, uploadErrorText, fill, fetchPluginChangelog, fmtDate, placementLabel, PLACEMENTS, runPluginUpdates, pluginUpdateErrorText } = mod;
 
+// ── Description block: the intro is optional (the marketplace page already shows it) ───
+{
+  const { descriptionHtml, logoHtml } = mod;
+  const p = { description: '', sections: [{ title: 'T', text: 'B', image: null }], images: [], imageCaptions: [] };
+  assert.match(descriptionHtml(p), /plg-intro/, 'the intro stands in when asked for');
+  assert.doesNotMatch(descriptionHtml(p, { intro: false }), /plg-intro|Aucune description|No description/, 'no empty-description sentence above a described plugin');
+  assert.match(descriptionHtml(p, { intro: false }), /<h4>T<\/h4>/);
+  assert.match(logoHtml({ logo: 'js/x.png' }), /<img class="plg-logo plg-logo-sm"/);
+  assert.match(logoHtml({ icon: 'ruler' }, 'lg'), /data-lucide="ruler"/);
+}
+
 // ── notes: folded per version, escaped ────────────────────────────────────────
 {
   assert.equal(notesHtml([]), '');

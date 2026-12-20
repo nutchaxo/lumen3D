@@ -6288,6 +6288,20 @@ def _probe_m005() -> list:
     return []
 
 
+def _probe_lossy() -> bool:
+    """WebP lossy encode of the 720 × 640 mosaic size through Pillow (status: webpLossyEncode,
+    the key both twins report; the PHP twin's m005 / m006 executor needs it through GD)."""
+    if _PILImage is None or _np is None:
+        return False
+    try:
+        buf = io.BytesIO()
+        _PILImage.fromarray(_np.full((640, 720), 90, dtype=_np.uint8), mode="L").save(buf, format="WEBP", quality=30)
+        data = buf.getvalue()
+        return data[:4] == b"RIFF" and data[12:16] == b"VP8 "
+    except Exception:
+        return False
+
+
 # ── Capability probe and status ────────────────────────────────────────────────
 
 # 4×3 lossless WebP, R=G=B = the values below (encoded by Pillow/libwebp).
@@ -6339,7 +6353,7 @@ def server_capabilities(force: bool = False) -> dict:
         m004.append("no_zlib")
     _CAPS = {
         "available": not reasons, "reasons": reasons, "webpDecode": webp, "pngEncode": png,
-        "webpLosslessEncode": lossless,
+        "webpLosslessEncode": lossless, "webpLossyEncode": _probe_lossy(),
         "limits": {"maxExecutionTime": 0, "memoryLimitBytes": None, "resettable": True},
         "backend": "python", "vectorized": _np is not None,
         "maxRunSeconds": MAX_RUN_SECONDS, "maxUnitBody": MAX_UNIT_BODY,

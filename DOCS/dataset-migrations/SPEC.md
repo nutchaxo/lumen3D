@@ -841,9 +841,22 @@ Units are tuples `(stage, t, k, c, a, b, d)`; keys:
   `mips/` (their voxels are level 0, unchanged), the bump to 5, and `bricks.v4-old/` deleted — or
   kept as `bricks.previous/` with `keepPrevious`.
 * Executors: the **Python server** (`M005_WORKERS` units at once in threads, `unit_run` body
-  `workers`) and, since web 1.65, the **browser** (`js/migrations/m005-matrix.js`). A PHP host has
-  no executor of its own: `status.server.migrations["m005-matrix"]` = `{available: false,
-  reasons: ["browser_only"]}`, so the Data updates tab converts its datasets in the browser.
+  `workers`), since web 1.65 the **browser** (`js/migrations/m005-matrix.js`), and since web
+  1.101 the **PHP server** (`api/_migrations_x5.php`): the same arithmetic as the browser
+  handler, from the same inputs (`lumen_m005_unit_inputs`), WebP through GD, each result checked
+  by the upload's own validation (`lumen_m005_validate_put`) before it is stored and credited to
+  `server`. A unit is made in **pieces** written to `<store>/.pieces-v1/<unit>/` as soon as each is
+  done — a brick (stage B), a level (A), 32 planes of the band (C), the whole record (D) — so a
+  unit may span `unit_run` requests (`partial: [{unit, parts, of}]` in the answer) and a request
+  stopped by its budget or killed loses at most the piece in progress; the unit is stored when
+  its last piece is, and the pieces removed. On a time-limited host the unit's step is counted
+  (`journal.attempts`) only while a request works on it and given back when the request stops
+  on its own. Capability: `status.server.migrations["m005-matrix"]` available when GD decodes and
+  encodes lossless WebP exactly, encodes lossy WebP (`webpLossyEncode`) and zlib works
+  (`no_webp_lossy_encode` otherwise; `browser_only` only when the executor file is missing). On
+  a PHP host the Data updates tab keeps the browser as the default executor of a dataset with
+  m005 / m006 to do (one PHP request at a time against the browser's worker pool), the server
+  being the operator's choice.
 * Browser protocol (web 1.65). The handler does not plan a unit itself: it posts `unit_inputs`
   `{dataset, migration, unit}` and the server answers `{unit, empty, stage, tree, t, level,
   channel, levels: [{level, target, dimensions, voxelSize}], columns, box: {x, y, z: [lo, hi)},
@@ -1022,7 +1035,9 @@ all unchanged, the stores stay lossless) with **exactly two columns**, in this o
   `0xFF`.
 * Executors: Python server (threads, Pillow — the `ll` brick decoded, `format5.encode_brick(…,
   "q30", known={"ll": raw})`); browser (`js/migrations/m006-q30.js`, the m005 handler's lossy path at
-  quality 0.30); PHP: plan, inputs, validation, assembly — no executor of its own (`browser_only`).
+  quality 0.30); PHP: plan, inputs, validation, assembly, and since web 1.101 its own executor
+  (`api/_migrations_x5.php`, GD, one brick per piece as for m005; available when GD decodes the
+  `ll` bricks exactly and encodes lossy WebP).
   Lossy bytes differ between encoders; decoded voxels stay within the same codec.
 * Finalize, **in place**, resumable: per (t, k, c) the `q30` packs `l{k}/q30/c{c}/p*.bin` (§13.4 pack
   rule, super-blocks in order) and a marker; then `index/q30.bin`; then the v6 manifest written

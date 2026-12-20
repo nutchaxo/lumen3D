@@ -94,7 +94,11 @@ class Format5Parity(unittest.TestCase):
 
     def test_capabilities(self):
         caps = self.src.php([{"op": "caps"}])[0]
-        self.assertEqual(caps["migrations"][M5], {"available": False, "reasons": ["browser_only"]})
+        # Since web 1.101.0 a PHP host runs m005 / m006 itself (api/_migrations_x5.php) when GD
+        # encodes WebP lossless and lossy; the browser stays the other executor.
+        can = caps["webpDecode"] and caps["webpLossyEncode"] and (M5 == "m006-q30" or caps["webpLosslessEncode"])
+        self.assertEqual(caps["migrations"][M5]["available"], bool(can), caps["migrations"][M5])
+        self.assertNotIn("browser_only", caps["migrations"][M5]["reasons"])
 
     def test_browser_units_assemble_identically(self):
         py, ph = self.clone("py"), self.clone("php")

@@ -331,12 +331,24 @@ function laneOf(id) {
 }
 
 /** The executor of a dataset: its lane while it runs, else the operator's pick, else the default. */
+/**
+ * m005 / m006 on a PHP server: one request at a time, in PHP arithmetic, where the browser
+ * runs a pool of workers in native code. The speed test converts an m002 block and does not
+ * see that gap, so for these steps the browser stays the default; the server is the
+ * operator's choice (the per-dataset switch).
+ */
+function serverSlowFor(ds) {
+  const s = _status && _status.server;
+  return !!(s && s.backend === 'php') && chainOf(ds).some((mid) => mid === 'm005-matrix' || mid === 'm006-q30');
+}
+
 function execOf(ds) {
   const lane = laneOf(ds.id);
   if (lane) return lane;
   const pick = dsExec()[ds.id];
   if (pick && canUse(pick, ds)) return pick;
-  for (const x of [recommended(), 'browser', 'server']) if (x && canUse(x, ds)) return x;
+  const order = serverSlowFor(ds) ? ['browser', 'server'] : [recommended(), 'browser', 'server'];
+  for (const x of order) if (x && canUse(x, ds)) return x;
   return null;
 }
 

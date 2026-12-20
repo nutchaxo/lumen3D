@@ -6630,6 +6630,7 @@ BG_FILE = ".background.json"
 BG_ALIVE_S = 1200
 BG_HTTP_SECONDS = 25
 BG_KEEP_S = 7 * 86400
+BG_MAX_DEATHS = 2          # LUMEN_MIG_BG_MAX_DEATHS: a dataset killed this many times in a row is set aside
 _BG_FILE_LOCK = threading.Lock()
 _BG_RUN_LOCK = threading.Lock()
 _BG_THREAD = {"running": False}
@@ -6709,7 +6710,8 @@ def background_add(dataset_id, keep_previous: bool = False) -> dict:
 
     def add(d):
         now = _utc_iso()
-        entry = {"dataset": ds, "keepPrevious": bool(keep_previous), "addedAt": now, "state": "queued", "updatedAt": now}
+        _bg_forget_error(d, ds)
+        entry = {"dataset": ds, "keepPrevious": bool(keep_previous), "addedAt": now, "state": "queued", "replan": True, "updatedAt": now}
         for i, e in enumerate(d["queue"]):
             if e["dataset"] == ds:
                 entry["addedAt"] = e.get("addedAt") or now     # a retry keeps its place
@@ -6721,10 +6723,18 @@ def background_add(dataset_id, keep_previous: bool = False) -> dict:
     return _bg_edit(add)
 
 
+def _bg_forget_error(d: dict, ds: str) -> None:
+    """lumen_mig_bg_forget_error: the last run's error no longer applies to a dataset queued again or taken out."""
+    err = (d.get("heartbeat") or {}).get("error")
+    if isinstance(err, dict) and err.get("dataset") == ds:
+        d["heartbeat"]["error"] = None
+
+
 def background_remove(dataset_id) -> dict:
     ds = dataset_id if isinstance(dataset_id, str) else ""
 
     def rm(d):
+        _bg_forget_error(d, ds)
         d["queue"] = [e for e in d["queue"] if e["dataset"] != ds]
         return {"ok": True, "queue": d["queue"]}
     return _bg_edit(rm)
@@ -6768,16 +6778,121 @@ def _bg_beat(**fields) -> None:
     _bg_edit(put)
 
 
+def _bg_classify(message: str, exc=None) -> tuple:
+    """What stopped a run or a step that no handler expected (lumen_mig_bg_classify):
+    out_of_memory, time_limit or internal_error, and the words that say why (log / console)."""
+    if isinstance(exc, MemoryError) or "Allowed memory size" in message or "Out of memory" in message:
+        return "out_of_memory", message
+    if "Maximum execution time" in message:
+        return "time_limit", message
+    return "internal_error", message
+
+
+def _bg_blame(d: dict, code: str, detail: str, killed: bool):
+    """lumen_mig_bg_blame: blame the dataset a dead run was on — kept queued after a death that
+    may not happen again (`killed`) until the BG_MAX_DEATHS-th in a row ('retry'), failed
+    otherwise ('failed'); an entry no longer queued or running is left alone (None)."""
+    now = _utc_iso()
+    cur = (d["heartbeat"] or {}).get("current")
+    for i, e in enumerate(d["queue"]):
+        if cur is None or e["dataset"] != cur or e.get("state", "queued") not in ("queued", "running"):
+            continue
+        deaths = int(e.get("deaths") or 0) + 1
+        if killed and deaths < BG_MAX_DEATHS:
+            d["queue"][i] = {**e, "deaths": deaths, "updatedAt": now}
+            return "retry"
+        d["queue"][i] = {**e, "state": "failed", "error": code, "detail": detail, "deaths": deaths, "finishedAt": now, "updatedAt": now}
+        return "failed"
+    return None
+
+
+def background_crash(message: str, exc=None, killed: bool = False) -> tuple:
+    """A run that died (lumen_mig_bg_crash): the heartbeat says so and the dataset it was on is
+    blamed (_bg_blame). Never raises. Returns (code, detail, fate)."""
+    code, detail = _bg_classify(message, exc)
+    detail = detail[:300]
+    fate = [None]
+    try:
+        def put(d):
+            cur = (d["heartbeat"] or {}).get("current")
+            fate[0] = _bg_blame(d, code, detail, killed)
+            d["heartbeat"] = {**(d["heartbeat"] or {}), "ended": _utc_iso(), "current": None,
+                              "error": {"code": code, "detail": detail, "dataset": cur, "fate": fate[0]}}
+        _bg_edit(put)
+    except Exception as exc2:  # recording must never be what fails
+        fate[0] = None
+        print(f"  [background] could not record a failed run: {exc2}", flush=True)
+    return code, detail, fate[0]
+
+
+def _bg_os_lock():
+    """The run lock of every runner on this tree — any process, either backend: an exclusive
+    non-blocking OS lock on `.background.lock`, the file PHP's lumen_mig_bg_run flocks. The open
+    handle once held; None when another runner holds it. Without it, a run of another process
+    would read a live run's heartbeat as a dead one (`killed`)."""
+    MIGRATIONS_DIR.mkdir(parents=True, exist_ok=True)
+    path = MIGRATIONS_DIR / ".background.lock"
+    try:
+        fh = open(path, "a+b")
+    except OSError:
+        try:
+            fh = open(path, "rb")   # a lock file owned by another user (PHP beside Python): a read handle still locks
+        except OSError as e:
+            raise MigrationError("lock_unavailable", 500, path.name) from e
+    try:
+        if _fcntl is not None:
+            _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+        elif _msvcrt is not None:
+            fh.seek(0)
+            _msvcrt.locking(fh.fileno(), _msvcrt.LK_NBLCK, 1)
+    except OSError:
+        fh.close()
+        return None
+    return fh
+
+
+def _bg_os_unlock(fh) -> None:
+    try:
+        if _fcntl is not None:
+            _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+        elif _msvcrt is not None:
+            fh.seek(0)
+            _msvcrt.locking(fh.fileno(), _msvcrt.LK_UNLCK, 1)
+    except OSError:
+        pass
+    finally:
+        fh.close()
+
+
 def background_run(seconds: float, mode: str) -> dict:
     """One background run (lumen_mig_bg_run): up to `seconds` of work on the queue, one step of
     one migration at a time; `busy` when another run is working; the heartbeat in any case."""
     t0 = time.time()
     if not _BG_RUN_LOCK.acquire(blocking=False):
         return {"ok": True, "busy": True, "steps": []}
+    try:
+        os_lock = _bg_os_lock()
+    except BaseException:
+        _BG_RUN_LOCK.release()
+        raise
+    if os_lock is None:
+        _BG_RUN_LOCK.release()
+        return {"ok": True, "busy": True, "steps": []}
     steps = []
+    crashed = False
     try:
         MIGRATIONS_DIR.mkdir(parents=True, exist_ok=True)
-        _bg_beat(at=_utc_iso(), mode=mode, ended=None, worked=0, steps=0)
+
+        def start(d):
+            # The previous run never ended and the run lock is free: its process was ended
+            # without a word (lumen_mig_bg_run). A death of the dataset it was on.
+            hb = d["heartbeat"] or {}
+            error = None
+            if hb.get("current") and not hb.get("ended"):
+                detail = "the previous run stopped without a word: the host ended its process"
+                error = {"code": "killed", "detail": detail, "dataset": hb["current"], "fate": _bg_blame(d, "killed", detail, True)}
+            d["heartbeat"] = {**hb, "at": _utc_iso(), "mode": mode, "ended": None, "worked": 0, "steps": 0, "current": None, "error": error}
+        _bg_edit(start)
         stalled = set()
         while time.time() - t0 < seconds - 1.0:
             entry = next((e for e in _bg_load()["queue"]
@@ -6786,27 +6901,45 @@ def background_run(seconds: float, mode: str) -> dict:
                 break
             ds = entry["dataset"]
             left = seconds - (time.time() - t0)
+            _bg_beat(current=ds)
             try:
-                steps.append(_bg_step(ds, bool(entry.get("keepPrevious")), max(1.0, min(float(MAX_RUN_SECONDS), left - 2.0)), stalled))
+                steps.append(_bg_step(ds, bool(entry.get("keepPrevious")), max(1.0, min(float(MAX_RUN_SECONDS), left - 2.0)), stalled,
+                                      bool(entry.get("replan"))))
+                if entry.get("deaths"):
+                    _bg_set(ds, deaths=0)       # the step ended on its own: the deaths before it were not in a row
             except MigrationError as exc:
                 _bg_set(ds, state="failed", error=exc.code, detail=(exc.detail or None) and exc.detail[:300], finishedAt=_utc_iso())
                 steps.append({"dataset": ds, "action": "failed", "error": exc.code})
+            except Exception as exc:
+                # Anything else a step raises fails this dataset alone; the run goes on with the others.
+                code, detail = _bg_classify(f"{type(exc).__name__}: {exc}", exc)
+                print(f"  [background] step of {ds}: {detail}", flush=True)
+                _bg_set(ds, state="failed", error=code, detail=detail[:300], finishedAt=_utc_iso())
+                steps.append({"dataset": ds, "action": "failed", "error": code})
+            _bg_beat(current=None)
 
         def prune(d):
             now = time.time()
             d["queue"] = [e for e in d["queue"] if e.get("state") not in ("done", "failed")
                           or _bg_time(e.get("finishedAt")) is None or now - _bg_time(e.get("finishedAt")) < BG_KEEP_S]
         _bg_edit(prune)
+    except Exception as exc:
+        # Outside any step (the queue file, the heartbeat): recorded, then told to the caller.
+        exc.lumen_bg_crash = background_crash(f"{type(exc).__name__}: {exc}", exc)
+        crashed = True
+        raise
     finally:
         try:
-            _bg_beat(ended=_utc_iso(), worked=round(time.time() - t0, 1), steps=len(steps))
+            if not crashed:
+                _bg_beat(ended=_utc_iso(), worked=round(time.time() - t0, 1), steps=len(steps))
         except Exception:
             pass
+        _bg_os_unlock(os_lock)
         _BG_RUN_LOCK.release()
     return {"ok": True, "busy": False, "seconds": round(time.time() - t0, 1), "steps": steps}
 
 
-def _bg_step(ds: str, keep_previous: bool, slice_s: float, stalled: set) -> dict:
+def _bg_step(ds: str, keep_previous: bool, slice_s: float, stalled: set, replan: bool = False) -> dict:
     type_dir, folder, ds_dir = _resolve_dataset(ds)
     row = dataset_status(type_dir, folder, ds_dir)
     if row.get("problem"):
@@ -6816,10 +6949,10 @@ def _bg_step(ds: str, keep_previous: bool, slice_s: float, stalled: set) -> dict
         _bg_set(ds, state="done", step=None, finishedAt=_utc_iso(), formatVersion=row["formatVersion"])
         return {"dataset": ds, "action": "done"}
     _require_server(mid)
-    _bg_set(ds, state="running", step=mid, error=None, detail=None)
+    _bg_set(ds, state="running", step=mid, error=None, detail=None, replan=False)
     j = _load_journal(journal_path(type_dir, folder, mid))
     state = (j or {}).get("state")
-    if j is None or state == "failed":
+    if j is None or state == "failed" or (replan and state == "running"):   # lumen_mig_bg_step: queued again = plan again
         plan_job(ds, mid, 0, 1)
         return {"dataset": ds, "migration": mid, "action": "plan"}
     s = _summary(j)

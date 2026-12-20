@@ -2828,6 +2828,14 @@
     "editView": "Editar la vista: {name}"
   },
   "dupd": {
+    "bgRunStoppedOn": "La última ejecución se detuvo mientras trataba {name}: {why}.",
+    "errKilled": "el alojamiento terminó el proceso del servidor sin aviso (un límite del hosting: memoria, tiempo)",
+    "bgRunRetry": "La última ejecución se detuvo en {name}: {why}. Se volverá a intentar en la próxima ejecución.",
+    "errOutOfMemory": "el servidor se quedó sin memoria (en PHP: su memory_limit)",
+    "errTimeLimit": "el servidor detuvo la petición en su límite de tiempo (en PHP: max_execution_time)",
+    "errInternal": "un error inesperado en el servidor (su registro de errores tiene la causa)",
+    "bgRunFailed": "La última ejecución se detuvo: {why}.",
+    "bgRunFailedOn": "La última ejecución se detuvo en {name}: {why}. Ese dataset se dejó a un lado; los demás siguen.",
     "bgOnTitle": "La conversión en segundo plano está activa",
     "bgOnThread": "Este servidor convierte él mismo los datasets enviados a segundo plano, esté esta página abierta o no.",
     "bgOnCron": "Una tarea programada pasó hace {ago}: los datasets enviados a segundo plano siguen cuando esta página se cierra.",

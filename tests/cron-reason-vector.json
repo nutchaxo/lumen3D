@@ -1,0 +1,135 @@
+{
+ "about": "lumen_cron_redact (api/migrations-cron.php) and dev_server._cron_redact must turn every `in` into its `out` with these roots: no folder of the server in an answer of the public background address.",
+ "roots": [
+  "/home/lab user/www",
+  "C:\\Users\\Jean Dupont\\site",
+  "/tmp",
+  "/var/www/lumen"
+ ],
+ "cases": [
+  {
+   "in": "Error: Call to undefined function ignore_user_abort()",
+   "out": "Error: Call to undefined function ignore_user_abort()"
+  },
+  {
+   "in": "Failed opening required '/home/lab user/www/api/_migrations_m006.php' (include_path='.:/usr/share/php')",
+   "out": "Failed opening required 'api/_migrations_m006.php'"
+  },
+  {
+   "in": "fopen(/home/lab user/www/uploads/migrations/.background.json): Failed to open stream: Permission denied",
+   "out": "fopen(uploads/migrations/.background.json): Failed to open stream: Permission denied"
+  },
+  {
+   "in": "open_basedir restriction in effect. File(/etc/passwd) is not within the allowed path(s): (/home/lab user/www/:/tmp/)",
+   "out": "open_basedir restriction in effect. File(passwd) is not within the allowed path(s): (…)"
+  },
+  {
+   "in": "PermissionError: [WinError 5] Access is denied: 'C:\\\\Users\\\\Jean Dupont\\\\site\\\\uploads\\\\x.json'",
+   "out": "PermissionError: [WinError 5] Access is denied: 'uploads\\\\x.json'"
+  },
+  {
+   "in": "in C:\\Program Files\\Lumen3D\\api\\x.php",
+   "out": "in x.php"
+  },
+  {
+   "in": "\"/srv/lab data/x.bin\" missing",
+   "out": "\"x.bin\" missing"
+  },
+  {
+   "in": "path=/srv/www/api/x.php",
+   "out": "path=x.php"
+  },
+  {
+   "in": "{\"f\":\"\\/home\\/lab user\\/www\\/api\\/x.json\"}",
+   "out": "{\"f\":\"api\\/x.json\"}"
+  },
+  {
+   "in": "phar:///home/other/app.phar/x.php",
+   "out": "x.php"
+  },
+  {
+   "in": "unit t0.k1.c0.z0.y0.x0 of 3d/SYN3: bad_blob",
+   "out": "unit t0.k1.c0.z0.y0.x0 of 3d/SYN3: bad_blob"
+  },
+  {
+   "in": "cannot write /tmp",
+   "out": "cannot write …"
+  },
+  {
+   "in": "c:\\users\\jean dupont\\site\\api\\x.php",
+   "out": "api\\x.php"
+  },
+  {
+   "in": "Allowed memory size of 268435456 bytes exhausted (tried to allocate 20480 bytes)",
+   "out": "Allowed memory size of 268435456 bytes exhausted (tried to allocate 20480 bytes)"
+  },
+  {
+   "in": "~/secret/x.txt not found",
+   "out": "x.txt not found"
+  },
+  {
+   "in": "RuntimeException: injected before the token check in /srv/other site/api/migrations-cron.php",
+   "out": "RuntimeException: injected before the token check in migrations-cron.php"
+  },
+  {
+   "in": "fopen(/home/jdupont/tmp/x.json): Failed to open stream",
+   "out": "fopen(x.json): Failed to open stream"
+  },
+  {
+   "in": "uploads/tmp/x.json and unit of live/tmp: bad_blob",
+   "out": "uploads/tmp/x.json and unit of live/tmp: bad_blob"
+  },
+  {
+   "in": "home C:\\Users\\Jean Dupont\\site.",
+   "out": "home …."
+  },
+  {
+   "in": "[C:\\Users\\Jean Dupont\\site]",
+   "out": "[…]"
+  },
+  {
+   "in": "rename to /var/www/lumen.old failed",
+   "out": "rename to lumen.old failed"
+  },
+  {
+   "in": "PermissionError: [Errno 13] Permission denied: \"/home/jdupont/Données de l'équipe/x.json\"",
+   "out": "PermissionError: [Errno 13] Permission denied: \"x.json\""
+  },
+  {
+   "in": "Error: Failed opening required '/home/jdupont/Données de l'équipe/lib/x.php' (include_path='.:/usr/share/php')",
+   "out": "Error: Failed opening required 'x.php'"
+  },
+  {
+   "in": "UnicodeEncodeError: 'charmap' codec can't encode character '\\u2192' in position 5",
+   "out": "UnicodeEncodeError: 'charmap' codec can't encode character '\\u2192' in position 5"
+  },
+  {
+   "in": "JSONDecodeError: Invalid \\escape: line 1 column 8 (char 7)",
+   "out": "JSONDecodeError: Invalid \\escape: line 1 column 8 (char 7)"
+  },
+  {
+   "in": "open \\\\server\\share\\lumen\\x.json",
+   "out": "open x.json"
+  },
+  {
+   "in": "C:\\PROGRA~1\\Lumen\\x.php",
+   "out": "x.php"
+  },
+  {
+   "in": "file:///home/u/x.json",
+   "out": "x.json"
+  },
+  {
+   "in": "OSError: 'D:\\\\data\\\\lab\\\\x.bin'",
+   "out": "OSError: 'x.bin'"
+  },
+  {
+   "in": "cannot write /var/www/lumen/uploads/migrations/.background.json",
+   "out": "cannot write uploads/migrations/.background.json"
+  },
+  {
+   "in": "Allowed memory size of 1073741824 bytes exhausted (tried to allocate 20480 bytes)",
+   "out": "Allowed memory size of 1073741824 bytes exhausted (tried to allocate 20480 bytes)"
+  }
+ ]
+}

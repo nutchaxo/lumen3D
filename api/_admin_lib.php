@@ -374,18 +374,45 @@ function lumen_write_file_atomic(string $path, string $body, ?int $mode = null):
  * write is atomic anyway, the lock only prevents lost updates between writers.
  */
 function lumen_with_lock(string $path, callable $fn) {
-    $key = substr(hash('sha256', str_replace('\\', '/', $path)), 0, 32) . '.lock';
-    $fh = false;
-    foreach ([admin_private_dir() . '/.locks', sys_get_temp_dir() . '/lumen-locks-' . substr(md5(__DIR__), 0, 12)] as $dir) {
-        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) continue;
-        $fh = @fopen($dir . '/' . $key, 'c');
-        if ($fh !== false) break;
-    }
+    $fh = lumen_lock_open($path);
     if ($fh !== false) @flock($fh, LOCK_EX);
     try {
         return $fn();
     } finally {
         if ($fh !== false) { @flock($fh, LOCK_UN); @fclose($fh); }
+    }
+}
+
+/** The lock file of lumen_with_lock for $path (open handle), or false when none can be opened. */
+function lumen_lock_open(string $path) {
+    $key = substr(hash('sha256', str_replace('\\', '/', $path)), 0, 32) . '.lock';
+    foreach ([admin_private_dir() . '/.locks', sys_get_temp_dir() . '/lumen-locks-' . substr(md5(__DIR__), 0, 12)] as $dir) {
+        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) continue;
+        $fh = @fopen($dir . '/' . $key, 'c');
+        if ($fh !== false) return $fh;
+    }
+    return false;
+}
+
+/**
+ * lumen_with_lock that waits at most $wait seconds for the lock: [true, what $fn returns] once
+ * held, [false, null] when another holder kept it. For code that must never hang — a shutdown
+ * pass recording a fatal, where a blocking flock() would wait forever on a lock the dying
+ * request itself still holds (its finally blocks never run).
+ */
+function lumen_with_lock_try(string $path, callable $fn, float $wait): array {
+    $fh = lumen_lock_open($path);
+    if ($fh === false) return [true, $fn()];   // as lumen_with_lock: no lock file, run unlocked
+    $until = microtime(true) + max(0.0, $wait);
+    while (!@flock($fh, LOCK_EX | LOCK_NB)) {
+        if (microtime(true) >= $until) { @fclose($fh); return [false, null]; }
+        usleep(50000);
+    }
+    try {
+        return [true, $fn()];
+    } finally {
+        @flock($fh, LOCK_UN);
+        @fclose($fh);
     }
 }
 

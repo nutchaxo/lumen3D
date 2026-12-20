@@ -181,6 +181,11 @@ function reasonText(code, executor) {
 }
 
 const ERRORS = {
+  // What stopped a background run (api/_migrations_bg.php lumen_mig_bg_classify); PHP's own words go to the console.
+  out_of_memory: () => t('dupd.errOutOfMemory', 'the server ran out of memory (on PHP: its memory_limit)'),
+  time_limit: () => t('dupd.errTimeLimit', 'the server stopped the request at its time limit (on PHP: max_execution_time)'),
+  internal_error: () => t('dupd.errInternal', 'an unexpected error on the server (its error log has the cause)'),
+  killed: () => t('dupd.errKilled', 'the host ended the server process without a word (a limit of the hosting: memory, time)'),
   source_changed: () => t('dupd.errSourceChanged', 'the dataset was re-processed since the update started'),
   brick_undecodable: () => t('dupd.errBrick', 'a brick could not be decoded'),
   incomplete: () => t('dupd.errIncomplete', 'some units are not done yet'),
@@ -201,7 +206,24 @@ const ERRORS = {
   unit_over_memory: () => t('dupd.errUnitOverMemory', 'a converted unit needs more memory than the server allows; raise memory_limit in the PHP settings'),
 };
 /** Codes whose server detail is an internal name (a lock file): never shown. */
-const NO_DETAIL = new Set(['lock_unavailable', 'unit_over_memory']);
+const NO_DETAIL = new Set(['lock_unavailable', 'unit_over_memory', 'out_of_memory', 'time_limit', 'internal_error', 'killed']);
+/**
+ * The server's own words for a failed background run or entry (an exception text, PHP's
+ * message) go to the console, never the page — once each, not at every redraw of the tab.
+ */
+function logBgFailures(bg) {
+  const items = [];
+  const err = bg && bg.lastRun && bg.lastRun.error;
+  if (err && err.detail) items.push([`run|${bg.lastRun.ended || ''}|${err.code}|${err.dataset || ''}`, 'the last background run stopped:', err.code, err.dataset || '', err.detail]);
+  for (const e of (bg && bg.queue) || []) {
+    if (e.state === 'failed' && e.detail) items.push([`entry|${e.dataset}|${e.finishedAt || ''}|${e.error}`, 'background conversion of', e.dataset, 'stopped:', e.error, e.detail]);
+  }
+  for (const [key, ...words] of items) {
+    if (_bgLogged.has(key)) continue;
+    _bgLogged.add(key);
+    console.error('Data updates:', ...words);
+  }
+}
 /** A request body over the host's limit: on PHP that limit is post_max_size (status.server.maxUnitBody). */
 function bodyLimitText() {
   const limit = Number(_status && _status.server && _status.server.maxUnitBody) || 0;
@@ -360,6 +382,7 @@ function execOf(ds) {
 // and that this page must stay open meanwhile.
 
 let _bgLink = null;      // the secret address just made: shown once, never stored
+const _bgLogged = new Set(); // failures of background runs already written to the console (once each)
 let _bgTimer = null;     // silent refresh while queued datasets convert in the background
 const BG_REFRESH_MS = 30000;
 
@@ -955,6 +978,19 @@ function backgroundBox() {
       <p class="adm-muted dupd-small">${escHtml(why)}</p>
       ${waiting ? `<p class="adm-warn dupd-small">${escHtml(t('dupd.bgWaiting', '{n} dataset(s) wait for the next scheduled run.', { n: waiting }))}</p>` : ''}`;
   }
+  // The last run died (an exception, PHP out of memory or time): why, in words; PHP's own words to the console.
+  const err = bg.lastRun && bg.lastRun.error;
+  logBgFailures(bg);
+  const errLine = err
+    ? `<p class="adm-warn dupd-small">${escHtml(!err.dataset
+      ? t('dupd.bgRunFailed', 'The last run stopped: {why}.', { why: errorText(err.code) })
+      : err.fate === 'retry'
+        ? t('dupd.bgRunRetry', 'The last run stopped on {name}: {why}. It will be tried again at the next run.', { name: nameOf(err.dataset), why: errorText(err.code) })
+        : err.fate === 'failed'
+          ? t('dupd.bgRunFailedOn', 'The last run stopped on {name}: {why}. That dataset was set aside; the others go on.', { name: nameOf(err.dataset), why: errorText(err.code) })
+          // Taken out of the queue, or already done when the run stopped: nothing became of it.
+          : t('dupd.bgRunStoppedOn', 'The last run stopped while working on {name}: {why}.', { name: nameOf(err.dataset), why: errorText(err.code) }))}</p>`
+    : '';
   const cli = bg.cliScript ? `php "${bg.cliScript}"` : null;
   const link = _bgLink
     ? `<div class="dupd-bg-code"><code>${escHtml(_bgLink)}</code>${copyButton(_bgLink)}</div>
@@ -980,7 +1016,7 @@ function backgroundBox() {
       <span class="dupd-done-name">${escHtml(nameOf(e.dataset))}</span><span class="adm-muted dupd-small">${escHtml(what)}</span>
       <button class="adm-btn adm-btn-ghost adm-btn-sm dupd-icon-btn" data-dupd="bg-remove" data-id="${escHtml(e.dataset)}" title="${escHtml(t('dupd.bgDismiss', 'Remove from the list'))}" aria-label="${escHtml(t('dupd.bgDismiss', 'Remove from the list'))}"><i data-lucide="x"></i></button></li>`;
   }).join('');
-  return `<div class="dupd-bg ${bg.active ? 'is-on' : 'is-off'}">${head}${setup}
+  return `<div class="dupd-bg ${bg.active ? 'is-on' : 'is-off'}">${head}${errLine}${setup}
     ${rows ? `<ul class="dupd-done-list dupd-bg-done">${rows}</ul>` : ''}</div>`;
 }
 

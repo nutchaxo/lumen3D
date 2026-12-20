@@ -2,7 +2,7 @@
 /* CLI driver of the PHP migrations engine for the cross-backend tests
    (tests/test_mig_php_parity.py). Not a test itself.
      php tests/mig_php_driver.php <request.json>
-   request: { dataWeb, uploads, private, zeroBudgetFloor?, execLimit?, scanBudget?, ops: [ {op, …} ] } → prints a JSON list
+   request: { dataWeb, uploads, private, zeroBudgetFloor?, execLimit?, scanBudget?, defines?, ops: [ {op, …} ] } → prints a JSON list
    (execLimit: max_execution_time as the engine sees it, LUMEN_MIG_EXEC_LIMIT):
      {op:'handle', action, params?, body?, rawFile?}   → [status, payload]
      {op:'unit_tiles', dataset, unit}                  → {z: base64 PNG} (server executor)
@@ -12,6 +12,7 @@
                                                         stored; part 0..7 = one m004 octant)
      {op:'bg_run', seconds, mode}                      → lumen_mig_bg_run() (the cron entry point's run)
      {op:'bg_view'}                                    → lumen_mig_bg_view()
+     {op:'bg_crash', message, killed}                  → lumen_mig_bg_crash() (the shutdown pass's record)
      {op:'peak'}                                       → memory_get_peak_usage() so far      */
 declare(strict_types=1);
 
@@ -22,6 +23,8 @@ define('LUMEN_PRIVATE_DIR', $req['private']);
 if (!empty($req['zeroBudgetFloor'])) define('LUMEN_MIG_BUDGET_FLOOR', 0);
 if (isset($req['execLimit'])) define('LUMEN_MIG_EXEC_LIMIT', (int)$req['execLimit']);
 if (isset($req['scanBudget'])) $GLOBALS['lumen_mig_scan_budget'] = (float)$req['scanBudget'];   // scan_rows time budget (s)
+// Test hooks of the background runner only (api/_migrations_bg.php: LUMEN_MIG_BG_TEST_*).
+foreach (($req['defines'] ?? []) as $k => $v) if (is_string($k) && strpos($k, 'LUMEN_MIG_BG_TEST_') === 0) define($k, $v);
 @mkdir($req['private'], 0777, true);
 require __DIR__ . '/../api/_migrations_lib.php';
 
@@ -62,6 +65,9 @@ foreach ($req['ops'] as $op) {
             break;
         case 'bg_view':
             $out[] = lumen_mig_bg_view();
+            break;
+        case 'bg_crash':
+            $out[] = lumen_mig_bg_crash((string)$op['message'], !empty($op['killed']));
             break;
         case 'peak':
             $out[] = ['peak' => memory_get_peak_usage(), 'limit' => ini_get('memory_limit')];

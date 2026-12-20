@@ -111,6 +111,7 @@ if (in_array($action, LUMEN_MIG_BINARY_ACTIONS, true)) {
 switch ($action) {
 case 'status': case 'scan_list': case 'scan_rows': case 'plan': case 'unit_put': case 'unit_run': case 'finalize': case 'cancel': case 'bench': case 'unit_inputs':
 case 'speedtest': case 'speedtest_put': case 'drop_previous': case 'unit_inputs_many': case 'unit_put_many': case 'unit_put_part':
+case 'bg_add': case 'bg_remove': case 'bg_token': case 'bg_token_clear':
     $t0 = microtime(true);
     [$status, $payload] = lumen_mig_handle($action, $params, $body);
     // The total and the slowest datasets: what a slow tab (status, or a scan's rows) is diagnosed from in the network panel.

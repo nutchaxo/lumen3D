@@ -34,6 +34,7 @@ require_once __DIR__ . '/_migrations_m005.php';
 require_once __DIR__ . '/_migrations_m006.php';
 // Guarded like the prelude: an update copies files one by one, and the server executor of m005 / m006 may land after this library.
 if (is_file(__DIR__ . '/_migrations_x5.php')) require_once __DIR__ . '/_migrations_x5.php';
+if (is_file(__DIR__ . '/_migrations_bg.php')) require_once __DIR__ . '/_migrations_bg.php';
 
 const LUMEN_MIG_LATEST          = 6;
 const LUMEN_MIG_BRICK           = 64;
@@ -3571,7 +3572,7 @@ function lumen_mig_status(): array {
         }
     }
     $out = ['ok' => true, 'latest' => LUMEN_MIG_LATEST, 'migrations' => LUMEN_MIGRATIONS,
-            'datasets' => $datasets, 'server' => lumen_mig_capabilities()];
+            'datasets' => $datasets, 'server' => lumen_mig_capabilities(), 'background' => lumen_mig_bg_view_or_none()];
     if ($partial) $out += ['partial' => true, 'total' => $total];
     return $out;
 }
@@ -3584,6 +3585,11 @@ function lumen_mig_status(): array {
  * one row) and handing the ids it did not reach back in `rest`.
  */
 const LUMEN_MIG_SCAN_ROWS_MAX = 16;
+
+/** The background queue's view (api/_migrations_bg.php), or `supported: false` when that file has not landed yet. */
+function lumen_mig_bg_view_or_none(): array {
+    return function_exists('lumen_mig_bg_view') ? lumen_mig_bg_view() : ['supported' => false];
+}
 const LUMEN_MIG_READ_ACTIONS = ['status', 'scan_list', 'scan_rows'];
 
 function lumen_mig_scan_list(): array {
@@ -3592,7 +3598,7 @@ function lumen_mig_scan_list(): array {
         foreach (lumen_mig_scan_folders($type) as $folder) $items[] = ['id' => "$type/$folder", 'type' => $type, 'folder' => $folder];
     }
     return ['ok' => true, 'latest' => LUMEN_MIG_LATEST, 'migrations' => LUMEN_MIGRATIONS,
-            'server' => lumen_mig_capabilities(), 'datasets' => $items];
+            'server' => lumen_mig_capabilities(), 'background' => lumen_mig_bg_view_or_none(), 'datasets' => $items];
 }
 
 /** Seconds a scan_rows request may spend before handing the rest back (a quarter of the host's limit, 2–6 s). */
@@ -3645,7 +3651,8 @@ function lumen_mig_scan_rows($ids): array {
 
 // ── Dispatch (api/migrations.php) ────────────────────────────────────────────
 
-const LUMEN_MIG_WRITE_ACTIONS = ['plan', 'unit_put', 'unit_run', 'finalize', 'cancel', 'bench', 'unit_inputs', 'speedtest', 'speedtest_put', 'drop_previous', 'unit_inputs_many', 'unit_put_many', 'unit_put_part'];
+const LUMEN_MIG_WRITE_ACTIONS = ['plan', 'unit_put', 'unit_run', 'finalize', 'cancel', 'bench', 'unit_inputs', 'speedtest', 'speedtest_put', 'drop_previous', 'unit_inputs_many', 'unit_put_many', 'unit_put_part',
+                                 'bg_add', 'bg_remove', 'bg_token', 'bg_token_clear'];
 /** Binary answers (application/octet-stream) — routed to lumen_mig_handle_binary. */
 const LUMEN_MIG_BINARY_ACTIONS = ['store_get', 'store_get_many', 'speedtest_sample'];
 /** Bricks per store_get_many answer (a level-k+1 unit reads up to 10³ stored bricks). */
@@ -3688,6 +3695,11 @@ function lumen_mig_handle(string $action, array $params, array $body, ?string $r
             case 'finalize':
                 return [200, lumen_mig_finalize($body['dataset'] ?? null, $body['migration'] ?? null, $body['maxSeconds'] ?? null,
                                                 ($body['keepPrevious'] ?? null) === true)];
+            case 'bg_add': case 'bg_remove': case 'bg_token': case 'bg_token_clear':
+                if (!function_exists('lumen_mig_bg_view')) throw new LumenMigError('unknown_action', 400);
+                if ($action === 'bg_add') return [200, lumen_mig_bg_add($body['dataset'] ?? null, ($body['keepPrevious'] ?? null) === true)];
+                if ($action === 'bg_remove') return [200, lumen_mig_bg_remove($body['dataset'] ?? null)];
+                return [200, $action === 'bg_token' ? lumen_mig_bg_token() : lumen_mig_bg_token_clear()];
             case 'drop_previous':
                 return [200, lumen_mig_drop_previous($body['dataset'] ?? null)];
             case 'cancel':

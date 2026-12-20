@@ -206,3 +206,17 @@
 }
 .dupd-card .adm-card-head { flex-wrap: wrap; }
 .dupd-migs .dupd-chip { white-space: nowrap; flex-shrink: 0; }
+
+/* ── Background conversion (the scheduled task's box) ─────────── */
+.dupd-bg { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--adm-border); border-radius: 10px; }
+.dupd-bg.is-on { border-color: color-mix(in srgb, var(--adm-success) 45%, var(--adm-border)); }
+.dupd-bg.is-off { border-color: color-mix(in srgb, var(--adm-warning) 45%, var(--adm-border)); }
+.dupd-bg p { margin: 4px 0; }
+.dupd-bg-title { display: flex; align-items: center; gap: 6px; }
+.dupd-bg-title i, .dupd-bg-title svg { width: 15px; height: 15px; flex-shrink: 0; }
+.dupd-bg.is-on .dupd-bg-title { color: var(--adm-success-text); }
+.dupd-bg.is-off .dupd-bg-title { color: var(--adm-warning-text); }
+.dupd-bg-setup { margin-top: 8px; }
+.dupd-bg-code { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.dupd-bg-code code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 8px; border-radius: 6px; background: rgba(127, 127, 160, 0.12); font-size: 12px; }
+.dupd-bg-done { margin-top: 8px; }

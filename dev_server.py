@@ -8308,6 +8308,28 @@ _META_LOCK = threading.RLock()
 upload_staging.META_LOCK = _META_LOCK   # publish_dataset swaps folders under the same lock as the editor
 
 
+def _background_loop() -> None:
+    """The background data updates of this server (dataset_migrations.background_run): a long-
+    lived process needs no cron. Works while the queue has something to do, looks again every
+    15 s otherwise; a failure is logged and the loop goes on."""
+    dataset_migrations.background_thread_started(True)
+    while True:
+        try:
+            _migrations_bind()
+            busy = any(e.get("state", "queued") in ("queued", "running") for e in dataset_migrations._bg_load()["queue"])
+            if busy:
+                r = dataset_migrations.background_run(60.0, "thread")
+                if r.get("steps"):
+                    continue
+        except Exception as exc:  # the thread must outlive one bad run
+            print(f"  [background] run failed: {type(exc).__name__}: {exc}", flush=True)
+        time.sleep(15)
+
+
+def _start_background_thread() -> None:
+    threading.Thread(target=_background_loop, name="data-updates-background", daemon=True).start()
+
+
 def _migrations_bind() -> None:
     """Point the migrations engine at this server's tree and metadata lock (the tests
     move DATA_WEB / UPLOADS_DIR after import, so this runs per request; it only
@@ -9986,6 +10008,8 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
             self._guarded(self._handle_upload, parsed, body=None, raw=None)
         elif parsed.path == "/api/migrations.php":
             self._guarded(self._handle_migrations, parsed, body=None, raw=None)
+        elif parsed.path == "/api/migrations-cron.php":
+            self._guarded(self._handle_migrations_cron, parsed)
         elif parsed.path == "/api/integrity.php":
             self._guarded(self._handle_integrity, parsed)
         elif parsed.path in ("/api/auth.php", "/api/datasets.php", "/api/admin.php", "/api/telemetry.php", "/api/site.php",
@@ -10819,6 +10843,21 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         params = dict(urllib.parse.parse_qsl(parsed.query))
         status, payload = dataset_integrity.handle(params.get("action", ""), params)
         self._json_nostore(status, payload)
+
+    def _handle_migrations_cron(self, parsed):
+        """api/migrations-cron.php — one background run of the data updates queue, for an online
+        cron service holding the secret link made in the Data updates tab (no session: the
+        token is the credential; only its hash is stored). Twin of api/migrations-cron.php's
+        HTTP form; this server also runs the queue from its own thread."""
+        params = dict(urllib.parse.parse_qsl(parsed.query))
+        _migrations_bind()
+        if not dataset_migrations.background_token_ok(params.get("token")):
+            self._json(403, {"error": "bad_token"})
+            return
+        try:
+            self._json(200, dataset_migrations.background_run(dataset_migrations.BG_HTTP_SECONDS, "http"))
+        except dataset_migrations.MigrationError as exc:
+            self._json(exc.status, {"error": exc.code, **({"detail": exc.detail[:500]} if exc.detail else {})})
 
     def _handle_migrations(self, parsed, body, raw):
         """api/migrations.php — dataset format upgrades (SPEC DOCS/dataset-migrations).
@@ -11932,6 +11971,7 @@ def main():
         print(f"  Proxies : {', '.join(sorted(TRUSTED_PROXIES))}")
     with _QuietServer((args.host, args.port), handler) as httpd:
         _HTTPD = httpd
+        _start_background_thread()
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

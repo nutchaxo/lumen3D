@@ -335,6 +335,44 @@ scan (`js/pages/admin/dupd-scan.js`, pure; wired in `tab-dataset-updates.js` `sc
 * Coming back to the tab while updates RUN does not rescan (the lanes keep the rows fresh); with
   paused or no lanes it does.
 
+### 9.2 Background conversion (web 1.101.0)
+
+Every executor of §6 is driven by the admin page (the browser computes the units, or the page
+sends one `unit_run` after the other): close it and the conversion pauses. A dataset put in the
+**background queue** is advanced by a runner instead, on the server executor:
+
+* **Runners.** PHP host: `api/migrations-cron.php`, called by a scheduled task — the host's cron
+  (`php <path>/api/migrations-cron.php [--seconds=540]`, every 10 minutes; the CLI has no time
+  limit) or an online cron service calling `<site>/api/migrations-cron.php?token=<secret>` every
+  few minutes (one request's budget, ≤ 25 s and 5 s under `max_execution_time`; GET only; 403
+  `bad_token` otherwise). Python server: a thread of the process (`_background_loop`, works while
+  the queue has something to do, looks again every 15 s) and the same address. Engines
+  `api/_migrations_bg.php` (`lumen_mig_bg_*`) ↔ `dataset_migrations.background_*`.
+* **Detection.** PHP cannot know whether the host runs scheduled tasks: every run writes a
+  **heartbeat** (`{at, mode: cli|http|thread, ended, worked, steps}`), and `background.active` =
+  a run started within `aliveSeconds` (1200 s), or the Python thread runs (`runner: thread`).
+  The tab says the page may be closed when active; otherwise that it must stay open, with the
+  setup (the CLI command from `cliScript`, the secret address made on request).
+* **Queue.** `uploads/migrations/.background.json` `{version: 1, queue: [entry], tokenHash,
+  heartbeat}` under its lock; entry `{dataset, keepPrevious, addedAt, state:
+  queued|running|done|failed, updatedAt, step?, error?, detail?, finishedAt?, formatVersion?}`,
+  done / failed entries pruned a week after `finishedAt`. Actions (POST + CSRF, admin session):
+  `bg_add {dataset, keepPrevious?}` (409 `not_applicable` with nothing to convert or a problem,
+  409 `server_unavailable` when a pending step cannot run on the server; queued again = its place
+  kept), `bg_remove {dataset}` (the job, if any, is left resumable from the page), `bg_token`
+  (a new secret, answered once, only its sha256 stored), `bg_token_clear`. `status` and
+  `scan_list` carry `background: {supported, runner, active, aliveSeconds, lastRunAgo, lastRun,
+  tokenSet, cliScript, queue}` (`supported: false` from a server without the feature).
+* **A run** (`lumen_mig_bg_run` ↔ `background_run`): one at a time (`.background.lock`, `busy`
+  otherwise); entry after entry in queue order, one step at a time: the next migration as the
+  tab orders it (pending in registry order, a left job first), `plan` when there is no job or a
+  failed one, a `unit_run` slice while units remain, then `finalize` slices; nothing pending =
+  `done` with the format reached. A `MigrationError` fails that entry alone (code + detail kept);
+  a step that moves nothing (units held elsewhere) leaves the entry for the next run.
+* **The page and the queue.** A queued or running dataset is not driven by the page (no Update,
+  not in Update all, the executor switch locked); its row shows the background state and the
+  job's progress, refreshed by a status read every 30 s while the tab is visible and idle.
+
 ## 10. Tests (minimum)
 * Format parity: the three encoders' tiles decode to identical pixels; pack headers
   identical; Python and PHP finalize produce identical `planes/` trees from the same tile store.

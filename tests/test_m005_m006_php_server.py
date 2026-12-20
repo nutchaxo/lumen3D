@@ -46,6 +46,9 @@ except Exception as exc:  # pragma: no cover
 PHP = base.PHP
 M5, M6 = "m005-matrix", "m006-q30"
 DATASETS = ("3d/SYN3", "live/LIVE3")
+# The one-piece-per-request run spawns one PHP process per piece: the 3d dataset alone keeps
+# the test well inside the CI's per-test limit.
+SLOW = ("3d/SYN3",)
 LOSSLESS = ("ll", "b2", "b4")
 
 
@@ -136,12 +139,16 @@ class PhpServerExecutor(unittest.TestCase):
         # PHP server executor, one request as long as the budget allows, then one piece per request.
         cls.php, cls.slow = cls._clone("php"), cls._clone("slow")
         cls.requests, cls.partials, cls.journals = {}, {}, {}
-        for name, tree, zero in (("php", cls.php, False), ("slow", cls.slow, True)):
+        for name, tree, zero, sets in (("php", cls.php, False, DATASETS), ("slow", cls.slow, True, SLOW)):
             for mid in (M5, M6):
-                for ds in DATASETS:
+                for ds in sets:
                     cls.requests[(name, ds, mid)], cls.partials[(name, ds, mid)], cls.journals[(name, ds, mid)] = \
                         cls._php_migrate(tree, ds, mid, zero)
-                cls.views[name][5 if mid == M5 else 6] = {ds: decoded_tree(tree.data_web / ds) for ds in DATASETS}
+                cls.views[name][5 if mid == M5 else 6] = {ds: decoded_tree(tree.data_web / ds) for ds in sets}
+                if name == "php" and mid == M5:
+                    # Format 5 as PHP made it: where the damaged-piece test starts its m006.
+                    cls.php_v5 = base.Tree(cls.tmp / "php-v5")
+                    shutil.copytree(tree.base, cls.php_v5.base)
 
     @classmethod
     def tearDownClass(cls):
@@ -191,14 +198,16 @@ class PhpServerExecutor(unittest.TestCase):
 
     def _compare(self, version):
         for ds in DATASETS:
-            py, php, slow = (self.views[n][version][ds] for n in ("py", "php", "slow"))
+            py, php = (self.views[n][version][ds] for n in ("py", "php"))
             self.assertGreater(len(py["exact"]), 100, ds)
             self.assertEqual(set(php["exact"]), set(py["exact"]), f"{ds} v{version}: lossless images differ in place")
             diff = [k for k in py["exact"] if php["exact"][k] != py["exact"][k]]
             self.assertEqual(diff[:5], [], f"{ds} v{version}: {len(diff)} lossless images decode differently")
-            self.assertEqual(slow["exact"], php["exact"], f"{ds} v{version}: the piece-by-piece run differs")
             self.assertEqual(set(php["lossy"]), set(py["lossy"]), f"{ds} v{version}: lossy bricks differ in place")
-            self.assertEqual(set(slow["lossy"]), set(php["lossy"]))
+            if ds in SLOW:
+                slow = self.views["slow"][version][ds]
+                self.assertEqual(slow["exact"], php["exact"], f"{ds} v{version}: the piece-by-piece run differs")
+                self.assertEqual(set(slow["lossy"]), set(php["lossy"]))
 
     def _quality(self, version, cid):
         """Mean PSNR (dB) of column cid against the source voxels (the ll column of the same tree)."""
@@ -243,15 +252,15 @@ class PhpServerExecutor(unittest.TestCase):
                 self.assertGreater(q["php"], q["py"] - 1.0, f"{cid}: {q}")
 
     def test_trees_valid_and_status_up_to_date(self):
-        for tree in (self.php, self.slow):
+        for tree, sets in ((self.php, DATASETS), (self.slow, SLOW)):
             tree.py()
-            for ds in DATASETS:
+            for ds in sets:
                 self.assertIsNone(f5.bricks_problem(tree.data_web / ds, 6), ds)
                 row = dm.dataset_status(*ds.split("/"), tree.data_web / ds)
                 self.assertEqual((row["formatVersion"], row["pending"], row.get("problem")), (6, [], None), row)
 
     def test_units_credited_to_the_server(self):
-        self.assertEqual(len(self.journals), 2 * len(DATASETS) * 2)
+        self.assertEqual(len(self.journals), (len(DATASETS) + len(SLOW)) * 2)
         for (name, ds, mid), j in self.journals.items():
             self.assertEqual(j.get("state"), "running", (name, ds, mid))
             self.assertEqual(j.get("executors", {}).get("browser", 0), 0, (name, ds, mid, j.get("executors")))
@@ -259,7 +268,7 @@ class PhpServerExecutor(unittest.TestCase):
             self.assertFalse(j.get("attempts"), (name, ds, mid, j.get("attempts")))
 
     def test_slow_run_spans_requests(self):
-        for ds in DATASETS:
+        for ds in SLOW:
             for mid in (M5, M6):
                 self.assertGreater(self.requests[("slow", ds, mid)], self.requests[("php", ds, mid)], (ds, mid))
             # A stage-B super-block of several bricks, made one brick per request.
@@ -273,9 +282,9 @@ class PhpServerExecutor(unittest.TestCase):
     def test_a_damaged_piece_is_made_again(self):
         """A piece that does not make a valid unit (a damaged file, an older format) is
         refused at the commit and thrown away, and the next request makes it again."""
-        tree = self._clone("damaged")
+        tree = base.Tree(self.tmp / "damaged")
+        shutil.copytree(self.php_v5.base, tree.base)
         ds = DATASETS[0]
-        self._php_migrate(tree, ds, M5, False)
 
         def call(action, body):
             return tree.php([{"op": "handle", "action": action, "body": body, "params": {}}], zero_floor=True)[0]

@@ -32,6 +32,9 @@ require_once __DIR__ . '/_upload_lib.php';
 require_once __DIR__ . '/_migrations_formats.php';
 require_once __DIR__ . '/_migrations_m005.php';
 require_once __DIR__ . '/_migrations_m006.php';
+// Guarded like the prelude: an update copies files one by one, and the server executor of m005 / m006 may land after this library.
+if (is_file(__DIR__ . '/_migrations_x5.php')) require_once __DIR__ . '/_migrations_x5.php';
+if (is_file(__DIR__ . '/_migrations_bg.php')) require_once __DIR__ . '/_migrations_bg.php';
 
 const LUMEN_MIG_LATEST          = 6;
 const LUMEN_MIG_BRICK           = 64;
@@ -813,15 +816,15 @@ function lumen_mig_applicable(array $plan, int $fv, array $m): bool {
  * exact round trip of a 66³ brick holding every byte value). The host limits (memory,
  * max_execution_time) apply to every migration.
  */
-/** Result of the three probes (WebP decode, PNG round trip, lossless encode), cached on disk per host configuration. */
+/** Result of the four probes (WebP decode, PNG round trip, lossless encode, lossy encode), cached on disk per host configuration. */
 function lumen_mig_probe_results(): array {
     $gd = function_exists('gd_info') ? gd_info() : [];
     $key = sha1(json_encode([1, PHP_VERSION, $gd['GD Version'] ?? null, !empty($gd['WebP Support']), defined('IMG_WEBP_LOSSLESS'),
-        ini_get('memory_limit'), ini_get('post_max_size'), (int)@filemtime(__FILE__), sha1(LUMEN_MIG_PROBE_WEBP)]));
+        ini_get('memory_limit'), ini_get('post_max_size'), (int)@filemtime(__FILE__), (int)@filemtime(__DIR__ . '/_migrations_x5.php'), sha1(LUMEN_MIG_PROBE_WEBP)]));
     $file = lumen_mig_root() . '/.caps.json';
     $raw = is_file($file) ? json_decode((string)@file_get_contents($file), true) : null;
-    if (is_array($raw) && ($raw['key'] ?? null) === $key && isset($raw['webp'], $raw['png'], $raw['lossless'])) {
-        return [(bool)$raw['webp'], (bool)$raw['png'], (bool)$raw['lossless']];
+    if (is_array($raw) && ($raw['key'] ?? null) === $key && isset($raw['webp'], $raw['png'], $raw['lossless'], $raw['lossy'])) {
+        return [(bool)$raw['webp'], (bool)$raw['png'], (bool)$raw['lossless'], (bool)$raw['lossy']];
     }
     $webp = false;
     if (function_exists('imagecreatefromstring') && function_exists('imagecolorat')) {
@@ -837,18 +840,19 @@ function lumen_mig_probe_results(): array {
         try { $png = lumen_mig_png_decode_gray(lumen_mig_png_encode($sample, 16, 48), 16, 48) === $sample; } catch (Throwable $e) { $png = false; }
     }
     $lossless = $webp && lumen_mig_probe_v3_encode();
+    $lossy = $webp && function_exists('lumen_x5_lossy_ok') && lumen_x5_lossy_ok();
     try {
         lumen_mig_ensure_dirs();
-        lumen_write_file_atomic($file, json_encode(['key' => $key, 'webp' => $webp, 'png' => $png, 'lossless' => $lossless]));
+        lumen_write_file_atomic($file, json_encode(['key' => $key, 'webp' => $webp, 'png' => $png, 'lossless' => $lossless, 'lossy' => $lossy]));
     } catch (Throwable $e) { /* an unwritable cache only costs the probe next time */ }
-    return [$webp, $png, $lossless];
+    return [$webp, $png, $lossless, $lossy];
 }
 
 function lumen_mig_capabilities(): array {
     static $caps = null;
     if ($caps !== null) return $caps;
     $reasons = [];
-    [$webp, $png, $lossless] = lumen_mig_probe_results();
+    [$webp, $png, $lossless, $lossy] = lumen_mig_probe_results();
     if (!$webp) $reasons[] = 'no_webp_decode';
     if (!$png) $reasons[] = 'no_zlib';
     $host = [];
@@ -860,12 +864,18 @@ function lumen_mig_capabilities(): array {
     if (!$webp) $m004[] = 'no_webp_decode';
     if (!$lossless) $m004[] = 'no_webp_lossless_encode';
     if (!$png) $m004[] = 'no_zlib';
+    // m005: every column (lossless ll / b2 / b4, lossy q80 / q50) and png-gray8 planes; m006:
+    // the ll bricks decoded exactly and q30 encoded lossy (its fallback is the ll image itself).
+    $exec = function_exists('lumen_x5_run_unit') ? [] : ['browser_only'];
+    $m005 = $exec ?: array_merge($webp ? [] : ['no_webp_decode'], $lossless ? [] : ['no_webp_lossless_encode'],
+                                 $lossy ? [] : ['no_webp_lossy_encode'], $png ? [] : ['no_zlib'], $host);
+    $m006 = $exec ?: array_merge($webp ? [] : ['no_webp_decode'], $lossy ? [] : ['no_webp_lossy_encode'], $host);
     $m002 = array_merge($reasons, $host);
     $m003 = array_merge($png ? [] : ['no_zlib'], $host);
     $m004 = array_merge($m004, $host);
     $caps = [
         'available' => !$m002, 'reasons' => $m002, 'webpDecode' => $webp, 'pngEncode' => $png,
-        'webpLosslessEncode' => $lossless,
+        'webpLosslessEncode' => $lossless, 'webpLossyEncode' => $lossy,
         'limits' => ['maxExecutionTime' => $met, 'memoryLimitBytes' => $mem ?: null,
                      'resettable' => lumen_mig_time_limit_resettable()],
         'backend' => 'php', 'vectorized' => false,
@@ -874,10 +884,9 @@ function lumen_mig_capabilities(): array {
             LUMEN_M002 => ['available' => !$m002, 'reasons' => $m002],
             LUMEN_M003 => ['available' => !$m003, 'reasons' => $m003],
             LUMEN_M004 => ['available' => !$m004, 'reasons' => $m004],
-            // No server executor on PHP: the browser computes every m005 unit (SPEC §14.10).
-            LUMEN_M005 => ['available' => false, 'reasons' => ['browser_only']],
-            // Nor for m006: the browser encodes every q30 brick (SPEC §15.4).
-            LUMEN_M006 => ['available' => false, 'reasons' => ['browser_only']],
+            // The server executor of api/_migrations_x5.php (SPEC §14.10, §15.4), beside the browser's.
+            LUMEN_M005 => ['available' => !$m005, 'reasons' => $m005],
+            LUMEN_M006 => ['available' => !$m006, 'reasons' => $m006],
         ],
     ];
     if (!$webp) $caps['detail'] = function_exists('gd_info') ? 'GD cannot decode lossless WebP exactly' : 'the gd extension is not loaded';
@@ -1613,6 +1622,7 @@ function lumen_mig_process_unit_m004(array $plan, array $us, array $unit, string
 
 /** One unit by the server executor: [result, bytesRead, bytesWritten]. */
 function lumen_mig_process_any(array $plan, array $us, array $unit, string $key, string $store): array {
+    if ($us['mid'] === LUMEN_M005 || $us['mid'] === LUMEN_M006) return lumen_x5_process_whole($plan, $us, $unit, $key, $store);
     if ($us['mid'] === LUMEN_M002) {
         [$tiles, $r] = lumen_mig_process_unit($plan, $unit);
         return [$tiles, $r, array_sum(array_map('strlen', $tiles))];
@@ -2043,6 +2053,20 @@ function lumen_mig_unit_run($datasetId, $mid, $maxSeconds = LUMEN_MIG_MAX_RUN_S,
         $unit = $runnable[$key];
         $taken[$key] = true;
         if ($run['steps'] && microtime(true) - $t0 + $run['slowest'] > $budget) break;
+        if ($us['mid'] === LUMEN_M005 || $us['mid'] === LUMEN_M006) {
+            // Piece by piece (bricks, levels), each stored as soon as it is made: a unit may span requests.
+            if ($dry) {
+                [, $nread, $nwritten] = lumen_x5_process_whole($plan, $us, $unit, $key, $store);
+                $run['read'] += $nread; $run['written'] += $nwritten;
+                $processed[] = $key; $run['steps']++;
+                continue;
+            }
+            [$j, $complete, $stop, $stored, $count] = lumen_x5_run_unit($plan, $m, $path, $us, $unit, $key, $store, $clock, $t0, $budget, $run, $job, $track);
+            if ($complete) $processed[] = $key;
+            elseif ($stored) $partial[] = ['unit' => $key, 'parts' => $stored, 'of' => $count];
+            if ($stop) break;
+            continue;
+        }
         if ($track && $us['mid'] === LUMEN_M004 && lumen_mig_should_split($j, $key, $unit[1], $clock)) {
             [$j, $complete, $stop, $parts] = lumen_mig_run_unit_parts($plan, $m, $path, $us, $unit, $key, $store, $clock, $t0, $budget, $run, $job);
             if ($complete) $processed[] = $key;
@@ -3548,7 +3572,7 @@ function lumen_mig_status(): array {
         }
     }
     $out = ['ok' => true, 'latest' => LUMEN_MIG_LATEST, 'migrations' => LUMEN_MIGRATIONS,
-            'datasets' => $datasets, 'server' => lumen_mig_capabilities()];
+            'datasets' => $datasets, 'server' => lumen_mig_capabilities(), 'background' => lumen_mig_bg_view_or_none()];
     if ($partial) $out += ['partial' => true, 'total' => $total];
     return $out;
 }
@@ -3561,6 +3585,11 @@ function lumen_mig_status(): array {
  * one row) and handing the ids it did not reach back in `rest`.
  */
 const LUMEN_MIG_SCAN_ROWS_MAX = 16;
+
+/** The background queue's view (api/_migrations_bg.php), or `supported: false` when that file has not landed yet. */
+function lumen_mig_bg_view_or_none(): array {
+    return function_exists('lumen_mig_bg_view') ? lumen_mig_bg_view() : ['supported' => false];
+}
 const LUMEN_MIG_READ_ACTIONS = ['status', 'scan_list', 'scan_rows'];
 
 function lumen_mig_scan_list(): array {
@@ -3569,7 +3598,7 @@ function lumen_mig_scan_list(): array {
         foreach (lumen_mig_scan_folders($type) as $folder) $items[] = ['id' => "$type/$folder", 'type' => $type, 'folder' => $folder];
     }
     return ['ok' => true, 'latest' => LUMEN_MIG_LATEST, 'migrations' => LUMEN_MIGRATIONS,
-            'server' => lumen_mig_capabilities(), 'datasets' => $items];
+            'server' => lumen_mig_capabilities(), 'background' => lumen_mig_bg_view_or_none(), 'datasets' => $items];
 }
 
 /** Seconds a scan_rows request may spend before handing the rest back (a quarter of the host's limit, 2–6 s). */
@@ -3622,7 +3651,8 @@ function lumen_mig_scan_rows($ids): array {
 
 // ── Dispatch (api/migrations.php) ────────────────────────────────────────────
 
-const LUMEN_MIG_WRITE_ACTIONS = ['plan', 'unit_put', 'unit_run', 'finalize', 'cancel', 'bench', 'unit_inputs', 'speedtest', 'speedtest_put', 'drop_previous', 'unit_inputs_many', 'unit_put_many', 'unit_put_part'];
+const LUMEN_MIG_WRITE_ACTIONS = ['plan', 'unit_put', 'unit_run', 'finalize', 'cancel', 'bench', 'unit_inputs', 'speedtest', 'speedtest_put', 'drop_previous', 'unit_inputs_many', 'unit_put_many', 'unit_put_part',
+                                 'bg_add', 'bg_remove', 'bg_token', 'bg_token_clear'];
 /** Binary answers (application/octet-stream) — routed to lumen_mig_handle_binary. */
 const LUMEN_MIG_BINARY_ACTIONS = ['store_get', 'store_get_many', 'speedtest_sample'];
 /** Bricks per store_get_many answer (a level-k+1 unit reads up to 10³ stored bricks). */
@@ -3665,6 +3695,11 @@ function lumen_mig_handle(string $action, array $params, array $body, ?string $r
             case 'finalize':
                 return [200, lumen_mig_finalize($body['dataset'] ?? null, $body['migration'] ?? null, $body['maxSeconds'] ?? null,
                                                 ($body['keepPrevious'] ?? null) === true)];
+            case 'bg_add': case 'bg_remove': case 'bg_token': case 'bg_token_clear':
+                if (!function_exists('lumen_mig_bg_view')) throw new LumenMigError('unknown_action', 400);
+                if ($action === 'bg_add') return [200, lumen_mig_bg_add($body['dataset'] ?? null, ($body['keepPrevious'] ?? null) === true)];
+                if ($action === 'bg_remove') return [200, lumen_mig_bg_remove($body['dataset'] ?? null)];
+                return [200, $action === 'bg_token' ? lumen_mig_bg_token() : lumen_mig_bg_token_clear()];
             case 'drop_previous':
                 return [200, lumen_mig_drop_previous($body['dataset'] ?? null)];
             case 'cancel':

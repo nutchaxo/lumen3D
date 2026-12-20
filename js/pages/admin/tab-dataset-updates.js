@@ -331,13 +331,46 @@ function laneOf(id) {
 }
 
 /** The executor of a dataset: its lane while it runs, else the operator's pick, else the default. */
+/**
+ * m005 / m006 on a PHP server: one request at a time, in PHP arithmetic, where the browser
+ * runs a pool of workers in native code. The speed test converts an m002 block and does not
+ * see that gap, so for these steps the browser stays the default; the server is the
+ * operator's choice (the per-dataset switch).
+ */
+function serverSlowFor(ds) {
+  const s = _status && _status.server;
+  return !!(s && s.backend === 'php') && chainOf(ds).some((mid) => mid === 'm005-matrix' || mid === 'm006-q30');
+}
+
 function execOf(ds) {
   const lane = laneOf(ds.id);
   if (lane) return lane;
   const pick = dsExec()[ds.id];
   if (pick && canUse(pick, ds)) return pick;
-  for (const x of [recommended(), 'browser', 'server']) if (x && canUse(x, ds)) return x;
+  const order = serverSlowFor(ds) ? ['browser', 'server'] : [recommended(), 'browser', 'server'];
+  for (const x of order) if (x && canUse(x, ds)) return x;
   return null;
+}
+
+// ── Background (api/_migrations_bg.php ↔ dataset_migrations.background_*) ─────
+//
+// A dataset sent to the background is converted on the server by a scheduled task (a cron on a
+// PHP host, a thread on the Python server), page open or not. Whether such a task comes by is
+// known only from its heartbeat: `background.active`. Otherwise the box says how to set one up,
+// and that this page must stay open meanwhile.
+
+let _bgLink = null;      // the secret address just made: shown once, never stored
+let _bgTimer = null;     // silent refresh while queued datasets convert in the background
+const BG_REFRESH_MS = 30000;
+
+function bgView() { return (_status && _status.background) || { supported: false }; }
+function bgEntry(id) { return (bgView().queue || []).find((e) => e.dataset === id) || null; }
+/** Queued or converting in the background: the page does not drive it. */
+function bgBusy(id) { const e = bgEntry(id); return !!(e && (e.state === 'queued' || e.state === 'running')); }
+/** Every step of its chain can run on the server, and the server has a background runner. */
+function canBackground(ds) {
+  const chain = chainOf(ds);
+  return !!bgView().supported && chain.length > 0 && chain.every((mid) => stepOk('server', mid));
 }
 
 // ── Lanes ─────────────────────────────────────────────────────────────────────
@@ -503,7 +536,7 @@ async function freshLoad() {
 function updateDatasets(ids) {
   // "Update all" waits for the scan: the list is not complete before it ends. A row already read can go.
   if (!_status || (!ids && (isScanning() || scanIncomplete()))) return;
-  const list = (ids ? ids.map(dsById).filter(Boolean) : datasets()).filter((ds) => needsWork(ds) && !laneOf(ds.id) && !elsewhere(ds.id));
+  const list = (ids ? ids.map(dsById).filter(Boolean) : datasets()).filter((ds) => needsWork(ds) && !laneOf(ds.id) && !elsewhere(ds.id) && !bgBusy(ds.id));
   if (!list.length) { if (!ids) toast(t('dupd.nothing', 'Everything is up to date.'), 'info'); return; }
   const stuck = new Set();
   for (const ds of list) {
@@ -742,8 +775,16 @@ function stepChips(ds) {
 
 function rowActions(ds) {
   if (elsewhere(ds.id)) return '';
+  const id = escHtml(ds.id);
+  if (bgBusy(ds.id)) {
+    return `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="bg-remove" data-id="${id}"><i data-lucide="pause"></i> ${escHtml(t('dupd.bgRemove', 'Take out of the background'))}</button>`;
+  }
   const active = laneOf(ds.id);
   const out = [];
+  if (!active && canBackground(ds)) {
+    const failed = bgEntry(ds.id) && bgEntry(ds.id).state === 'failed';
+    out.push(`<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="bg-add" data-id="${id}" title="${escHtml(t('dupd.bgAddTitle', 'Converted on the server by the scheduled task: this page may be closed.'))}"><i data-lucide="moon"></i> ${escHtml(failed ? t('dupd.bgRetry', 'Retry in the background') : t('dupd.bgAdd', 'In the background'))}</button>`);
+  }
   if (!active) {
     const x = execOf(ds);
     if (ds.job && ds.job.state === 'failed') out.push(`<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="retry" data-id="${escHtml(ds.id)}" ${x ? '' : 'disabled'}><i data-lucide="rotate-ccw"></i> ${escHtml(t('dupd.retry', 'Retry'))}</button>`);
@@ -764,6 +805,20 @@ function pauseReason(r) {
 
 /** The live part of a dataset row: progress while it runs or waits, the job left otherwise. */
 function rowLive(ds, log) {
+  const bg = bgEntry(ds.id);
+  if (bg && (bg.state === 'queued' || bg.state === 'running')) {
+    const j = ds.job;
+    const step = bg.step || (j && j.migration);
+    const label = bg.state === 'running' ? t('dupd.bgRunning', 'Converting in the background') : t('dupd.bgQueued', 'Waiting for the background');
+    const head = `<div class="dupd-live-line"><span class="dupd-state ${bg.state === 'running' ? 'is-run' : 'is-wait'}">${escHtml(label)}</span>${step ? `<span>${escHtml(migTitle(step))}</span>` : ''}
+      <span class="dupd-exec-tag"><i data-lucide="moon"></i>${escHtml(t('dupd.bgTag', 'background'))}</span></div>`;
+    if (!j || !j.total) return head;
+    const ws = workStats(j);
+    return `${head}${bar(ws.pct, bg.state === 'running' ? 'is-run' : '')}<div class="dupd-live-stats"><span>${ws.html}</span></div>`;
+  }
+  if (bg && bg.state === 'failed') {
+    return `<div class="dupd-live-line"><span class="dupd-state is-bad">${escHtml(t('dupd.bgFailed', 'Background conversion stopped'))}</span><span>${escHtml(errorText(bg.error, bg.detail))}</span></div>`;
+  }
   const x = laneOf(ds.id);
   const r = x && _lanes[x];
   if (r) {
@@ -832,7 +887,7 @@ function datasetRow(ds) {
       ${ds.problem ? `<p class="adm-warn dupd-small dupd-ds-problem"><i data-lucide="alert-triangle"></i>${escHtml(problemText(ds.problem, ds.problemDetail))}</p>` : ''}
     </div>
     <div class="dupd-ds-ctrl">
-      ${execSwitch(ds, active)}
+      ${execSwitch(ds, active || bgBusy(ds.id))}
       <div class="dupd-ds-actions">${rowActions(ds)}</div>
     </div>
     <div class="dupd-ds-live" data-dupd-live="${escHtml(ds.id)}">${rowLive(ds)}</div>
@@ -863,6 +918,120 @@ function laneStrip() {
   return `<div class="dupd-lanes">${pills}</div>${paced}${shared}
     ${isOnline() ? '' : `<p class="adm-warn dupd-small dupd-note"><i data-lucide="wifi-off"></i>${escHtml(t('dupd.offline', 'Connection lost — waiting for the network, nothing is lost.'))}</p>`}
     ${isRunning() ? `<p class="adm-muted dupd-small dupd-note"><i data-lucide="info"></i>${escHtml(t('dupd.keepOpen', 'Keep this tab open: closing it or leaving it pauses the updates.'))}</p>` : ''}`;
+}
+
+function copyButton(value) {
+  return `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="bg-copy" data-copy="${escHtml(value)}"><i data-lucide="copy"></i> ${escHtml(t('dupd.bgCopy', 'Copy'))}</button>`;
+}
+
+/** The secret address of the background runner for an online cron service. */
+function bgLinkUrl(token) {
+  return `${absUrl('api/migrations-cron.php')}?token=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Whether datasets can convert with this page closed, and how to make it so: the runner came by
+ * recently (or this server has its own thread), or the setup — the host's cron, or an online
+ * cron service calling the secret address — and, meanwhile, the page must stay open.
+ */
+function backgroundBox() {
+  const bg = bgView();
+  if (!bg.supported) return '';
+  const queue = bg.queue || [];
+  const waiting = queue.filter((e) => e.state === 'queued' || e.state === 'running').length;
+  const ago = Number.isFinite(bg.lastRunAgo) ? fmtDuration(bg.lastRunAgo) : null;
+  let head;
+  if (bg.active) {
+    const how = bg.runner === 'thread'
+      ? t('dupd.bgOnThread', 'This server converts the datasets sent to the background itself, whether this page is open or not.')
+      : t('dupd.bgOnCron', 'A scheduled task came by {ago} ago: the datasets sent to the background go on when this page is closed.', { ago: ago || '0 s' });
+    head = `<p class="dupd-bg-title"><i data-lucide="moon"></i><b>${escHtml(t('dupd.bgOnTitle', 'Background conversion is on'))}</b></p>
+      <p class="adm-muted dupd-small">${escHtml(how)}</p>`;
+  } else {
+    const why = ago
+      ? t('dupd.bgOffStale', 'The last scheduled task came by {ago} ago. Until one comes again, keep this page open while a dataset converts.', { ago })
+      : t('dupd.bgOffNever', 'No scheduled task has come by on this host. Until one does, keep this page open while a dataset converts.');
+    head = `<p class="dupd-bg-title"><i data-lucide="moon"></i><b>${escHtml(t('dupd.bgOffTitle', 'No background conversion yet'))}</b></p>
+      <p class="adm-muted dupd-small">${escHtml(why)}</p>
+      ${waiting ? `<p class="adm-warn dupd-small">${escHtml(t('dupd.bgWaiting', '{n} dataset(s) wait for the next scheduled run.', { n: waiting }))}</p>` : ''}`;
+  }
+  const cli = bg.cliScript ? `php "${bg.cliScript}"` : null;
+  const link = _bgLink
+    ? `<div class="dupd-bg-code"><code>${escHtml(_bgLink)}</code>${copyButton(_bgLink)}</div>
+       <p class="adm-warn dupd-small">${escHtml(t('dupd.bgLinkOnce', 'Copy it now: it is shown only once. Whoever has it can make this server convert the queued datasets, nothing else.'))}</p>`
+    : bg.tokenSet
+      ? `<p class="adm-muted dupd-small">${escHtml(t('dupd.bgLinkExists', 'An address exists. A new one replaces it.'))}</p>
+         <button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="bg-token"><i data-lucide="refresh-cw"></i> ${escHtml(t('dupd.bgNewLink', 'Create a new address'))}</button>
+         <button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="bg-token-clear"><i data-lucide="trash-2"></i> ${escHtml(t('dupd.bgForgetLink', 'Forget the address'))}</button>`
+      : `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="bg-token"><i data-lucide="link"></i> ${escHtml(t('dupd.bgMakeLink', 'Create the address'))}</button>`;
+  const setup = bg.runner === 'thread' && bg.active ? '' : `<details class="dupd-fold dupd-bg-setup" data-dupd-fold="bgsetup"${foldOpen('bgsetup', !bg.active)}>
+      <summary>${escHtml(t('dupd.bgSetup', 'Convert without keeping this page open'))}</summary>
+      ${cli ? `<p class="dupd-small">${escHtml(t('dupd.bgSetupCron', 'With your host\'s scheduled tasks (cron, in its control panel), every 10 minutes:'))}</p>
+      <div class="dupd-bg-code"><code>${escHtml(cli)}</code>${copyButton(cli)}</div>` : ''}
+      <p class="dupd-small">${escHtml(t('dupd.bgSetupWeb', 'Or with an online cron service (cron-job.org, for example), every 5 minutes, this address:'))}</p>
+      ${link}
+      <p class="adm-muted dupd-small">${escHtml(t('dupd.bgSetupNote', 'This box says so once a run has come by, a few minutes after the task is set up.'))}</p>
+    </details>`;
+  const rows = queue.filter((e) => e.state === 'done' || e.state === 'failed').map((e) => {
+    const what = e.state === 'done'
+      ? t('dupd.bgDone', 'converted in the background (format {v})', { v: e.formatVersion || '?' })
+      : `${t('dupd.bgFailed', 'Background conversion stopped')}: ${errorText(e.error, e.detail)}`;
+    return `<li class="${e.state === 'failed' ? 'has-problem' : ''}"><i data-lucide="${e.state === 'done' ? 'check' : 'alert-triangle'}"></i>
+      <span class="dupd-done-name">${escHtml(nameOf(e.dataset))}</span><span class="adm-muted dupd-small">${escHtml(what)}</span>
+      <button class="adm-btn adm-btn-ghost adm-btn-sm dupd-icon-btn" data-dupd="bg-remove" data-id="${escHtml(e.dataset)}" title="${escHtml(t('dupd.bgDismiss', 'Remove from the list'))}" aria-label="${escHtml(t('dupd.bgDismiss', 'Remove from the list'))}"><i data-lucide="x"></i></button></li>`;
+  }).join('');
+  return `<div class="dupd-bg ${bg.active ? 'is-on' : 'is-off'}">${head}${setup}
+    ${rows ? `<ul class="dupd-done-list dupd-bg-done">${rows}</ul>` : ''}</div>`;
+}
+
+async function bgAdd(id) {
+  const ds = dsById(id);
+  if (!ds || laneOf(id)) return;
+  const r = await api.bgAdd(id, keepPreviousOn());
+  if (r.ok && r.data && r.data.ok) {
+    toast(t('dupd.bgAdded', '{name} will be converted in the background.', { name: dsName(ds) }), 'success');
+  } else {
+    toast(t('dupd.bgAddFailed', 'Could not send {name} to the background: {why}', { name: dsName(ds), why: errorText(r.data && r.data.error, r.data && r.data.detail) }), 'error');
+  }
+  await load();
+}
+
+async function bgRemove(id) {
+  const r = await api.bgRemove(id);
+  if (!(r.ok && r.data && r.data.ok)) toast(t('dupd.bgRemoveFailed', 'Could not change the background queue.'), 'error');
+  await load();
+}
+
+async function bgToken(clear) {
+  const r = clear ? await api.bgTokenClear() : await api.bgToken();
+  if (!(r.ok && r.data && r.data.ok)) { toast(t('dupd.bgRemoveFailed', 'Could not change the background queue.'), 'error'); return; }
+  _bgLink = clear ? null : bgLinkUrl(r.data.token);
+  await load();
+}
+
+async function bgCopy(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    toast(t('dupd.bgCopied', 'Copied.'), 'success');
+  } catch (_) {
+    window.prompt(t('dupd.bgCopy', 'Copy'), value);
+  }
+}
+
+/** While datasets convert in the background, the page refreshes their rows now and then (one status read). */
+function bgSchedule() {
+  const busy = (bgView().queue || []).some((e) => e.state === 'queued' || e.state === 'running');
+  if (!busy) {
+    if (_bgTimer) { clearInterval(_bgTimer); _bgTimer = null; }
+    return;
+  }
+  if (_bgTimer) return;
+  _bgTimer = setInterval(() => {
+    const host = root();
+    if (!host || host.offsetParent === null || (typeof document !== 'undefined' && document.hidden)) return;
+    if (isRunning() || isScanning() || _loading) return;
+    load();
+  }, BG_REFRESH_MS);
 }
 
 function fmtSize(bytes) {
@@ -933,7 +1102,7 @@ function datasetsCard() {
   const todo = datasets().filter(needsWork);
   const check = datasets().filter((ds) => !needsWork(ds) && ds.problem);
   const done = datasets().filter((ds) => !needsWork(ds) && !ds.problem);
-  const idle = todo.filter((ds) => !laneOf(ds.id) && !elsewhere(ds.id));
+  const idle = todo.filter((ds) => !laneOf(ds.id) && !elsewhere(ds.id) && !bgBusy(ds.id));
   const bulk = idle.length > 1 && !scanning && !incomplete ? `<div class="dupd-bulk"><span class="adm-muted dupd-small">${escHtml(t('dupd.bulk', 'All on:'))}</span>
       ${EXECS.map((x) => `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="exec-all" data-exec="${x}"><i data-lucide="${execIcon(x)}"></i> ${escHtml(execName(x))}</button>`).join('')}</div>` : '';
   // While the scan runs, or after one that stopped early, the lists are not final: no "everything is
@@ -963,6 +1132,7 @@ function datasetsCard() {
     <div class="adm-card-body">
       ${keepPreviousBox()}
       <div data-dupd-lanes>${laneStrip()}</div>
+      ${backgroundBox()}
       ${list}
       ${toCheck}
       ${upToDate}
@@ -1099,7 +1269,7 @@ function paintLive() {
 /** The title, the sub-title and the buttons of the page; the buttons wait for a scan to end. */
 function pageHeadInner() {
   const scanning = isScanning() || scanIncomplete();   // a scan that stopped early leaves a partial list: not a basis for "all"
-  const idle = datasets().filter((ds) => needsWork(ds) && !laneOf(ds.id) && !elsewhere(ds.id) && execOf(ds));
+  const idle = datasets().filter((ds) => needsWork(ds) && !laneOf(ds.id) && !elsewhere(ds.id) && !bgBusy(ds.id) && execOf(ds));
   const lanesBtn = isRunning()
     ? `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="pause"><i data-lucide="pause"></i> ${escHtml(t('dupd.pauseAll', 'Pause'))}</button>`
     : isPaused() ? `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="resume"><i data-lucide="play"></i> ${escHtml(t('dupd.resumeAll', 'Resume'))}</button>` : '';
@@ -1210,6 +1380,7 @@ function paint() {
     <section class="adm-card dupd-card dupd-speed" id="dupd-speed">${speedCard()}</section>
     ${infoCard()}`;
   refreshIcons(host);
+  bgSchedule();
 }
 
 /**
@@ -1386,6 +1557,11 @@ function bindRoot() {
         break;
       case 'clear-log': storageSet(LOG_KEY, '[]'); paint(); break;
       case 'drop-prev': dropPrevious(id); break;
+      case 'bg-add': bgAdd(id); break;
+      case 'bg-remove': bgRemove(id); break;
+      case 'bg-token': bgToken(false); break;
+      case 'bg-token-clear': bgToken(true); break;
+      case 'bg-copy': bgCopy(b.dataset.copy || ''); break;
       default: break;
     }
   });

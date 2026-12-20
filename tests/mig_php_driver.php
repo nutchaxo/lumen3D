@@ -10,6 +10,8 @@
      {op:'binary', action, params, body?}                   → [status, type, base64 body]
      {op:'unit_result', dataset, migration, unit, part?} → {result: {name: base64}, bytesRead} (server executor, nothing
                                                         stored; part 0..7 = one m004 octant)
+     {op:'bg_run', seconds, mode}                      → lumen_mig_bg_run() (the cron entry point's run)
+     {op:'bg_view'}                                    → lumen_mig_bg_view()
      {op:'peak'}                                       → memory_get_peak_usage() so far      */
 declare(strict_types=1);
 
@@ -53,6 +55,13 @@ foreach ($req['ops'] as $op) {
             $enc = [];
             foreach (is_array($res) ? $res : ['tile' => $res] as $k => $v) if ($v !== null) $enc[(string)$k] = base64_encode($v);
             $out[] = ['result' => (object)$enc, 'bytesRead' => $read];
+            break;
+        case 'bg_run':
+            // A background run as api/migrations-cron.php makes it ({seconds, mode}).
+            $out[] = lumen_mig_bg_run((float)($op['seconds'] ?? 25), (string)($op['mode'] ?? 'cli'));
+            break;
+        case 'bg_view':
+            $out[] = lumen_mig_bg_view();
             break;
         case 'peak':
             $out[] = ['peak' => memory_get_peak_usage(), 'limit' => ini_get('memory_limit')];

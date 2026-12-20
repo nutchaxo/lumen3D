@@ -374,6 +374,11 @@ export function createApi(request, base = API_MIGRATIONS) {
     dropPrevious: (dataset) => postJson('drop_previous', { dataset }),
     bench: (dataset, units, migration) => postJson('bench', migration ? { dataset, migration, units } : { dataset, units }),
     speedtest: (maxSeconds) => postJson('speedtest', { maxSeconds }),
+    // The background queue (api/_migrations_bg.php ↔ dataset_migrations.background_*).
+    bgAdd: (dataset, keepPrevious = false) => postJson('bg_add', keepPrevious ? { dataset, keepPrevious: true } : { dataset }),
+    bgRemove: (dataset) => postJson('bg_remove', { dataset }),
+    bgToken: () => postJson('bg_token', {}),
+    bgTokenClear: () => postJson('bg_token_clear', {}),
   };
 }
 

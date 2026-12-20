@@ -62,6 +62,14 @@ if (in_array($action, LUMEN_MIG_WRITE_ACTIONS, true) || in_array($action, LUMEN_
     if ($action !== 'scan_rows') lumen_migrate_dataset_types();
 }
 
+// The work that holds a dataset in memory gets the room the integrity check gets: a server unit of
+// m005 holds a band of every plane (stage C) or a super-block in five columns, and the status of
+// a large timelapse holds its whole level-0 index. A host that refuses the raise keeps its limit.
+if (in_array($action, ['unit_run', 'bench', 'finalize', 'status', 'scan_rows'], true)) {
+    $curMem = lumen_up_ini_bytes((string)ini_get('memory_limit'));
+    if ($curMem !== 0 && $curMem < 1073741824) @ini_set('memory_limit', '1024M');
+}
+
 $params = [];
 foreach (['dataset', 'datasets', 'migration', 'unit', 'dry', 'offset', 'total'] as $k) {
     $v = lumen_str($_GET[$k] ?? null);
@@ -103,6 +111,7 @@ if (in_array($action, LUMEN_MIG_BINARY_ACTIONS, true)) {
 switch ($action) {
 case 'status': case 'scan_list': case 'scan_rows': case 'plan': case 'unit_put': case 'unit_run': case 'finalize': case 'cancel': case 'bench': case 'unit_inputs':
 case 'speedtest': case 'speedtest_put': case 'drop_previous': case 'unit_inputs_many': case 'unit_put_many': case 'unit_put_part':
+case 'bg_add': case 'bg_remove': case 'bg_token': case 'bg_token_clear':
     $t0 = microtime(true);
     [$status, $payload] = lumen_mig_handle($action, $params, $body);
     // The total and the slowest datasets: what a slow tab (status, or a scan's rows) is diagnosed from in the network panel.

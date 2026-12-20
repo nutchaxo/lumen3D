@@ -126,7 +126,11 @@ class Format6Parity(unittest.TestCase):
 
     def test_registry_and_capabilities(self):
         caps = self.src.php([{"op": "caps"}])[0]
-        self.assertEqual(caps["migrations"][M6], {"available": False, "reasons": ["browser_only"]})
+        # Since web 1.101.0 a PHP host runs m005 / m006 itself (api/_migrations_x5.php) when GD
+        # encodes WebP lossless and lossy; the browser stays the other executor.
+        can = caps["webpDecode"] and caps["webpLossyEncode"] and (M6 == "m006-q30" or caps["webpLosslessEncode"])
+        self.assertEqual(caps["migrations"][M6]["available"], bool(can), caps["migrations"][M6])
+        self.assertNotIn("browser_only", caps["migrations"][M6]["reasons"])
         st, status = self.src.php_handle("status")
         self.assertEqual(st, 200)
         self.assertEqual(status["latest"], 6)
@@ -135,9 +139,9 @@ class Format6Parity(unittest.TestCase):
         rows = {r["id"]: r for r in status["datasets"]}
         for ds in DATASETS:
             self.assertEqual((rows[ds]["formatVersion"], rows[ds]["bricksSchema"], rows[ds]["pending"]), (5, "iribhm-bricks-v5", [M6]))
-        # No server executor on PHP: unit_run refused.
+        # unit_run reaches the server executor now (before a job exists: no_job); without one it is refused.
         st, out = self.src.php_handle("unit_run", {"dataset": DATASETS[0], "migration": M6})
-        self.assertEqual((st, out.get("error")), (409, "server_unavailable"))
+        self.assertEqual((st, out.get("error")), (404, "no_job") if can else (409, "server_unavailable"))
 
     def test_a_damaged_v5_tree_is_a_problem_not_a_pending_m006(self):
         tree = self.clone("damaged")

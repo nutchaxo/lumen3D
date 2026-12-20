@@ -26,6 +26,7 @@ import base64
 import gzip
 import hashlib
 import heapq
+import hmac
 import io
 import json
 import os
@@ -6288,6 +6289,20 @@ def _probe_m005() -> list:
     return []
 
 
+def _probe_lossy() -> bool:
+    """WebP lossy encode of the 720 × 640 mosaic size through Pillow (status: webpLossyEncode,
+    the key both twins report; the PHP twin's m005 / m006 executor needs it through GD)."""
+    if _PILImage is None or _np is None:
+        return False
+    try:
+        buf = io.BytesIO()
+        _PILImage.fromarray(_np.full((640, 720), 90, dtype=_np.uint8), mode="L").save(buf, format="WEBP", quality=30)
+        data = buf.getvalue()
+        return data[:4] == b"RIFF" and data[12:16] == b"VP8 "
+    except Exception:
+        return False
+
+
 # ── Capability probe and status ────────────────────────────────────────────────
 
 # 4×3 lossless WebP, R=G=B = the values below (encoded by Pillow/libwebp).
@@ -6339,7 +6354,7 @@ def server_capabilities(force: bool = False) -> dict:
         m004.append("no_zlib")
     _CAPS = {
         "available": not reasons, "reasons": reasons, "webpDecode": webp, "pngEncode": png,
-        "webpLosslessEncode": lossless,
+        "webpLosslessEncode": lossless, "webpLossyEncode": _probe_lossy(),
         "limits": {"maxExecutionTime": 0, "memoryLimitBytes": None, "resettable": True},
         "backend": "python", "vectorized": _np is not None,
         "maxRunSeconds": MAX_RUN_SECONDS, "maxUnitBody": MAX_UNIT_BODY,
@@ -6487,7 +6502,7 @@ def _scan_targets() -> list:
 def status() -> dict:
     datasets = [dataset_status(type_dir, folder, ds_dir) for type_dir, folder, ds_dir in _scan_targets()]
     return {"ok": True, "latest": LATEST, "migrations": registry(), "datasets": datasets,
-            "server": server_capabilities()}
+            "server": server_capabilities(), "background": background_view()}
 
 
 # The progressive form of `status` (what lets the Data updates tab show a real progress bar and
@@ -6502,6 +6517,7 @@ READ_ACTIONS = ("status", "scan_list", "scan_rows")
 
 def scan_list() -> dict:
     return {"ok": True, "latest": LATEST, "migrations": registry(), "server": server_capabilities(),
+            "background": background_view(),
             "datasets": [{"id": f"{t}/{f}", "type": t, "folder": f} for t, f, _ in _scan_targets()]}
 
 
@@ -6601,11 +6617,232 @@ def _estimate_for(plan: Plan, m: dict, j) -> dict:
 
 
 
+# ── Background data updates (twin of api/_migrations_bg.php) ──────────────────
+#
+# A dataset put in the background queue is converted with no admin page open: on a PHP host
+# by api/migrations-cron.php (the host's cron, or an online cron service calling the secret
+# link), here by a thread of the dev server (`background_thread_started`) and by the same link
+# (/api/migrations-cron.php?token=…). Every run writes a heartbeat; `background.active` = a run
+# started within BG_ALIVE_S (or the thread is running). Same file, entries and rules as the
+# PHP twin: uploads/migrations/.background.json, one run at a time.
+
+BG_FILE = ".background.json"
+BG_ALIVE_S = 1200
+BG_HTTP_SECONDS = 25
+BG_KEEP_S = 7 * 86400
+_BG_FILE_LOCK = threading.Lock()
+_BG_RUN_LOCK = threading.Lock()
+_BG_THREAD = {"running": False}
+
+
+def _bg_path() -> Path:
+    return MIGRATIONS_DIR / BG_FILE
+
+
+def _bg_load() -> dict:
+    try:
+        d = json.loads(_bg_path().read_text(encoding="utf-8"))
+    except Exception:
+        d = None
+    d = d if isinstance(d, dict) else {}
+    queue = [e for e in (d.get("queue") if isinstance(d.get("queue"), list) else []) if isinstance(e, dict) and isinstance(e.get("dataset"), str)]
+    token = d.get("tokenHash")
+    hb = d.get("heartbeat")
+    return {"version": 1, "queue": queue, "tokenHash": token if isinstance(token, str) else None,
+            "heartbeat": hb if isinstance(hb, dict) else None}
+
+
+def _bg_edit(fn):
+    """Read, change and write the background file under its lock; returns what fn returns."""
+    with _BG_FILE_LOCK:
+        d = _bg_load()
+        r = fn(d)
+        _atomic_write(_bg_path(), json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        return r
+
+
+def _bg_time(iso):
+    if not isinstance(iso, str):
+        return None
+    try:
+        return datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def background_view() -> dict:
+    d = _bg_load()
+    hb = d["heartbeat"]
+    at = _bg_time((hb or {}).get("at"))
+    ago = None if at is None else max(0, int(time.time() - at))
+    thread = _BG_THREAD["running"]
+    return {"supported": True, "runner": "thread" if thread else "cron",
+            "active": thread or (ago is not None and ago <= BG_ALIVE_S), "aliveSeconds": BG_ALIVE_S,
+            "lastRunAgo": ago, "lastRun": hb, "tokenSet": d["tokenHash"] is not None,
+            "cliScript": None, "queue": d["queue"]}
+
+
+def _bg_next(row: dict):
+    """The next migration a background run gives a dataset (the tab's migrationChain)."""
+    pending = row.get("pending") or []
+    chain = [m["id"] for m in MIGRATIONS if m["id"] in pending] + [i for i in pending if i not in _MIGRATIONS_BY_ID]
+    job = (row.get("job") or {}).get("migration")
+    if job is not None and job in chain:
+        return job
+    return chain[0] if chain else None
+
+
+def background_add(dataset_id, keep_previous: bool = False) -> dict:
+    """Queue a dataset; refused when it has nothing to convert or a step the server cannot run."""
+    type_dir, folder, ds_dir = _resolve_dataset(dataset_id)
+    ds = f"{type_dir}/{folder}"
+    row = dataset_status(type_dir, folder, ds_dir)
+    if row.get("problem"):
+        raise MigrationError("not_applicable", 409, str(row["problem"]))
+    if not row["pending"]:
+        raise MigrationError("not_applicable", 409, "nothing to convert")
+    caps = server_capabilities()["migrations"]
+    for mid in row["pending"]:
+        mc = caps.get(mid)
+        if not mc or not mc["available"]:
+            raise MigrationError("server_unavailable", 409, f"{mid}: " + ",".join((mc or {}).get("reasons") or ["unknown"]))
+
+    def add(d):
+        now = _utc_iso()
+        entry = {"dataset": ds, "keepPrevious": bool(keep_previous), "addedAt": now, "state": "queued", "updatedAt": now}
+        for i, e in enumerate(d["queue"]):
+            if e["dataset"] == ds:
+                entry["addedAt"] = e.get("addedAt") or now     # a retry keeps its place
+                d["queue"][i] = entry
+                break
+        else:
+            d["queue"].append(entry)
+        return {"ok": True, "queue": d["queue"]}
+    return _bg_edit(add)
+
+
+def background_remove(dataset_id) -> dict:
+    ds = dataset_id if isinstance(dataset_id, str) else ""
+
+    def rm(d):
+        d["queue"] = [e for e in d["queue"] if e["dataset"] != ds]
+        return {"ok": True, "queue": d["queue"]}
+    return _bg_edit(rm)
+
+
+def background_token() -> dict:
+    """A new secret for the link an online cron service calls; shown once, only its hash kept."""
+    token = secrets.token_hex(24)
+
+    def put(d):
+        d["tokenHash"] = hashlib.sha256(token.encode()).hexdigest()
+    _bg_edit(put)
+    return {"ok": True, "token": token}
+
+
+def background_token_clear() -> dict:
+    def clear(d):
+        d["tokenHash"] = None
+    _bg_edit(clear)
+    return {"ok": True}
+
+
+def background_token_ok(token) -> bool:
+    if not isinstance(token, str) or not 32 <= len(token) <= 128:
+        return False
+    h = _bg_load()["tokenHash"]
+    return h is not None and hmac.compare_digest(h, hashlib.sha256(token.encode()).hexdigest())
+
+
+def _bg_set(ds: str, **fields) -> None:
+    def put(d):
+        for i, e in enumerate(d["queue"]):
+            if e["dataset"] == ds:
+                d["queue"][i] = {**e, **fields, "updatedAt": _utc_iso()}
+    _bg_edit(put)
+
+
+def _bg_beat(**fields) -> None:
+    def put(d):
+        d["heartbeat"] = {**(d["heartbeat"] or {}), **fields}
+    _bg_edit(put)
+
+
+def background_run(seconds: float, mode: str) -> dict:
+    """One background run (lumen_mig_bg_run): up to `seconds` of work on the queue, one step of
+    one migration at a time; `busy` when another run is working; the heartbeat in any case."""
+    t0 = time.time()
+    if not _BG_RUN_LOCK.acquire(blocking=False):
+        return {"ok": True, "busy": True, "steps": []}
+    steps = []
+    try:
+        MIGRATIONS_DIR.mkdir(parents=True, exist_ok=True)
+        _bg_beat(at=_utc_iso(), mode=mode, ended=None, worked=0, steps=0)
+        stalled = set()
+        while time.time() - t0 < seconds - 1.0:
+            entry = next((e for e in _bg_load()["queue"]
+                          if e.get("state", "queued") in ("queued", "running") and e["dataset"] not in stalled), None)
+            if entry is None:
+                break
+            ds = entry["dataset"]
+            left = seconds - (time.time() - t0)
+            try:
+                steps.append(_bg_step(ds, bool(entry.get("keepPrevious")), max(1.0, min(float(MAX_RUN_SECONDS), left - 2.0)), stalled))
+            except MigrationError as exc:
+                _bg_set(ds, state="failed", error=exc.code, detail=(exc.detail or None) and exc.detail[:300], finishedAt=_utc_iso())
+                steps.append({"dataset": ds, "action": "failed", "error": exc.code})
+
+        def prune(d):
+            now = time.time()
+            d["queue"] = [e for e in d["queue"] if e.get("state") not in ("done", "failed")
+                          or _bg_time(e.get("finishedAt")) is None or now - _bg_time(e.get("finishedAt")) < BG_KEEP_S]
+        _bg_edit(prune)
+    finally:
+        try:
+            _bg_beat(ended=_utc_iso(), worked=round(time.time() - t0, 1), steps=len(steps))
+        except Exception:
+            pass
+        _BG_RUN_LOCK.release()
+    return {"ok": True, "busy": False, "seconds": round(time.time() - t0, 1), "steps": steps}
+
+
+def _bg_step(ds: str, keep_previous: bool, slice_s: float, stalled: set) -> dict:
+    type_dir, folder, ds_dir = _resolve_dataset(ds)
+    row = dataset_status(type_dir, folder, ds_dir)
+    if row.get("problem"):
+        raise MigrationError("not_applicable", 409, str(row["problem"]))
+    mid = _bg_next(row)
+    if mid is None:
+        _bg_set(ds, state="done", step=None, finishedAt=_utc_iso(), formatVersion=row["formatVersion"])
+        return {"dataset": ds, "action": "done"}
+    _require_server(mid)
+    _bg_set(ds, state="running", step=mid, error=None, detail=None)
+    j = _load_journal(journal_path(type_dir, folder, mid))
+    state = (j or {}).get("state")
+    if j is None or state == "failed":
+        plan_job(ds, mid, 0, 1)
+        return {"dataset": ds, "migration": mid, "action": "plan"}
+    s = _summary(j)
+    if state == "running" and s["done"] < s["total"]:
+        r = unit_run(ds, mid, slice_s)
+        if not r.get("processed") and not r.get("partial") and r["done"] <= s["done"]:
+            stalled.add(ds)
+        return {"dataset": ds, "migration": mid, "action": "units", "done": r["done"], "total": r["total"]}
+    keep = keep_previous and mid in (M004, M005)
+    f = finalize(ds, mid, slice_s, keep_previous=keep)
+    return {"dataset": ds, "migration": mid, "action": "finalize", "complete": bool(f.get("complete"))}
+
+
+def background_thread_started(started: bool = True) -> None:
+    """The dev server's thread says it runs (`background.runner` = thread, always active)."""
+    _BG_THREAD["running"] = bool(started)
+
+
 # ── HTTP dispatch (the dev server only routes here) ────────────────────────────
 
 WRITE_ACTIONS = ("plan", "unit_put", "unit_run", "finalize", "cancel", "bench", "unit_inputs",
                  "speedtest", "speedtest_put", "drop_previous", "unit_inputs_many", "unit_put_many",
-                 "unit_put_part")
+                 "unit_put_part", "bg_add", "bg_remove", "bg_token", "bg_token_clear")
 # Binary answers (application/octet-stream) — routed to handle_binary(), not handle().
 BINARY_ACTIONS = ("store_get", "store_get_many", "speedtest_sample")
 # Binary answers to a POST (JSON body, CSRF like the write actions).
@@ -6640,6 +6877,14 @@ def handle(action: str, params: dict, body, raw: bytes | None = None) -> tuple[i
                                  keep_previous=body.get("keepPrevious") is True)
         if action == "drop_previous":
             return 200, drop_previous(body.get("dataset"))
+        if action == "bg_add":
+            return 200, background_add(body.get("dataset"), body.get("keepPrevious") is True)
+        if action == "bg_remove":
+            return 200, background_remove(body.get("dataset"))
+        if action == "bg_token":
+            return 200, background_token()
+        if action == "bg_token_clear":
+            return 200, background_token_clear()
         if action == "cancel":
             return 200, cancel(body.get("dataset"), body.get("migration"))
         if action == "bench":

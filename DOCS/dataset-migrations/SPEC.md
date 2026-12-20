@@ -335,6 +335,44 @@ scan (`js/pages/admin/dupd-scan.js`, pure; wired in `tab-dataset-updates.js` `sc
 * Coming back to the tab while updates RUN does not rescan (the lanes keep the rows fresh); with
   paused or no lanes it does.
 
+### 9.2 Background conversion (web 1.101.0)
+
+Every executor of §6 is driven by the admin page (the browser computes the units, or the page
+sends one `unit_run` after the other): close it and the conversion pauses. A dataset put in the
+**background queue** is advanced by a runner instead, on the server executor:
+
+* **Runners.** PHP host: `api/migrations-cron.php`, called by a scheduled task — the host's cron
+  (`php <path>/api/migrations-cron.php [--seconds=540]`, every 10 minutes; the CLI has no time
+  limit) or an online cron service calling `<site>/api/migrations-cron.php?token=<secret>` every
+  few minutes (one request's budget, ≤ 25 s and 5 s under `max_execution_time`; GET only; 403
+  `bad_token` otherwise). Python server: a thread of the process (`_background_loop`, works while
+  the queue has something to do, looks again every 15 s) and the same address. Engines
+  `api/_migrations_bg.php` (`lumen_mig_bg_*`) ↔ `dataset_migrations.background_*`.
+* **Detection.** PHP cannot know whether the host runs scheduled tasks: every run writes a
+  **heartbeat** (`{at, mode: cli|http|thread, ended, worked, steps}`), and `background.active` =
+  a run started within `aliveSeconds` (1200 s), or the Python thread runs (`runner: thread`).
+  The tab says the page may be closed when active; otherwise that it must stay open, with the
+  setup (the CLI command from `cliScript`, the secret address made on request).
+* **Queue.** `uploads/migrations/.background.json` `{version: 1, queue: [entry], tokenHash,
+  heartbeat}` under its lock; entry `{dataset, keepPrevious, addedAt, state:
+  queued|running|done|failed, updatedAt, step?, error?, detail?, finishedAt?, formatVersion?}`,
+  done / failed entries pruned a week after `finishedAt`. Actions (POST + CSRF, admin session):
+  `bg_add {dataset, keepPrevious?}` (409 `not_applicable` with nothing to convert or a problem,
+  409 `server_unavailable` when a pending step cannot run on the server; queued again = its place
+  kept), `bg_remove {dataset}` (the job, if any, is left resumable from the page), `bg_token`
+  (a new secret, answered once, only its sha256 stored), `bg_token_clear`. `status` and
+  `scan_list` carry `background: {supported, runner, active, aliveSeconds, lastRunAgo, lastRun,
+  tokenSet, cliScript, queue}` (`supported: false` from a server without the feature).
+* **A run** (`lumen_mig_bg_run` ↔ `background_run`): one at a time (`.background.lock`, `busy`
+  otherwise); entry after entry in queue order, one step at a time: the next migration as the
+  tab orders it (pending in registry order, a left job first), `plan` when there is no job or a
+  failed one, a `unit_run` slice while units remain, then `finalize` slices; nothing pending =
+  `done` with the format reached. A `MigrationError` fails that entry alone (code + detail kept);
+  a step that moves nothing (units held elsewhere) leaves the entry for the next run.
+* **The page and the queue.** A queued or running dataset is not driven by the page (no Update,
+  not in Update all, the executor switch locked); its row shows the background state and the
+  job's progress, refreshed by a status read every 30 s while the tab is visible and idle.
+
 ## 10. Tests (minimum)
 * Format parity: the three encoders' tiles decode to identical pixels; pack headers
   identical; Python and PHP finalize produce identical `planes/` trees from the same tile store.
@@ -841,9 +879,22 @@ Units are tuples `(stage, t, k, c, a, b, d)`; keys:
   `mips/` (their voxels are level 0, unchanged), the bump to 5, and `bricks.v4-old/` deleted — or
   kept as `bricks.previous/` with `keepPrevious`.
 * Executors: the **Python server** (`M005_WORKERS` units at once in threads, `unit_run` body
-  `workers`) and, since web 1.65, the **browser** (`js/migrations/m005-matrix.js`). A PHP host has
-  no executor of its own: `status.server.migrations["m005-matrix"]` = `{available: false,
-  reasons: ["browser_only"]}`, so the Data updates tab converts its datasets in the browser.
+  `workers`), since web 1.65 the **browser** (`js/migrations/m005-matrix.js`), and since web
+  1.101 the **PHP server** (`api/_migrations_x5.php`): the same arithmetic as the browser
+  handler, from the same inputs (`lumen_m005_unit_inputs`), WebP through GD, each result checked
+  by the upload's own validation (`lumen_m005_validate_put`) before it is stored and credited to
+  `server`. A unit is made in **pieces** written to `<store>/.pieces-v1/<unit>/` as soon as each is
+  done — a brick (stage B), a level (A), 32 planes of the band (C), the whole record (D) — so a
+  unit may span `unit_run` requests (`partial: [{unit, parts, of}]` in the answer) and a request
+  stopped by its budget or killed loses at most the piece in progress; the unit is stored when
+  its last piece is, and the pieces removed. On a time-limited host the unit's step is counted
+  (`journal.attempts`) only while a request works on it and given back when the request stops
+  on its own. Capability: `status.server.migrations["m005-matrix"]` available when GD decodes and
+  encodes lossless WebP exactly, encodes lossy WebP (`webpLossyEncode`) and zlib works
+  (`no_webp_lossy_encode` otherwise; `browser_only` only when the executor file is missing). On
+  a PHP host the Data updates tab keeps the browser as the default executor of a dataset with
+  m005 / m006 to do (one PHP request at a time against the browser's worker pool), the server
+  being the operator's choice.
 * Browser protocol (web 1.65). The handler does not plan a unit itself: it posts `unit_inputs`
   `{dataset, migration, unit}` and the server answers `{unit, empty, stage, tree, t, level,
   channel, levels: [{level, target, dimensions, voxelSize}], columns, box: {x, y, z: [lo, hi)},
@@ -1022,7 +1073,9 @@ all unchanged, the stores stay lossless) with **exactly two columns**, in this o
   `0xFF`.
 * Executors: Python server (threads, Pillow — the `ll` brick decoded, `format5.encode_brick(…,
   "q30", known={"ll": raw})`); browser (`js/migrations/m006-q30.js`, the m005 handler's lossy path at
-  quality 0.30); PHP: plan, inputs, validation, assembly — no executor of its own (`browser_only`).
+  quality 0.30); PHP: plan, inputs, validation, assembly, and since web 1.101 its own executor
+  (`api/_migrations_x5.php`, GD, one brick per piece as for m005; available when GD decodes the
+  `ll` bricks exactly and encodes lossy WebP).
   Lossy bytes differ between encoders; decoded voxels stay within the same codec.
 * Finalize, **in place**, resumable: per (t, k, c) the `q30` packs `l{k}/q30/c{c}/p*.bin` (§13.4 pack
   rule, super-blocks in order) and a marker; then `index/q30.bin`; then the v6 manifest written

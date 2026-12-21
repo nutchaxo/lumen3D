@@ -80,10 +80,13 @@ if (!defined('LUMEN_SAFETY_NET')) {
     }
 
     function lumen_safety_net_install(): void {
-        @ini_set('display_errors', '0');
-        @ini_set('display_startup_errors', '0');
-        @ini_set('html_errors', '0');
-        @ini_set('log_errors', '1');
+        // A host may disable ini_set (PHP 8 then throws, @ or not): its own settings stand.
+        if (function_exists('ini_set')) {
+            @ini_set('display_errors', '0');
+            @ini_set('display_startup_errors', '0');
+            @ini_set('html_errors', '0');
+            @ini_set('log_errors', '1');
+        }
 
         $GLOBALS['lumen_net_reserve'] = str_repeat('x', 65536);
 

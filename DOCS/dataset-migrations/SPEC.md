@@ -369,6 +369,35 @@ sends one `unit_run` after the other): close it and the conversion pauses. A dat
   failed one, a `unit_run` slice while units remain, then `finalize` slices; nothing pending =
   `done` with the format reached. A `MigrationError` fails that entry alone (code + detail kept);
   a step that moves nothing (units held elsewhere) leaves the entry for the next run.
+* **A run that dies** (web 1.101.1). Any other exception of a step fails that entry alone
+  (`internal_error`, or `out_of_memory` / `time_limit` from PHP's own words; the words in
+  `detail`, for the log and the console, never the page). An exception outside any step is
+  recorded by the run itself (`lumen_bg_crash`) and re-thrown. A fatal PHP cannot catch (memory,
+  the host's time limit) is recorded by the entry point's shutdown pass, which first frees a
+  memory reserve and never waits for a lock more than a second (when the dead request held the
+  queue file's lock, it writes directly: nobody else can be in there). The heartbeat gets
+  `current` before each step and `error: {code, detail, dataset, fate}` when a run dies. Every runner of a tree, any process and either backend, takes the same
+  non-blocking run lock (`.background.lock`: PHP `flock`, Python `fcntl.flock` /
+  `msvcrt.locking`). A run that starts (the run lock held, so any earlier run is dead) and finds the previous heartbeat
+  with `current` set and no `ended` counts a death `killed` (the host ended that process: no
+  shutdown pass ran). A killed request (`fate: retry`) leaves its entry queued — its unit resumes
+  at its first missing piece — until the `LUMEN_MIG_BG_MAX_DEATHS` = 2nd death in a row
+  (`deaths` on the entry, reset when a step ends on its own), which fails it (`fate: failed`); any
+  other failure fails it at once. Only an entry still queued or running is blamed (`fate: null`
+  otherwise). A run that ends on its own clears `error`; so do `bg_add` / `bg_remove` of the
+  dataset it names. `bg_add` sets `replan` on the entry: its next step plans the job again
+  (units kept, `journal.attempts` cleared), so a retried dataset does not answer `unit_timeout`
+  at once. Where `set_time_limit()` cannot restart the clock, a run starts a step only if the
+  slowest one so far fits before the request's deadline. The address answers 500 `{error: run_failed, code, fate, reason}`; any other failure of
+  the address (before the token check, while the library loads) 500 `{error: internal_error,
+  reason}`; no runner loaded, 503 `not_installed` (CLI: exit ≠ 0 for every failure). `reason` =
+  the words and `(file:line)`, cut on a character boundary and redacted because the address is
+  public; PHP's own error page never reaches the body (display off, or not reported where
+  `ini_set` is disabled; output buffered and discarded) (`lumen_cron_redact` ↔
+  `dev_server._cron_redact`, vector `tests/cron-reason-vector.json`: PHP's folder lists removed,
+  the server's folders cut in every spelling, any other absolute path cut to its file name); the
+  same line goes to the PHP error log. `ignore_user_abort`, `set_time_limit` and `ini_set` are
+  called only where the host has them.
 * **The page and the queue.** A queued or running dataset is not driven by the page (no Update,
   not in Update all, the executor switch locked); its row shows the background state and the
   job's progress, refreshed by a status read every 30 s while the tab is visible and idle.

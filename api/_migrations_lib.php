@@ -3275,7 +3275,7 @@ function lumen_mig_finalize($datasetId, $mid, $maxSeconds = null, bool $keepPrev
     $deadline = microtime(true) + lumen_mig_budget($maxSeconds ?? LUMEN_MIG_MAX_RUN_S);
     $m = lumen_mig_migration($mid);
     $met = (int)ini_get('max_execution_time');
-    if ($met > 0) @set_time_limit($met);
+    if ($met > 0 && function_exists('set_time_limit')) @set_time_limit($met);   // a host may disable it (PHP 8: an Error, @ or not)
     if ($m['id'] === LUMEN_M003) return lumen_mig_finalize_m003($m, $datasetId, $deadline);
     if ($m['id'] === LUMEN_M004) return lumen_mig_finalize_m004($m, $datasetId, $deadline, $keepPrevious);
     if ($m['id'] === LUMEN_M005) return lumen_m005_finalize($m, $datasetId, $deadline, $keepPrevious);

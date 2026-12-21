@@ -22,7 +22,8 @@ globalThis.__WORLDS = {};
 globalThis.document = { baseURI: 'http://host/admin/' };
 globalThis.Worker = class { postMessage() {} terminate() {} addEventListener() {} removeEventListener() {} set onmessage(f) {} set onerror(f) {} };
 const realErr = console.error;
-console.error = () => {};
+const consoleErrors = [];
+console.error = (...a) => consoleErrors.push(a.join(' '));
 
 class FakeRoot {
   constructor() { this.dataset = {}; this.handlers = {}; this.html = ''; }
@@ -183,6 +184,45 @@ await scenario('a failed background conversion says why and offers a retry', asy
   const W = await boot('b5', { rows: [todo(1)], background: bg });
   assert.match(text(W.root.html), /Background conversion stopped/);
   assert.ok(/data-dupd="bg-add"[^>]*data-id="3d\/ds1"[^>]*>[\s\S]*?Retry in the background/.test(W.root.html), 'retry in the background');
+});
+
+await scenario('a run PHP stopped: the box says why in words, PHP\'s own words stay out of the page', async () => {
+  const bg = { ...inactive(), lastRunAgo: 30, lastRun: { at: 'x', mode: 'http', ended: 'x',
+    error: { code: 'out_of_memory', dataset: '3d/ds1', fate: 'failed', detail: 'Allowed memory size of 268435456 bytes exhausted in /home/x/api/_migrations_x5.php' } },
+    queue: [{ dataset: '3d/ds1', state: 'failed', error: 'out_of_memory', detail: 'Allowed memory size of 268435456 bytes exhausted in /home/x/api/_migrations_x5.php', finishedAt: 'x' }] };
+  consoleErrors.length = 0;
+  const W = await boot('b7', { rows: [todo(1)], background: bg });
+  const box = text(W.root.html);
+  assert.match(box, /The last run stopped on Embryo 1: the server ran out of memory \(on PHP: its memory_limit\)\. That dataset was set aside/);
+  assert.ok(!W.root.html.includes('/home/x/api'), 'no server path in the page');
+  assert.ok(!W.root.html.includes('268435456'), 'no raw PHP message in the page');
+  assert.equal(W.missing.size, 0, [...W.missing].join(','));
+  // PHP's words reach the console — once each, whatever the number of redraws of the tab.
+  const run = consoleErrors.filter((l) => l.includes('last background run stopped') && l.includes('268435456'));
+  const entry = consoleErrors.filter((l) => l.includes('background conversion of 3d/ds1') && l.includes('268435456'));
+  assert.equal(run.length, 1, consoleErrors.join('\n'));
+  assert.equal(entry.length, 1, consoleErrors.join('\n'));
+});
+
+await scenario('a run killed once: the dataset will be tried again, said so', async () => {
+  const bg = { ...inactive(), lastRunAgo: 30, lastRun: { at: 'x', mode: 'http', ended: 'y',
+    error: { code: 'time_limit', dataset: '3d/ds1', fate: 'retry', detail: 'Maximum execution time of 30 seconds exceeded' } },
+    queue: [{ dataset: '3d/ds1', state: 'queued', deaths: 1, addedAt: 'x', updatedAt: 'x' }] };
+  const W = await boot('b8', { rows: [todo(1)], background: bg });
+  const box = text(W.root.html);
+  assert.match(box, /The last run stopped on Embryo 1: the server stopped the request at its time limit \(on PHP: max_execution_time\)\. It will be tried again at the next run\./);
+  assert.ok(!/set aside/.test(box), box);
+  assert.equal(W.missing.size, 0, [...W.missing].join(','));
+});
+
+await scenario('a run stopped on a dataset taken out meanwhile: named, neither retried nor set aside', async () => {
+  const bg = { ...inactive(), lastRunAgo: 30, lastRun: { at: 'x', mode: 'http', ended: 'z',
+    error: { code: 'killed', dataset: '3d/ds1', fate: null, detail: 'the previous run stopped without a word' } }, queue: [] };
+  const W = await boot('b9', { rows: [todo(1)], background: bg });
+  const box = text(W.root.html);
+  assert.match(box, /The last run stopped while working on Embryo 1: the host ended the server process without a word/);
+  assert.ok(!/set aside|tried again/.test(box), box);
+  assert.equal(W.missing.size, 0, [...W.missing].join(','));
 });
 
 await scenario('a server without background updates shows nothing of it', async () => {

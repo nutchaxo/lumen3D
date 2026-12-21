@@ -34,6 +34,8 @@ const LUMEN_MIG_BG_CLI_SECONDS = 540;
 const LUMEN_MIG_BG_HTTP_SECONDS = 25;
 /** A finished or failed entry stays listed this long, then leaves the queue. */
 const LUMEN_MIG_BG_KEEP_S = 7 * 86400;
+/** A dataset whose request PHP killed (memory, time) this many times in a row is set aside. */
+const LUMEN_MIG_BG_MAX_DEATHS = 2;
 
 function lumen_mig_bg_path(): string { return lumen_mig_root() . '/' . LUMEN_MIG_BG_FILE; }
 
@@ -55,12 +57,51 @@ function lumen_mig_bg_edit(callable $fn) {
     lumen_mig_ensure_dirs();
     $p = lumen_mig_bg_path();
     return lumen_with_lock($p, function () use ($p, $fn) {
-        $d = lumen_mig_bg_load();
-        $r = $fn($d);
-        $json = json_encode($d, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        if ($json === false || !lumen_write_file_atomic($p, $json)) throw new LumenMigError('background_write_failed', 500);
-        return $r;
+        // Held by this request until the edit ends: if PHP kills the request in here, the lock
+        // stays held through the shutdown pass, which then must not wait for it (lumen_mig_bg_crash).
+        $GLOBALS['lumen_mig_bg_in_edit'] = true;
+        try {
+            return lumen_mig_bg_write($p, $fn);
+        } finally {
+            $GLOBALS['lumen_mig_bg_in_edit'] = false;
+        }
     });
+}
+
+function lumen_mig_bg_write(string $p, callable $fn) {
+    $d = lumen_mig_bg_load();
+    $r = $fn($d);
+    $json = json_encode($d, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    if ($json === false || !lumen_write_file_atomic($p, $json)) throw new LumenMigError('background_write_failed', 500);
+    return $r;
+}
+
+/**
+ * lumen_mig_bg_edit for a shutdown pass, which must never hang: when PHP killed this request
+ * inside an edit, the lock is still held by it and nobody else can be in there, so the file is
+ * written directly (the dead edit's write is atomic: the file is the old or the new one);
+ * otherwise the lock is waited for at most a second. Returns false when it could not write.
+ */
+function lumen_mig_bg_edit_now(callable $fn): bool {
+    $p = lumen_mig_bg_path();
+    if (!empty($GLOBALS['lumen_mig_bg_in_edit'])) { lumen_mig_bg_write($p, $fn); return true; }
+    lumen_mig_ensure_dirs();
+    // An older _admin_lib.php (an update landing file by file): this request does not hold the
+    // lock here, so the plain lock cannot be waiting on ourselves.
+    if (!function_exists('lumen_with_lock_try')) return (bool)lumen_with_lock($p, function () use ($p, $fn) { lumen_mig_bg_write($p, $fn); return true; });
+    return lumen_with_lock_try($p, function () use ($p, $fn) { lumen_mig_bg_write($p, $fn); return true; }, 1.0)[0];
+}
+
+/** At most $n bytes of $s, never cutting a UTF-8 character in two (a cut one makes json_encode fail). */
+function lumen_mig_bg_cut(string $s, int $n): string {
+    if (strlen($s) <= $n) return $s;
+    if (function_exists('mb_strcut')) return mb_strcut($s, 0, $n, 'UTF-8');
+    return (string)preg_replace('/[\xC0-\xFF][\x80-\xBF]*$/', '', substr($s, 0, $n));
+}
+
+/** The error of the last run, when it names $id: queued again or taken out, it no longer applies. */
+function lumen_mig_bg_forget_error(array &$d, string $id): void {
+    if (($d['heartbeat']['error']['dataset'] ?? null) === $id) $d['heartbeat']['error'] = null;
 }
 
 function lumen_mig_bg_time($iso): ?int {
@@ -117,14 +158,15 @@ function lumen_mig_bg_add($datasetId, bool $keepPrevious = false): array {
     }
     return lumen_mig_bg_edit(function (array &$d) use ($id, $keepPrevious) {
         $now = lumen_mig_now();
+        lumen_mig_bg_forget_error($d, $id);
         foreach ($d['queue'] as $i => $e) {
             if ($e['dataset'] !== $id) continue;
             // Queued again (a retry): back to the queue, its place kept.
             $d['queue'][$i] = ['dataset' => $id, 'keepPrevious' => $keepPrevious, 'addedAt' => $e['addedAt'] ?? $now,
-                               'state' => 'queued', 'updatedAt' => $now];
+                               'state' => 'queued', 'replan' => true, 'updatedAt' => $now];
             return ['ok' => true, 'queue' => $d['queue']];
         }
-        $d['queue'][] = ['dataset' => $id, 'keepPrevious' => $keepPrevious, 'addedAt' => $now, 'state' => 'queued', 'updatedAt' => $now];
+        $d['queue'][] = ['dataset' => $id, 'keepPrevious' => $keepPrevious, 'addedAt' => $now, 'state' => 'queued', 'replan' => true, 'updatedAt' => $now];
         return ['ok' => true, 'queue' => $d['queue']];
     });
 }
@@ -133,6 +175,7 @@ function lumen_mig_bg_add($datasetId, bool $keepPrevious = false): array {
 function lumen_mig_bg_remove($datasetId): array {
     $id = is_string($datasetId) ? $datasetId : '';
     return lumen_mig_bg_edit(function (array &$d) use ($id) {
+        lumen_mig_bg_forget_error($d, $id);
         $d['queue'] = array_values(array_filter($d['queue'], fn($e) => $e['dataset'] !== $id));
         return ['ok' => true, 'queue' => $d['queue']];
     });
@@ -169,6 +212,67 @@ function lumen_mig_bg_beat(array $fields): void {
 }
 
 /**
+ * What stopped a run that could not end on its own — an exception no step handled, or a fatal
+ * (PHP out of memory, the host's time limit) — as [code, detail]: `out_of_memory`,
+ * `time_limit` or `internal_error`, the detail being PHP's own words (for the log and the
+ * console, never the page).
+ */
+function lumen_mig_bg_classify(string $message): array {
+    if (stripos($message, 'Allowed memory size') !== false || stripos($message, 'Out of memory') !== false) return ['out_of_memory', $message];
+    if (stripos($message, 'Maximum execution time') !== false) return ['time_limit', $message];
+    return ['internal_error', $message];
+}
+
+/**
+ * Blame the dataset a dead run was on ($d['heartbeat']['current'], inside an edit), as
+ * [what became of it]: a death that may not happen again ($killed: PHP's memory or time limit,
+ * the host ending the process — the unit resumes at its first missing piece) leaves it queued
+ * until the LUMEN_MIG_BG_MAX_DEATHS-th in a row ('retry'), anything else fails it ('failed').
+ * Only an entry still queued or running is blamed: one done, failed or taken out meanwhile is
+ * left as it is (null).
+ */
+function lumen_mig_bg_blame(array &$d, string $code, string $detail, bool $killed): ?string {
+    $now = lumen_mig_now();
+    $cur = $d['heartbeat']['current'] ?? null;
+    foreach ($d['queue'] as $i => $e) {
+        if ($cur === null || $e['dataset'] !== $cur || !in_array($e['state'] ?? 'queued', ['queued', 'running'], true)) continue;
+        $deaths = (int)($e['deaths'] ?? 0) + 1;
+        if ($killed && $deaths < LUMEN_MIG_BG_MAX_DEATHS) {
+            $d['queue'][$i] = array_merge($e, ['deaths' => $deaths, 'updatedAt' => $now]);
+            return 'retry';
+        }
+        $d['queue'][$i] = array_merge($e, ['state' => 'failed', 'error' => $code, 'detail' => $detail, 'deaths' => $deaths,
+                                           'finishedAt' => $now, 'updatedAt' => $now]);
+        return 'failed';
+    }
+    return null;
+}
+
+/**
+ * Record a run that died: the heartbeat says so (`lastRun.error` {code, detail, dataset,
+ * fate}) and the dataset it was on is blamed (lumen_mig_bg_blame). Never throws and never
+ * waits long: it runs while PHP is shutting down. Returns [code, detail, fate].
+ */
+function lumen_mig_bg_crash(string $message, bool $killed): array {
+    [$code, $detail] = lumen_mig_bg_classify($message);
+    $detail = lumen_mig_bg_cut($detail, 300);
+    $fate = null;
+    try {
+        $ok = lumen_mig_bg_edit_now(function (array &$d) use ($code, $detail, $killed, &$fate) {
+            $cur = $d['heartbeat']['current'] ?? null;
+            $fate = lumen_mig_bg_blame($d, $code, $detail, $killed);
+            $d['heartbeat'] = array_merge($d['heartbeat'] ?? [], ['ended' => lumen_mig_now(), 'current' => null,
+                                                                   'error' => ['code' => $code, 'detail' => $detail, 'dataset' => $cur, 'fate' => $fate]]);
+        });
+        if (!$ok) @error_log('[lumen] background: the run that died could not be recorded (the queue file stayed locked): ' . $detail);
+    } catch (Throwable $e) {
+        $fate = null;
+        @error_log('[lumen] background: could not record a failed run: ' . $e->getMessage());
+    }
+    return [$code, $detail, $fate];
+}
+
+/**
  * One background run: up to $seconds of work on the queue, entry after entry, one step of one
  * migration at a time (plan, a unit_run slice, a finalize slice). Returns what it did. A run
  * that finds another one working returns at once (`busy`); a run with an empty queue still
@@ -183,11 +287,35 @@ function lumen_mig_bg_run(float $seconds, string $mode): array {
         fclose($lock);
         return ['ok' => true, 'busy' => true, 'steps' => []];
     }
+    // This request holds the run: a fatal from here on is this run's (the entry point's shutdown
+    // pass records it); cleared in the finally, which a fatal never reaches.
+    $GLOBALS['lumen_bg_running'] = true;
+    $GLOBALS['lumen_bg_crash'] = null;
     $steps = [];
     try {
-        lumen_mig_bg_beat(['at' => lumen_mig_now(), 'mode' => $mode, 'ended' => null, 'worked' => 0, 'steps' => 0]);
+        lumen_mig_bg_edit(function (array &$d) use ($mode) {
+            // The previous run never ended (`current` still set, no `ended`) and its lock is free:
+            // the host ended its process without a word (a process memory limit, the OOM killer,
+            // php-fpm's request_terminate_timeout). That is a death of the dataset it was on.
+            $hb = $d['heartbeat'] ?? [];
+            $error = null;
+            if (!empty($hb['current']) && empty($hb['ended'])) {
+                $detail = 'the previous run stopped without a word: the host ended its process';
+                $fate = lumen_mig_bg_blame($d, 'killed', $detail, true);
+                $error = ['code' => 'killed', 'detail' => $detail, 'dataset' => $hb['current'], 'fate' => $fate];
+            }
+            $d['heartbeat'] = array_merge($hb, ['at' => lumen_mig_now(), 'mode' => $mode, 'ended' => null, 'worked' => 0, 'steps' => 0,
+                                                 'current' => null, 'error' => $error]);
+        });
+        // A clock set_time_limit() cannot restart (disabled, refused): a step starts only if the
+        // slowest one so far still fits before PHP's deadline, or PHP kills it half done.
+        $met = (int)ini_get('max_execution_time');
+        $deadline = ($met > 0 && !lumen_mig_time_limit_resettable())
+            ? (float)($_SERVER['REQUEST_TIME_FLOAT'] ?? $t0) + $met - LUMEN_MIG_TIME_MARGIN : INF;
+        $slowest = 0.0;
         $stalled = [];
         while (microtime(true) - $t0 < $seconds - 1.0) {
+            if (microtime(true) + $slowest > $deadline) break;
             $entry = null;
             foreach (lumen_mig_bg_load()['queue'] as $e) {
                 if (in_array($e['state'] ?? 'queued', ['queued', 'running'], true) && empty($stalled[$e['dataset']])) { $entry = $e; break; }
@@ -195,13 +323,28 @@ function lumen_mig_bg_run(float $seconds, string $mode): array {
             if ($entry === null) break;
             $id = $entry['dataset'];
             $left = $seconds - (microtime(true) - $t0);
+            // The dataset this step works on: what a fatal (memory, time) is blamed on afterwards.
+            lumen_mig_bg_beat(['current' => $id]);
+            $ts = microtime(true);
             try {
-                $steps[] = lumen_mig_bg_step($id, !empty($entry['keepPrevious']), max(1.0, min((float)LUMEN_MIG_MAX_RUN_S, $left - 2.0)), $stalled);
+                if (defined('LUMEN_MIG_BG_TEST_THROW') || defined('LUMEN_MIG_BG_TEST_FATAL')) lumen_mig_bg_test_hook($id);
+                $slice = max(1.0, min((float)LUMEN_MIG_MAX_RUN_S, $left - 2.0, $deadline - microtime(true)));
+                $steps[] = lumen_mig_bg_step($id, !empty($entry['keepPrevious']), $slice, $stalled, !empty($entry['replan']));
+                // The step ended on its own: the deaths before it were not in a row.
+                if (!empty($entry['deaths'])) lumen_mig_bg_set($id, ['deaths' => 0]);
             } catch (LumenMigError $e) {
-                lumen_mig_bg_set($id, ['state' => 'failed', 'error' => $e->codeName, 'detail' => $e->detail !== null ? substr($e->detail, 0, 300) : null,
+                lumen_mig_bg_set($id, ['state' => 'failed', 'error' => $e->codeName, 'detail' => $e->detail !== null ? lumen_mig_bg_cut($e->detail, 300) : null,
                                        'finishedAt' => lumen_mig_now()]);
                 $steps[] = ['dataset' => $id, 'action' => 'failed', 'error' => $e->codeName];
+            } catch (Throwable $e) {
+                // Anything else a step throws fails this dataset alone; the run goes on with the others.
+                [$code, $detail] = lumen_mig_bg_classify(get_class($e) . ': ' . $e->getMessage());
+                @error_log('[lumen] background step of ' . $id . ': ' . $detail);
+                lumen_mig_bg_set($id, ['state' => 'failed', 'error' => $code, 'detail' => lumen_mig_bg_cut($detail, 300), 'finishedAt' => lumen_mig_now()]);
+                $steps[] = ['dataset' => $id, 'action' => 'failed', 'error' => $code];
             }
+            $slowest = max($slowest, microtime(true) - $ts);
+            lumen_mig_bg_beat(['current' => null]);
         }
         // Finished and failed entries leave the queue a week after they ended.
         lumen_mig_bg_edit(function (array &$d) {
@@ -210,11 +353,17 @@ function lumen_mig_bg_run(float $seconds, string $mode): array {
                 return !in_array($e['state'] ?? '', ['done', 'failed'], true) || $end === null || time() - $end < LUMEN_MIG_BG_KEEP_S;
             }));
         });
+    } catch (Throwable $e) {
+        // Outside any step (the queue file, the heartbeat): recorded, then told to the caller.
+        $GLOBALS['lumen_bg_crash'] = lumen_mig_bg_crash(get_class($e) . ': ' . $e->getMessage(), false);
+        throw $e;
     } finally {
         try {
-            lumen_mig_bg_beat(['ended' => lumen_mig_now(), 'worked' => round(microtime(true) - $t0, 1), 'steps' => count($steps)]);
+            if (empty($GLOBALS['lumen_bg_crash'])) lumen_mig_bg_beat(['ended' => lumen_mig_now(), 'worked' => round(microtime(true) - $t0, 1), 'steps' => count($steps)]);
         } catch (Throwable $e) {
         }
+        // Cleared only now: a fatal in the closing beat above is still this run's.
+        $GLOBALS['lumen_bg_running'] = false;
         flock($lock, LOCK_UN);
         fclose($lock);
     }
@@ -222,7 +371,7 @@ function lumen_mig_bg_run(float $seconds, string $mode): array {
 }
 
 /** One step on one queued dataset; $stalled collects the datasets a step could not move this run. */
-function lumen_mig_bg_step(string $id, bool $keepPrevious, float $slice, array &$stalled): array {
+function lumen_mig_bg_step(string $id, bool $keepPrevious, float $slice, array &$stalled, bool $replan = false): array {
     [$type, $folder, $dir] = lumen_mig_resolve($id);
     $row = lumen_mig_dataset_status($type, $folder, $dir);
     if (!empty($row['problem'])) throw new LumenMigError('not_applicable', 409, (string)$row['problem']);
@@ -232,10 +381,13 @@ function lumen_mig_bg_step(string $id, bool $keepPrevious, float $slice, array &
         return ['dataset' => $id, 'action' => 'done'];
     }
     lumen_mig_require_server($mid);
-    lumen_mig_bg_set($id, ['state' => 'running', 'step' => $mid, 'error' => null, 'detail' => null]);
+    lumen_mig_bg_set($id, ['state' => 'running', 'step' => $mid, 'error' => null, 'detail' => null, 'replan' => false]);
     $j = lumen_mig_load_journal(lumen_mig_journal_path($type, $folder, $mid));
     $state = $j['state'] ?? null;
-    if ($j === null || $state === 'failed') {
+    // Queued again by the operator ($replan): plan once more, which keeps the units done and gives
+    // the server's units a fresh count of request deaths (journal.attempts) — without it, a unit
+    // that died twice answers unit_timeout at once after every retry.
+    if ($j === null || $state === 'failed' || ($replan && $state === 'running')) {
         lumen_mig_plan($id, $mid, 0, 1);
         return ['dataset' => $id, 'migration' => $mid, 'action' => 'plan'];
     }
@@ -252,4 +404,31 @@ function lumen_mig_bg_step(string $id, bool $keepPrevious, float $slice, array &
     $keep = $keepPrevious && ($mid === LUMEN_M004 || $mid === LUMEN_M005);
     $f = lumen_mig_finalize($id, $mid, $slice, $keep);
     return ['dataset' => $id, 'migration' => $mid, 'action' => 'finalize', 'complete' => !empty($f['complete'])];
+}
+
+/**
+ * Test hooks of tests/test_migrations_background.py (constants a test defines, never a host):
+ * LUMEN_MIG_BG_TEST_THROW = <dataset>: its step throws; LUMEN_MIG_BG_TEST_FATAL =
+ * '<dataset>' (memory exhausted by small allocations, as a real step does), 'big:<dataset>'
+ * (one allocation over the limit), 'edit:<dataset>' (memory exhausted inside a write of the
+ * background file, its lock held), 'hang:<dataset>' (the step waits: the test kills the process).
+ */
+function lumen_mig_bg_test_hook(string $id): void {
+    if (defined('LUMEN_MIG_BG_TEST_THROW') && LUMEN_MIG_BG_TEST_THROW === $id) throw new RuntimeException('injected failure');
+    if (!defined('LUMEN_MIG_BG_TEST_FATAL')) return;
+    $f = (string)LUMEN_MIG_BG_TEST_FATAL;
+    if ($f === $id) {
+        if (function_exists('ini_set')) @ini_set('memory_limit', (string)(memory_get_usage(true) + (8 << 20)));
+        $keep = [];
+        while (true) $keep[] = str_repeat('x', 1000) . count($keep);
+    }
+    if ($f === "big:$id") { if (function_exists('ini_set')) @ini_set('memory_limit', '24M'); $waste = str_repeat('x', 64 << 20); }
+    if ($f === "hang:$id") sleep(120);   // the test ends the process from outside
+    if ($f === "edit:$id") {
+        lumen_mig_bg_edit(function (array &$d) {
+            if (function_exists('ini_set')) @ini_set('memory_limit', (string)(memory_get_usage(true) + (8 << 20)));
+            $keep = [];
+            while (true) $keep[] = str_repeat('x', 1000) . count($keep);
+        });
+    }
 }

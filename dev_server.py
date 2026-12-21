@@ -8330,6 +8330,76 @@ def _start_background_thread() -> None:
     threading.Thread(target=_background_loop, name="data-updates-background", daemon=True).start()
 
 
+# Twins of lumen_cron_redact (api/migrations-cron.php), ASCII like PHP's byte regexes (re.A).
+_CRON_AT = r"""(?<![^\s(\[=:;,<|`'"])"""                     # where a path may start
+_CRON_START = r"""(?:[A-Za-z]:|\w+://|~)?[\\/]"""
+_CRON_SEG = r"""[^\\/\s:'"()\[\]<>|;,=`]+"""
+_CRON_DIR = r"""[^\\/\n:'"()\[\]<>|;,=`]+"""                 # a folder name may hold spaces; the file name, last, may not
+_CRON_SQ = r"""(?:[^'\n]|'(?![\s),:;\]}]|$))"""              # in '…' an apostrophe inside a name is kept
+# Linear on any text: an atomic run (a lookahead's capture, matched again) — PHP's possessive *+.
+_CRON_DQ_RE = re.compile(r"""(?P<o>")(?P<p>""" + _CRON_START + r"""(?=(?P<r>[^"\n]*))(?P=r))(?P<c>")""", re.A)
+_CRON_SQ_RE = re.compile(r"""(?P<o>')(?P<p>""" + _CRON_START + r"""(?=(?P<r>""" + _CRON_SQ + r"""*))(?P=r))(?P<c>')(?=[\s),:;\]}]|$)""", re.A)
+_CRON_PATH_RE = re.compile(_CRON_AT + r"""(?:[A-Za-z]:|\w+://|~)?(?:[\\/]+""" + _CRON_DIR + r""")+[\\/]+(""" + _CRON_SEG
+                           + r""")(?!""" + _CRON_SEG[:-1] + r""")""", re.A)
+
+
+def _cron_roots() -> list:
+    """Folders of this server (lumen_cron_roots): their names never reach an answer."""
+    roots = [ROOT, ROOT / "api", DATA_WEB, UPLOADS_DIR, CONFIG_DIR, tempfile.gettempdir(), os.path.expanduser("~")]
+    roots += [p for p in sys.path if p]
+    out = []
+    for r in roots:
+        out.append(str(r))
+        try:
+            out.append(str(Path(r).resolve()))
+        except (OSError, RuntimeError, ValueError):
+            pass
+    return out
+
+
+def _cron_redact(text: str, roots=None) -> str:
+    """`text` with every server path cut (twin of lumen_cron_redact, vector
+    tests/cron-reason-vector.json): PHP's folder lists, the known folders in every spelling
+    (slash or backslash, the doubled backslash of a repr, the escaped slash of JSON) where a
+    path starts, then any other absolute path with a folder, quoted (spaces and apostrophes
+    allowed) or not, down to its file name."""
+    text = text[:2000]
+    text = re.sub(r"\s*\(include_path='[^']*'\)", "", text, flags=re.A)
+    text = re.sub(r"allowed path\(s\): \([^)]*\)", "allowed path(s): (…)", text, flags=re.A)
+    forms = {}
+    for r in (roots if roots is not None else _cron_roots()):
+        r = str(r).replace("\\", "/").rstrip("/")
+        if len(r) < 3 or not re.match(r"(?:[A-Za-z]:)?/", r):   # absolute folders only
+            continue
+        for f in (r, r.replace("/", "\\"), r.replace("/", "\\\\"), r.replace("/", "\\/")):
+            forms[f] = len(f.encode("utf-8"))
+    for f in sorted(forms, key=lambda k: (-forms[k], k.encode("utf-8"))):
+        q = re.escape(f)
+        text = re.sub(_CRON_AT + q + r"[\\/]+", "", text, flags=re.I | re.A)
+        text = re.sub(_CRON_AT + q + r"(?![\w~-]|\.\w)", "…", text, flags=re.I | re.A)
+
+    def name(m):   # a path needs a second separator (a folder)
+        p = m.group("p")
+        if len(re.findall(r"[\\/]", p)) < 2:
+            return m.group(0)
+        return m.group("o") + re.sub(r"^.*[\\/]", "", p, flags=re.S) + m.group("c")
+    text = _CRON_DQ_RE.sub(name, text)
+    text = _CRON_SQ_RE.sub(name, text)
+    return _CRON_PATH_RE.sub(r"\1", text)
+
+
+def _cron_reason(exc) -> str:
+    """The reason of a failure of api/migrations-cron.php, told to the caller (twin of
+    lumen_cron_reason): the exception's words redacted, and where it was raised."""
+    text = _cron_redact(f"{type(exc).__name__}: {exc}")
+    tb = exc.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    if tb is not None:
+        text += f" ({os.path.basename(tb.tb_frame.f_code.co_filename)}:{tb.tb_lineno})"
+    return text[:400]
+
+
 def _migrations_bind() -> None:
     """Point the migrations engine at this server's tree and metadata lock (the tests
     move DATA_WEB / UPLOADS_DIR after import, so this runs per request; it only
@@ -10850,14 +10920,30 @@ class AdminHandler(http.server.SimpleHTTPRequestHandler):
         token is the credential; only its hash is stored). Twin of api/migrations-cron.php's
         HTTP form; this server also runs the queue from its own thread."""
         params = dict(urllib.parse.parse_qsl(parsed.query))
-        _migrations_bind()
-        if not dataset_migrations.background_token_ok(params.get("token")):
-            self._json(403, {"error": "bad_token"})
+        try:
+            _migrations_bind()
+            if not dataset_migrations.background_token_ok(params.get("token")):
+                self._json(403, {"error": "bad_token"})
+                return
+        except Exception as exc:
+            # Whatever fails, the answer says why (twin of api/migrations-cron.php: file names only, no folders).
+            reason = _cron_reason(exc)
+            print(f"  [background] migrations-cron: {reason}", flush=True)
+            self._json(500, {"error": "internal_error", "reason": reason})
             return
         try:
             self._json(200, dataset_migrations.background_run(dataset_migrations.BG_HTTP_SECONDS, "http"))
         except dataset_migrations.MigrationError as exc:
-            self._json(exc.status, {"error": exc.code, **({"detail": exc.detail[:500]} if exc.detail else {})})
+            self._json(exc.status, {"error": exc.code, **({"detail": _cron_redact(exc.detail[:500])} if exc.detail else {})})
+        except Exception as exc:
+            # The token holder gets the reason; the run recorded its failure (background_run).
+            reason = _cron_reason(exc)
+            print(f"  [background] migrations-cron: {reason}", flush=True)
+            crash = getattr(exc, "lumen_bg_crash", None)
+            if crash:
+                self._json(500, {"error": "run_failed", "code": crash[0], "fate": crash[2], "reason": reason})
+            else:
+                self._json(500, {"error": "internal_error", "reason": reason})
 
     def _handle_migrations(self, parsed, body, raw):
         """api/migrations.php — dataset format upgrades (SPEC DOCS/dataset-migrations).

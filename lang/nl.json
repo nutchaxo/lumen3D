@@ -2828,6 +2828,14 @@
     "editView": "Weergave bewerken: {name}"
   },
   "dupd": {
+    "bgRunStoppedOn": "De laatste run stopte tijdens het werk aan {name}: {why}.",
+    "errKilled": "de host beëindigde het serverproces zonder melding (een limiet van de hosting: geheugen, tijd)",
+    "bgRunRetry": "De laatste run stopte bij {name}: {why}. Het wordt bij de volgende run opnieuw geprobeerd.",
+    "errOutOfMemory": "de server had te weinig geheugen (op PHP: zijn memory_limit)",
+    "errTimeLimit": "de server stopte het verzoek op zijn tijdslimiet (op PHP: max_execution_time)",
+    "errInternal": "een onverwachte fout op de server (het foutenlogboek vermeldt de oorzaak)",
+    "bgRunFailed": "De laatste run is gestopt: {why}.",
+    "bgRunFailedOn": "De laatste run stopte bij {name}: {why}. Die dataset is opzij gezet; de andere gaan door.",
     "bgOnTitle": "Conversie op de achtergrond staat aan",
     "bgOnThread": "Deze server zet de naar de achtergrond gestuurde datasets zelf om, of deze pagina nu open is of niet.",
     "bgOnCron": "Een geplande taak kwam {ago} geleden langs: de naar de achtergrond gestuurde datasets gaan door als deze pagina gesloten is.",

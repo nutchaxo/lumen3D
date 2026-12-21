@@ -88,6 +88,19 @@ class Backend:
         return self.tree.uploads / "migrations" / ".background.json"
 
 
+def _php_oom_runs_shutdown() -> bool:
+    """Whether this PHP runs shutdown functions after memory exhaustion: 8.2+ does; 8.1 exits at
+    once (status 1) and runs nothing, so there such a death is counted by the next run (`killed`)."""
+    if PHP is None:
+        return False
+    code = "register_shutdown_function(function () { echo 'SHUT'; }); ini_set('memory_limit', '24M'); $w = str_repeat('x', 64 << 20);"
+    r = subprocess.run([*PHP, "-r", code], capture_output=True, text=True, timeout=60)
+    return "SHUT" in r.stdout
+
+
+PHP_OOM_SHUTDOWN = _php_oom_runs_shutdown()
+
+
 def _prepend(tree, defines=None) -> Path:
     """A PHP prepend pointing the engine at the tree (and, for a test, a hook of the runner)."""
     p = tree.base / "prepend.php"
@@ -333,10 +346,9 @@ class Background(unittest.TestCase):
                 self.assertEqual(q[OTHER]["state"], "done", q[OTHER])
 
     def test_a_killed_run_is_retried_then_set_aside(self):
-        """PHP kills the request (memory exhausted by small allocations, as a real step does —
-        the shutdown pass has no memory left but the reserve): the run is recorded, the dataset
-        is tried again once (the unit resumes), set aside at the second death in a row; the next
-        call goes past it; queued again, the error no longer shows."""
+        """PHP kills the request (its time limit): the run is recorded, the dataset is tried again
+        once (the unit resumes), set aside at the second death in a row; the next call goes past
+        it; queued again, the error no longer shows."""
         if not self.php_can:
             self.skipTest("this PHP cannot run m005 / m006")
         tree = self.clone("fatal-php")
@@ -344,19 +356,19 @@ class Background(unittest.TestCase):
         self.assertEqual(b.call("bg_add", {"dataset": DS})[0], 200)
         self.assertEqual(b.call("bg_add", {"dataset": OTHER})[0], 200)
         token = b.call("bg_token")[1]["token"]
-        web = _PhpWeb(_prepend(tree, {"LUMEN_MIG_BG_TEST_FATAL": DS}))
+        web = _PhpWeb(_prepend(tree, {"LUMEN_MIG_BG_TEST_FATAL": "time:" + DS}))
         try:
             for death, fate, state in ((1, "retry", "queued"), (2, "failed", "failed")):
                 st, out = web.get("/api/migrations-cron.php?token=" + token)
-                self.assertEqual((st, out.get("error"), out.get("code"), out.get("fate")), (500, "run_failed", "out_of_memory", fate), out)
-                self.assertRegex(out.get("reason", ""), r"Allowed memory size .*\(_migrations_bg\.php:\d+\)")
+                self.assertEqual((st, out.get("error"), out.get("code"), out.get("fate")), (500, "run_failed", "time_limit", fate), out)
+                self.assertRegex(out.get("reason", ""), r"Maximum execution time .*\(_migrations_bg\.php:\d+\)")
                 self.assertNotIn(ROOT.name, out["reason"], "no folder of the server in the answer")
                 v = b.view()
                 err = v["lastRun"]["error"]
-                self.assertEqual((err["code"], err["dataset"], err["fate"]), ("out_of_memory", DS, fate), v["lastRun"])
+                self.assertEqual((err["code"], err["dataset"], err["fate"]), ("time_limit", DS, fate), v["lastRun"])
                 q = {e["dataset"]: e for e in v["queue"]}
                 self.assertEqual((q[DS]["state"], q[DS].get("deaths")), (state, death), q[DS])
-            self.assertEqual(q[DS]["error"], "out_of_memory")
+            self.assertEqual(q[DS]["error"], "time_limit")
             # The next call goes past it.
             st, out = web.get("/api/migrations-cron.php?token=" + token)
             self.assertEqual(st, 200, out)
@@ -365,16 +377,44 @@ class Background(unittest.TestCase):
         finally:
             web.close()
         # Queued again by hand: the error of that dataset no longer applies.
-        web = _PhpWeb(_prepend(tree, {"LUMEN_MIG_BG_TEST_FATAL": "big:" + DS}))
+        web = _PhpWeb(_prepend(tree, {"LUMEN_MIG_BG_TEST_FATAL": "time:" + DS}))
         try:
             self.assertEqual(b.call("bg_add", {"dataset": DS})[0], 200)
             st, out = web.get("/api/migrations-cron.php?token=" + token)
-            self.assertEqual((st, out.get("code"), out.get("fate")), (500, "out_of_memory", "retry"), out)
+            self.assertEqual((st, out.get("code"), out.get("fate")), (500, "time_limit", "retry"), out)
             self.assertEqual(b.view()["lastRun"]["error"]["dataset"], DS)
             self.assertEqual(b.call("bg_remove", {"dataset": DS})[0], 200)
             self.assertIsNone(b.view()["lastRun"]["error"], "taken out of the queue: its error goes too")
         finally:
             web.close()
+
+    def test_out_of_memory_on_this_php(self):
+        """Memory exhausted by small allocations, as a real step does. PHP 8.2+ runs the shutdown
+        pass (it has the reserve to record): run_failed out_of_memory. PHP 8.1 exits at once and
+        runs nothing: no answer from PHP, and the next run counts the death (`killed`)."""
+        if not self.php_can:
+            self.skipTest("this PHP cannot run m005 / m006")
+        tree = self.clone("oom-php")
+        b = Backend(tree, "php")
+        self.assertEqual(b.call("bg_add", {"dataset": DS})[0], 200)
+        token = b.call("bg_token")[1]["token"]
+        web = _PhpWeb(_prepend(tree, {"LUMEN_MIG_BG_TEST_FATAL": DS}))
+        try:
+            try:
+                st, out = web.get("/api/migrations-cron.php?token=" + token)
+            except (http.client.HTTPException, ConnectionError, json.JSONDecodeError) as e:
+                st, out = None, {"no_answer": repr(e)}
+        finally:
+            web.close()
+        if PHP_OOM_SHUTDOWN:
+            self.assertEqual((st, out.get("error"), out.get("code"), out.get("fate")), (500, "run_failed", "out_of_memory", "retry"), out)
+            self.assertRegex(out.get("reason", ""), r"Allowed memory size .*\(_migrations_bg\.php:\d+\)")
+            self.assertEqual(b.view()["lastRun"]["error"]["code"], "out_of_memory")
+        else:
+            self.assertNotEqual(out.get("error"), "run_failed", out)
+            b.run(seconds=1.2)
+            err = b.view()["lastRun"]["error"]
+            self.assertEqual((err["code"], err["dataset"], err["fate"]), ("killed", DS, "retry"), err)
 
     def test_a_fatal_inside_a_queue_write_never_hangs(self):
         """PHP kills the request while it holds the lock of the queue file: the shutdown pass
@@ -386,12 +426,12 @@ class Background(unittest.TestCase):
         b = Backend(tree, "php")
         self.assertEqual(b.call("bg_add", {"dataset": DS})[0], 200)
         token = b.call("bg_token")[1]["token"]
-        web = _PhpWeb(_prepend(tree, {"LUMEN_MIG_BG_TEST_FATAL": "edit:" + DS}))
+        web = _PhpWeb(_prepend(tree, {"LUMEN_MIG_BG_TEST_FATAL": "edit-time:" + DS}))
         try:
             t0 = time.time()
             st, out = web.get("/api/migrations-cron.php?token=" + token, timeout=60)
             self.assertLess(time.time() - t0, 30)
-            self.assertEqual((st, out.get("error"), out.get("code"), out.get("fate")), (500, "run_failed", "out_of_memory", "retry"), out)
+            self.assertEqual((st, out.get("error"), out.get("code"), out.get("fate")), (500, "run_failed", "time_limit", "retry"), out)
             self.assertEqual(b.view()["lastRun"]["error"]["dataset"], DS)
             st, out = web.get("/api/migrations-cron.php?token=" + token, timeout=60)
             self.assertNotEqual(out.get("busy"), True, "a later run is not stuck behind the first")
@@ -568,13 +608,13 @@ class Background(unittest.TestCase):
         b = Backend(tree, "php")
         self.assertEqual(b.call("bg_add", {"dataset": DS})[0], 200)
         token = b.call("bg_token")[1]["token"]
-        web = _PhpWeb(_prepend(tree, {"LUMEN_MIG_BG_TEST_FATAL": "big:" + DS}),
-                      ini=("disable_functions=ini_set", "display_errors=1", "memory_limit=48M"))
+        web = _PhpWeb(_prepend(tree, {"LUMEN_MIG_BG_TEST_FATAL": "time:" + DS}),
+                      ini=("disable_functions=ini_set", "display_errors=1"))
         try:
             st, out = web.get("/api/migrations-cron.php?token=" + token)
         finally:
             web.close()
-        self.assertEqual((st, out.get("error"), out.get("code")), (500, "run_failed", "out_of_memory"), out)
+        self.assertEqual((st, out.get("error"), out.get("code")), (500, "run_failed", "time_limit"), out)
         self.assertNotIn(ROOT.name, json.dumps(out))
 
     def test_cli_failures_exit_non_zero(self):
@@ -596,9 +636,9 @@ class Background(unittest.TestCase):
         its reason, folders cut to file names (the address is public)."""
         tree = self.clone("reason-php")
         for hook, words in (("LUMEN_MIG_CRON_TEST_THROW", "RuntimeException: injected before the token check in migrations-cron.php"),
-                            ("LUMEN_MIG_CRON_TEST_FATAL", "Allowed memory size")):
+                            ("LUMEN_MIG_CRON_TEST_FATAL", "Maximum execution time")):
             with self.subTest(hook=hook):
-                web = _PhpWeb(_prepend(tree, {hook: "1"}))
+                web = _PhpWeb(_prepend(tree, {hook: "time" if hook == "LUMEN_MIG_CRON_TEST_FATAL" else "1"}))
                 try:
                     st, out = web.get("/api/migrations-cron.php?token=whatever")
                 finally:

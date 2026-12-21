@@ -411,7 +411,10 @@ function lumen_mig_bg_step(string $id, bool $keepPrevious, float $slice, array &
  * LUMEN_MIG_BG_TEST_THROW = <dataset>: its step throws; LUMEN_MIG_BG_TEST_FATAL =
  * '<dataset>' (memory exhausted by small allocations, as a real step does), 'big:<dataset>'
  * (one allocation over the limit), 'edit:<dataset>' (memory exhausted inside a write of the
- * background file, its lock held), 'hang:<dataset>' (the step waits: the test kills the process).
+ * background file, its lock held), 'hang:<dataset>' (the step waits: the test kills the process),
+ * 'time:<dataset>' / 'edit-time:<dataset>' (PHP's time limit, in the step / inside a write of the
+ * background file). A time-limit fatal runs the shutdown pass on every PHP; memory exhaustion
+ * does not on PHP 8.1 (PHP exits at once: the next run counts a `killed` death).
  */
 function lumen_mig_bg_test_hook(string $id): void {
     if (defined('LUMEN_MIG_BG_TEST_THROW') && LUMEN_MIG_BG_TEST_THROW === $id) throw new RuntimeException('injected failure');
@@ -424,6 +427,8 @@ function lumen_mig_bg_test_hook(string $id): void {
     }
     if ($f === "big:$id") { if (function_exists('ini_set')) @ini_set('memory_limit', '24M'); $waste = str_repeat('x', 64 << 20); }
     if ($f === "hang:$id") sleep(120);   // the test ends the process from outside
+    if ($f === "time:$id") lumen_mig_bg_test_spin();
+    if ($f === "edit-time:$id") lumen_mig_bg_edit(function (array &$d) { lumen_mig_bg_test_spin(); });
     if ($f === "edit:$id") {
         lumen_mig_bg_edit(function (array &$d) {
             if (function_exists('ini_set')) @ini_set('memory_limit', (string)(memory_get_usage(true) + (8 << 20)));
@@ -431,4 +436,11 @@ function lumen_mig_bg_test_hook(string $id): void {
             while (true) $keep[] = str_repeat('x', 1000) . count($keep);
         });
     }
+}
+
+/** Test hook: PHP's time limit kills the request (one second of CPU-bound waiting). */
+function lumen_mig_bg_test_spin(): void {
+    if (function_exists('set_time_limit')) set_time_limit(1);
+    $t = microtime(true);
+    while (microtime(true) - $t < 60) { $x = sqrt(2.0); }
 }

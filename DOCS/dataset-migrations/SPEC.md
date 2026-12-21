@@ -380,7 +380,7 @@ sends one `unit_run` after the other): close it and the conversion pauses. A dat
   non-blocking run lock (`.background.lock`: PHP `flock`, Python `fcntl.flock` /
   `msvcrt.locking`). A run that starts (the run lock held, so any earlier run is dead) and finds the previous heartbeat
   with `current` set and no `ended` counts a death `killed` (the host ended that process: no
-  shutdown pass ran). A killed request (`fate: retry`) leaves its entry queued — its unit resumes
+  shutdown pass ran — also PHP 8.1 out of memory, which runs no code at all; 8.2+ runs the pass). A killed request (`fate: retry`) leaves its entry queued — its unit resumes
   at its first missing piece — until the `LUMEN_MIG_BG_MAX_DEATHS` = 2nd death in a row
   (`deaths` on the entry, reset when a step ends on its own), which fails it (`fate: failed`); any
   other failure fails it at once. Only an entry still queued or running is blamed (`fate: null`

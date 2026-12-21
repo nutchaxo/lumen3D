@@ -214,7 +214,15 @@ if (!$lumenBgReady) {
 }
 // Test hooks (tests/test_migrations_background.py): an error before the token check.
 if (defined('LUMEN_MIG_CRON_TEST_THROW')) throw new RuntimeException('injected before the token check in ' . __FILE__);
-if (defined('LUMEN_MIG_CRON_TEST_FATAL')) { if (function_exists('ini_set')) @ini_set('memory_limit', '24M'); $lumenWaste = str_repeat('x', 64 << 20); }
+if (defined('LUMEN_MIG_CRON_TEST_FATAL')) {
+    if (LUMEN_MIG_CRON_TEST_FATAL === 'time') {
+        set_time_limit(1);
+        $t = microtime(true);
+        while (microtime(true) - $t < 60) { $x = sqrt(2.0); }
+    }
+    if (function_exists('ini_set')) @ini_set('memory_limit', '24M');
+    $lumenWaste = str_repeat('x', 64 << 20);
+}
 if (!lumen_mig_bg_token_ok($_GET['token'] ?? null)) {
     lumen_cron_answer(403, ['error' => 'bad_token']);
     exit;

@@ -343,7 +343,34 @@ class Background(unittest.TestCase):
                 q = {e["dataset"]: e for e in b.view()["queue"]}
                 self.assertEqual((q[DS]["state"], q[DS]["error"]), ("failed", "internal_error"), q[DS])
                 self.assertIn("injected failure", q[DS]["detail"])
+                # Where it happened, for an operator who has only the Data updates tab: file:line
+                # (file names only) and the calls that led there.
+                where = r"\(_migrations_bg\.php:\d+\) \| via " if b.kind == "php" else r"\(test_migrations_background\.py:\d+\) \| via "
+                self.assertRegex(q[DS]["detail"], where)
+                self.assertNotIn(ROOT.name, q[DS]["detail"], "file names only, no folder")
                 self.assertEqual(q[OTHER]["state"], "done", q[OTHER])
+
+    def test_a_long_message_keeps_where_it_happened(self):
+        """A step's message of 5 000 characters (non-ASCII too) still leaves the location and the
+        calls in the stored detail, within its cap, and the queue file stays valid JSON."""
+        for b in self.backends("longmsg"):
+            with self.subTest(backend=b.kind):
+                self.assertEqual(b.call("bg_add", {"dataset": DS})[0], 200)
+                real = dm._bg_step
+
+                def failing(ds, *a, **k):
+                    raise RuntimeError("é" * 5000)
+                if b.kind == "py":
+                    dm._bg_step = failing
+                try:
+                    b.run(seconds=2, defines={"LUMEN_MIG_BG_TEST_THROW": "long:" + DS})
+                finally:
+                    dm._bg_step = real
+                d = json.loads(b.file().read_text(encoding="utf-8"))
+                e = {x["dataset"]: x for x in d["queue"]}[DS]
+                self.assertEqual(e["error"], "internal_error", e)
+                self.assertRegex(e["detail"], r"\([\w.-]+\.(php|py):\d+\) \| via ")
+                self.assertLessEqual(len(e["detail"].encode("utf-8") if b.kind == "php" else e["detail"]), 1500)
 
     def test_a_killed_run_is_retried_then_set_aside(self):
         """PHP kills the request (its time limit): the run is recorded, the dataset is tried again

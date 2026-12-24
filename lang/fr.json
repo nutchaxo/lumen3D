@@ -2828,12 +2828,14 @@
     "editView": "Modifier la vue : {name}"
   },
   "dupd": {
+    "techHelp": "Ce que le serveur a répondu. Copiez-le pour la personne qui maintient la plateforme.",
+    "techDetails": "Détails techniques",
     "bgRunStoppedOn": "La dernière exécution s’est arrêtée pendant qu’elle traitait {name} : {why}.",
     "errKilled": "l’hébergeur a mis fin au processus du serveur sans un mot (une limite de l’hébergement : mémoire, temps)",
     "bgRunRetry": "La dernière exécution s’est arrêtée sur {name} : {why}. Il sera retenté à la prochaine exécution.",
     "errOutOfMemory": "le serveur a manqué de mémoire (sur PHP : son memory_limit)",
     "errTimeLimit": "le serveur a arrêté la requête à sa limite de temps (sur PHP : max_execution_time)",
-    "errInternal": "une erreur inattendue sur le serveur (son journal d’erreurs en donne la cause)",
+    "errInternal": "une erreur inattendue sur le serveur",
     "bgRunFailed": "La dernière exécution s’est arrêtée : {why}.",
     "bgRunFailedOn": "La dernière exécution s’est arrêtée sur {name} : {why}. Ce dataset a été mis de côté ; les autres continuent.",
     "bgOnTitle": "La conversion en arrière-plan est active",

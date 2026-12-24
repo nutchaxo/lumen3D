@@ -6631,6 +6631,7 @@ BG_ALIVE_S = 1200
 BG_HTTP_SECONDS = 25
 BG_KEEP_S = 7 * 86400
 BG_MAX_DEATHS = 2          # LUMEN_MIG_BG_MAX_DEATHS: a dataset killed this many times in a row is set aside
+BG_DETAIL_MAX = 1500       # LUMEN_MIG_BG_DETAIL_MAX: longest detail kept for an unexpected failure of a step
 _BG_FILE_LOCK = threading.Lock()
 _BG_RUN_LOCK = threading.Lock()
 _BG_THREAD = {"running": False}
@@ -6806,6 +6807,28 @@ def _bg_blame(d: dict, code: str, detail: str, killed: bool):
     return None
 
 
+def _bg_describe(exc) -> str:
+    """An exception in words for the operator (lumen_mig_bg_describe): its class and message,
+    where it was raised (file:line, file names only), the calls that led there (at most 8,
+    innermost first) and its cause. No argument values."""
+    import traceback
+    frames = traceback.extract_tb(exc.__traceback__)
+    s = f"{type(exc).__name__}: {str(exc)[:600]}"   # cut on its own: the location always fits
+    if frames:
+        s += f" ({os.path.basename(frames[-1].filename)}:{frames[-1].lineno})"
+        via = [f"{f.name} {os.path.basename(f.filename)}:{f.lineno}" for f in reversed(frames[:-1])][:8]
+        if via:
+            s += " | via " + " < ".join(via)
+    def cause_of(e):   # an explicit cause, else the context unless `raise ... from None` hid it
+        return e.__cause__ if e.__cause__ is not None else (None if e.__suppress_context__ else e.__context__)
+    cause, n = cause_of(exc), 0
+    while cause is not None and n < 3:
+        where = traceback.extract_tb(cause.__traceback__)
+        s += f" | caused by {type(cause).__name__}: {str(cause)[:200]}" + (f" ({os.path.basename(where[-1].filename)}:{where[-1].lineno})" if where else "")
+        cause, n = cause_of(cause), n + 1
+    return s
+
+
 def background_crash(message: str, exc=None, killed: bool = False) -> tuple:
     """A run that died (lumen_mig_bg_crash): the heartbeat says so and the dataset it was on is
     blamed (_bg_blame). Never raises. Returns (code, detail, fate)."""
@@ -6912,9 +6935,11 @@ def background_run(seconds: float, mode: str) -> dict:
                 steps.append({"dataset": ds, "action": "failed", "error": exc.code})
             except Exception as exc:
                 # Anything else a step raises fails this dataset alone; the run goes on with the others.
-                code, detail = _bg_classify(f"{type(exc).__name__}: {exc}", exc)
+                # The detail says where: the operator reads it in the Data updates tab.
+                code = _bg_classify(f"{type(exc).__name__}: {exc}", exc)[0]
+                detail = _bg_describe(exc)
                 print(f"  [background] step of {ds}: {detail}", flush=True)
-                _bg_set(ds, state="failed", error=code, detail=detail[:300], finishedAt=_utc_iso())
+                _bg_set(ds, state="failed", error=code, detail=detail[:BG_DETAIL_MAX], finishedAt=_utc_iso())
                 steps.append({"dataset": ds, "action": "failed", "error": code})
             _bg_beat(current=None)
 

@@ -219,4 +219,9 @@
 .dupd-bg-setup { margin-top: 8px; }
 .dupd-bg-code { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
 .dupd-bg-code code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 8px; border-radius: 6px; background: rgba(127, 127, 160, 0.12); font-size: 12px; }
+/* The server's own words of a failure, folded under its sentence (techDetails). */
+.dupd-tech { margin: 4px 0 6px; flex-basis: 100%; }
+.dupd-tech > summary { cursor: pointer; font-size: 12px; color: var(--adm-text-muted, inherit); }
+.dupd-tech-text { margin: 4px 0 6px; padding: 6px 8px; max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  border-radius: 6px; background: rgba(127, 127, 160, 0.12); font-size: 12px; user-select: text; }
 .dupd-bg-done { margin-top: 8px; }

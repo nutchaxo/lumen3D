@@ -2828,12 +2828,14 @@
     "editView": "Edit view: {name}"
   },
   "dupd": {
+    "techHelp": "What the server said. Copy it for whoever maintains the platform.",
+    "techDetails": "Technical details",
     "bgRunStoppedOn": "The last run stopped while working on {name}: {why}.",
     "errKilled": "the host ended the server process without a word (a limit of the hosting: memory, time)",
     "bgRunRetry": "The last run stopped on {name}: {why}. It will be tried again at the next run.",
     "errOutOfMemory": "the server ran out of memory (on PHP: its memory_limit)",
     "errTimeLimit": "the server stopped the request at its time limit (on PHP: max_execution_time)",
-    "errInternal": "an unexpected error on the server (its error log has the cause)",
+    "errInternal": "an unexpected error on the server",
     "bgRunFailed": "The last run stopped: {why}.",
     "bgRunFailedOn": "The last run stopped on {name}: {why}. That dataset was set aside; the others go on.",
     "bgOnTitle": "Background conversion is on",

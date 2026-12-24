@@ -34,6 +34,8 @@ const LUMEN_MIG_BG_CLI_SECONDS = 540;
 const LUMEN_MIG_BG_HTTP_SECONDS = 25;
 /** A finished or failed entry stays listed this long, then leaves the queue. */
 const LUMEN_MIG_BG_KEEP_S = 7 * 86400;
+/** Longest detail kept for an unexpected failure of a step (its words, file:line and call chain). */
+const LUMEN_MIG_BG_DETAIL_MAX = 1500;
 /** A dataset whose request PHP killed (memory, time) this many times in a row is set aside. */
 const LUMEN_MIG_BG_MAX_DEATHS = 2;
 
@@ -90,6 +92,26 @@ function lumen_mig_bg_edit_now(callable $fn): bool {
     // lock here, so the plain lock cannot be waiting on ourselves.
     if (!function_exists('lumen_with_lock_try')) return (bool)lumen_with_lock($p, function () use ($p, $fn) { lumen_mig_bg_write($p, $fn); return true; });
     return lumen_with_lock_try($p, function () use ($p, $fn) { lumen_mig_bg_write($p, $fn); return true; }, 1.0)[0];
+}
+
+/**
+ * An exception in words for the operator (dataset_migrations._bg_describe): its class and
+ * message, where it was thrown (file:line, file names only), the calls that led there (at
+ * most 8, innermost first) and its cause. No argument values: they may hold image bytes.
+ */
+function lumen_mig_bg_describe(Throwable $e): string {
+    // The message is cut on its own, so the location and the calls always fit in the cap.
+    $s = get_class($e) . ': ' . lumen_mig_bg_cut($e->getMessage(), 600) . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')';
+    $via = [];
+    foreach (array_slice($e->getTrace(), 0, 8) as $f) {
+        $fn = (string)($f['class'] ?? '') . (string)($f['type'] ?? '') . (string)($f['function'] ?? '?');
+        $via[] = $fn . (isset($f['file']) ? ' ' . basename((string)$f['file']) . ':' . (int)($f['line'] ?? 0) : '');
+    }
+    if ($via) $s .= ' | via ' . implode(' < ', $via);
+    for ($p = $e->getPrevious(), $n = 0; $p !== null && $n < 3; $p = $p->getPrevious(), $n++) {
+        $s .= ' | caused by ' . get_class($p) . ': ' . lumen_mig_bg_cut($p->getMessage(), 200) . ' (' . basename($p->getFile()) . ':' . $p->getLine() . ')';
+    }
+    return $s;
 }
 
 /** At most $n bytes of $s, never cutting a UTF-8 character in two (a cut one makes json_encode fail). */
@@ -338,9 +360,12 @@ function lumen_mig_bg_run(float $seconds, string $mode): array {
                 $steps[] = ['dataset' => $id, 'action' => 'failed', 'error' => $e->codeName];
             } catch (Throwable $e) {
                 // Anything else a step throws fails this dataset alone; the run goes on with the others.
-                [$code, $detail] = lumen_mig_bg_classify(get_class($e) . ': ' . $e->getMessage());
+                // The detail says where (file:line and the calls that led there): the operator reads it in
+                // the Data updates tab, often with no other way into the host (no SFTP, no error log).
+                $code = lumen_mig_bg_classify(get_class($e) . ': ' . $e->getMessage())[0];
+                $detail = lumen_mig_bg_describe($e);
                 @error_log('[lumen] background step of ' . $id . ': ' . $detail);
-                lumen_mig_bg_set($id, ['state' => 'failed', 'error' => $code, 'detail' => lumen_mig_bg_cut($detail, 300), 'finishedAt' => lumen_mig_now()]);
+                lumen_mig_bg_set($id, ['state' => 'failed', 'error' => $code, 'detail' => lumen_mig_bg_cut($detail, LUMEN_MIG_BG_DETAIL_MAX), 'finishedAt' => lumen_mig_now()]);
                 $steps[] = ['dataset' => $id, 'action' => 'failed', 'error' => $code];
             }
             $slowest = max($slowest, microtime(true) - $ts);
@@ -418,6 +443,7 @@ function lumen_mig_bg_step(string $id, bool $keepPrevious, float $slice, array &
  */
 function lumen_mig_bg_test_hook(string $id): void {
     if (defined('LUMEN_MIG_BG_TEST_THROW') && LUMEN_MIG_BG_TEST_THROW === $id) throw new RuntimeException('injected failure');
+    if (defined('LUMEN_MIG_BG_TEST_THROW') && LUMEN_MIG_BG_TEST_THROW === "long:$id") throw new RuntimeException(str_repeat("\xC3\xA9", 5000));
     if (!defined('LUMEN_MIG_BG_TEST_FATAL')) return;
     $f = (string)LUMEN_MIG_BG_TEST_FATAL;
     if ($f === $id) {

@@ -40,6 +40,10 @@ class FakeRoot {
     for (const fn of this.handlers.click || []) fn({ target: { closest: () => btn } });
     return true;
   }
+  /** The operator opens or closes a fold (the browser's `toggle`, captured at the root). */
+  toggle(key, open) {
+    for (const fn of this.handlers.toggle || []) fn({ target: { open, dataset: { dupdFold: key } } });
+  }
 }
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
 
@@ -186,7 +190,7 @@ await scenario('a failed background conversion says why and offers a retry', asy
   assert.ok(/data-dupd="bg-add"[^>]*data-id="3d\/ds1"[^>]*>[\s\S]*?Retry in the background/.test(W.root.html), 'retry in the background');
 });
 
-await scenario('a run PHP stopped: the box says why in words, PHP\'s own words stay out of the page', async () => {
+await scenario('a run PHP stopped: the box says why in words, PHP\'s own words folded under Technical details', async () => {
   const bg = { ...inactive(), lastRunAgo: 30, lastRun: { at: 'x', mode: 'http', ended: 'x',
     error: { code: 'out_of_memory', dataset: '3d/ds1', fate: 'failed', detail: 'Allowed memory size of 268435456 bytes exhausted in /home/x/api/_migrations_x5.php' } },
     queue: [{ dataset: '3d/ds1', state: 'failed', error: 'out_of_memory', detail: 'Allowed memory size of 268435456 bytes exhausted in /home/x/api/_migrations_x5.php', finishedAt: 'x' }] };
@@ -194,14 +198,47 @@ await scenario('a run PHP stopped: the box says why in words, PHP\'s own words s
   const W = await boot('b7', { rows: [todo(1)], background: bg });
   const box = text(W.root.html);
   assert.match(box, /The last run stopped on Embryo 1: the server ran out of memory \(on PHP: its memory_limit\)\. That dataset was set aside/);
-  assert.ok(!W.root.html.includes('/home/x/api'), 'no server path in the page');
-  assert.ok(!W.root.html.includes('268435456'), 'no raw PHP message in the page');
+  // The sentence is words; the server's own words are there, but only folded under Technical details.
+  const outside = W.root.html.replace(/<details class="dupd-tech"[^>]*>[\s\S]*?<\/details>/g, '');
+  assert.ok(!outside.includes('268435456'), 'no raw PHP message outside the technical details');
+  const folds = W.root.html.match(/<details class="dupd-tech"[^>]*>[\s\S]*?<\/details>/g) || [];
+  assert.ok(folds.length >= 2, 'the run and the dataset each fold their details: ' + folds.length);
+  assert.ok(folds.every((f) => /<pre class="dupd-tech-text">Allowed memory size of 268435456 bytes exhausted/.test(f) && /data-dupd="bg-copy"/.test(f)), folds.join('\n'));
   assert.equal(W.missing.size, 0, [...W.missing].join(','));
   // PHP's words reach the console — once each, whatever the number of redraws of the tab.
   const run = consoleErrors.filter((l) => l.includes('last background run stopped') && l.includes('268435456'));
   const entry = consoleErrors.filter((l) => l.includes('background conversion of 3d/ds1') && l.includes('268435456'));
   assert.equal(run.length, 1, consoleErrors.join('\n'));
   assert.equal(entry.length, 1, consoleErrors.join('\n'));
+});
+
+await scenario('a failed step: its words, file:line and calls under Technical details, escaped, with Copy', async () => {
+  const detail = 'TypeError: lumen_x5_gd_grey(): Argument #1 must be of type GdImage, bool given <img src=x onerror=alert(1)> (_migrations_x5.php:212) | via lumen_x5_gd_grey _migrations_x5.php:340 < lumen_x5_work _migrations_x5.php:901';
+  const bg = { ...inactive(), queue: [{ dataset: '3d/ds1', state: 'failed', error: 'internal_error', detail, finishedAt: 'x' }] };
+  const W = await boot('b10', { rows: [todo(1)], background: bg });
+  const folds = W.root.html.match(/<details class="dupd-tech"[^>]*>[\s\S]*?<\/details>/g) || [];
+  assert.ok(folds.length >= 1, W.root.html);
+  assert.ok(folds[0].includes('Technical details'), folds[0]);
+  assert.ok(folds[0].includes('(_migrations_x5.php:212) | via lumen_x5_gd_grey _migrations_x5.php:340'), folds[0]);
+  assert.ok(!W.root.html.includes('<img src=x'), 'the server text is escaped');
+  assert.ok(folds[0].includes('&lt;img src=x onerror=alert(1)&gt;'), folds[0]);
+  assert.match(text(W.root.html), /Background conversion stopped an unexpected error on the server/);
+  assert.equal(W.missing.size, 0, [...W.missing].join(','));
+});
+
+await scenario('Technical details stay open through a repaint; a coded detail is shown once', async () => {
+  const bg = { ...inactive(), queue: [{ dataset: '3d/ds1', state: 'failed', error: 'not_applicable', detail: 'nothing to convert here', finishedAt: '2026-12-25T10:00:00Z' }] };
+  const W = await boot('b11', { rows: [todo(1)], background: bg });
+  const key = 'tech-row:3d/ds1|2026-12-25T10:00:00Z';
+  assert.ok(W.root.html.includes(`data-dupd-fold="${key}"`), W.root.html);
+  assert.equal((W.root.html.match(/<pre class="dupd-tech-text">nothing to convert here<\/pre>/g) || []).length, 2, 'one fold for the row, one in the background list');
+  const outside = W.root.html.replace(/<details class="dupd-tech"[^>]*>[\s\S]*?<\/details>/g, '');
+  assert.ok(!outside.includes('nothing to convert here'), 'never also in the sentence');
+  W.root.toggle(key, true);
+  W.root.click('refresh');
+  await waitFor(() => /dupd-scan-done/.test(W.root.html), 'scan end after refresh');
+  assert.ok(new RegExp(`data-dupd-fold="${key.replace(/[|.]/g, '\\$&')}" open`).test(W.root.html), 'still open after the repaint');
+  assert.ok(!/data-dupd-fold="tech-bg:3d\/ds1\|[^"]*" open/.test(W.root.html), 'the other fold kept its own state (closed)');
 });
 
 await scenario('a run killed once: the dataset will be tried again, said so', async () => {

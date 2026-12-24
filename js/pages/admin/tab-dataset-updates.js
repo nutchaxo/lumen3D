@@ -184,7 +184,7 @@ const ERRORS = {
   // What stopped a background run (api/_migrations_bg.php lumen_mig_bg_classify); PHP's own words go to the console.
   out_of_memory: () => t('dupd.errOutOfMemory', 'the server ran out of memory (on PHP: its memory_limit)'),
   time_limit: () => t('dupd.errTimeLimit', 'the server stopped the request at its time limit (on PHP: max_execution_time)'),
-  internal_error: () => t('dupd.errInternal', 'an unexpected error on the server (its error log has the cause)'),
+  internal_error: () => t('dupd.errInternal', 'an unexpected error on the server'),
   killed: () => t('dupd.errKilled', 'the host ended the server process without a word (a limit of the hosting: memory, time)'),
   source_changed: () => t('dupd.errSourceChanged', 'the dataset was re-processed since the update started'),
   brick_undecodable: () => t('dupd.errBrick', 'a brick could not be decoded'),
@@ -840,7 +840,8 @@ function rowLive(ds, log) {
     return `${head}${bar(ws.pct, bg.state === 'running' ? 'is-run' : '')}<div class="dupd-live-stats"><span>${ws.html}</span></div>`;
   }
   if (bg && bg.state === 'failed') {
-    return `<div class="dupd-live-line"><span class="dupd-state is-bad">${escHtml(t('dupd.bgFailed', 'Background conversion stopped'))}</span><span>${escHtml(errorText(bg.error, bg.detail))}</span></div>`;
+    // The sentence from the code alone: the server's words are under Technical details, once.
+    return `<div class="dupd-live-line"><span class="dupd-state is-bad">${escHtml(t('dupd.bgFailed', 'Background conversion stopped'))}</span><span>${escHtml(errorText(bg.error))}</span></div>${techDetails(bg.detail, `tech-row:${bg.dataset}|${bg.finishedAt || ''}`)}`;
   }
   const x = laneOf(ds.id);
   const r = x && _lanes[x];
@@ -943,6 +944,21 @@ function laneStrip() {
     ${isRunning() ? `<p class="adm-muted dupd-small dupd-note"><i data-lucide="info"></i>${escHtml(t('dupd.keepOpen', 'Keep this tab open: closing it or leaving it pauses the updates.'))}</p>` : ''}`;
 }
 
+/**
+ * The server's own words of a failure (an exception, PHP's message, where it happened), folded
+ * under the sentence that says it in words. The operator may have no other way into the host
+ * (no SFTP, no error log): this is what they copy to whoever maintains the platform.
+ */
+function techDetails(detail, key) {
+  if (!detail) return '';
+  const text = String(detail);
+  // Keyed like every fold of the tab, so it stays open (and readable) through the repaints; a new
+  // failure (another key: its time is in it) starts closed.
+  return `<details class="dupd-tech" data-dupd-fold="${escHtml(key)}"${foldOpen(key, false)}><summary>${escHtml(t('dupd.techDetails', 'Technical details'))}</summary>
+    <p class="adm-muted dupd-small">${escHtml(t('dupd.techHelp', 'What the server said. Copy it for whoever maintains the platform.'))}</p>
+    <pre class="dupd-tech-text">${escHtml(text)}</pre>${copyButton(text)}</details>`;
+}
+
 function copyButton(value) {
   return `<button class="adm-btn adm-btn-ghost adm-btn-sm" data-dupd="bg-copy" data-copy="${escHtml(value)}"><i data-lucide="copy"></i> ${escHtml(t('dupd.bgCopy', 'Copy'))}</button>`;
 }
@@ -989,7 +1005,7 @@ function backgroundBox() {
         : err.fate === 'failed'
           ? t('dupd.bgRunFailedOn', 'The last run stopped on {name}: {why}. That dataset was set aside; the others go on.', { name: nameOf(err.dataset), why: errorText(err.code) })
           // Taken out of the queue, or already done when the run stopped: nothing became of it.
-          : t('dupd.bgRunStoppedOn', 'The last run stopped while working on {name}: {why}.', { name: nameOf(err.dataset), why: errorText(err.code) }))}</p>`
+          : t('dupd.bgRunStoppedOn', 'The last run stopped while working on {name}: {why}.', { name: nameOf(err.dataset), why: errorText(err.code) }))}</p>${techDetails(err.detail, `tech-run|${bg.lastRun.ended || bg.lastRun.at || ''}`)}`
     : '';
   const cli = bg.cliScript ? `php "${bg.cliScript}"` : null;
   const link = _bgLink
@@ -1011,10 +1027,10 @@ function backgroundBox() {
   const rows = queue.filter((e) => e.state === 'done' || e.state === 'failed').map((e) => {
     const what = e.state === 'done'
       ? t('dupd.bgDone', 'converted in the background (format {v})', { v: e.formatVersion || '?' })
-      : `${t('dupd.bgFailed', 'Background conversion stopped')}: ${errorText(e.error, e.detail)}`;
+      : `${t('dupd.bgFailed', 'Background conversion stopped')}: ${errorText(e.error)}`;
     return `<li class="${e.state === 'failed' ? 'has-problem' : ''}"><i data-lucide="${e.state === 'done' ? 'check' : 'alert-triangle'}"></i>
       <span class="dupd-done-name">${escHtml(nameOf(e.dataset))}</span><span class="adm-muted dupd-small">${escHtml(what)}</span>
-      <button class="adm-btn adm-btn-ghost adm-btn-sm dupd-icon-btn" data-dupd="bg-remove" data-id="${escHtml(e.dataset)}" title="${escHtml(t('dupd.bgDismiss', 'Remove from the list'))}" aria-label="${escHtml(t('dupd.bgDismiss', 'Remove from the list'))}"><i data-lucide="x"></i></button></li>`;
+      <button class="adm-btn adm-btn-ghost adm-btn-sm dupd-icon-btn" data-dupd="bg-remove" data-id="${escHtml(e.dataset)}" title="${escHtml(t('dupd.bgDismiss', 'Remove from the list'))}" aria-label="${escHtml(t('dupd.bgDismiss', 'Remove from the list'))}"><i data-lucide="x"></i></button>${e.state === 'failed' ? techDetails(e.detail, `tech-bg:${e.dataset}|${e.finishedAt || ''}`) : ''}</li>`;
   }).join('');
   return `<div class="dupd-bg ${bg.active ? 'is-on' : 'is-off'}">${head}${errLine}${setup}
     ${rows ? `<ul class="dupd-done-list dupd-bg-done">${rows}</ul>` : ''}</div>`;

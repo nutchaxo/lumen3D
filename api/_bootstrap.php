@@ -27,6 +27,9 @@
  */
 declare(strict_types=1);
 
+// Stand-ins for the functions a host may disable (PHP 8 throws on a call to one): first of all.
+if (is_file(__DIR__ . '/_host_functions.php')) require_once __DIR__ . '/_host_functions.php';
+
 if (!defined('LUMEN_SAFETY_NET')) {
     define('LUMEN_SAFETY_NET', true);
 

@@ -466,15 +466,19 @@ class Background(unittest.TestCase):
             web.close()
 
     def test_a_host_that_disables_functions_converts(self):
-        """A hardened host disables ignore_user_abort, set_time_limit and ini_set (PHP 8 throws
-        an Error for each, @ or not): the address still converts the queue to the end."""
+        """A hardened host disables the functions shared hosts commonly refuse — link() (bemine:
+        finalize died at its last step), symlink, set_time_limit, ini_set, ini_get,
+        ignore_user_abort, chmod, tempnam, disk space, getenv, error_log, DNS, curl_exec (PHP 8 throws an Error
+        for each, @ or not): the address still converts the queue to the end, format 6."""
         if not self.php_can:
             self.skipTest("this PHP cannot run m005 / m006")
         tree = self.clone("hardened-php")
         b = Backend(tree, "php")
         self.assertEqual(b.call("bg_add", {"dataset": OTHER})[0], 200)
         token = b.call("bg_token")[1]["token"]
-        web = _PhpWeb(_prepend(tree), ini=("disable_functions=ignore_user_abort,set_time_limit,ini_set", "memory_limit=1024M", "max_execution_time=60"))
+        disabled = ("link,symlink,ignore_user_abort,set_time_limit,ini_set,ini_get,chmod,tempnam,disk_free_space,disk_total_space,"
+                    "getenv,error_log,gethostbynamel,dns_get_record,curl_exec")
+        web = _PhpWeb(_prepend(tree), ini=(f"disable_functions={disabled}", "memory_limit=1024M", "max_execution_time=60"))
         try:
             for _ in range(60):
                 st, out = web.get("/api/migrations-cron.php?token=" + token)
@@ -484,7 +488,7 @@ class Background(unittest.TestCase):
         finally:
             web.close()
         e = {e["dataset"]: e for e in b.view()["queue"]}[OTHER]
-        self.assertEqual(e["state"], "done", e)
+        self.assertEqual((e["state"], e.get("formatVersion")), ("done", 6), e)
 
     def _edit_file(self, b, fn):
         d = json.loads(b.file().read_text(encoding="utf-8"))

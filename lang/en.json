@@ -790,6 +790,8 @@
     "openFailed": "The Studio could not open this slice."
   },
   "admin": {
+    "storageDiskHidden": "This host does not tell the size of its disk.",
+    "storageUnknown": "unknown",
     "loginTitle": "{brand} Admin",
     "loginSubtitle": "Administration",
     "badCreds": "Incorrect credentials.",

@@ -128,7 +128,7 @@ function write_state(array $state): bool {
         return false;
     }
     if (!@rename($tmp, $f)) { @unlink($tmp); return false; }
-    @chmod($f, 0600);                                       // best-effort (no-op on Windows)
+    try_chmod($f, 0600);                                       // best-effort (no-op on Windows)
     return true;
 }
 
@@ -224,7 +224,7 @@ function perms_owner_split(): bool {
 }
 
 function mode_override(string $env): ?int {
-    $v = getenv($env);
+    $v = function_exists('getenv') ? getenv($env) : false;
     if ($v === false || !preg_match('/^0?[0-7]{3,4}$/', trim((string)$v))) return null;
     return (int)intval(trim((string)$v), 8);
 }
@@ -317,14 +317,14 @@ function make_dir(string $path): bool {
     $cur  = rtrim(str_replace('\\', '/', $path), '/');
     $root = rtrim(str_replace('\\', '/', target_dir()), '/');
     while ($cur !== '' && strlen($cur) > strlen($root) && strncmp($cur, $root, strlen($root)) === 0) {
-        @chmod($cur, dir_mode_for($cur));
+        try_chmod($cur, dir_mode_for($cur));
         $cur = dirname($cur);
     }
     return true;
 }
 
 /** Apply the resolved file mode to something we just wrote (no-op on Windows). */
-function fix_file_mode(string $path): void { @chmod($path, file_mode_for($path)); }
+function fix_file_mode(string $path): void { try_chmod($path, file_mode_for($path)); }
 
 /** Secrets that keep a restrictive mode (deleting them only needs the parent dir). */
 function is_secret_path(string $rel): bool {
@@ -350,7 +350,7 @@ function is_perm_walk_pruned(string $rel): bool {
  */
 function apply_tree_modes(): array {
     if (DIRECTORY_SEPARATOR !== '/') return [0, 0, false];
-    @set_time_limit(300);
+    if (function_exists('set_time_limit')) @set_time_limit(300);
     $root = target_dir();
     $rootNorm = norm_path($root);
     $relOf = static function (string $path) use ($rootNorm): string {
@@ -362,7 +362,7 @@ function apply_tree_modes(): array {
         if (is_link($prunedPath) || !is_dir($prunedPath)) continue;
         $want = dir_mode_for($prunedPath);
         if ((@fileperms($prunedPath) & 0777) === $want) continue;
-        if (@chmod($prunedPath, $want)) $done++; else $failed++;
+        if (try_chmod($prunedPath, $want)) $done++; else $failed++;
     }
     $dir = new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS | FilesystemIterator::UNIX_PATHS);
     $filter = new RecursiveCallbackFilterIterator($dir, static function ($cur, $key, $iter) use ($relOf) {
@@ -381,7 +381,7 @@ function apply_tree_modes(): array {
         if ($rel === ZIP_FILE || $rel === PART_FILE || $rel === LOCK_FILE) continue;
         $want = $info->isDir() ? dir_mode_for((string)$path) : file_mode_for((string)$path);
         if ((@fileperms((string)$path) & 0777) === $want) continue;
-        if (@chmod((string)$path, $want)) $done++; else $failed++;
+        if (try_chmod((string)$path, $want)) $done++; else $failed++;
     }
     return [$done, $failed, $truncated];
 }
@@ -390,12 +390,29 @@ function apply_tree_modes(): array {
 
 function https_only(string $url): bool { return strncasecmp($url, 'https://', 8) === 0; }
 
+/**
+ * A host may list functions in disable_functions; since PHP 8 such a function does not exist
+ * and calling it throws an Error that @ does not silence. This file runs alone (it cannot load
+ * api/_host_functions.php), so it checks before each call: cURL counts only with curl_exec.
+ */
+function curl_usable(): bool {
+    // LUMEN_HOST_DISABLED: loaded beside the platform, its stand-in curl_exec() exists but refuses.
+    $standIn = defined('LUMEN_HOST_DISABLED') && in_array('curl_exec', (array)constant('LUMEN_HOST_DISABLED'), true);
+    return extension_loaded('curl') && function_exists('curl_init') && function_exists('curl_exec') && !$standIn;
+}
+function ini_value(string $key) {
+    if (function_exists('ini_get')) return ini_get($key);
+    if (function_exists('ini_get_all')) { $all = @ini_get_all(null, false); if (is_array($all) && array_key_exists($key, $all)) return (string)$all[$key]; }
+    return function_exists('get_cfg_var') ? @get_cfg_var($key) : false;
+}
+function try_chmod(string $path, int $mode): bool { return function_exists('chmod') && @chmod($path, $mode); }
+
 function http_capable(): bool {
-    return extension_loaded('curl') || filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN);
+    return curl_usable() || filter_var(ini_value('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN);
 }
 
 function stream_capable(): bool {
-    return filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN);
+    return filter_var(ini_value('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN);
 }
 
 // ── CA trust store repair ────────────────────────────────────────────────────
@@ -447,7 +464,7 @@ function ca_write_seed(): ?string {
 /** True when php.ini names a CA file that does not exist → default trust store unusable. */
 function ca_ini_broken(): bool {
     foreach (['curl.cainfo', 'openssl.cafile'] as $k) {
-        $v = (string)ini_get($k);
+        $v = (string)ini_value($k);
         if ($v !== '' && !@is_readable($v)) return true;
     }
     return false;
@@ -492,7 +509,7 @@ function http_get_small(string $url, array $extraHeaders = []): array {
     if (!https_only($url)) return ['ok' => false, 'status' => 0, 'headers' => [], 'body' => '', 'error' => 'not_https'];
     $headers = array_merge(['User-Agent: ' . INSTALLER_UA, 'Accept: */*'], $extraHeaders);
 
-    if (extension_loaded('curl')) {
+    if (curl_usable()) {
         $res = curl_get_small($url, $headers, ca_curl_opts());
         if (!$res['ok'] && is_ca_error($res['error'])) {
             $forced = ca_curl_opts(true);                                     // probe even if the ini looked sane
@@ -606,14 +623,14 @@ function download_tick(string $url, string $partPath, ?int $expectedTotal): arra
     if ($expectedTotal !== null && $offset === $expectedTotal) {
         return ['ok' => true, 'complete' => true, 'received' => $offset, 'total' => $expectedTotal, 'noRange' => false, 'error' => null, 'status' => 0];
     }
-    @set_time_limit(NORANGE_SECONDS + 40);
+    if (function_exists('set_time_limit')) @set_time_limit(NORANGE_SECONDS + 40);
 
     $fp = fopen($partPath, $offset > 0 ? 'ab' : 'wb');
     if ($fp === false) return dl_err('disk_write', 0);
     $rangeEnd = $offset + TICK_BYTES - 1;
     if ($expectedTotal !== null && $rangeEnd >= $expectedTotal) $rangeEnd = $expectedTotal - 1;
 
-    if (extension_loaded('curl')) {
+    if (curl_usable()) {
         $res = curl_download_tick($url, $fp, $offset, $rangeEnd, $expectedTotal, ca_curl_opts());
         if (!$res['ok'] && is_ca_error($res['error'])) {                          // broken trust store, not the network
             $forced = ca_curl_opts(true);
@@ -1003,7 +1020,7 @@ function fetch_release_info(?callable $get = null): array {
 
 /** Environment checklist. $needBytes: expected zip size (disk check wants 2×). */
 function requirements_list(?int $needBytes): array {
-    $free = @disk_free_space(target_dir());
+    $free = function_exists('disk_free_space') ? @disk_free_space(target_dir()) : false;   // a host may disable it
     $need = ($needBytes !== null ? $needBytes : 100 * 1024 * 1024) * 2;
 
     // CA trust store: diagnostic only (never blocking) — OpenSSL can hold a default
@@ -1017,7 +1034,7 @@ function requirements_list(?int $needBytes): array {
     return [
         ['id' => 'php',      'ok' => PHP_VERSION_ID >= 70400, 'value' => PHP_VERSION],
         ['id' => 'zip',      'ok' => class_exists('ZipArchive'), 'value' => class_exists('ZipArchive') ? 'ZipArchive' : null],
-        ['id' => 'http',     'ok' => http_capable(), 'value' => extension_loaded('curl') ? 'curl' : (http_capable() ? 'allow_url_fopen' : null)],
+        ['id' => 'http',     'ok' => http_capable(), 'value' => curl_usable() ? 'curl' : (http_capable() ? 'allow_url_fopen' : null)],
         ['id' => 'ca',       'ok' => $caOk, 'value' => $caValue, 'hintAlways' => $caOk === null],
         ['id' => 'perms',    'ok' => true, 'value' => sprintf('%04o / %04o', dir_mode(), file_mode()),
          'hintAlways' => perms_owner_split()],
@@ -1441,7 +1458,7 @@ function handle_verify(): void {
             clear_artifacts(true);
             json_fail('checksum_missing', 200);
         }
-        @set_time_limit(120);
+        if (function_exists('set_time_limit')) @set_time_limit(120);
         $actual = hash_file('sha256', $zipPath);
         if (!is_string($actual) || !hash_equals(strtolower($expectedSha), strtolower($actual))) {
             @unlink($zipPath);                                               // corrupted/tampered → never extract
@@ -1483,7 +1500,7 @@ function handle_extract(): void {
     }
     $zipPath = tpath(ZIP_FILE);
     if (!is_file($zipPath)) { $s['phase'] = 'ready'; $s['received'] = 0; write_state($s); json_fail('zip_missing', 200); }
-    @set_time_limit(EXTRACT_SECONDS + 60);
+    if (function_exists('set_time_limit')) @set_time_limit(EXTRACT_SECONDS + 60);
 
     $zip = new ZipArchive();
     if ($zip->open($zipPath) !== true) json_fail('zip_open_failed', 200);

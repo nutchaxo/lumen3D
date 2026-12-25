@@ -132,19 +132,25 @@ function typeLabel(type) {
 }
 
 function renderVolume(r) {
+  // A host may hide the size of its disk (PHP's disk functions disabled): `disk` is null then —
+  // unknown, never shown as a full or an empty disk.
+  const known = !!r.disk;
   const d = r.disk || {};
-  const total = d.totalBytes || 0;
-  const used = d.usedBytes || 0;
-  const free = d.freeBytes || 0;
   const cat = (id) => (r.categories || []).find((c) => c.id === id) || { bytes: 0 };
   const data = cat('data').bytes, uploads = cat('uploads').bytes, code = cat('code').bytes;
+  const total = known ? (d.totalBytes || 0) : data + uploads + code;
+  const used = d.usedBytes || 0;
+  const free = d.freeBytes || 0;
   const other = r.otherBytes || 0;
+  const unknown = t('admin.storageUnknown', 'unknown');
   const segs = [
     { label: t('admin.storageSegData', 'Published data'), bytes: data, color: SEG.data },
     { label: t('admin.storageSegUploads', 'Imports & trash'), bytes: uploads, color: SEG.uploads },
     { label: t('admin.storageSegCode', 'Platform & code'), bytes: code, color: SEG.code },
-    { label: t('admin.storageSegOther', 'Other on the volume'), bytes: other, color: SEG.other },
-    { label: t('admin.storageSegFree', 'Available'), bytes: free, color: SEG.free },
+    ...(known ? [
+      { label: t('admin.storageSegOther', 'Other on the volume'), bytes: other, color: SEG.other },
+      { label: t('admin.storageSegFree', 'Available'), bytes: free, color: SEG.free },
+    ] : []),
   ];
   const age = r.cached ? fmtAge(r.ageSeconds || 0) : t('admin.storageAgeNow', 'just now');
   return `
@@ -158,17 +164,18 @@ function renderVolume(r) {
         <div class="adm-stat-grid">
           <div class="adm-stat-card">
             <div class="adm-stat-top"><span class="adm-stat-label">${escHtml(t('admin.storageTotal', 'Total capacity'))}</span></div>
-            <div class="adm-stat-value">${escHtml(fmtBytes(total))}</div>
+            <div class="adm-stat-value">${escHtml(known ? fmtBytes(total) : unknown)}</div>
+            ${known ? '' : `<div class="adm-stat-hint">${escHtml(t('admin.storageDiskHidden', 'This host does not tell the size of its disk.'))}</div>`}
           </div>
           <div class="adm-stat-card">
             <div class="adm-stat-top"><span class="adm-stat-label">${escHtml(t('admin.storageUsed', 'Used'))}</span></div>
-            <div class="adm-stat-value">${escHtml(fmtBytes(used))}</div>
-            <div class="adm-stat-hint">${escHtml(fmtPct(used, total))} ${escHtml(t('admin.storageOfVolume', 'of capacity'))}</div>
+            <div class="adm-stat-value">${escHtml(known ? fmtBytes(used) : unknown)}</div>
+            ${known ? `<div class="adm-stat-hint">${escHtml(fmtPct(used, total))} ${escHtml(t('admin.storageOfVolume', 'of capacity'))}</div>` : ''}
           </div>
           <div class="adm-stat-card">
             <div class="adm-stat-top"><span class="adm-stat-label">${escHtml(t('admin.storageFree', 'Available'))}</span></div>
-            <div class="adm-stat-value">${escHtml(fmtBytes(free))}</div>
-            <div class="adm-stat-hint">${escHtml(fmtPct(free, total))} ${escHtml(t('admin.storageOfVolume', 'of capacity'))}</div>
+            <div class="adm-stat-value">${escHtml(known ? fmtBytes(free) : unknown)}</div>
+            ${known ? `<div class="adm-stat-hint">${escHtml(fmtPct(free, total))} ${escHtml(t('admin.storageOfVolume', 'of capacity'))}</div>` : ''}
           </div>
         </div>
         <div class="adm-storage-volume">

@@ -18,6 +18,9 @@
  */
 
 declare(strict_types=1);
+// Stand-ins for the functions a host may disable (api/_host_functions.php), for every caller of
+// this library, the ones that did not come through api/_bootstrap.php included.
+if (is_file(__DIR__ . '/_host_functions.php')) require_once __DIR__ . '/_host_functions.php';
 
 const ADMIN_PBKDF2_ITERS = 200000;
 const ADMIN_SESSION_TTL  = 28800; // 8h
@@ -907,7 +910,10 @@ function admin_session_dir(): ?string {
 
 function admin_session_start(): void {
     if (session_status() === PHP_SESSION_ACTIVE) return;
+    $opts = [];
     if (!headers_sent()) {
+        // Also given to session_start() itself: its options apply where the host disabled ini_set().
+        $opts = ['use_strict_mode' => 1, 'use_only_cookies' => 1, 'use_trans_sid' => 0, 'gc_maxlifetime' => ADMIN_SESSION_TTL];
         @ini_set('session.use_strict_mode', '1');
         @ini_set('session.use_only_cookies', '1');
         @ini_set('session.use_trans_sid', '0');
@@ -917,6 +923,7 @@ function admin_session_start(): void {
             session_save_path($dir);
             @ini_set('session.gc_probability', '1');
             @ini_set('session.gc_divisor', '100');
+            $opts += ['gc_probability' => 1, 'gc_divisor' => 100];
         }
         session_set_cookie_params([
             'lifetime' => ADMIN_SESSION_TTL, 'path' => '/',
@@ -924,7 +931,7 @@ function admin_session_start(): void {
         ]);
     }
     session_name('iribhm_admin');
-    @session_start();
+    @session_start($opts);
 }
 
 /** Start the session only when the client already holds one — a public request must
@@ -1743,12 +1750,14 @@ function admin_storage_report(bool $refresh): array {
         admin_write_json($file, $cached);
     }
     $data = $cached['data'];
-    $total = (float)disk_total_space(admin_root());
-    $free = (float)disk_free_space(admin_root());
-    $used = max(0.0, $total - $free);
+    $total = @disk_total_space(admin_root());
+    $free = @disk_free_space(admin_root());
+    // A host may hide its disk (the functions disabled): unknown, never a full or empty disk.
+    $known = is_numeric($total) && is_numeric($free) && (float)$total > 0;
+    $used = $known ? max(0.0, (float)$total - (float)$free) : 0.0;
     return $data + [
-        'disk' => ['totalBytes' => (int)$total, 'usedBytes' => (int)$used, 'freeBytes' => (int)$free],
-        'otherBytes' => (int)max(0, $used - (int)$data['trackedBytes']),
+        'disk' => $known ? ['totalBytes' => (int)$total, 'usedBytes' => (int)$used, 'freeBytes' => (int)$free] : null,
+        'otherBytes' => $known ? (int)max(0, $used - (int)$data['trackedBytes']) : 0,
         'cached' => !$fresh,
         'ageSeconds' => $now - (int)$cached['at'],
         'ttlSeconds' => LUMEN_STORAGE_TTL,
@@ -4499,6 +4508,9 @@ function mkt_url_problem($url): ?string {
     if (filter_var($host, FILTER_VALIDATE_IP)) {
         $ips = [$host];
     } else {
+        // A resolver the host disabled answers "no address" for every name: the other family
+        // alone would be checked while a fallback stream may connect through either. Refused.
+        if (function_exists('lumen_host_disabled') && (lumen_host_disabled('gethostbynamel') || lumen_host_disabled('dns_get_record'))) return 'unresolvable';
         foreach (@gethostbynamel($host) ?: [] as $ip) $ips[] = $ip;
         foreach (@dns_get_record($host, DNS_AAAA) ?: [] as $r) { if (!empty($r['ipv6'])) $ips[] = $r['ipv6']; }
     }

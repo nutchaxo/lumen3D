@@ -790,6 +790,8 @@
     "openFailed": "Le Studio n'a pas pu ouvrir cette coupe."
   },
   "admin": {
+    "storageDiskHidden": "Cet hébergeur n’indique pas la taille de son disque.",
+    "storageUnknown": "inconnu",
     "loginTitle": "{brand} Admin",
     "loginSubtitle": "Administration",
     "badCreds": "Identifiants incorrects.",

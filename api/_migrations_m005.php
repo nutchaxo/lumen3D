@@ -1245,7 +1245,8 @@ function lumen_m005_link(string $src, string $dst): void {
         if ((int)filesize($dst) === (int)filesize($src)) return;
         @unlink($dst);
     }
-    if (@link($src, $dst)) return;
+    // A host may disable link() (bemine does): then, or across volumes, a copy.
+    if (function_exists('link') && @link($src, $dst)) return;
     $tmp = $dir . '/.tmp-' . bin2hex(random_bytes(6));
     if (!@copy($src, $tmp) || !@rename($tmp, $dst)) { @unlink($tmp); throw new LumenMigError('assembly_write_failed', 500, $dst); }
 }

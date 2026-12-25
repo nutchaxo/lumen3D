@@ -790,6 +790,8 @@
     "openFailed": "El Studio no pudo abrir este corte."
   },
   "admin": {
+    "storageDiskHidden": "Este alojamiento no indica el tamaño de su disco.",
+    "storageUnknown": "desconocido",
     "loginTitle": "{brand} Admin",
     "loginSubtitle": "Administración",
     "badCreds": "Credenciales incorrectas.",

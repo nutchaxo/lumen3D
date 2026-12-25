@@ -790,6 +790,8 @@
     "openFailed": "De Studio kon dit snijvlak niet openen."
   },
   "admin": {
+    "storageDiskHidden": "Deze host vermeldt de grootte van zijn schijf niet.",
+    "storageUnknown": "onbekend",
     "loginTitle": "{brand} Beheer",
     "loginSubtitle": "Beheer",
     "badCreds": "Onjuiste inloggegevens.",

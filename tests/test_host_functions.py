@@ -60,6 +60,11 @@ foreach ($calls as $fn => $call) {
     try { $out['calls'][$fn] = ['ok' => true, 'value' => $call()]; }
     catch (Throwable $e) { $out['calls'][$fn] = ['ok' => false, 'error' => get_class($e) . ': ' . $e->getMessage()]; }
 }
+$out['internal'] = [];
+foreach (['link', 'symlink', 'chmod', 'tempnam', 'disk_free_space', 'disk_total_space', 'set_time_limit', 'ini_set', 'ini_get',
+          'ignore_user_abort', 'getenv', 'error_log', 'gethostbynamel', 'dns_get_record', 'curl_exec'] as $fn) {
+    $out['internal'][$fn] = function_exists($fn) ? (new ReflectionFunction($fn))->isInternal() : null;
+}
 $out['urlCheck'] = mkt_url_problem('https://github.com/x');
 define('LUMEN_INSTALL_LIB', true);
 require __ROOT__ . '/install.php';
@@ -85,6 +90,10 @@ class HostFunctions(unittest.TestCase):
         out = self.run_probe(LISTED)
         if out["php"] < 80000:
             self.skipTest("PHP < 8: a disabled function only warns; nothing is declared")
+        for fn, internal in out["internal"].items():
+            with self.subTest(stand_in=fn):
+                if internal is not None:
+                    self.assertFalse(internal, f"{fn} is disabled: its stand-in answers")
         self.assertEqual(sorted(out["disabled"]), sorted(f for f in LISTED if not (f == "curl_exec" and out["calls"]["curl_exec"].get("value") == "no-curl")))
         for fn, res in out["calls"].items():
             with self.subTest(fn=fn):
@@ -103,15 +112,17 @@ class HostFunctions(unittest.TestCase):
         self.assertIsNone(inst["mode"])
 
     def test_nothing_is_shadowed_when_nothing_is_disabled(self):
+        """Every function of the list that the host did not disable is PHP's own (internal), never
+        a stand-in — checked by reflection, not by what it returns (set_time_limit() may answer
+        false on a host that refuses it without disabling it)."""
         out = self.run_probe([])
         self.assertEqual(out["disabled"], [])
-        for fn in ("link", "chmod", "set_time_limit", "ini_get", "tempnam", "disk_free_space"):
+        for fn, internal in out["internal"].items():
             with self.subTest(fn=fn):
+                if internal is not None:          # curl_exec without the curl extension: absent
+                    self.assertTrue(internal, f"{fn} is shadowed by a stand-in")
                 self.assertTrue(out["calls"][fn]["ok"], out["calls"][fn])
         self.assertEqual(out["calls"]["ini_get"]["value"], "96M")
-        self.assertTrue(out["calls"]["set_time_limit"]["value"])
-        self.assertEqual(out["calls"]["tempnam"]["value"], "path")
-        self.assertEqual(out["calls"]["disk_free_space"]["value"], "n")
 
 
 if __name__ == "__main__":

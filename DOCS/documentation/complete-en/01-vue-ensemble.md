@@ -138,7 +138,7 @@ languages: English, French, Spanish, Dutch
 plugins in the signed catalogue
 :::
 ::: keynum
-**≈ 92,000**
+**≈ 94,000**
 lines of JavaScript (+ ≈ 93,000 in the Advanced Studio)
 :::
 ::: keynum
@@ -146,14 +146,14 @@ lines of JavaScript (+ ≈ 93,000 in the Advanced Studio)
 resolution levels of the demonstration volume (native, 512, 256)
 :::
 ::: keynum
-**683**
+**707**
 automatic test files
 :::
 ::::
 
 A few version landmarks, valid at the date of this document:
 
-- web platform **1.96.1**; preparation pipeline **0.23.3**;
+- web platform **1.101.3**; preparation pipeline **0.23.3**;
 - current data format: [format 6]{.pill .green}, the one the pipeline writes by default. Formats 1 to 5 are converted in place by a Data update (chapter 17);
 - every release is checked by the automatic tests before it is published.
 
@@ -171,7 +171,7 @@ This document has **21 chapters**, plus chapters **13A and 13B** on the Advanced
 | 12 – 13 | The tools one by one, then under the bonnet | biologist |
 | 13A – 13B | The Advanced Studio: ImageJ-style tools, stacks, macros | biologist |
 | 14 | The administration panel in brief | administrator |
-| 15 | Plugins, trust and the signed catalogue | administrator |
+| 15 | Plugins, trust and the marketplaces | administrator |
 | 16 | Customising and translating | administrator |
 | 17 | Data in depth: files, formats, migrations, import | administrator, technician |
 | 18 | Hosting, updating, publishing a release | system administrator |

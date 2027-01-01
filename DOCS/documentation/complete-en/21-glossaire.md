@@ -19,6 +19,9 @@ Atlas
 Atomic
 : Said of an operation that succeeds in full or not at all, with no intermediate state visible. Publishing a dataset is atomic. → chapters 8 and 17
 
+Background conversion
+: Converting a dataset on the server with no administration page open. A Python server does it by itself; a PHP host needs a scheduled task. → chapters 17 and 18
+
 Background noise
 : Stray signal present even where there is nothing to see (scattered light, sensor electronics). → chapter 5
 
@@ -47,7 +50,7 @@ Calibration (physical)
 : The real size of a voxel, in micrometres, in each direction. Without it, the scale bar and measurements do not exist. → chapters 4 and 9
 
 Catalogue
-: Two meanings to tell apart: the list of the site's datasets, generated on demand from the files, and the signed plugin catalogue, from which tools are installed. → chapters 3 and 15
+: Two meanings to tell apart: the list of the site's datasets, generated on demand from the files, and the signed list of plugins behind a marketplace, from which tools are installed. → chapters 3 and 15
 
 Cell tracking
 : Following each cell from frame to frame in a time-lapse (trajectories, lineages, divisions). → chapter 8
@@ -69,6 +72,9 @@ Confocal (microscope)
 
 Context (page or panel)
 : The situation a page runs in: alone, or embedded as a panel (Compare, split view). A plugin loads in a panel only if it has declared it can. → chapter 15
+
+Cron (scheduled task)
+: The clock of a host: it starts a command at regular intervals. On a PHP host, it is what keeps a background conversion going. → chapter 18
 
 CSP (Content Security Policy)
 : A rule given to the browser: run only scripts that carry a single-use code (nonce) and come from the site itself. → chapter 19
@@ -103,6 +109,9 @@ Display bricks (WebP Q30)
 Ed25519 (signature)
 : A digital signature method: a "wax seal" that only the publisher can apply and that anyone can verify. → chapter 19
 
+Edition
+: Which platform is installed: `official`, or `fork_<name>`. A plugin made for another edition is not loaded, unless you force it. → chapters 15 and 18
+
 Embryonic day (E8.5)
 : The age of a mouse embryo: E8.5 means eight and a half days after fertilisation. The platform reads the stage from the file name (E8-5 means E8.5). → chapter 8
 
@@ -129,6 +138,12 @@ Fingerprint (hash, SHA-256)
 
 Fluorophore
 : A molecule that absorbs light and re-emits it in another colour; it is what labels a structure in the sample. One channel corresponds to one fluorophore. → chapter 4
+
+Fork
+: A version of Lumen3D developed and published by someone else. A site follows the official repository or one fork, and can come back. → chapter 18
+
+Frozen core
+: The part of the platform a fork must not modify: updater, signature checks, plugin barriers, security policy. The analysis of a fork checks it. → chapter 18
 
 Gamma
 : A setting that brightens or darkens the mid-tones without touching the extremes. → chapter 11
@@ -208,6 +223,9 @@ Macro
 Manifest
 : A file that describes the content of a dataset (levels, bricks, packs). → chapter 7
 
+Marketplace
+: The store of plugins inside the [Plugins]{.ui} tab. The official one is signed and approved for you; the plugins of any other wait for your own approval. → chapter 15
+
 Mask
 : A black-and-white image that says which pixels count (white) and which are discarded (black). → chapter 5
 
@@ -269,7 +287,7 @@ Planes
 : The `planes/` folder of format 2: one file per z plane of the native level, to read an XY slice without loading 64 planes. → chapter 7 (and 17)
 
 Plugin
-: An optional tool added to the platform (measurement, capture, filter, graph…), installed from the signed catalogue. It lands in one of four places: the toolbar, the channel panel, the list of render modes or the Studio. → chapters 12 and 15
+: An optional tool added to the platform (measurement, capture, filter, graph…), installed from a marketplace or sent as a `.zip`. It lands in one of four places: the toolbar, the channel panel, the list of render modes or the Studio. → chapters 12 and 15
 
 PNG
 : A lossless image format; the planes of format 2 are 512×512 PNG tiles. → chapter 7 (and 17)

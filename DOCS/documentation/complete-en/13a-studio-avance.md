@@ -7,7 +7,7 @@
 :::
 
 ::: note
-The Advanced view is a plugin, **Advanced Studio** (catalogue name, version 1.8.2 at the time of writing). The administrator installs it from the Catalog tab; it needs web platform 1.88.0 or later. Without it, the Studio shows only its Simple view (chapter 12). Macros, the other half of this plugin, have their own chapter (13B).
+The Advanced view is a plugin, **Advanced Studio** (catalogue name, version 1.8.6 at the time of writing). The administrator installs it from the marketplace ([Plugins]{.ui} tab, chapter 15); it needs web platform 1.88.0 or later. Without it, the Studio shows only its Simple view (chapter 12). Macros, the other half of this plugin, have their own chapter (13B).
 :::
 
 ## 13A.1 Two views of one Studio
@@ -82,7 +82,7 @@ The Advanced view exists only in the volume viewer, on **3D** and **Live** datas
 
 The figure you brought from the viewer is a **slab** of slices (for the Z-stack browser, the slices under its bar). The Z Project dialog turns it into an ImageJ image, exactly as ImageJ's own [Image › Stacks › Z Project…]{.ui} does.
 
-![Two Z Project dialogs: left, a dataset without a TIFF (Resolution row); right, a timelapse whose original TIFF was found (Source row). A dialog shows one of the two, never both.](img-en/ch13a/z-project.png){.shot width=92%}
+![Two Z Project dialogs: left, a dataset without a TIFF (Resolution row); right, a dataset whose original TIFF was found (Source row). A dialog shows one of the two, never both.](img-en/ch13a/z-project.png){.shot width=92%}
 
 ::: legend
 | n | what it is |
@@ -91,16 +91,35 @@ The figure you brought from the viewer is a **slab** of slices (for the Z-stack 
 | 2 | [Projection type]{.ui} |
 | 3 | [Resolution]{.ui} (left): one row per level of the dataset, with its memory at 8 and 32 bits |
 | 4 | [Source]{.ui} (right): original TIFF or processed volume, shown only when the dataset has a TIFF |
-| 5 | [Process channels separately]{.ui} |
 :::
 
 - **Projection type**: [Average Intensity]{.ui} (the default the first time), [Max Intensity]{.ui}, [Min Intensity]{.ui}, [Sum Slices]{.ui}, [Standard Deviation]{.ui}, [Median]{.ui}, or [Stack (no projection)]{.ui}, which keeps every slice as a real z-stack (§ 13A.5). The method you choose is remembered for the next time (except *Stack (no projection)*).
 - **Resolution**: each row shows the size, the channel count and the memory at 8 and 32 bits, for instance `1946 × 1946 px, 3 ch — 11 MB (8-bit) / 43 MB (32-bit)`. A row is offered only if the result **and one undo copy** fit in the memory of the view; a level that does not fit is marked *too large for this device* (§ 13A.12).
-- **Process channels separately** (shown when the figure has several channels): after loading, the Studio also opens **one image per channel** beside the composite, in one grid (as [Image › Color › Split Channels]{.ui}). Your answer is remembered.
+- **Several channels give one image**: a composite, with one channel per position of the channel slider. If you want separate images, use [Image › Color › Split Channels]{.ui} afterwards.
 - A figure that is a **single plane** has no slice fields: the dialog says *The figure is a single plane: it opens as it is stored.*
 - On a timelapse, the image is taken from the **frame of the figure**.
 
-While it loads, the status bar shows the band, the planes and the voxels read (`Loading 40 % — band 2/5, planes 1–72 — …`), with a [Cancel]{.ui} button. The result is a new image named after the dataset, the axis, the slices and the method.
+### While it loads
+
+The window of the new image opens **at once**, with a loading card in its middle: what is being read (`Loading 40 % — band 2/5, planes 1–72 — …`), a progress bar and a [Cancel]{.ui} button.
+
+![Two images loading at the same time: each window has its own bar and its own Cancel button.](img-en/ch13a/chargements.png){.shot width=88%}
+
+::: legend
+| n | what it is |
+|--|--------------|
+| 1 | The window of the image being loaded, already under its name |
+| 2 | What is being read: band, planes and voxels |
+| 3 | The progress bar of **this** image |
+| 4 | [Cancel]{.ui}: stops this load only |
+| 5 | A second image, with its own bar |
+:::
+
+- **Several images can load at the same time**, each in its own window with its own bar. You can start another Z Project, or work on a finished image.
+- [Cancel]{.ui}, or closing the window, stops **that** load and no other.
+- When a load ends, its image comes to the front, unless you are working on another one.
+
+The result is named after the dataset, the axis, the slices and the method.
 
 ::: example
 **The demo slab.** The demo embryo is 1946 × 1946 pixels, 72 slices, 3 channels. A Max Intensity of the 72 slices at full resolution reads 72 × 1946² × 3 ≈ 818 million voxels and gives **one** image of 1946² × 3 bytes = **11 MB**. *Stack (no projection)* keeps all 72 slices: about **780 MiB** at 8 bits, plus the same again for undo. That fits only in the largest memory budget (2 GiB); with a smaller one, choose fewer slices or a coarser resolution.
@@ -164,7 +183,7 @@ Each open image has a **tab**. You arrange them like the windows of a desktop, i
 - drag a divider to resize; double-click a divider to even the panels out; double-click a tab to give its group the whole area;
 - [Window › Tile]{.ui} and [Window › Cascade]{.ui} rearrange everything; the layout comes back after a reload.
 
-![Z Project with *Process channels separately*: the composite and its channel views in one grid, one channel minimised into the dock, while a tab is dragged.](img-en/ch13a/canaux-separes.png){.shot width=68%}
+![After [Image › Color › Split Channels]{.ui}: the composite and its channel views in one grid, one channel minimised into the dock, while a tab is dragged.](img-en/ch13a/canaux-separes.png){.shot width=68%}
 
 ::: legend
 | n | what it is |

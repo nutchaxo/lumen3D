@@ -2,7 +2,7 @@
 title: "Handleiding voor de beheerder"
 subtitle: "Het beheerpaneel van Lumen3D, tabblad voor tabblad"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Webplatform 1.96.1"
+version: "Webplatform 1.101.3"
 date: "December 2026"
 abstract: "Alles wat u kunt doen vanuit het beheerpaneel van de site: datasets beheren en importeren, ze naar het huidige formaat brengen, de publieke site aanpassen, functies installeren en het platform bijwerken. Geschreven voor iemand die dit paneel nog nooit heeft gezien en niet kan programmeren."
 lang: nl
@@ -27,14 +27,14 @@ Het is geschreven voor iemand die **dit paneel nog nooit heeft gezien** en die *
 
 ## Het paneel in vier groepen
 
-Het linkermenu ordent de 18 tabbladen in **vier groepen**, afhankelijk van wat u aan het doen bent. Deze handleiding volgt dezelfde volgorde.
+Het linkermenu ordent de 17 tabbladen in **vier groepen**, afhankelijk van wat u aan het doen bent. Deze handleiding volgt dezelfde volgorde.
 
 | Groep | Tabbladen | Hoofdstukken |
 |---|---|---|
 | **Aan de slag** | Inloggen, rondleiding door het paneel | 1 – 2 |
 | **Gegevens** | Datasets · Importeren · Data-updates · Soorten data · Statistieken, opslag en integriteit | 3 – 7 |
 | **Publieke site** | Identiteit · Vormgeving · Pagina's · Pagina’s importeren / exporteren · Juridisch | 8 – 11 |
-| **Extensies** | Plug-ins · Catalogus | 12 – 13 |
+| **Extensies** | Plug-ins (de lijst, daarna de weergave *Marketplace*) | 12 – 13 |
 | **Systeem** | Updates (en de pagina *Versienotities*) · Verwerkingsketen · Beveiliging · Documentatie | 14 – 17 |
 | **Bijlagen** | Eerste installatie · Als er iets misgaat · Woordenlijst | A – C |
 
@@ -123,7 +123,7 @@ Een juist wachtwoord helpt dus niets zolang het bericht niet “Onjuiste inlogge
 ## 1.4. Herhaalde pogingen en duur van de sessie
 
 ::: warning
-**Het paneel beschermt zich tegen herhaalde pogingen.** Elke mislukte poging wordt geteld **vóór** de controle van het wachtwoord, per adres: na **10 mislukte pogingen in 15 minuten** is de toegang **15 minuten** geblokkeerd (“Te veel pogingen. Probeer het over N min opnieuw.”, in de taal van het paneel; hetzelfde bericht geldt voor het wijzigen van het wachtwoord, het goedkeuren van een plug-in en de installatie vanuit de Catalogus). Een algemene grens van 200 pogingen per 15 minuten beschermt de site bovendien tegen een aanval vanaf meerdere adressen.
+**Het paneel beschermt zich tegen herhaalde pogingen.** Elke mislukte poging wordt geteld **vóór** de controle van het wachtwoord, per adres: na **10 mislukte pogingen in 15 minuten** is de toegang **15 minuten** geblokkeerd (“Te veel pogingen. Probeer het over N min opnieuw.”, in de taal van het paneel; hetzelfde bericht geldt voor het wijzigen van het wachtwoord, het goedkeuren van een plug-in en de installatie vanuit de marketplace). Een algemene grens van 200 pogingen per 15 minuten beschermt de site bovendien tegen een aanval vanaf meerdere adressen.
 :::
 
 - Een verkeerde gebruikersnaam kost **evenveel tijd** als een verkeerd wachtwoord: niemand kan raden welke accounts bestaan.
@@ -158,7 +158,7 @@ Na het inloggen is het scherm verdeeld in drie zones die nooit veranderen: het *
 |-|----------------------|
 | 1 | Groep **Gegevens**: Datasets, Importeren, Data-updates, Data-integriteit, Soorten data, Statistieken, Opslag (hoofdstuk 7). |
 | 2 | Groep **Publieke site**: Identiteit, Vormgeving, Pagina's, Pagina’s importeren / exporteren, Juridisch. |
-| 3 | Groep **Extensies**: Plug-ins, Catalogus. |
+| 3 | Groep **Extensies**: Plug-ins. |
 | 4 | Groep **Systeem**: Updates, Verwerkingsketen, Beveiliging, Documentatie. |
 | 5 | **Kruimelpad**: “groep › tabblad” dat open is. |
 | 6 | Lichte of donkere **thema** van het paneel (alleen uw eigen weergave). |
@@ -228,8 +228,7 @@ Is er een **import bezig**, dan vragen uitloggen en links die het paneel verlate
 | **Pagina's** | De inhoud van de pagina's wijzigen (start, over…) | Vaak |
 | **Pagina’s importeren / exporteren** | Pagina's tussen sites verplaatsen, meerdere versies per pagina bewaren | Af en toe |
 | **Juridisch** | Juridische tekst | Zelden |
-| **Plug-ins** | De functies van de viewer in- en uitschakelen, goedkeuren | Zelden |
-| **Catalogus** | Functies installeren, bijwerken, verwijderen | Zelden |
+| **Plug-ins** | De functies van de viewer installeren, activeren, goedkeuren, bijwerken, verwijderen | Zelden |
 | **Updates** | Het **platform**, de plug-ins en het pakket van de verwerkingsketen bijwerken | Af en toe |
 | **Verwerkingsketen** | Het hulpmiddel downloaden dat nieuwe data voorbereidt | Zelden |
 | **Beveiliging** | Wachtwoord en rechten | Zelden |
@@ -929,6 +928,7 @@ Dit bericht verschijnt wanneer u op **uitloggen** klikt of op een link die het p
 - Een gepubliceerde dataset heeft een **formaat** (1 tot 6). Het huidige formaat is **6**.
 - Dit tabblad brengt ze **ter plekke** op niveau, zoals een software-update.
 - U kiest **wie het werk doet**: deze browser of de server. Niets is verplicht.
+- Een dataset kan ook **op de achtergrond** worden omgezet, met de pagina dicht (§5.11).
 :::
 
 ::: analogy
@@ -973,6 +973,51 @@ De stap 5 → 6 heet `m006-q30` (`dataset_migrations.py`, `js/migrations/m006-q3
 
 ## 5.3. Overzicht van het tabblad
 
+### De scan bij het openen
+
+Bij het openen van het tabblad, en bij elke klik op [Vernieuwen]{.ui}, leest het paneel de datasets **in kleine groepen na elkaar** en toont het hoever het is.
+
+![De scan bezig: de balk loopt op, de lijsten vullen zich eronder.](img-nl/tab-dataupdates-scan.png){.shot width=88%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | De kaart **Datasets scannen** en zijn teller: gelezen / gevonden, percentage. |
+| 2 | [Stoppen]{.ui}: beëindigt de scan meteen. |
+| 3 | De **voortgangsbalk**. |
+| 4 | “Nu bezig met …”: de dataset die wordt gelezen (“+ n meer” wanneer ze in groep worden gelezen). |
+| 5 | De voorlopige telling: “n bij te werken”, “n up-to-date”, “n te controleren”. |
+| 6 | De lijst **Bij te werken datasets**, die zich gaandeweg vult. |
+:::
+
+- Een rij die al gelezen is, is **meteen bruikbaar**: u hoeft het einde niet af te wachten om op [Bijwerken]{.ui} te klikken.
+- [Alles bijwerken]{.ui}, [Vernieuwen]{.ui} en de **snelheidstest** wachten tot de scan klaar is (onder de snelheidstest: “Beschikbaar zodra de scan klaar is.”).
+- Aan het einde krimpt de kaart tot één regel: “34 datasets gelezen in 6 s”, met de eindtelling.
+- Komt u terug in het tabblad terwijl er een conversie loopt, dan wordt de scan niet opnieuw gestart.
+
+::: warning
+**Een gestopte scan heeft niet alles gelezen.** Na [Stoppen]{.ui}, een verlopen sessie of een hoster die niet meer antwoordt, zegt de kaart “Scan gestopt na 12 van 34 datasets. Vernieuw om de rest te lezen.”. [Alles bijwerken]{.ui} blijft dan grijs. Een onleesbare dataset wordt bij naam genoemd: “Een dataset kon niet worden gelezen (…). Vernieuw om het opnieuw te proberen.”.
+:::
+
+### De drie lijsten
+
+| Lijst | Wat erin staat |
+|---|---|
+| **Bij te werken datasets** | Die met minstens één stap te doen, of een herstel. |
+| **Te controleren (n)** | Die met een **probleem** en niets om te converteren, met de reden in gewone taal. |
+| **Up-to-date (n)** | Die met het nieuwste formaat (inklapbaar blok, open tijdens de scan). |
+
+De mogelijke redenen in **Te controleren**:
+
+| Bericht | Wat te doen |
+|---|---|
+| de dataset heeft geen brick-manifest | Importeer hem opnieuw (hoofdstuk 4). |
+| het brick-manifest van de dataset is ongeldig · de brickbestanden van de dataset zijn inconsistent | Start **Data-integriteit** (§7.3) voor het detail; importeer opnieuw, of herstel een back-up. |
+| de map van deze dataset verwijst buiten de gegevensmap | De map is een koppeling: zet de echte map op zijn plaats. |
+| deze dataset kon niet worden gelezen | [Vernieuwen]{.ui}; houdt het aan, kijk dan in het serverlogboek. |
+
+### Tijdens een conversie
+
 ![Het tabblad tijdens een conversie: de ene dataset op deze browser, de andere op de server.](img-nl/dupd-running.png){.shot width=88%}
 
 ::: legend
@@ -980,13 +1025,15 @@ De stap 5 → 6 heet `m006-q30` (`dataset_migrations.py`, `js/migrations/m006-q3
 |-|----------------------|
 | 1 | [Pauzeren]{.ui} (of [Hervatten]{.ui}); ernaast [Vernieuwen]{.ui} en [Alles bijwerken]{.ui}. |
 | 2 | De **strook met de twee wachtrijen**: een label per uitvoerder, met zijn status. |
-| 3 | De **kaart van een dataset**: naam, soort, “formaat 1 → 5”, geschatte eenheden en grootte, genummerde **stappen**. |
+| 3 | De **kaart van een dataset**: naam, soort, “formaat 4 → 6”, geschatte eenheden en grootte, genummerde **stappen**. |
 | 4 | De **uitvoerderskiezer**: [Deze browser]{.ui} of [De server]{.ui}. |
-| 5 | Het **voortgangsgebied**: “stap i van n”, balk, percentage, voltooide eenheden, **resterende tijd**, eenheden per minuut. |
+| 5 | Het **voortgangsgebied**: “stap i van n”, balk, percentage, voltooide eenheden, **resterende tijd**, eenheden per minuut. De balk begint bij **0 %** en telt alleen de eenheden met gegevens mee; de andere staan apart: “N zonder gegevens, al klaar”. |
 | 6 | Het kruisje: **annuleren**: “De voortgang van deze update verwijderen? De dataset blijft zoals hij was.” |
 :::
 
-Van boven naar beneden: de kop met zijn knoppen, de kaart **Snelheidstest**, de kaart **Bij te werken datasets**, daarna drie inklapbare blokken: **Up-to-date**, **Gegevensformaten**, **Geschiedenis**. [Alles bijwerken]{.ui} verwerkt alle datasets die klaar zijn, één per uitvoerder tegelijk.
+Van boven naar beneden: de kop met zijn knoppen, de regel van de scan, de kaart **Bij te werken datasets** (met het vak voor de achtergrond, §5.11, en de lijsten), de kaart **Snelheidstest**, en twee blokken: **Gegevensformaten** en **Geschiedenis**.
+
+[Alles bijwerken]{.ui} verwerkt alle datasets die klaar zijn, één per uitvoerder tegelijk. Het laat die **In een ander tabblad** staan (§5.7) en die welke aan de **achtergrond** zijn toevertrouwd (§5.11).
 
 Alles bijgewerkt: “Alle datasets hebben het nieuwste formaat.”. Geen gepubliceerd volume: “Geen gepubliceerde volumedataset.”.
 
@@ -997,13 +1044,14 @@ Twee “uitvoerders” kunnen het werk doen:
 | Uitvoerder | Wie rekent | Wat nodig is |
 |---|---|---|
 | **Deze browser** | Uw browser downloadt de bricks, zet ze opnieuw samen (Web Workers) en stuurt het resultaat **eenheid voor eenheid** terug. | Een browser die kan comprimeren, PNG-tegels exact terug kan lezen en verliesloze WebP kan coderen; voor stap 5 → 6 ook verliesgevende WebP (kwaliteit 30). |
-| **De server** | De server converteert zelf, via kleine verzoeken met een tijdslimiet. Geschikt voor gedeelde hosting. | Decoderen (en, voor stap 3 → 4, coderen) van verliesloze WebP (GD van PHP of Pillow van Python), zlib, NumPy aan Python-kant, minstens 128 MiB per verzoek en 10 s uitvoertijd. **Stappen 4 → 5 en 5 → 6: alleen Python-server.** |
+| **De server** | De server converteert zelf, via kleine verzoeken met een tijdslimiet. Geschikt voor gedeelde hosting. | WebP lezen en schrijven (GD van PHP of Pillow van Python): verliesloos vanaf stap 3 → 4, verliesgevend voor 4 → 5 en 5 → 6. Verder zlib, NumPy aan Python-kant, minstens 128 MiB per verzoek en 10 s uitvoertijd. |
 
 - De keuze gebeurt **per dataset**, **vóór** het starten; ze is **tijdens de uitvoering vergrendeld** en tussen twee uitvoeringen te wijzigen.
 - Een uitvoerder die het niet kan, is **grijs**, met een tooltip die zegt waarom (bijvoorbeeld “de server kan lossless WebP-afbeeldingen niet decoderen”).
 - Elke uitvoerder heeft **zijn eigen wachtrij**: een dataset op de browser en een andere op de server worden **tegelijk** geconverteerd.
 - Een stap die de gekozen uitvoerder niet kan, wordt aan de andere toevertrouwd. Kan geen van beide het: “geen uitvoerder” in het rood.
 - Het label **★** markeert de uitvoerder die **het snelst was in de snelheidstest**.
+- **Alles op:** [Deze browser]{.ui} / [De server]{.ui}, bovenaan de kaart, stelt alle datasets in één keer in.
 - Beide schrijven in **hetzelfde journaal** aan serverzijde: u kunt van uitvoerder wisselen en hervatten.
 
 ::: tip
@@ -1011,7 +1059,17 @@ Staat op een gedeelde hosting de optie [De server]{.ui} op grijs, dan **werkt [D
 :::
 
 ::: note
-**De stappen 4 → 5 en 5 → 6 op een PHP-host.** Een PHP-server kan deze stappen niet zelf uitvoeren: de tooltip van [De server]{.ui} zegt “op deze server draait deze update in de browser”. De browser vraagt de server wat hij moet lezen, berekent elke eenheid en stuurt die terug; de server controleert alles en stelt het resultaat samen. Er is een browser nodig die WebP **met** verlies kan coderen (anders: “deze browser kan geen WebP-afbeeldingen met verlies coderen”). Gemeten op de demodataset E8 (een oud formaat 1): stap 4 → 5 duurde **339 eenheden en 4 minuten** in de browser.
+**De stappen 4 → 5 en 5 → 6 op een PHP-host.** Sinds versie **1.101.0** voert een PHP-server **alle** stappen zelf uit. [Deze browser]{.ui} wordt voor deze twee stappen toch standaard voorgesteld, ook als de snelheidstest de server als winnaar geeft: de test zet een eenvoudig blok om en ziet dit verschil niet.
+:::
+
+| Op PHP, stappen 4 → 5 en 5 → 6 | Deze browser | De server |
+|---|---|---|
+| **Snelheid** | De snelste: meerdere werkers tegelijk | Eén eenheid tegelijk; ongeveer **3 tot 4 keer trager** dan een Python-server |
+| **Pagina dicht** | De conversie pauzeert | Ze kan doorgaan **op de achtergrond** (§5.11) |
+| **Wanneer kiezen** | U zit voor het scherm | Veel te converteren, 's nachts, of een bescheiden computer |
+
+::: tech
+Een eenheid van stap 4 → 5 kan ongeveer een minuut PHP vragen, meer dan een gedeelde hosting aan één verzoek toestaat. De server doet ze dus **in stukken** die één voor één worden bewaard: een afgebroken verzoek verliest alleen het stuk dat bezig was. Beide uitvoerders kunnen elkaar op dezelfde dataset aflossen. Op de demodataset E8 (een oud formaat 1) duurde stap 4 → 5 **339 eenheden en 4 minuten** in de browser.
 :::
 
 ## 5.5. De snelheidstest
@@ -1029,7 +1087,7 @@ Eén knop: [Test starten (5 s)]{.ui} (daarna [Opnieuw]{.ui}). Gedurende 5 second
 | 4 | Het **oordeel**: “De server is 1,2× sneller: deze wordt standaard voorgesteld voor elke dataset.” |
 :::
 
-Zijn beide even snel: “Beide uitvoerders zijn even snel: kies er een.”. Een onbruikbare kant toont **zijn reden** in plaats van een score. Het resultaat wordt in deze browser bewaard (“Getest op …”). De test is niet beschikbaar tijdens een update.
+Zijn beide even snel: “Beide uitvoerders zijn even snel: kies er een.”. Een onbruikbare kant toont **zijn reden** in plaats van een score. Het resultaat wordt in deze browser bewaard (“Getest op …”). De test is niet beschikbaar tijdens een update en tijdens de scan van de datasets.
 
 ## 5.6. Een update starten, stap voor stap
 
@@ -1037,7 +1095,7 @@ Zijn beide even snel: “Beide uitvoerders zijn even snel: kies er een.”. Een 
 1. (Optioneel) Start de **snelheidstest**.
 2. Kies voor elke dataset de **uitvoerder** (de ★ wordt vanzelf voorgesteld).
 3. Klik op [Bijwerken]{.ui}, of op [Alles bijwerken (n)]{.ui}.
-4. **Houd het tabblad open** tot het einde: “Houd dit tabblad open: sluiten of verlaten pauzeert de updates.”
+4. **Houd het tabblad open** tot het einde: “Houd dit tabblad open: sluiten of verlaten pauzeert de updates.” Wilt u het kunnen sluiten, ga dan via de achtergrond (§5.11).
 5. Een toast “{naam} bijgewerkt naar formaat {v}” bevestigt elke voltooide dataset.
 :::
 
@@ -1045,16 +1103,17 @@ De hoofdknop heet [Herstellen]{.ui} als de dataset zegt up-to-date te zijn maar 
 
 ## 5.7. Tijdens de conversie
 
-![Het tabblad Data-updates in rust: de snelheidstest en per dataset het formaat, het aantal eenheden en de grootte.](img-nl/tab-dataupdates.png){.shot width=88%}
+![Het tabblad Data-updates in rust: de scan is klaar, en per dataset het formaat, het aantal eenheden en de grootte.](img-nl/tab-dataupdates.png){.shot width=88%}
 
 ::: legend
 | n | wat het is |
 |-|----------------------|
-| 1 | Knop [Alles bijwerken]{.ui} (19) |
-| 2 | Knop [Test starten]{.ui} (5 s), de snelheidstest |
-| 3 | Vinkje “Vorige versie bewaren” |
-| 4 | Datasetrij: formaat 5 → 6, 177 eenheden, 125 MB (grootte blijft op de rij) |
-| 5 | Uitvoerder: Deze browser / De server |
+| 1 | Knop [Alles bijwerken (n)]{.ui}. |
+| 2 | De regel van de **afgeronde scan** en zijn telling. |
+| 3 | Vinkje [Vorige versie bewaren]{.ui}. |
+| 4 | Datasetrij: formaat 5 → 6, aantal eenheden, grootte. |
+| 5 | Keuze van de uitvoerder: [Deze browser]{.ui} / [De server]{.ui}. |
+| 6 | [Op de achtergrond]{.ui} (§5.11) en [Bijwerken]{.ui}. |
 :::
 
 Getoonde statussen: **Wacht op zijn beurt** (“volgende op de server”), **Bezig**, **Pauzeren…**, **Gepauzeerd** (met de oorzaak: tabblad verlaten, pagina gesloten, sessie verlopen, server onbereikbaar), **Samenstellen** (“Vlakken samenstellen x/y”, “samenstellen en publiceren…”), **Mislukt** (met de oorzaak), en **In een ander tabblad** (zie hieronder).
@@ -1089,11 +1148,11 @@ Mislukt een update door een tijdelijke oorzaak (een werker die vastloopt, een ve
 | n | wat het is |
 |-|----------------------|
 | 1 | **Gegevensformaten**: het nieuwste formaat (6) en de lijst van de vijf updates (“1 → 2”… “5 → 6”). |
-| 2 | **Geschiedenis**: de bewerkingen die in deze browser zijn onthouden (tot 1000 regels). |
+| 2 | **Geschiedenis**: de laatste bewerkingen (hoogstens 1000), onthouden in deze browser. |
 | 3 | [Wissen]{.ui}: maakt de geschiedenis leeg. |
 :::
 
-Een geschiedenisregel toont “formaat {v} · {n} eenheden · {duur} · {uitvoerder}”, of de **reden van de mislukking**. Het blok **Up-to-date (n)** somt de datasets op die al het juiste formaat hebben. De drie blokken blijven open of dicht staan terwijl het tabblad zichzelf bijwerkt.
+Een geschiedenisregel toont “formaat {v} · {n} eenheden · {duur} · {uitvoerder}”, of de **reden van de mislukking**. Conversies op de achtergrond staan er niet in: ze staan in hun eigen vak (§5.11). De blokken blijven open of dicht staan terwijl het tabblad zichzelf bijwerkt.
 
 ## 5.9. Beveiligingen en fouten
 
@@ -1104,6 +1163,9 @@ Een geschiedenisregel toont “formaat {v} · {n} eenheden · {duur} · {uitvoer
 - **Grootte van de verzendingen (PHP-hosting)**: een verzoek is nooit groter dan het kleinste van **32 MiB** en `post_max_size` − 64 KiB (minstens 1 MiB). Een groter resultaat wordt **in stukken** verstuurd en door de server weer samengevoegd; een samengestelde eenheid mag tot **256 MiB** wegen. Dat geldt ook voor de stappen 1 → 2 en 3 → 4 die in de browser worden uitgevoerd: een dataset in formaat 1 of 3 wordt zelfs met een kleine `post_max_size` geconverteerd.
 - **Slot**: elke update werkt onder een vergrendelbestand in `uploads/migrations/`. Kan de server het niet nemen (schrijfrechten, of een **map** op de plaats van het bestand), dan wordt de stap geweigerd in plaats van zonder slot te draaien.
 - **Onderbroken na de laatste omschakeling**: zodra het nieuwe formaat op zijn plaats staat, maakt [Opnieuw proberen]{.ui} het werk af, en het kruisje (annuleren) wordt geweigerd (“De taak kon niet worden verwijderd.”) zodat de geconverteerde boom nooit wordt gewist. Klik op [Opnieuw proberen]{.ui}.
+- **Host die PHP-functies uitschakelt** (`link`, `chmod`, `set_time_limit`…): de conversie loopt sinds **1.101.3** tot het einde. Ontbreekt `link`, dan worden de verliesloze bestanden **gekopieerd** in plaats van gekoppeld: reken op iets meer ruimte tijdens stap 4 → 5.
+- **Onderbroken omschakeling**: werd de server stilgelegd tijdens de laatste wissel van mappen, dan **blijft de dataset in de lijst staan** met [Hervatten]{.ui}; een klik maakt de wissel af.
+- **Beschermd formaat**: een dataset opslaan in het tabblad Datasets verandert zijn formaat nooit meer. Een dataset die (vóór 1.100.1) per vergissing op zijn oude nummer is teruggezet, staat hier weer in de lijst; zijn update duurt maar **enkele seconden**, zonder iets opnieuw te converteren.
 
 | Bericht | Wat te doen |
 |---|---|
@@ -1126,6 +1188,91 @@ Voor een zeer grote dataset, of een te trage host, kan de conversie **op een com
 2. Start `python tools/convert_dataset.py DATA_WEB/3d/<map>`. Dat brengt de dataset tot het nieuwste formaat (6). `--list` toont alleen de wachtende stappen; `--keep-previous` bewaart de oude boom; `--to 4` stopt eerder.
 3. Een onderbroken conversie **gaat verder** waar ze stopte als u de opdracht opnieuw start.
 4. Sleep de geconverteerde map naar het tabblad **Importeren** (hoofdstuk 4): het aanvaardt een dataset in formaat 5 of 6 en controleert hem volledig voordat u hem kunt publiceren.
+:::
+
+## 5.11. Op de achtergrond converteren, met de pagina dicht
+
+::: tldr
+- [Op de achtergrond]{.ui}, op de rij van een dataset, vertrouwt zijn hele conversie aan **de server** toe.
+- Op een **Python-server** hoeft u niets in te stellen. Op een **PHP-hosting** is een **geplande taak** nodig.
+- Het tabblad zegt of de pagina **dicht mag**, of nog niet.
+:::
+
+::: analogy
+**Een nachtwaker.** Normaal zegt uw geopende pagina tegen de server “ga door”. Op de achtergrond komt om de paar minuten een nachtwaker langs, brengt het werk vooruit, noteert het uur van zijn ronde en gaat weer weg. Zonder nachtwaker wacht het werk.
+:::
+
+![Het vak van de achtergrond op een PHP-hosting, met een dataset onderweg.](img-nl/tab-dataupdates-background.png){.shot width=88%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | De **toestand**: “Conversie op de achtergrond staat aan” of “Nog geen conversie op de achtergrond”. |
+| 2 | De **laatste ronde**: “Een geplande taak kwam … geleden langs: …”. |
+| 3 | Het blok **Omzetten zonder deze pagina open te houden**: de inrichting. |
+| 4 | De **opdrachtregel** voor de cron van de hoster, met [Kopiëren]{.ui}. |
+| 5 | [Adres aanmaken]{.ui}: het geheime adres voor een online cron-dienst. |
+| 6 | Een dataset “Wordt op de achtergrond omgezet”, zijn voortgang en [Van de achtergrond halen]{.ui}. |
+:::
+
+### De taak instellen (PHP-hosting)
+
+Eén van de twee methoden volstaat:
+
+| Methode | Frequentie | Wat u doet |
+|---|---|---|
+| **De cron van de hoster** (in zijn configuratiescherm) | Elke **10 minuten** | Kopieer de getoonde opdracht, van het type `php "/…/api/migrations-cron.php"`. |
+| **Een online cron-dienst** (bijvoorbeeld cron-job.org) | Elke **5 minuten** | Klik op [Adres aanmaken]{.ui}, kopieer het adres en geef het aan de dienst. |
+
+::: tip
+**Geef de voorkeur aan de cron van de hoster als die bestaat**: elke ronde werkt tot **9 minuten**. Een aanroep van het geheime adres werkt hooguit **25 seconden**.
+:::
+
+::: warning
+**Het adres wordt maar één keer getoond**: kopieer het meteen. Wie het heeft, kan alleen de wachtende conversies laten doorgaan, niets anders. [Nieuw adres aanmaken]{.ui} vervangt het oude; [Adres vergeten]{.ui} verwijdert het.
+:::
+
+### Weten of de pagina dicht mag
+
+PHP kan niet zeggen of een hoster geplande taken aanbiedt. Elke ronde laat daarom een **tijdgestempeld spoor** na, en het vak leest het:
+
+| Wat het vak zegt | Mag de pagina dicht? |
+|---|---|
+| “Deze server zet de naar de achtergrond gestuurde datasets zelf om, of deze pagina nu open is of niet.” (Python-server) | **Ja.** |
+| “Een geplande taak kwam … geleden langs: de naar de achtergrond gestuurde datasets gaan door als deze pagina gesloten is.” (een ronde in de **laatste 20 minuten**) | **Ja.** |
+| “Er is op deze host nog geen geplande taak langsgekomen. …” | **Nog niet.** Stel de taak in. |
+| “De laatste geplande taak kwam … geleden langs. …” | **Nee**: de taak is gestopt. Controleer hem bij de hoster of de cron-dienst. |
+
+Zolang er geen taak langskomt, **wacht** een naar de achtergrond gestuurde dataset: “n dataset(s) wachten op de volgende geplande run.”.
+
+### Een dataset versturen, hem terugnemen
+
+::: steps
+1. Vink eerst [Vorige versie bewaren]{.ui} aan als u hem wilt: de keuze wordt bij het versturen genomen.
+2. Klik op [Op de achtergrond]{.ui} op de rij van de dataset: “{naam} wordt op de achtergrond omgezet.”.
+3. Zijn status gaat van “Wacht op de achtergrond” naar “Wordt op de achtergrond omgezet”. Het tabblad, als het open is, ververst zich elke 30 seconden.
+4. Aan het einde meldt het vak “op de achtergrond omgezet (formaat 6)”. De vermelding verdwijnt na **7 dagen**, of met het kruisje.
+:::
+
+- De datasets gaan **na elkaar**, met al hun stappen achter elkaar.
+- De knop verschijnt alleen als de server **alle** stappen van de dataset kan, en als hij niet al in de pagina loopt.
+- [Van de achtergrond halen]{.ui} geeft u de teugels terug. **Er gaat niets verloren**: [Hervatten]{.ui} gaat op dezelfde plek verder, in de pagina.
+
+### Wanneer een ronde stopt
+
+- Een fout stopt **alleen de betrokken dataset**; de andere gaan door.
+- Breekt de hoster het werk af (geheugen, tijd), dan wordt de dataset bij de volgende ronde **één keer opnieuw** geprobeerd. Bij de tweede afbreking op rij wordt hij **opzij gezet** met zijn reden.
+- [Opnieuw op de achtergrond]{.ui} zet hem weer in de wachtrij en houdt de al gedane eenheden.
+
+| Getoonde reden | Wat te doen |
+|---|---|
+| de server had te weinig geheugen (op PHP: zijn memory_limit) | Vraag de hoster `memory_limit` te verhogen, of converteer in [Deze browser]{.ui}. |
+| de server stopte het verzoek op zijn tijdslimiet (op PHP: max_execution_time) | Probeer opnieuw; anders verhoogt u die limiet, of gebruikt u [Deze browser]{.ui}. |
+| de host beëindigde het serverproces zonder melding (een limiet van de hosting: geheugen, tijd) | Een limiet van de hosting: gebruik [Deze browser]{.ui}. |
+| een onverwachte fout op de server | Open **Technische details** (hieronder). |
+
+::: tip
+**Technische details**, een ingeklapt blok onder het bericht, toont wat de server antwoordde. [Kopiëren]{.ui} zet die tekst op het klembord: stuur ze naar wie het platform onderhoudt. Er is geen SFTP en geen PHP-logboek voor nodig.
 :::
 
 # 6. Soorten data — de publieke naam van elke categorie
@@ -1283,6 +1430,7 @@ Dit tabblad controleert **elke dataset**, gepubliceerd of nog in import, op wat 
 | Ontbreekt er iets? | `metadata.json`, de miniatuur, het manifest en de index, elk pakket dat het manifest noemt (met de juiste lengte), de galerijafbeeldingen die in `metadata.json` staan. |
 | Is er iets teveel? | Losse of onderbroken bestanden, resten van een onderbroken update (`*.pre-swap`), galerijbestanden die niet in `metadata.json` staan, bestanden die een import nooit had gepland. |
 | Is het formaat het nieuwste? | Een dataset die nog niet in formaat 6 staat, krijgt de bevinding dat de conversie in afwachting is. |
+| Staat er een data-update halverwege? | Werkmappen van een gestopte update, een update die op de dataset werkt, een dataset die de data-updates niet kunnen lezen (`bricks/manifest.json` ontbreekt, of de map is een koppeling). |
 
 ::: note
 Een import die **nog bezig is**, wordt gecontroleerd tot wat er is aangekomen. De bevinding “Import bezig — gecontroleerd tot wat ontvangen is.” zegt dat. Controleer opnieuw zodra de overdracht klaar is.
@@ -1299,9 +1447,10 @@ Een import die **nog bezig is**, wordt gecontroleerd tot wat er is aangekomen. D
 | 2 | Vinkje “Alleen datasets met bevindingen” |
 | 3 | Statuspil “1 bevinding(en)” (waarschuwing) |
 | 4 | Knop [Opnieuw controleren]{.ui} (één dataset) |
+| 5 | Het tijdstip van de controle: “Gecontroleerd om …” |
 :::
 
-- Bovenaan vier kaarten: **In orde**, **Waarschuwingen**, **Fouten** en **Nieuwste formaat**.
+- Bovenaan vier kaarten: **In orde**, **Waarschuwingen**, **Fouten** en **Nieuwste formaat**. De kaart zegt ook **wanneer** de controle plaatsvond: “Gecontroleerd om 14:32”.
 - [Controle starten]{.ui} begint de controle van alle datasets. Daarna heet de knop [Opnieuw uitvoeren]{.ui}. De tabel vult zich naarmate de resultaten binnenkomen.
 - Het vakje [Alleen datasets met bevindingen]{.ui} verbergt de datasets zonder bevinding.
 - Per rij: de **status** (OK, of het aantal bevindingen), de **dataset** (met het label *import* bij een import), het **soort**, het **formaat**, en [Details]{.ui} met de bevindingen en hun oplossing.
@@ -1330,6 +1479,19 @@ De teksten hieronder zijn die van het paneel.
 
 ::: tip
 Een bevinding is een **waarschuwing** of een **fout**. Begin met de fouten. Een waarschuwing over het formaat verdwijnt zodra de conversie is uitgevoerd en de dataset opnieuw is gecontroleerd.
+:::
+
+### De bevindingen die bij de data-updates horen
+
+| Getoonde bevinding | Wat te doen |
+|---|---|
+| “Een data-update is gestopt voordat hij klaar was.” (met de namen van de mappen) | Open **Data-updates**. Staat de dataset in de lijst, hervat dan zijn update. Is hij bijgewerkt en opent hij correct, dan zijn die mappen resten en mogen ze weg. **Fout** als de map in gebruik ontbreekt (de dataset opent niet), anders waarschuwing. |
+| “Een data-update werkt aan deze dataset.” | Niets: wacht tot hij klaar is. Dit is een **informatie**: de dataset wordt als OK getoond. |
+| “De data-updates kunnen deze dataset niet lezen: bricks/manifest.json ontbreekt.” | Hervat een onderbroken update als er een is; importeer de dataset anders opnieuw. Dit is een **fout**. |
+| “De datasetmap is een koppeling naar een plek buiten de map van zijn type: de data-updates kunnen hem niet lezen.” | Zet de map zelf in de map van zijn type, in plaats van een koppeling. |
+
+::: note
+**Wanneer u in dit tabblad terugkomt**, worden de rijen die een update kan hebben gewijzigd (oud formaat, update bezig of onderbroken) **vanzelf opnieuw gelezen**: hun getoonde formaat is het juiste. De andere rijen houden het resultaat van de laatste controle; [Opnieuw uitvoeren]{.ui} leest alles opnieuw.
 :::
 
 ### Alleen-lezen?
@@ -1784,7 +1946,7 @@ Dit tabblad uit de groep **Publieke site** bewaart de **geschiedenis** van elke 
 | 2 | [Vernieuwen]{.ui}: leest de pagina's en hun versies opnieuw. |
 | 3 | [Bestand importeren…]{.ui} (§10.12). |
 | 4 | [Exporteren…]{.ui} (§10.11). |
-| 5 | De versie van deze site: “Deze site: v1.96.1”. |
+| 5 | De versie van deze site: “Deze site: v1.101.3”. |
 | 6 | De **dropzone**: zet een paginabestand neer, of klik om er een te kiezen. |
 | 7 | Een kaart “Gelijk aan “…””: de live pagina is identiek aan die versie. |
 | 8 | Een kaart “Gewijzigd sinds “…””: de pagina is veranderd sinds die versie. |
@@ -1946,7 +2108,7 @@ Een eenvoudige editor met vaste opmaak voor de juridische tekst. De secties word
 ::: chapter-intro
 - Bijna alles wat een bezoeker kan doen, wordt geleverd door een **plug-in**, een kleine zelfstandige module.
 - **Standaard mag een plug-in niet draaien**: u geeft toestemming.
-- U kunt wat niet nuttig is **verwijderen** en later iets **toevoegen**.
+- Alles gebeurt in **één tabblad**: de lijst, de pagina van elke plug-in en de weergave **Marketplace** (hoofdstuk 13).
 :::
 
 Dit is het technischste hoofdstuk, maar ook dat met de meeste controle. Neem de tijd om §12.1 te lezen: de rest volgt eruit.
@@ -1968,32 +2130,23 @@ Elke plug-in neemt een van de **vier plaatsen** in:
 
 ## 12.2. Het scherm
 
-![Het tabblad Plug-ins: 30 geïnstalleerde plug-ins, alle “dev” op deze demonstratiemachine.](img-nl/tab-plugins.png){.shot width=88%}
+![Bovenaan het tabblad Plug-ins: de twee knoppen, daarna een regel per plug-in.](img-nl/tab-plugins.png){.shot width=88%}
 
 ::: legend
 | n | wat het is |
 |-|----------------------|
-| 1 | Een **kaart per plaats**, vier in totaal: “Gereedschap (werkbalk)”, “Kanalen (per kanaal)”, “Weergavemodi (shaders)”, “Studio-weergaven”. |
-| 2 | De teller `actief / totaal` van de kaart. |
-| 3 | Een **regel per plug-in**. |
-| 4 | De **naam** en het **vertrouwensniveau**. |
-| 5 | De **schakelaar** actief / inactief. |
-| 6 | **Intrekken** (bij een plug-in die u hebt goedgekeurd). |
+| 1 | [Marketplace]{.ui}: opent de weergave waar u nieuwe plug-ins installeert (hoofdstuk 13). |
+| 2 | [Een eigen plugin uploaden]{.ui}: **verstuurt** een plug-in als `.zip` vanaf uw computer (§12.10). |
+| 3 | Een **kaart per plaats**, met zijn teller `actief / totaal`. |
+| 4 | Het **logo**, de **naam** en het **vertrouwensniveau** (§12.4). |
+| 5 | Versie · auteur · map · **vingerafdruk** van de code, daarna de **beschrijving** op twee regels. |
+| 6 | De **schakelaar** actief / inactief. |
+| 7 | [Intrekken]{.ui}: trekt de toestemming in (§12.5). Afwezig bij een plug-in `ingebouwd` of `dev`. |
 :::
 
-![Inzoomen op een plug-inregel.](img-nl/plugins-row.png){.shot width=88%}
+De vier kaarten: “Gereedschap (werkbalk)”, “Kanalen (per kanaal)”, “Weergavemodi (shaders)”, “Studio-weergaven”. **Klik op een regel** om de pagina van de plug-in te openen (§12.9).
 
-::: legend
-| n | wat het is |
-|-|----------------------|
-| 1 | De **naam** van de plug-in. |
-| 2 | Zijn **vertrouwensniveau**. |
-| 3 | Versie · auteur · map · **vingerafdruk** van de code. |
-| 4 | De schakelaar die **in- of uitschakelt**. |
-| 5 | [Intrekken]{.ui}: trekt de toestemming in (§12.5). Afwezig bij een plug-in `ingebouwd`. |
-:::
-
-Lege lijst: “Geen plug-ins geïnstalleerd — Plug-ins worden op aanvraag vanuit de catalogus geïnstalleerd.” met een knop [Catalogus openen]{.ui}. Laadt de lijst niet: “Kan de lijst met plug-ins niet laden.” en [Opnieuw proberen]{.ui}.
+Lege lijst: “Geen plug-ins geïnstalleerd — Plugins worden op verzoek vanuit de marketplace geïnstalleerd.”: klik bovenaan op [Marketplace]{.ui}. Laadt de lijst niet: “Kan de lijst met plug-ins niet laden.” en [Opnieuw proberen]{.ui}.
 
 ## 12.3. Een plug-in in- of uitschakelen
 
@@ -2007,7 +2160,7 @@ Zet de schakelaar om. De wijziging wordt meteen opgeslagen en gaat in **bij de e
 **Eén enkele bescherming**: er moet altijd **minstens één weergavemodus actief** blijven. Probeert u de laatste uit te schakelen: “Er moet minstens één weergavemodus actief blijven.”
 :::
 
-**Eén bewerking tegelijk.** Zolang een installatie, een update of een verwijdering van een plug-in loopt (in Plug-ins, Catalogus of Updates), wordt een tweede geweigerd: “Er is al een pluginbewerking bezig.”. Wacht tot de eerste klaar is.
+**Eén bewerking tegelijk.** Zolang een installatie, een update of een verwijdering van een plug-in loopt (in Plug-ins, zijn weergave Marketplace of Updates), wordt een tweede geweigerd: “Er is al een pluginbewerking bezig.”. Wacht tot de eerste klaar is.
 
 ## 12.4. De vertrouwensniveaus — waarom ze bestaan
 
@@ -2023,19 +2176,25 @@ Een plug-in is **echte code** die in de browser van de bezoekers draait. Een kwa
 | **`beschermd`** | De laatste actieve weergavemodus | De schakelaar is grijs. |
 | **`niet compatibel`** | Hij vraagt een andere versie van het platform | Grijs; zie hoofdstuk 14. |
 | **`update beschikbaar`** | Er bestaat een nieuwere, compatibele versie | Zie §12.6. |
+| **`niet ondersteund (geforceerd)`** | Gemaakt voor een andere editie van het platform; u hebt gekozen hem toch uit te voeren | Zie §14.7. |
 
 **De vingerafdruk** (de code van het type `#06c7945439b8`, onder elke naam) ondertekent de exacte inhoud van de bestanden. Uw toestemming is **aan precies die vingerafdruk gebonden**: wijzigt iemand één teken van de plug-in, dan verandert de vingerafdruk, vervalt de toestemming en valt de plug-in terug op **niet vertrouwd**. Een goedgekeurde plug-in kan dus niet stiekem worden vervangen.
 
 ## 12.5. Een niet-vertrouwde plug-in goedkeuren
 
-U ziet dit geval als iemand een plug-in op de server zet (via FTP) in plaats van via de Catalogus.
+U ziet dit geval bij elke plug-in die niet uit de officiële marketplace komt:
+
+- een plug-in die u **als `.zip` hebt verstuurd** (§12.10);
+- een plug-in uit een **marketplace die u hebt toegevoegd** (§13.5);
+- een plug-in die via FTP **op de server is gezet**;
+- een al goedgekeurde plug-in waarvan **een bestand is gewijzigd**.
 
 ![Een niet-goedgekeurde plug-in.](img-nl/plugins-untrusted.png){.shot width=88%}
 
 ::: legend
 | n | wat het is |
 |-|----------------------|
-| 1 | Het rode label **NIET VERTROUWD**: de plug-in wordt niet geladen. |
+| 1 | Het rode label **niet vertrouwd**: de plug-in wordt niet geladen. |
 | 2 | [Goedkeuren (sandbox)]{.ui}: de plug-in draait geïsoleerd. **Aanbevolen keuze.** |
 | 3 | [Goedkeuren (in de pagina)]{.ui}: de plug-in draait met de volledige rechten van de pagina. |
 :::
@@ -2061,19 +2220,26 @@ Kan de server zijn register van toestemmingen niet wegschrijven: “De goedkeuri
 
 ## 12.6. Een plug-in bijwerken
 
-![Het bijwerken vanuit het tabblad Plug-ins.](img-nl/plugins-update.png){.shot width=88%}
+![Het bijwerken vanuit het tabblad Plug-ins, met de nieuwigheden uitgeklapt.](img-nl/plugins-update.png){.shot width=88%}
 
 ::: legend
 | n | wat het is |
 |-|----------------------|
 | 1 | De **banner** telt de betrokken plug-ins. |
 | 2 | [Alles bijwerken]{.ui}: vanaf twee plug-ins; **één wachtwoord** voor de reeks. |
-| 3 | De regel: label **update beschikbaar**, traject `v1.0.0 → v1.1.0`, knop. |
+| 3 | De regel: label **update beschikbaar**, traject `v1.0.0 → v1.1.0`, [Bijwerken]{.ui}. |
+| 4 | **Wat is nieuw (n)**: wat elke versie tussen de uwe en de laatste brengt. |
 :::
 
-De knop verschijnt alleen als **er een nieuwere versie bestaat EN die zich compatibel verklaart** met uw platform. Anders wordt de reden getoond: werk eerst het platform bij (hoofdstuk 14).
+**Lees “Wat is nieuw” voordat u klikt**: één inklapbare regel per versie, de nieuwste open. Hetzelfde blok bestaat in de marketplace en in **Updates**. De notities van de plug-ins zijn in het Engels.
 
-Het exemplaar dat werkt, wordt **opzij gezet, niet verwijderd**: mislukt er daarna iets, dan wordt het teruggezet. Dat geldt ook als de goedkeuring van de nieuwe versie niet kan worden opgeslagen: de oude versie komt terug en de update wordt als mislukt gemeld. Dezelfde actie bestaat in de **Catalogus** en in **Updates**: de drie tabbladen lezen dezelfde bron.
+- De knop verschijnt alleen als **er een nieuwere versie bestaat EN die zich compatibel verklaart** met uw platform. Anders: “Vereist een nieuwer platform”; werk eerst het platform bij (hoofdstuk 14).
+- Het exemplaar dat werkt, wordt **opzij gezet, niet verwijderd**: mislukt er daarna iets, dan wordt het teruggezet.
+- Dat geldt ook als de goedkeuring van de nieuwe versie niet kan worden opgeslagen: de oude versie komt terug en de update wordt als mislukt gemeld.
+
+::: note
+**Een plug-in wordt alleen bijgewerkt vanuit zijn oorspronkelijke bron.** Een plug-in uit de officiële marketplace komt goedgekeurd terug. Een plug-in uit een marketplace van derden komt **niet vertrouwd** terug: zijn inhoud is veranderd, keur hem opnieuw goed (§12.5). Een als `.zip` verstuurde plug-in werkt u bij door het nieuwe bestand te versturen.
+:::
 
 Een reeks [Alles bijwerken]{.ui} stopt met een duidelijke zin na een verkeerd wachtwoord, een blokkade wegens herhaalde pogingen of een geweigerde catalogus (§13.1).
 
@@ -2089,7 +2255,7 @@ Een plug-in kan ook **beperkt zijn tot bepaalde soorten** data: de vijf 2D-plug-
 
 ## 12.8. De 30 plug-ins van de catalogus
 
-De catalogus telt er **30**: 24 gereedschappen, 2 kanaalinstellingen, 3 weergavemodi en 1 Studio-weergave. Een nieuwe installatie bevat er **geen enkele**: ze worden op aanvraag geïnstalleerd, via de wizard (stap 5) of het tabblad Catalogus. De wizard vinkt vanzelf de **23** plug-ins aan die als “aanbevolen” zijn gemarkeerd; de **7** andere (Calibrated Grid, Chunk Debug, Display Adjustments, Figure Panel Builder, Orientation 2D, Screenshot (sandboxed), Split View) vinkt u zelf aan.
+De catalogus telt er **30**: 24 gereedschappen, 2 kanaalinstellingen, 3 weergavemodi en 1 Studio-weergave. Een nieuwe installatie bevat er **geen enkele**: ze worden op aanvraag geïnstalleerd, via de wizard (stap 5) of de weergave Marketplace. De wizard vinkt vanzelf de **23** plug-ins aan die als “aanbevolen” zijn gemarkeerd; de **7** andere (Calibrated Grid, Chunk Debug, Display Adjustments, Figure Panel Builder, Orientation 2D, Screenshot (sandboxed), Split View) vinkt u zelf aan.
 
 **Weergavemodi**
 
@@ -2164,46 +2330,110 @@ De catalogus telt er **30**: 24 gereedschappen, 2 kanaalinstellingen, 3 weergave
 **Advanced Studio weegt niets bij het laden van de pagina.** Zijn bestanden worden pas opgevraagd wanneer een bezoeker de Studio voor het eerst opent. Hij werkt op een **kopie** in de browser van de bezoeker: de data op de server worden nooit gewijzigd. Hij leest de **originele TIFF** van een dataset wanneer de map `download/` er een bevat (§15.3). Zijn gebruiksaanwijzing staat in de volledige documentatie, hoofdstukken 13A en 13B.
 :::
 
-# 13. Catalogus — nieuwe plug-ins installeren
+## 12.9. De pagina van een plug-in {.page}
 
-::: chapter-intro
-- De Catalogus werkt als een **appwinkel**: officiële, ondertekende plug-ins.
-- Installeren = een klik + uw **wachtwoord**; de plug-in wordt geverifieerd, geïnstalleerd en **goedgekeurd**.
-- Een installatie wordt **afgebroken** bij het minste verschil met wat de catalogus aankondigt.
-:::
+Klik op een plug-in in de lijst: zijn pagina zegt alles wat het paneel over hem weet.
 
-![Het tabblad Catalogus (30 geïnstalleerde plug-ins), bij de kaarten van Advanced Studio en Graphs.](img-nl/tab-marketplace.png){.shot width=46%}
+![De pagina van een geïnstalleerde plug-in (Graphs).](img-nl/plugin-page.png){.shot width=80%}
 
 ::: legend
 | n | wat het is |
 |-|----------------------|
-| 1 | De **kaart van Advanced Studio**: auteur, plaats `studio`, versie 1.8.2, beschrijving. |
-| 2 | De **kaart van Graphs**: plaats `tools` (werkbalk), versie 1.1.1. |
-| 3 | Het **vertrouwenslabel** `volledig vertrouwen` van Advanced Studio; dat van Graphs is `sandbox` (§13.3). |
-| 4 | [Verwijderen]{.ui} (ernaast [Bijwerken]{.ui} wanneer er een nieuwere versie bestaat). |
+| 1 | [Terug naar de plugins]{.ui}. |
+| 2 | Het logo, de naam, de versie, de auteur, de plaats en de labels. |
+| 3 | De **acties**: schakelaar, [Intrekken]{.ui} (of de twee goedkeuringsknoppen), [Verwijderen]{.ui}. |
+| 4 | **Beschrijving**: wat de plug-in doet en hoe u hem gebruikt, met illustraties met bijschrift. |
+| 5 | De **identiteitskaart** (tabel hieronder). |
+| 6 | **Release-notities**: een inklapbare regel per versie, met zijn datum. |
 :::
 
-Bovenaan de pagina staan het label **handtekening geverifieerd** en de knop [Vernieuwen]{.ui}. De plug-ins zijn verdeeld in secties: **Bij te werken** (eerst, indien aanwezig), **Geïnstalleerd**, **Beschikbaar**, eventueel **Niet compatibel**. Tijdens de eerste lading: “Catalogus laden…”; mislukt die: “De catalogus kon niet worden geladen. Probeer het opnieuw.” en [Vernieuwen]{.ui}.
+| Veld van de kaart | Wat het zegt |
+|---|---|
+| **Versie**, **Gepubliceerd op**, **Geïnstalleerd op** | De versie die er staat, haar publicatiedatum, de installatiedatum |
+| **Auteur**, **Plaats** | Wie hem schreef, en waar hij verschijnt (§12.1) |
+| **Bron** | “Officiële marketplace”, “Marketplace "…"”, “Eigen plugin (verzonden als .zip)” of “Met de hand op de server geplaatst” |
+| **Compatibiliteit** | De aanvaarde versies van het platform, en `compatibel` of de reden van de weigering |
+| **Gegevenstypen**, **Contexten** | Op welke datasets en in welke pagina's hij wordt geladen (§12.7) |
+| **Uitvoering** | “Sandbox (geïsoleerd)”, “In-page (volledig vertrouwen)” of “Nog niet goedgekeurd: draait niet” |
+| **Mogelijkheden** | Wat een plug-in in een sandbox mag vragen te doen |
+| **Vingerafdruk** | De handtekening van zijn exacte inhoud (§12.4) |
+
+Een veld zonder informatie wordt niet getoond. De beschrijvingen en de notities worden geschreven door de auteur van de plug-in, in het Engels bij die van het project.
+
+### Verwijderen
+
+[Verwijderen]{.ui} staat **op de pagina van de plug-in**. Het paneel vraagt “"{naam}" verwijderen? De map wordt van de server gewist.” en bevestigt dan: “Plug-in verwijderd.”. U kunt hem daarna opnieuw installeren.
+
+- **Eén enkele weigering**: de **laatste weergavemodus** (“Niet mogelijk: laatste weergavemodus.”).
+- Een plug-in `ingebouwd` heeft deze knop niet.
+- Lukt het de server niet de map te verwijderen (toegangsrechten): “Verwijderen mislukt.”. Start **Beveiliging › [Rechten herstellen]{.ui}** (§16.3) en begin dan opnieuw.
+
+## 12.10. Een eigen plug-in toevoegen (.zip)
+
+Heeft een collega u een plug-in als `.zip` gegeven? FTP is niet meer nodig: verstuur hem vanuit het tabblad.
+
+::: steps
+1. Klik op [Een eigen plugin uploaden]{.ui} en kies het `.zip`-bestand (met `plugin.json` in de hoofdmap).
+2. De server controleert het archief en meldt: “Plugin "{naam}" v{versie} toegevoegd. Keur hem in de lijst goed om hem te activeren.”.
+3. De plug-in staat er, maar is **niet vertrouwd**: hij draait niet.
+4. Controleer zijn herkomst en keur hem dan goed (§12.5).
+:::
+
+**Bestaat de plug-in al?** Het paneel vraagt: “"{pad}" is al geïnstalleerd (v1.0.0). Vervangen door v1.1.0? De nieuwe inhoud moet opnieuw worden goedgekeurd.”. Mislukt de vervanging, dan wordt het oude exemplaar teruggezet.
+
+| Weigering | Wat het betekent |
+|---|---|
+| “Dit bestand is geen geldig .zip-archief.” · “Het bestand is leeg.” | Het bestand is beschadigd, of is geen `.zip`. |
+| “Dit bestand is te groot (maximaal … MB).” | De grens is **8 MB**, of minder als de hoster per verzoek minder aanvaardt. |
+| “Het pakket wordt geweigerd: …” | Het archief bevat een verboden bestand (een serverscript, een verborgen bestand, een pad dat de map uitgaat) of een onjuiste `plugin.json`. |
+| “Niet-ondersteunde pluginlocatie: …” | De plug-in mikt op een plaats die uw versie niet kent. |
+| “Deze plugin wordt met het platform geleverd: hij kan niet door een bestand worden vervangen.” | Een plug-in `ingebouwd` wordt niet zo vervangen. |
+
+# 13. Marketplace — nieuwe plug-ins installeren
+
+::: chapter-intro
+- De **Marketplace** is een weergave van het tabblad **Plug-ins**: ze werkt als een **appwinkel**.
+- Een officiële plug-in: één klik + uw **wachtwoord**, en hij wordt geverifieerd, geïnstalleerd en **goedgekeurd**.
+- U kunt **andere marketplaces toevoegen**; hun plug-ins worden **nooit** voor u goedgekeurd.
+:::
+
+Openen: tabblad **Plug-ins**, knop [Marketplace]{.ui}. [Terug naar de plugins]{.ui} brengt u terug naar de lijst.
+
+![De weergave Marketplace: de bronnen, de filters en een kaart per plug-in.](img-nl/plugin-market.png){.shot width=88%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | De **bronnen**: [Officieel]{.ui}, daarna de marketplaces die u hebt toegevoegd. |
+| 2 | [Een marketplace toevoegen]{.ui} (§13.5). |
+| 3 | Het label **handtekening geverifieerd** (of **niet ondertekend**) van de gekozen bron. |
+| 4 | De **zoekbalk** en de filters per plaats. |
+| 5 | Een **kaart**: logo, naam, versie, auteur, publicatiedatum, beschrijving. |
+| 6 | De **labels** van de kaart (§13.3). |
+| 7 | De status of de knop: [Installeren]{.ui}, [Bijwerken]{.ui} of “Geïnstalleerd”. |
+:::
+
+De plug-ins zijn per plaats gerangschikt: gereedschap, kanalen, weergavemodi, Studio-weergaven. **Klik op een kaart** om de pagina van de plug-in te openen (§13.4). [Vernieuwen]{.ui} leest de catalogus opnieuw.
 
 ## 13.1. Een plug-in installeren
 
 ::: steps
-1. Zoek de kaart van de plug-in in **Beschikbaar**.
+1. Zoek de kaart van de plug-in (zoekbalk of filters).
 2. Klik op [Installeren]{.ui}.
 3. “Deze plug-in installeren? Bevestig met uw beheerderswachtwoord:”.
 4. “Bezig met installeren (downloaden + verifiëren)…” en daarna “Plug-in geïnstalleerd en goedgekeurd ✓”.
 :::
 
-De server controleert of het bestand **tot op de bit** overeenkomt met wat de catalogus aankondigt. Bij het minste verschil wordt de installatie **afgebroken** (“Installatie mislukt (verificatie mislukt).”). Andere berichten: “Verkeerd wachtwoord.”, “Al geïnstalleerd.”.
+De server controleert of het bestand **tot op de bit** overeenkomt met wat de catalogus aankondigt. Bij het minste verschil wordt de installatie **afgebroken**: “Bijwerken mislukt (verificatie mislukt).” (het bericht is hetzelfde voor een installatie).
 
 | Weigering | Wat het betekent |
 |---|---|
+| “Verkeerd wachtwoord.” · “Al geïnstalleerd.” | Begin opnieuw, of er is niets te doen. |
 | “De server draait nog de code van versie …, terwijl zijn bestanden versie … zijn. Herstart hem, of vraag de host de opcache te legen, voordat u plugins installeert.” | De server draait op oudere code dan zijn bestanden: er wordt niets geïnstalleerd zolang dit niet is opgelost. Zie §14.6. |
-| “Deze plugin richt zich op de plaatsing "…", die dit platform niet ondersteunt.” | De plug-in mikt op een plaats die uw versie niet kent: zijn knop [Installeren]{.ui} is grijs. Werk het platform bij (hoofdstuk 14). |
+| “Deze plugin richt zich op de plaatsing "…", die dit platform niet ondersteunt.” | Uw versie kent die plaats niet; de knop is normaal al grijs. Werk het platform bij (hoofdstuk 14). |
 | “De goedkeuring van de plugin kon niet worden opgeslagen…” | De plug-in kon niet worden goedgekeurd: zie §12.5. |
-| “Er is al een pluginbewerking bezig.” | Er loopt al een andere installatie of update (hier of in het tabblad Plug-ins): wacht tot ze klaar is. |
-
-Bovenaan de pagina staat **“handtekening geverifieerd”** (catalogus geauthenticeerd) of **“niet ondertekend”** (geen sleutel geconfigureerd: alleen de sha256-vingerafdruk wordt gecontroleerd).
+| “Deze plugin is vanuit een andere bron geïnstalleerd: verwijder hem eerst.” | Er staat al een exemplaar uit een andere bron (§12.9 om hem te verwijderen). |
+| “Er is al een pluginbewerking bezig.” | Er loopt al een andere installatie of update: wacht tot ze klaar is. |
 
 ::: why
 **Oudere catalogus geweigerd (tegen terugdraaien).** Elke ondertekende catalogus draagt een **oplopend serienummer**. De server weigert een catalogus die ouder is dan een reeds aanvaarde: “Catalogus geweigerd: ouder (nr. …) dan een catalogus die deze server al aanvaardde (nr. …). Hij kan sindsdien gecorrigeerde pluginversies opnieuw installeren.”. Er is aan uw kant **niets te doen**, en dit bericht is niet te omzeilen.
@@ -2211,26 +2441,83 @@ Bovenaan de pagina staat **“handtekening geverifieerd”** (catalogus geauthen
 
 ## 13.2. Bijwerken, verwijderen
 
-Een geïnstalleerde plug-in waarvoor een nieuwere **én** compatibele versie bestaat, komt in **Bij te werken**: zijn kaart toont `v1.0.0 → v1.1.0` en een knop [Bijwerken]{.ui} naast [Verwijderen]{.ui} (kijk op welke u klikt). [Alles bijwerken]{.ui} verwerkt de reeks met één wachtwoord.
-
-[Verwijderen]{.ui} vraagt “Deze plug-in verwijderen?” en daarna “Plug-in verwijderd.”; de bestanden worden van de server gehaald en u kunt daarna opnieuw installeren. **Eén enkele weigering**: de **laatste weergavemodus** (“Niet mogelijk: laatste weergavemodus.”).
-
-Lukt het de server niet de hele map van de plug-in te verwijderen (bijvoorbeeld door bestandsrechten), dan doet hij niet alsof het gelukt is: “Verwijderen mislukt.”. De plug-in behoudt dan zijn goedkeuring. Start **Beveiliging › [Rechten herstellen]{.ui}** (§16.3) en begin dan opnieuw.
+- **Bijwerken**: de kaart van een geïnstalleerde plug-in toont [Bijwerken]{.ui} zodra er een nieuwere **én** compatibele versie bestaat. Voor alles in één keer gebruikt u [Alles bijwerken]{.ui} in de lijst van de plug-ins (§12.6).
+- **Verwijderen**: dat gebeurt niet meer hier, maar op de pagina van de plug-in, in de lijst van de geïnstalleerde plug-ins (§12.9).
 
 ## 13.3. De labels op de kaarten
 
 | Label | Betekenis |
 |---|---|
-| **`sandbox`** | “Draait geïsoleerd (sandbox)”: dat is het geval bij de plug-ins van de werkbalk, Graphs inbegrepen. |
-| **`volledig vertrouwen`** | De plug-in draait in de pagina, met al zijn rechten: onvermijdelijk voor weergavemodi en kanaalinstellingen, die de grafische kaart aansturen, en voor Studio-weergaven (Advanced Studio), die de hele Studio innemen. |
-| **`update beschikbaar`** | Er bestaat een nieuwere, compatibele versie. |
-| **`niet compatibel`** | Verschijnt alleen bij een **niet-geïnstalleerde** plug-in: hij vraagt een andere versie van het platform. De installatieknop is grijs: werk het platform bij (hoofdstuk 14). |
+| **`sandbox`** | Op **alle** plug-ins van de werkbalk getoond. Hoe een plug-in echt draait, leest u op zijn pagina, regel **Uitvoering** (§12.9): Screenshot (sandboxed) draait geïsoleerd; de andere, Graphs inbegrepen, draaien in de pagina. |
+| **`volledig vertrouwen`** | De plug-in draait in de pagina, met al zijn rechten: onvermijdelijk voor weergavemodi en kanalen, die de grafische kaart aansturen, en voor Studio-weergaven. |
+| **`compatibel`** | De voorgestelde versie werkt met uw platform. |
+| **`niet compatibel`** | De voorgestelde versie vraagt een andere versie, of een andere editie, van het platform. |
+| **`Geïnstalleerd`** | Staat er al, in de laatste versie. |
+| **`geïnstalleerd vanuit een andere bron`** | Er staat een exemplaar uit een andere marketplace, of uit een `.zip`. |
 
 ::: note
-Een **al geïnstalleerde** plug-in draagt nooit het label `niet compatibel`: die bij u draait, werkt; alleen zijn volgende versie kan wachten. De compatibiliteit van een pakket hangt af van het veld `platformCompat` (een bereik van platformversies): een site buiten dat bereik ziet “niet compatibel” bij dat pakket.
+**Een geïnstalleerde plug-in kan `niet compatibel` dragen**: zijn **volgende** versie wacht op een nieuwer platform (“Vereist een nieuwer platform”). Die welke bij u draait, blijft werken.
 :::
 
-Toestanden van de catalogus: “Catalogus niet beschikbaar: …”, “Catalogus onbereikbaar.”, “Geen plug-ins in de catalogus.”, “Geen catalogusbron ingesteld…”.
+Mogelijke berichten: “De catalogus kon niet worden geladen. Probeer het opnieuw.”, “Catalogus niet beschikbaar: …” met de reden, “Geen plugin in deze marketplace.”, “Geen plugin komt overeen met deze zoekopdracht.”.
+
+## 13.4. De pagina van een plug-in, vóór de installatie
+
+![De pagina van een plug-in in de marketplace.](img-nl/plugin-market-page.png){.shot width=80%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | [Terug naar de marketplace]{.ui}. |
+| 2 | De gekozen **afbeelding**, en de miniaturen van de andere. |
+| 3 | [Installeren]{.ui}, [Bijwerken]{.ui} of “Geïnstalleerd”. |
+| 4 | De **kaart**: versie, datum, auteur, plaats, compatibiliteit, bron. |
+| 5 | **Beschrijving**: korte, geïllustreerde rubrieken. |
+| 6 | **Versiegeschiedenis**: wat elke versie heeft gewijzigd. |
+:::
+
+Is de plug-in geïnstalleerd en bestaat er een nieuwere versie, dan komt er een blok **Wat is nieuw** bij: alleen de versies die u nog niet hebt.
+
+## 13.5. Een andere marketplace toevoegen
+
+Een ander laboratorium kan zijn eigen plug-incatalogus publiceren. Voeg zijn adres toe: zijn plug-ins verschijnen naast de officiële.
+
+![Het formulier “Een marketplace toevoegen”.](img-nl/plugin-market-add.png){.shot width=88%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | **Adres van de catalogus**: het begint met `https://`. |
+| 2 | **Naam** (optioneel): die in de lijst van de bronnen wordt getoond. |
+| 3 | **Openbare Ed25519-sleutel** (optioneel): invullen als de auteur zijn catalogus ondertekent en u zijn sleutel geeft. |
+| 4 | [Toevoegen]{.ui}: vraagt uw wachtwoord. |
+:::
+
+::: steps
+1. Klik op [Een marketplace toevoegen]{.ui}, plak het adres en dan [Toevoegen]{.ui}.
+2. Typ uw wachtwoord. De catalogus wordt gelezen en gecontroleerd **voordat** hij wordt bewaard.
+3. “Marketplace "{naam}" toegevoegd ({n} plugin(s)).”: hij wordt de getoonde bron.
+4. Installeer een plug-in: hij komt **inactief** binnen (“Plugin geïnstalleerd, inactief: keur hem goed in de lijst om hem te activeren.”).
+5. Het paneel brengt u terug naar de lijst: keur hem met de hand goed (§12.5).
+:::
+
+::: warning
+**Het paneel keurt nooit een plug-in van derden voor u goed.** Het controleert dat het bestand precies is wat de catalogus aankondigt, niet dat zijn code onschadelijk is. Voeg alleen de marketplace toe van iemand die u vertrouwt, en geef de voorkeur aan [Goedkeuren (sandbox)]{.ui}.
+:::
+
+- **Met sleutel** wordt de handtekening van de catalogus bij elke lezing geëist. **Zonder sleutel** draagt hij het label **niet ondertekend**: “Deze catalogus is niet ondertekend: de inhoud is niet gegarandeerd. Elke plugin moet met de hand worden goedgekeurd.”.
+- Een plug-in onthoudt zijn bron en **wordt alleen vanuit die bron bijgewerkt**.
+- [Deze marketplace verwijderen]{.ui} haalt hem uit de lijst: “De marketplace "{naam}" verwijderen? Al geïnstalleerde plugins blijven staan.”.
+- De lijst (hoogstens 20 marketplaces) blijft behouden bij de updates van het platform.
+
+| Weigering | Wat het betekent |
+|---|---|
+| “Het adres moet met https:// beginnen.” | Een adres met `http://` wordt niet aanvaard. |
+| “Dit adres leidt naar het eigen netwerk van deze server, niet naar een openbare site: het wordt geweigerd.” | Een catalogus op uw intern netwerk vraagt een instelling van de server (variabele `LUMEN_MARKETPLACE_ALLOW_PRIVATE=1`). |
+| “De server antwoordde met een fout (…) (doorverwijzingen worden niet gevolgd).” | Geef het definitieve adres van het bestand, geen snelkoppeling. |
+| “Dit bestand is geen plugincatalogus.” | Het adres leidt naar een pagina, niet naar het bestand van de catalogus. |
+| “De handtekening van de catalogus komt niet overeen met de opgegeven sleutel.” | Controleer de sleutel bij de auteur. |
+| “Deze catalogus geeft de vingerafdruk van het pakket niet: installatie geweigerd.” | De catalogus is onvolledig: meld het aan zijn auteur. |
 
 # 14. Updates — de site laten meegroeien
 
@@ -2238,6 +2525,7 @@ Toestanden van de catalogus: “Catalogus niet beschikbaar: …”, “Catalogus
 - Dit tabblad werkt **de software** bij: het platform, de plug-ins, en meldt het **pakket van de verwerkingsketen**.
 - Vóór de installatie zegt een **controlerapport** wat er geraakt wordt.
 - Een versie die niet start, wordt **automatisch vervangen** door de oude.
+- De site volgt een **bron**: de officiële repository, of een *fork* die u kiest (§14.7).
 :::
 
 ::: warning
@@ -2249,20 +2537,21 @@ Toestanden van de catalogus: “Catalogus niet beschikbaar: …”, “Catalogus
 ::: legend
 | n | wat het is |
 |-|----------------------|
-| 1 | [Controleren]{.ui}: start de drie controles opnieuw. |
+| 1 | [Controleren]{.ui}: start alle controles opnieuw. |
 | 2 | **Geïnstalleerde versies**: Webplatform en Voorbewerkingspijplijn. |
-| 3 | **GitHub-update**: “U bent bij.” of “Update beschikbaar: vX”. |
-| 4 | **Plug-in-updates**. |
-| 5 | **Verwerkingspakket**: is het pakket van de verwerkingsketen up-to-date? |
+| 3 | **Updatebron**: waar de versies vandaan komen (§14.7). |
+| 4 | **GitHub-update**: “U bent bij.” of “Update beschikbaar: vX”. |
+| 5 | **Plug-in-updates**. |
+| 6 | **Verwerkingspakket**: is het pakket van de verwerkingsketen up-to-date? |
 :::
 
-Er worden twee versienummers getoond, twee onafhankelijke onderdelen: **Webplatform** (de site: **dat telt**) en **Voorbewerkingspijplijn** (het hulpmiddel uit hoofdstuk 15, dat zijn eigen tempo volgt). Een onbekende waarde wordt niet getoond.
+Er worden twee versienummers getoond, twee onafhankelijke onderdelen: **Webplatform** (de site: **dat telt**) en **Voorbewerkingspijplijn** (het hulpmiddel uit hoofdstuk 15, dat zijn eigen tempo volgt). Een onbekende waarde wordt niet getoond. Op een fork draagt de versie zijn naam (`1.101.3-fork_mijnlab`) en komt er een regel **Geïnstalleerde editie** bij.
 
 ## 14.1. Een update van het platform starten
 
 Als er een nieuwe versie bestaat, worden de **versienotities** getoond. Lees ze: ze beschrijven wat er verandert.
 
-![Een beschikbare update: de notities van elke overgeslagen versie (voorbeeld: een site die op 1.57.0 is gebleven).](img-nl/updates-release-notes.png){.shot width=88%}
+![Een beschikbare update: de notities van elke overgeslagen versie (voorbeeld: een site die op 1.100.0 is gebleven).](img-nl/updates-release-notes.png){.shot width=88%}
 
 ::: legend
 | n | wat het is |
@@ -2304,6 +2593,7 @@ De stappen die voorbijkomen: **Controles → Back-up → Downloaden → Integrit
 - **Een volledige back-up** wordt vooraf gemaakt.
 - **Het gedownloade bestand wordt gecontroleerd**, en dat is **verplicht**: alleen het archief dat naar de versie is genoemd en in de ondertekende `SHA256SUMS` staat (Ed25519-handtekening, vastgezette sleutel) wordt toegepast. Nooit de “source”-zip van GitHub. Anders: “Deze release kan niet worden geverifieerd (geen controlesom voor het archief) en is niet toegepast.” met de reden.
 - **De nieuwe versie wordt getest voordat ze in gebruik wordt genomen.** Start ze niet: “De nieuwe versie startte niet — automatisch teruggezet.”: de site werkt nog steeds, er valt niets te herstellen.
+- **Verlaten bestanden worden opgeruimd**: die welke de oude versie leverde en de nieuwe niet meer bevat, worden verwijderd. Uw plug-ins en uw data worden nooit aangeraakt.
 - **Uw data blijven behouden**: `DATA_WEB`, inloggegevens, statistieken, instellingen van Identiteit / Pagina's / Vormgeving. Het opnieuw verwerken van datasets is niet nodig.
 - **Elke gepubliceerde versie is door de hele testreeks gegaan** voordat ze werd gebouwd.
 
@@ -2358,6 +2648,8 @@ Bent u bij: “Niets te installeren: u bent up-to-date.”. Elke versie, elke se
 
 Een kaart **Plug-in-updates** beantwoordt dezelfde vraag voor de modules: “{n} plug-in(s) bij te werken”, met [Alles bijwerken]{.ui} (één wachtwoord). Een plug-in waarvan de nieuwe versie een recenter platform vereist, staat in een tweede lijst, **“Updates die op het platform wachten”**, met de reden: hij wordt niet weggemoffeld. Dat is het geval voor **Advanced Studio** op een site van vóór 1.88.0: werk eerst het platform bij, daarna de plug-in.
 
+Onder elke plug-in klapt **Wat is nieuw (n)** open: lees wat de update brengt voordat u haar start. Deze kaart verwerkt alleen de plug-ins van de officiële marketplace; die van een andere marketplace werkt u bij in het tabblad **Plug-ins** (§12.6).
+
 ![Plug-in-updates.](img-nl/updates-plugins.png){.shot width=88%}
 
 ::: legend
@@ -2366,6 +2658,7 @@ Een kaart **Plug-in-updates** beantwoordt dezelfde vraag voor de modules: “{n}
 | 1 | Het **aantal** te verwerken plug-ins. |
 | 2 | Per plug-in: de geïnstalleerde versie en de versie waarnaar zou worden gegaan. |
 | 3 | [Alles bijwerken]{.ui}: één wachtwoord voor de reeks. |
+| 4 | **Wat is nieuw (n)**: de notities van de komende versies. |
 :::
 
 ## 14.5. Het verwerkingspakket
@@ -2393,7 +2686,7 @@ Na een update of een upload via SFTP gebeurt het dat de server **de oude code in
 | 4 | [Opnieuw controleren]{.ui}. |
 :::
 
-De banner zegt bijvoorbeeld: “De server draait nog de code van versie 1.95.0, terwijl zijn bestanden versie 1.96.1 zijn. Plugins installeren wordt geweigerd tot dit is opgelost.”. Op een PHP-hosting voegt een regel “Details voor uw host: …” de ruwe feiten toe die u aan de host kunt doorgeven. De banner verdwijnt tijdens een update en wordt bij elke [Controleren]{.ui} opnieuw berekend.
+De banner zegt bijvoorbeeld: “De server draait nog de code van versie 1.95.0, terwijl zijn bestanden versie 1.101.3 zijn. Plugins installeren wordt geweigerd tot dit is opgelost.”. Op een PHP-hosting voegt een regel “Details voor uw host: …” de ruwe feiten toe die u aan de host kunt doorgeven. De banner verdwijnt tijdens een update en wordt bij elke [Controleren]{.ui} opnieuw berekend.
 
 ### Wat te doen, naargelang de server
 
@@ -2421,6 +2714,99 @@ De banner zegt bijvoorbeeld: “De server draait nog de code van versie 1.95.0, 
 ::: note
 **Een site die op een versie van vóór 1.84.1 is gebleven, kan zichzelf niet opsporen**: die controle bestond nog niet. Lijkt zo'n site een update te negeren, upload dan **eenmalig** met de hand de map `api/` van de nieuwe versie (datums niet behouden), of vraag de host de opcache te legen. Daarna verloopt elke update met één klik.
 :::
+
+## 14.7. De updatebron: officiële repository of fork
+
+::: tldr
+- Standaard volgt de site de **officiële repository**. **Heeft niemand u gevraagd dat te wijzigen, laat het dan zo.**
+- Een **fork** is een versie van het platform die door iemand anders is aangepast en gepubliceerd.
+- [Analyseren]{.ui} wijzigt niets; **overstappen** installeert alles opnieuw en vraagt de naam van de fork en uw wachtwoord.
+:::
+
+::: analogy
+**Van garage veranderen.** De officiële repository is de garage van de constructeur. Een fork is een andere garage, die van hetzelfde model uitgaat en er eigen onderdelen aan toevoegt. U kunt erheen, maar hij zal **de hele** auto op zijn manier nakijken.
+:::
+
+De kaart **Updatebron** toont **Officieel** of **Fork**, de gevolgde repository en de vingerafdruk van zijn sleutel.
+
+### Een fork analyseren
+
+::: steps
+1. Klik op [Bijwerken vanuit een fork…]{.ui}.
+2. Plak het **Adres van de fork op GitHub**.
+3. Klik op [Analyseren]{.ui} en lees het rapport. **Er wordt niets geïnstalleerd.**
+:::
+
+![Het analyserapport van een fork, vóór de overstap (fictief voorbeeld).](img-nl/tab-updates-source.png){.shot width=88%}
+
+::: legend
+| n | wat het is |
+|-|----------------------|
+| 1 | De naam van de fork, zijn repository, en het label “GitHub-fork van de officiële repository” als GitHub dat bevestigt. |
+| 2 | **Te installeren release**, **Nu geïnstalleerd**, **Gebaseerd op officieel**, **Bevroren kern**. |
+| 3 | De **vingerafdrukken van de sleutels**: vergelijk ze met die welke de auteur van de fork heeft gepubliceerd. |
+| 4 | De **waarschuwingen**, in het rood. |
+| 5 | De bevestiging: de naam van de fork en het **Beheerderswachtwoord**. |
+| 6 | [Overstappen naar deze fork en herinstalleren]{.ui}. |
+:::
+
+Wat de analyse controleert:
+
+| Controle | Waarom het belangrijk is |
+|---|---|
+| De **handtekening** van de release, met de sleutel die de fork aankondigt | Bewijst dat de bestanden echt van zijn auteur komen. Zonder geldige handtekening is overstappen onmogelijk. |
+| **Bevroren kern**: “identiek aan de officiële release”, “n onderdeel/onderdelen gewijzigd” of “niet vergelijkbaar” | De bevroren kern bundelt de updates, de controle van handtekeningen, de controle van plug-ins en het beveiligingsbeleid. Een fork hoort daar niet aan te komen. |
+| Het **versienummer** | Een fork die **ouder** is dan uw site kan datasets die sindsdien zijn omgezet misschien niet meer openen. |
+| De **geïnstalleerde plug-ins** | De lijst van die welke niet meer laden, en een waarschuwing als er geen weergavemodus overblijft. |
+
+::: warning
+**De code van de fork draait op uw server met volledige rechten.** De analyse bewijst *wie* die code heeft gepubliceerd, niet dat ze onschadelijk is. Stap alleen over naar een fork waarvan u de auteur kent.
+:::
+
+### Overstappen
+
+Typ de naam van de fork en uw wachtwoord en klik op [Overstappen naar deze fork en herinstalleren]{.ui}. De herinstallatie is **geforceerd**: alle bestanden worden vervangen, ook als het versienummer gelijk is. Uw data, instellingen en wachtwoord blijven behouden.
+
+- De versie wordt daarna met de naam van de fork getoond: `1.101.3-fork_mijnlab`.
+- De **officiële updates stoppen**; versies en plug-ins komen van de fork.
+- Het vakje [De geïnstalleerde plugins toch laten draaien (geforceerd, niet ondersteund door de fork)]{.ui}, aanwezig als er plug-ins bij betrokken zijn, voorkomt dat u ze bij de overstap kwijtraakt.
+- Publiceert de fork een versie opnieuw met andere bestanden, dan zegt de kaart **GitHub-update** het en biedt [Alle bestanden nu herinstalleren]{.ui} aan.
+
+**Is de herinstallatie niet afgerond?** De kaart toont **Overstap in behandeling**:
+
+| Knop | Effect |
+|---|---|
+| [Nu herinstalleren]{.ui} | Start de herinstallatie opnieuw. |
+| [Overstap annuleren]{.ui} | Keert terug naar de vorige bron. Onmogelijk als een deel van de bestanden al is vervangen: start dan de herinstallatie opnieuw. |
+
+### De plug-ins van een andere editie
+
+Elke plug-in is gemaakt voor een **editie**: de officiële, of die van een fork. Elders is hij `niet compatibel` en laadt hij niet. U kunt dat per plug-in omzeilen:
+
+- op de **pagina van de plug-in**: [Forceren op dit platform (niet ondersteund)]{.ui}, daarna [Niet meer forceren]{.ui} om terug te gaan;
+- in de **marketplace**: [Installatie forceren (niet ondersteund)]{.ui}.
+
+Het label **`niet ondersteund (geforceerd)`** herinnert er voortdurend aan. Het forceren geldt alleen voor de **huidige bestanden** van de plug-in: veranderen die, dan vervalt het. Een plug-in die een andere *versie* van het platform vraagt, kan niet worden geforceerd.
+
+### Terug naar de officiële repository
+
+::: steps
+1. Klik op [Terug naar de officiële repository…]{.ui}.
+2. Lees de lijst van de plug-ins die **niet meer laden**, en de eventuele waarschuwing dat er geen weergavemodus overblijft.
+3. Typ `official` (“Typ official om te bevestigen”) en dan uw wachtwoord.
+4. Klik op [Terug naar de officiële repository en herinstalleren]{.ui}.
+:::
+
+De nieuwste officiële release wordt geïnstalleerd, **ongeacht het nummer**. De officiële plug-ins werken weer.
+
+| Bericht van de kaart | Wat te doen |
+|---|---|
+| “Geen adres van een GitHub-repository (…).” · “Repository niet gevonden op GitHub (privé, hernoemd of verwijderd).” | Controleer het adres. |
+| “De nieuwste release bevat geen fork.json: het is geen release van een Lumen3D-fork.” | Deze repository is niet bedoeld om gevolgd te worden. |
+| “De release is niet ondertekend (geen SHA256SUMS.sig).” · “De handtekening van de release past niet bij de sleutel die de fork.json opgeeft.” | Dring niet aan: waarschuw de auteur van de fork. |
+| “De fork is gewijzigd sinds de analyse: analyseer opnieuw.” | Klik op [Analyseren]{.ui} en lees het rapport opnieuw. |
+| “Hier is een andere fork met dezelfde naam geïnstalleerd: ga eerst terug naar de officiële repository.” | Ga via de officiële repository en stap dan over. |
+| “Deze PHP-server kan geen handtekeningen controleren (de sodium-extensie ontbreekt): vraag de host om ze in te schakelen.” | Vraag de hoster de extensie `sodium` in te schakelen. |
 
 # 15. Verwerkingsketen — nieuwe data voorbereiden
 
@@ -2624,7 +3010,7 @@ Voorbehouden aan de persoon die de repository beheert, maar goed om te weten om 
 - Het wachtwoord van stap 1 dient ook voor de plug-ininstallaties van stap 5.
 :::
 
-Als er geen beheerdersaccount bestaat, start het openen van `admpan.html` de **Begeleide installatie**. Een balk van 5 segmenten toont de voortgang; onderaan: [Terug]{.ui}, [Overslaan]{.ui}, [Volgende]{.ui} (daarna [Voltooien]{.ui}). Klikt u op [Overslaan]{.ui}, dan eindigt de wizard meteen: de reeds ingevoerde waarden blijven behouden, **de volgende stappen worden niet uitgevoerd** (dus **er wordt geen plug-in geïnstalleerd** als u vóór stap 5 overslaat: doe dat in Catalogus).
+Als er geen beheerdersaccount bestaat, start het openen van `admpan.html` de **Begeleide installatie**. Een balk van 5 segmenten toont de voortgang; onderaan: [Terug]{.ui}, [Overslaan]{.ui}, [Volgende]{.ui} (daarna [Voltooien]{.ui}). Klikt u op [Overslaan]{.ui}, dan eindigt de wizard meteen: de reeds ingevoerde waarden blijven behouden, **de volgende stappen worden niet uitgevoerd** (dus **er wordt geen plug-in geïnstalleerd** als u vóór stap 5 overslaat: doe dat in Plug-ins › Marketplace).
 
 ## Stap 1 — Beheerdersaccount
 
@@ -2684,7 +3070,7 @@ De **slogan** en de **voettekst**. Later te wijzigen in **Identiteit**.
 | 6 | [Voltooien]{.ui}. |
 :::
 
-De lijst, gegroepeerd per **Weergave / Kanalen / Gereedschap / Studio**, komt uit de ondertekende catalogus (“Catalogus laden…”). De aanbevolen plug-ins staan **al aangevinkt**; vink uit wat u niet nodig hebt. Een niet-compatibele plug-in is grijs “(niet compatibel)”. Is de catalogus onbereikbaar: “Catalogus niet beschikbaar — u kunt plug-ins later installeren via het tabblad Catalogus.”.
+De lijst, gegroepeerd per **Weergave / Kanalen / Gereedschap / Studio**, komt uit de ondertekende catalogus (“Catalogus laden…”). De aanbevolen plug-ins staan **al aangevinkt**; vink uit wat u niet nodig hebt. Een niet-compatibele plug-in is grijs “(niet compatibel)”. Is de catalogus onbereikbaar: “Catalogus niet beschikbaar — u kunt plug-ins later installeren via het tabblad Catalogus.”; dat is nu het tabblad **Plug-ins**, knop [Marketplace]{.ui}.
 
 [Voltooien]{.ui} installeert de selectie (“Plug-ins installeren…”, “{n} plug-in(s) geïnstalleerd.”) en opent het paneel. **Het wachtwoord van stap 1 machtigt deze installaties**: er wordt niets tweemaal gevraagd.
 
@@ -2751,7 +3137,33 @@ Als op een PHP-hosting het tabblad volledig leeg is, kon het antwoord van de lij
 
 ### “De optie De server is grijs in Data-updates”
 
-De hosting kan verliesloze WebP niet decoderen (of coderen), heeft geen NumPy of zlib, of beperkt het geheugen of de tijd te sterk. De tooltip geeft de reden. **Gebruik [Deze browser]{.ui}**: die werkt overal.
+De hosting kan WebP niet lezen of schrijven, heeft geen NumPy (Python-server) of zlib, of beperkt het geheugen of de tijd te sterk. De tooltip geeft de reden. **Gebruik [Deze browser]{.ui}**: hij hangt niet af van wat de server kan.
+
+Ook een **PHP**-hosting voert sinds **1.101.0** alle stappen uit. Zegt de tooltip “op deze server draait deze update in de browser”, dan is het platform onvolledig of oud: werk het bij (hoofdstuk 14).
+
+### “Nog geen conversie op de achtergrond”
+
+**Oorzaak:** er is sinds 20 minuten geen geplande taak langsgekomen op deze hosting. **Oplossing:** stel hem in (§5.11). Bestaat hij al, kijk dan wat het adres antwoordt in het logboek van de cron-dienst:
+
+| Antwoord | Wat het betekent | Wat te doen |
+|---|---|---|
+| `"ok":true` | De ronde heeft plaatsgevonden (`"busy":true`: een andere ronde werkte al). | Niets: het vak zal het zeggen. |
+| `403` · `bad_token` | Het adres is vervangen of vergeten, of verkeerd overgenomen. | Maak een nieuw adres aan. |
+| `503` · `not_installed` | De update van het platform is onvolledig, of PHP houdt de oude code vast. | Start de update opnieuw, of zie §14.6. |
+| `500` · `run_failed` | De ronde is afgebroken. `reason` zegt waarom; `fate` zegt of de dataset opnieuw wordt geprobeerd (`retry`) of opzij wordt gezet (`failed`). | Lees het vak van het tabblad (§5.11). |
+| `500` · `internal_error` | Een fout vóór het werk. `reason` geeft de woorden van de server. | Geef `reason` door aan wie het platform onderhoudt. |
+
+### “Conversie op de achtergrond gestopt”: een dataset die opzij is gezet
+
+**Oorzaak:** een fout, of twee afbrekingen op rij door de hoster (geheugen, tijd). De andere datasets gaan door. **Oplossing:** lees de reden en klik op [Opnieuw op de achtergrond]{.ui}. Komt ze terug, converteer die dataset dan in [Deze browser]{.ui}: de al gedane eenheden blijven behouden. Voeg voor hulp de tekst van **Technische details** bij (§5.11).
+
+### “Call to undefined function link()” (of een andere functie)
+
+**Oorzaak:** sommige hosters schakelen PHP-functies uit (`link`, `chmod`, `set_time_limit`…). Vóór **1.101.3** stopte de conversie bij de laatste stap. **Oplossing:** werk het platform bij (hoofdstuk 14) en klik op [Opnieuw op de achtergrond]{.ui} of [Bijwerken]{.ui}: alleen de laatste stap wordt overgedaan.
+
+### Data-integriteit zegt “v4”, maar bij de updates wordt niets voorgesteld
+
+**Oorzaak:** meestal dateert het getoonde resultaat van vóór de conversie. **Oplossing:** ga terug naar het tabblad, de rij wordt vanzelf opnieuw gelezen (§7.3), of klik op [Opnieuw uitvoeren]{.ui}. Staat de dataset in **Te controleren** (§5.3), dan heeft hij een probleem: de reden staat ernaast.
 
 ### “Mijn adres is door de hoster geblokkeerd tijdens een data-update”
 
@@ -2771,11 +3183,23 @@ Kijk in het tabblad **Plug-ins**: de plug-in is waarschijnlijk uitgeschakeld, of
 
 ### “De weergave Geavanceerd verschijnt niet in de Studio”
 
-**Mogelijke oorzaken:** de plug-in **Advanced Studio** is niet geïnstalleerd of is uitgeschakeld (tabbladen Catalogus en Plug-ins); het platform is ouder dan **1.88.0** (de Catalogus markeert hem als `niet compatibel`); de Studio is geopend op een **2D-foto**, in een paneel van *Vergelijken* of in het voorbeeld van Datasets, waar deze plug-in niet wordt geladen (§12.7). **Knop [Geavanceerd]{.ui} aanwezig maar grijs:** de figuur is geen doorsnede langs een as (schuin vlak), het is een figuur van *Vergelijken*, of het is een doorsnede van een gestabiliseerde reeks; een tooltip geeft de reden. **Oplossing:** installeer of activeer de plug-in, werk het platform bij, of open de figuur vanuit de viewer op de volledige pagina, met een XY-, XZ- of YZ-doorsnede of de z-stackbrowser.
+**Mogelijke oorzaken:** de plug-in **Advanced Studio** is niet geïnstalleerd of is uitgeschakeld (tabblad Plug-ins); het platform is ouder dan **1.88.0** (de marketplace markeert hem als `niet compatibel`); de Studio is geopend op een **2D-foto**, in een paneel van *Vergelijken* of in het voorbeeld van Datasets, waar deze plug-in niet wordt geladen (§12.7). **Knop [Geavanceerd]{.ui} aanwezig maar grijs:** de figuur is geen doorsnede langs een as (schuin vlak), het is een figuur van *Vergelijken*, of het is een doorsnede van een gestabiliseerde reeks; een tooltip geeft de reden. **Oplossing:** installeer of activeer de plug-in, werk het platform bij, of open de figuur vanuit de viewer op de volledige pagina, met een XY-, XZ- of YZ-doorsnede of de z-stackbrowser.
 
 ### “Dit bestand kan niet worden geïmporteerd. Er is niets geschreven.” (Pagina's importeren / exporteren)
 
 **Oorzaak:** het paginabestand komt van een **nieuwer** platform dan deze site, gebruikt een nieuwer bestandsformaat, of is onleesbaar. De controlelijst zegt welke van de drie (“… werk deze site eerst bij.”). **Oplossing:** werk deze site bij (hoofdstuk 14) en importeer dan opnieuw (§10.12). Zijn maar enkele pagina's geblokkeerd, dan kunnen de andere worden geïmporteerd.
+
+### “Mijn als .zip verstuurde plug-in, of die van een andere marketplace, doet niets”
+
+**Oorzaak:** hij wacht op uw goedkeuring: hij draagt het label **niet vertrouwd**. **Oplossing:** keur hem goed in het tabblad **Plug-ins** (§12.5) en herlaad dan de viewer.
+
+### “Overstap in behandeling” in Updates
+
+**Oorzaak:** de site heeft van bron gewisseld, maar de herinstallatie is niet afgerond. **Oplossing:** [Nu herinstalleren]{.ui}, of [Overstap annuleren]{.ui} als de knop wordt aangeboden (§14.7).
+
+### “De Python-server is gestopt tijdens de update”
+
+**Oorzaak:** op een **Python**-server die is blijven staan op een versie van 1.42.5 tot 1.98.1 kon de update met één klik niet slagen: de server stopte, of keerde terug naar de oude versie. **Oplossing:** start `dev_server.py` opnieuw en laat **eenmalig met de hand** de bestanden van een versie 1.98.2 of nieuwer installeren. Daarna verloopt elke update met één klik. PHP-hostings hebben er geen last van.
 
 ### “Een opslag mislukt zonder duidelijk bericht”
 
@@ -2868,6 +3292,8 @@ Doe een **geforceerde herlaadbeurt**: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>
 |---|---|
 | **Staging / wachtende import** | De privézone waar de bestanden van een import aankomen, nooit via URL geserveerd, vóór u op [Publiceren]{.ui} klikt. |
 | **Uitvoerder** | Wie de berekening van een data-update doet: **deze browser** of **de server**. Elk heeft zijn wachtrij. |
+| **Achtergrond** | De wachtrij van datasets die de server alleen omzet, met de pagina dicht (§5.11). |
+| **Geplande taak (cron)** | Een vaste afspraak: de hoster, of een online dienst, start om de paar minuten een actie. |
 | **Netwerkregelaar** | De beveiliging die het aantal naar de hoster gestuurde verzoeken beperkt (6 tegelijk, 4 tot 6 per seconde) om te voorkomen dat hij uw adres blokkeert. |
 | **Journaal** | Het schrift dat de server bijhoudt van wat al is aangekomen of omgezet: het maakt het **hervatten** op de juiste plek mogelijk. |
 | **Automatische herstart** | Een mislukte update die het paneel zelf opnieuw start, na 10 s tot 5 min (hoofdstuk 5). |
@@ -2880,6 +3306,10 @@ Doe een **geforceerde herlaadbeurt**: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>
 | Term | Wat het hier betekent |
 |---|---|
 | **Plug-in** | Een module die een functie aan de viewer toevoegt (§12.1). |
+| **Marketplace** | De plug-inwinkel, in het tabblad Plug-ins. De officiële is ondertekend; u kunt er andere toevoegen (hoofdstuk 13). |
+| **Fork** | Een versie van het platform die door iemand anders is aangepast en gepubliceerd, en die de site kan volgen in plaats van de officiële repository (§14.7). |
+| **Editie** | De familie van een versie of een plug-in: de officiële, of die van een fork (§14.7). |
+| **Bevroren kern** | De onderdelen van het platform die een fork niet mag wijzigen: updates, handtekeningen, controle van plug-ins, beveiliging. |
 | **Sandbox (zandbak)** | Een geïsoleerde uitvoeringsmodus: de plug-in werkt, maar heeft geen toegang tot de rest van de pagina. |
 | **Studio-weergave** (plaats `studio`) | De vierde plaats voor plug-ins: een extra weergave in de figuurstudio. Op dit moment één, de weergave Geavanceerd van Advanced Studio (§12.8). |
 | **Weergave Geavanceerd** | De weergave in de stijl van ImageJ / Fiji van de Studio, geleverd door Advanced Studio. Ze werkt op een kopie in de browser van de bezoeker. |
@@ -2896,4 +3326,4 @@ Doe een **geforceerde herlaadbeurt**: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>
 
 ---
 
-*Document geschreven voor versie **1.96.1** van het platform (pipeline 0.23.3, gegevensformaat 6). De schermafbeeldingen tonen een demodataset (synthetische embryo's); de kleuren kunnen afwijken als het thema is gewijzigd.*
+*Document geschreven voor versie **1.101.3** van het platform (pipeline 0.23.3, gegevensformaat 6). De schermafbeeldingen tonen een demodataset (synthetische embryo's); de kleuren kunnen afwijken als het thema is gewijzigd.*

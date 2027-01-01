@@ -2,13 +2,13 @@
 
 ::: chapter-intro
 - Un jeu de données est **un dossier** : chaque fichier a un auteur (le pipeline, l'opérateur ou la plateforme), une raison d'être et, le plus souvent, une empreinte qui permet de le contrôler.
-- Il existe **six formats de données** (le format 6 est le dernier). Une mise à jour de données passe de l'un à l'autre **sur place**, par petites unités notées dans un journal, avec un échange final atomique.
+- Il existe **six formats de données** (le format 6 est le dernier). Une mise à jour de données passe de l'un à l'autre **sur place**, par petites unités notées dans un journal, avec un échange final atomique. Elle peut continuer **page fermée** (section 17.19).
 - L'import dans le navigateur envoie un dossier **bloc par bloc**, vérifié et reprenable, dans une zone privée ; les fichiers qui rendent le jeu ouvrable partent en premier.
 :::
 
 Les chapitres 7 et 8 ont montré **à quoi ressemblent** les briques, `planes/`, `mips/` et `metadata.json`. Le chapitre 14 a montré **où cliquer** dans l'administration. Ce chapitre ouvre le capot : il dit **exactement** ce que contient chaque fichier, qui l'écrit, comment il change de format et comment il arrive sur le serveur.
 
-![La carte du chapitre : trois parties, dix-huit sections.](img/ch17/carte-chapitre.svg){width=100%}
+![La carte du chapitre en trois parties. La section 17.19 (conversion en arrière-plan) complète la partie B.](img/ch17/carte-chapitre.svg){width=100%}
 
 ::: note
 Tous les exemples chiffrés viennent des **jeux de démonstration** (synthétiques, produits par le vrai pipeline) ou d'**essais réels** faits sur des jeux de test dans un dossier temporaire. Aucune donnée du laboratoire n'est montrée.
@@ -82,7 +82,7 @@ Le pipeline écrit tout ce qui se **mesure** dans l'acquisition : dimensions, ta
 
 ### L'opérateur règle
 
-L'éditeur de l'administration (chapitre 14, section 14.4) envoie les champs qu'il modifie. Le serveur les **fusionne** dans le fichier existant, sous un verrou, puis impose lui-même `id`, `type`, `folderName`, `configured` et `lastModified`. La galerie est **réconciliée** avec le dossier `gallery/` : l'envoi décide de l'ordre et des légendes, le dossier décide des fichiers qui existent.
+L'éditeur de l'administration (chapitre 14, section 14.4) envoie les champs qu'il modifie. Le serveur les **fusionne** dans le fichier existant, sous un verrou, puis impose lui-même `id`, `type`, `folderName`, `configured` et `lastModified`. `formatVersion` lui appartient aussi : quoi que l'éditeur envoie, le serveur garde la valeur en place. La galerie est **réconciliée** avec le dossier `gallery/` : l'envoi décide de l'ordre et des légendes, le dossier décide des fichiers qui existent.
 
 Un enregistrement est refusé plutôt qu'écrit au mauvais endroit :
 
@@ -117,6 +117,8 @@ La protection ne marche pas pareil dans les deux cas, et c'est un détail qui co
 
 ::: warning
 `formatVersion` n'est **jamais** repris de l'ancien fichier, dans aucun des deux cas : il décrit ce qui est réellement sur le disque.
+
+Avant la 1.100.1, enregistrer dans l'éditeur un jeu ouvert **avant** sa conversion remettait l'ancien numéro sur les fichiers convertis. Un jeu dans ce cas est listé par [Mises à jour des données]{.ui} et retrouve son vrai format en quelques secondes : rien n'est reconverti.
 :::
 
 ## 17.3 `metadata.json`, champ par champ
@@ -138,7 +140,7 @@ Les tableaux qui suivent donnent, pour chaque champ, **ce qu'il veut dire** (ave
 | `description` | phrase de départ, par exemple « Confocal imaging stack: E9.5 fixed embryo, 112 slices, 3 channels. » | pipeline ; opérateur |
 | `created`, `lastModified` | dates ISO ; `created` est protégée ; `lastModified` est remise à jour à chaque enregistrement | pipeline ; plateforme |
 | `configured` | `true` ; sert à décider si le jeu entre au catalogue (section 17.5) | pipeline ; imposé |
-| `formatVersion` | de `1` à `6` (absent = 1) ; le pipeline écrit `6` depuis la version 0.23.0 | pipeline, ou fin d'une migration |
+| `formatVersion` | de `1` à `6` (absent = 1) ; le pipeline écrit `6` depuis la version 0.23.0 | pipeline, ou fin d'une migration ; jamais l'éditeur |
 | `hidden` | `true` = invisible du public, visible de l'administration | opérateur ; **l'import publie toujours masqué** |
 
 ### Géométrie et calibration
@@ -452,6 +454,30 @@ Chaque entrée porte un identifiant, les versions, les types concernés et un **
 **Les trois jumeaux.** Le registre existe en Python (`dataset_migrations.py`), en PHP (`api/_migrations_lib.php`, `_migrations_formats.php`, route `api/migrations.php`) et dans le navigateur (un module par migration : `js/migrations/m002-planes.js`…). Le **contrat** commun, y compris chaque octet des formats, est la spécification `DOCS/dataset-migrations/SPEC.md`. Ajouter une migration = ajouter une entrée dans les trois jumeaux, son découpage en unités, ses deux exécutants et un module navigateur ; rien d'autre ne change.
 :::
 
+### L'analyse à l'ouverture de l'onglet
+
+Pour savoir quel jeu est en retard, l'onglet les lit **un à un**, et le montre.
+
+![L'analyse en cours : la progression, le jeu lu, et les listes qui se remplissent.](img/ch17/dupd-scan.png){.shot width=80%}
+
+::: legend
+| n | ce que c'est |
+|---|---|
+| 1 | Jeux lus sur jeux trouvés, et le pourcentage |
+| 2 | Le jeu en cours de lecture |
+| 3 | Le compte de ce qui a été trouvé : à mettre à jour, à jour, à vérifier |
+| 4 | [Arrêter]{.ui} |
+| 5 | Les jeux à mettre à jour, utilisables sans attendre la fin |
+:::
+
+- **Une analyse interrompue ne prétend rien** : elle dit combien de jeux elle a lus sur le total, et [Tout mettre à jour]{.ui} reste désactivé jusqu'à une analyse complète.
+- Un jeu qui ne peut pas être lu est **nommé** ; les autres continuent.
+- Le test de vitesse attend la fin : les deux se gêneraient.
+
+::: tech
+L'onglet demande d'abord la liste des jeux (`scan_list`), puis leurs lignes par groupes de 1 à 16 (`scan_rows`), autant qu'il en tient dans environ une seconde. Sur un hébergeur rapide, 34 jeux demandent six requêtes. Un serveur qui ne connaît pas ces actions répond à l'ancienne lecture en une fois (`status`).
+:::
+
 ### Quel jeu a besoin de quoi ?
 
 Un jeu à la version *v* reçoit **dans l'ordre** toutes les migrations dont le « de » est ≥ *v* ; une migration ne s'applique que si le jeu est **exactement** à sa version de départ. Un jeu au format 1 reçoit donc m002, puis m003, puis m004, puis m005, puis m006.
@@ -464,7 +490,8 @@ L'onglet décide ainsi, pour chaque jeu **publié** de type `3d` ou `live` (les 
 | la version annonce une structure absente ou invalide (`planes/` manquant, `mips/` abîmé…) | une **réparation** : on refait la migration qui produit cette structure |
 | version 4 mais briques v3 abîmées | un **problème** (`bricks_v3_invalid`), pas une réparation : l'ancien arbre n'existe plus |
 | version 5 mais arbre v5 abîmé | un **problème** (`bricks_v5_invalid`), pour la même raison |
-| manifeste illisible ou absent (`manifest_invalid`, `no_manifest`) | un problème signalé sur la ligne du jeu |
+| mise à jour arrêtée **entre les deux renommages** de l'échange final (plus de `bricks/`) | cette même mise à jour, qui se termine là où elle s'était arrêtée, puis les suivantes |
+| manifeste illisible ou absent (`manifest_invalid`, `no_manifest`) | le jeu va dans la liste [À vérifier]{.ui}, avec la raison en une phrase |
 | série dont les images n'ont pas toutes les mêmes dimensions | refus (`trees_differ`) : m004 ne sait pas la convertir |
 
 Avant de commencer, le serveur **refuse un travail que le disque ne peut pas contenir** (erreur 507, comme l'import) : il estime la place du résultat — environ 1,3 fois le niveau natif pour `planes/`, 5 % de la taille de `planes/` pour `mips/`, environ 1,3 fois l'ancienne pyramide pour les briques v3 — et exige qu'elle tienne à la fois dans le magasin de travail et à côté du jeu (deux fois sur un même disque), avec une réserve de 512 Mio.
@@ -611,14 +638,15 @@ L'onglet lance **jusqu'à quatre workers**, chacun avec au plus **deux unités**
 L'onglet appelle `unit_run` **en boucle** ; un appel tient sa requête pendant au plus 20 secondes sur PHP, et traite autant d'unités que possible dans ce temps. Le serveur lit lui-même les briques et écrit dans le magasin. Un verrou par unité empêche deux appels de traiter la même unité en même temps.
 
 ::: why
-**Pourquoi une boucle pilotée par le navigateur ?** Les hébergements mutualisés n'ont pas de tâche de fond : tout calcul doit tenir **dans une requête**. C'est l'onglet ouvert qui relance, d'où la consigne de ne pas le fermer.
+**Pourquoi une boucle pilotée par le navigateur ?** Sur un hébergement mutualisé, PHP ne travaille que pendant une requête : tout calcul doit tenir **dedans**. C'est l'onglet ouvert qui relance, d'où la consigne de ne pas le fermer. Pour s'en passer, il faut que quelqu'un d'autre relance : une **tâche planifiée** (section 17.19).
 :::
 
 ### Le cas du format 5
 
 - **Le navigateur** ne planifie pas lui-même une unité de m005 : il demande au serveur **quoi lire** (`unit_inputs`), lit ces octets en requêtes groupées, calcule l'unité avec la **même arithmétique** que le moteur Python, et l'envoie. Ses images sans perte se décodent en **exactement** les mêmes voxels que celles du serveur ; ses images avec perte restent dans les mêmes bornes.
 - **Le serveur Python** convertit plusieurs unités à la fois (en fils d'exécution).
-- **Un hébergement PHP** n'a **pas d'exécutant m005** : l'onglet affiche « sur ce serveur, cette mise à jour s'exécute dans le navigateur », et c'est [Ce navigateur]{.ui} qui fait le travail. Le serveur PHP prépare les entrées de chaque unité, vérifie ce qu'il reçoit et assemble l'arbre final, octet pour octet comme le ferait Python.
+- **Un hébergement PHP** sait convertir m005 et m006 depuis la 1.101.0, avec la même arithmétique : ses images sans perte donnent les mêmes voxels. Il fait **une unité à la fois**, 3 à 4 fois plus lentement que Python. [Ce navigateur]{.ui} reste donc le choix par défaut pour ces deux étapes ; [Le serveur]{.ui} se choisit jeu par jeu.
+- Quel que soit l'exécutant, le serveur vérifie chaque unité de la même façon avant de la ranger, et c'est lui qui assemble l'arbre final. Un même travail peut donc mélanger navigateur et serveur.
 - La sonde du navigateur vérifie en plus qu'il sait encoder du **WebP avec perte** (sinon : « ce navigateur ne sait pas encoder d'images WebP avec perte »).
 
 ### Convertir sur son propre ordinateur
@@ -637,6 +665,7 @@ Un exécutant n'est proposé que s'il **sait** faire l'étape. La capacité est 
 | le serveur n'a pas la compression zlib | `no_zlib` | |
 | le serveur autorise moins de 128 Mio de mémoire par requête | `low_memory` | |
 | le serveur interrompt les requêtes après moins de 10 secondes | `exec_time_too_short` | |
+| sur ce serveur, cette mise à jour s'exécute dans le navigateur | `browser_only` | (PHP, m005 et m006) le fichier du convertisseur manque : mise à jour de la plateforme incomplète |
 | ce navigateur n'a pas de flux de compression | `no_compression_stream` | `DecompressionStream` |
 | ce navigateur ne relit pas les tuiles PNG à l'identique | `no_png_codec` | |
 | ce navigateur ne sait pas encoder d'images WebP sans perte | `no_webp_lossless_encode` | |
@@ -651,6 +680,8 @@ Le choix se fait **par jeu**, avant le départ, et il est **verrouillé** pendan
 2. sinon le **gagnant du test de vitesse** ;
 3. sinon le navigateur ;
 4. sinon le serveur.
+
+Une exception : sur un hébergement PHP, un jeu qui doit passer par m005 ou m006 démarre dans le **navigateur**, même si le serveur a gagné le test. Le test convertit un bloc de m002 et ne voit pas cet écart de vitesse.
 
 Chaque exécutant a **sa propre file** : un jeu confié au navigateur et un autre confié au serveur avancent **en parallèle** ; deux jeux confiés au même exécutant avancent l'un après l'autre. Une étape que l'exécutant choisi ne sait pas faire est confiée à l'autre, **dans la même file** : les étapes d'un jeu restent dans l'ordre.
 
@@ -667,6 +698,7 @@ Toutes exigent la session d'administration ; celles qui modifient exigent aussi 
 | Action | Rôle |
 |---|---|
 | `status` | tout l'état : registre, jeux, capacités du serveur |
+| `scan_list`, `scan_rows` | la même chose en progressif : la liste des jeux, puis 1 à 16 lignes par requête |
 | `plan` | crée ou reprend un travail ; renvoie les unités exécutables |
 | `unit_put` | reçoit le résultat d'une unité faite par le navigateur |
 | `unit_run` | fait des unités côté serveur, dans un temps borné |
@@ -677,6 +709,8 @@ Toutes exigent la session d'administration ; celles qui modifient exigent aussi 
 | `read_ranges` | renvoie jusqu'à 1 024 plages d'octets (32 Mio) de paquets, en une réponse |
 | `store_get_many` | renvoie jusqu'à 128 briques v3 du magasin, en une réponse |
 | `unit_inputs`, `store_get` | liste les entrées d'une unité ; lit une brique stockée |
+| `bg_add`, `bg_remove` | met un jeu dans la file d'arrière-plan, ou l'en retire |
+| `bg_token`, `bg_token_clear` | crée, ou oublie, l'adresse secrète du service de cron |
 
 ## 17.11 `finalize` : l'échange et le changement de version
 
@@ -754,6 +788,8 @@ Avant chaque étape, le serveur appelle `set_time_limit()` ; `status.server.limi
 2. pour m004, une unité peut être faite en **8 octants** (2 × 2 × 2 briques du super-bloc), chacun rangé et noté (`partial[unité]`) avant le suivant : l'unité est cochée quand tous y sont. Il le fait d'office tant qu'aucune unité entière du niveau n'a été chronométrée, quand la plus lente (+ 25 %) ne tiendrait pas dans le temps restant, ou après une mort de requête ;
 3. une unité dont les étapes ont tué la requête **deux fois** reçoit la réponse **409 `unit_timeout`**. Le journal reste `running`, **rien n'est perdu**, et l'onglet confie cette migration au navigateur, qui n'a pas ce plafond.
 
+**m005 et m006 : des morceaux.** Une unité de m005 peut demander environ une minute de PHP, plus que ce qu'une requête a le droit de durer. Le serveur la fait donc par **morceaux** (une brique, un niveau, 32 plans d'une bande de coupe), chacun rangé dès qu'il est fini. La requête suivante reprend au premier morceau manquant, et la barre compte les morceaux comme une progression. Une requête tuée perd au pire le morceau en cours.
+
 ### La reprise automatique
 
 Une mise à jour qui échoue (un worker planté, une unité qui échoue sans cesse, une liaison coupée) **redémarre seule** depuis le journal, après :
@@ -787,6 +823,10 @@ Une unité **sans donnée** (vide) est comptée faite dès le plan ; la barre ne
 | `unit_over_memory` | une unité convertie dépasse ce que la mémoire du serveur permet ; augmentez memory_limit dans les réglages PHP (PHP, refusée dès son premier morceau) |
 | `body_too_large` | une unité convertie dépasse ce que le serveur accepte en une requête ({limit}) ; augmentez post_max_size dans les réglages PHP |
 | `no_job` | (pas de phrase propre) une unité calculée pour un travail annulé ou remplacé entre-temps : elle est refusée, jamais créditée au nouveau travail |
+| `out_of_memory` | le serveur a manqué de mémoire (sur PHP : son memory_limit) |
+| `time_limit` | le serveur a arrêté la requête à sa limite de temps (sur PHP : max_execution_time) |
+| `killed` | l’hébergeur a mis fin au processus du serveur sans un mot (une limite de l’hébergement : mémoire, temps) |
+| `internal_error` | une erreur inattendue sur le serveur ; les [Détails techniques]{.ui} disent laquelle |
 | `finalize_in_progress` | (pas de phrase propre) annulation ou abandon demandé après l'échange final : refusé, voir la section 17.11 |
 
 ::: remember
@@ -1053,6 +1093,7 @@ L'onglet [Intégrité des données]{.ui} (chapitre 14, section 14.9) vérifie **
 
 - le bouton [Lancer le diagnostic]{.ui} vérifie tous les jeux ; [Relancer]{.ui} refait la vérification ;
 - chaque jeu avec un constat a un bouton [Revérifier]{.ui} qui ne recontrôle que ce jeu ;
+- quand vous revenez sur l'onglet, il relit de lui-même les seules lignes qu'une mise à jour de données a pu changer : un jeu converti entre-temps montre son nouveau format ;
 - le filtre [Seulement les datasets avec des constats]{.ui} ne garde que les lignes à traiter ; le résumé compte les jeux [Sains]{.ui}, [Avertissements]{.ui} et [Erreurs]{.ui} ;
 - chaque constat s'accompagne de **[Pour corriger :]{.ui}** et d'une action concrète, dans la langue de l'interface : réimporter, ouvrir [Mises à jour des données]{.ui}, retirer une entrée de galerie, supprimer un reste, etc.
 
@@ -1063,10 +1104,68 @@ L'onglet [Intégrité des données]{.ui} (chapitre 14, section 14.9) vérifie **
 | chaque paquet cité par le manifeste, et sa longueur | `missing_pack`, `truncated_pack` |
 | le format : un jeu n'est pas dans le dernier format | `not_latest_format` (une conversion est en attente) |
 | la galerie et les fichiers de suivi | `gallery_missing`, `gallery_unlisted` |
-| les restes d'un import ou d'une mise à jour | `stray_files`, `incomplete_files`, `interrupted_swap` |
+| les restes d'un import ou d'un passage du pipeline | `stray_files`, `incomplete_files`, `interrupted_swap` |
+| les dossiers de chantier d'une mise à jour des données | `interrupted_update` : elle s'est arrêtée avant la fin (**erreur** si le dossier en service manque, avertissement s'il ne reste qu'un ancien arbre) ; `update_in_progress` : elle travaille en ce moment (information) |
+| ce que les mises à jour des données ne peuvent pas lire | `no_manifest`, `bad_dataset` (le dossier du jeu est un lien qui mène ailleurs) |
 
 ::: note
 Un jeu encore en import est jugé par la **même validation** que la publication : un constat `incomplete_files` signifie « pas encore entièrement reçu », pas « endommagé ».
+:::
+
+## 17.19 Convertir en arrière-plan, page fermée
+
+Les sections 17.10 à 17.12 décrivent une conversion **pilotée par la page** : fermez l'onglet, elle se met en pause. Un jeu envoyé **en arrière-plan** avance sans elle.
+
+::: analogy
+**Le lave-vaisselle programmé.** À la main, il faut rester devant l'évier. Programmé, il démarre à l'heure dite, fait un bout du travail, et recommence au passage suivant. Vous pouvez quitter la cuisine.
+:::
+
+### Qui relance, à la place de la page ?
+
+| Serveur | Qui fait avancer la file | À préparer |
+|---|---|---|
+| **Python** | le serveur lui-même, qui tourne en continu | rien |
+| **PHP**, avec les tâches planifiées de l'hébergeur (cron) | une ligne lancée toutes les 10 minutes | à régler une fois |
+| **PHP**, avec un service de cron en ligne | une adresse secrète appelée toutes les 5 minutes | à régler une fois |
+
+La mise en place, pas à pas, est au chapitre 18 (section 18.19).
+
+### Dans l'onglet
+
+![L'encadré de l'arrière-plan sur un hébergement PHP, avant la mise en place de la tâche.](img/ch17/dupd-background.png){.shot width=80%}
+
+::: legend
+| n | ce que c'est |
+|---|---|
+| 1 | L'état : [Pas encore de conversion en arrière-plan]{.ui}, puis [La conversion en arrière-plan est active]{.ui} |
+| 2 | La ligne à donner au cron de l'hébergeur, avec [Copier]{.ui} |
+| 3 | [Créer l’adresse]{.ui} : l'adresse secrète pour un service de cron en ligne |
+| 4 | [En arrière-plan]{.ui}, sur la carte d'un jeu |
+:::
+
+- [En arrière-plan]{.ui} n'est proposé que si **le serveur** sait faire toutes les étapes du jeu.
+- Le jeu passe alors par tous les formats qui lui manquent, dans l'ordre. Sa carte montre [En attente de l’arrière-plan]{.ui} ou [Conversion en arrière-plan]{.ui}, avec sa progression.
+- La page ne le pilote plus : ni [Mettre à jour]{.ui}, ni [Tout mettre à jour]{.ui}. [Retirer de l’arrière-plan]{.ui} vous le rend, sans rien perdre.
+
+### Comment la page sait-elle que quelqu'un relance ?
+
+PHP ne peut pas savoir si l'hébergeur a des tâches planifiées. Chaque passage laisse donc une **trace** : son heure.
+
+- Un passage dans les **20 dernières minutes** : l'encadré dit que vous pouvez fermer la page.
+- Aucun, ou un passage trop ancien : il dit de la garder ouverte et explique la mise en place.
+
+### Quand un passage échoue
+
+| Ce qui arrive | Ce que fait la plateforme |
+|---|---|
+| une étape échoue (fichier abîmé, erreur du code) | ce jeu s'arrête, avec sa raison ; les autres continuent |
+| l'hébergeur tue la requête (mémoire, temps) | le jeu est retenté **une fois** au passage suivant, puis mis de côté s'il échoue encore |
+| PHP n'autorise pas à relancer son horloge | aucune étape n'est commencée si elle ne peut pas finir à temps |
+
+L'encadré nomme le jeu et la raison. [Détails techniques]{.ui} déplie les mots du serveur ; [Copier]{.ui} les met dans le presse-papiers, pour la personne qui maintient la plateforme. [Réessayer en arrière-plan]{.ui} repart des unités déjà faites.
+
+::: tech
+La file, la trace du dernier passage et l'empreinte de l'adresse secrète sont dans `uploads/migrations/.background.json`, jamais servi. Un seul passage travaille à la fois (`.background.lock`), que ce soit PHP ou Python. Un passage en ligne de commande dure environ 9 minutes au plus (réglable) ; un appel de l'adresse, 25 secondes au plus. Un jeu terminé ou en échec reste dans la liste 7 jours.
 :::
 
 ### Ce qu'on retient
@@ -1075,6 +1174,7 @@ Un jeu encore en import est jugé par la **même validation** que la publication
 - Une **liste blanche fermée** : ce qui n'est pas prévu est refusé avant le premier octet ; la zone d'arrivée n'est **jamais servie**.
 - Des **paliers** : les fichiers qui rendent le jeu ouvrable partent d'abord, et un jeu édité garde son `metadata.json`.
 - Des **blocs hachés** et un **journal à ajout seulement** : une coupure coûte au pire un bloc, et l'import reprend sous l'un ou l'autre serveur.
+- Une conversion peut continuer **page fermée** : d'office sur Python, avec une tâche planifiée sur PHP.
 - Une **publication « tout ou rien »**, masquée par défaut, qui reprend le travail de l'opérateur et la galerie.
 :::
 

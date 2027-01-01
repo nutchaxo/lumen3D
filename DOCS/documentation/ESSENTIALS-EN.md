@@ -2,7 +2,7 @@
 title: "Lumen3D — the essentials"
 subtitle: "What happens to your Imaris file, from the microscope to the screen — and how to make good use of it"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Web platform 1.96.1 · Pipeline 0.23.3 · Data format 6"
+version: "Web platform 1.101.3 · Pipeline 0.23.3 · Data format 6"
 date: "December 2026"
 abstract: "The biologist's guide: prepare an acquisition, have it processed, put it online, explore it in 3D, measure, build figures, and know how to interpret what you see. Each section points to the chapter of the full documentation (“Lumen3D, from A to Z”) that gives every detail."
 lang: en
@@ -684,7 +684,10 @@ filter, segment and measure. It needs the *Advanced Studio* plugin, installed by
 - **Flattening the figure**: on entering, the [Z Project…]{.ui} dialog opens at once: pick the slices and the
   projection (maximum, average, sum… or [Stack (no projection)]{.ui}). The voxels are read **losslessly**
   (8-bit, as processed), or from the **original TIFF** of the download bundles when they exist (raw
-  intensities, its own bit depth). [Process channels separately]{.ui} also opens one image per channel.
+  intensities, its own bit depth). The result is **always one composite image**, with one element per channel
+  (use the channel slider). For separate images, choose *Image › Color › Split Channels*.
+- **Loading**: an image being read opens at once as its own window, with its own progress bar and a [Cancel]{.ui}
+  button (it stops only that image). Several images can load at the same time.
 - **What you can do**: stacks of channels × slices × frames, threshold, [Analyze Particles…]{.ui},
   [Find Maxima…]{.ui}, measurements with the [ROI Manager…]{.ui}, [Colocalization…]{.ui}, filters (3D ones
   included), [Orthogonal Views]{.ui}, and Fiji tools such as [3D Objects Counter]{.ui} and [Bleach Correction]{.ui}.

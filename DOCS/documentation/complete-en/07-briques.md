@@ -220,7 +220,7 @@ For an arbitrary thickness, the Studio combines: the **MIPs of the layers entire
 
 ## 7.10 Data formats 1 to 6
 
-Over the versions, the file organisation has evolved. Each dataset carries a number, `formatVersion`, in its `metadata.json`. Format **6** is the current format: the pipeline (version 0.23.3) writes it by default, and the platform's latest migration target is 6 (platform 1.96.1).
+Over the versions, the file organisation has evolved. Each dataset carries a number, `formatVersion`, in its `metadata.json`. Format **6** is the current format: the pipeline (version 0.23.3) writes it by default, and the platform's latest migration target is 6 (platform 1.101.3).
 
 | format | what it adds | migration |
 |---|---|---|
@@ -241,12 +241,12 @@ Like a software update, the [Data updates]{.ui} tab of the admin panel (chapter 
 ::: card
 #### In this browser
 
-Your browser does the work (WebP decoding and encoding) and sends the files to the server. On a PHP host, it is the **only** way to reach formats 5 and 6.
+Your browser does the work (WebP decoding and encoding) and sends the files to the server. On a PHP host, it is the **default** for formats 5 and 6, because it is the faster of the two.
 :::
 ::: card
 #### On the server
 
-The server converts by itself, if its hosting can do it (a Python server, for formats 5 and 6).
+The server converts by itself, if its hosting can do it: Python or PHP, for every format. It can even work **in the background**, with the page closed (section 17.19).
 :::
 ::: card
 #### Pause and resume

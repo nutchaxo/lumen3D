@@ -33,7 +33,7 @@ Makes things move: a click on a button, downloading bricks, computing measuremen
 
 The "client" is your browser. It receives the HTML, CSS and JavaScript files, then does all the visible work.
 
-- **"Vanilla" JavaScript**: plain JavaScript, organised in small modules, with no framework. About **92,000 lines**, the vendored libraries not counted; the Advanced Studio plugin (chapter 13A) adds about **93,000** of its own.
+- **"Vanilla" JavaScript**: plain JavaScript, organised in small modules, with no framework. About **94,000 lines**, the vendored libraries not counted; the Advanced Studio plugin (chapter 13A) adds about **93,000** of its own.
 - **Web Workers**: the browser's "behind-the-scenes employees". They decode the WebP images and do the heavy calculations so that the screen never freezes. The Advanced Studio runs its own computing worker: every ImageJ command and every macro is computed there, never on the page.
 - **Libraries**: Three.js (3D scene), Lucide (icons), Plotly (tracking charts and Graphs). They are copied into the `js/vendor/` folder.
 

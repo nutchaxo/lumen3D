@@ -110,7 +110,7 @@ Un worker est un employé d'arrière-plan : il travaille sans bloquer l'écran (
 | `not-found.js` | la page « page introuvable » (`404.html`), aux couleurs et dans la langue du site | 18 |
 | `admpan.js` | la page d'administration (démarre le module `shell`) | 14 |
 
-### L'administration : `js/pages/admin/` (38 fichiers)
+### L'administration : `js/pages/admin/` (40 fichiers)
 
 | Fichier | Ce qu'il fait, en clair | Chap. |
 |---|---|---|
@@ -118,6 +118,7 @@ Un worker est un employé d'arrière-plan : il travaille sans bloquer l'écran (
 | `tab-datasets.js` | l'onglet [Datasets]{.ui} : liste, éditeur, orientation, galerie | 14 |
 | `tab-upload.js`, `upload-manager.js`, `upload-dock.js` | l'onglet [Import]{.ui}, son orchestrateur et la pastille flottante | 17 |
 | `tab-dataset-updates.js`, `migration-runner.js` | [Mises à jour des données]{.ui} et son moteur (reprise automatique, nombre de workers) | 17 |
+| `dupd-scan.js` | l'analyse progressive des jeux à l'ouverture de cet onglet | 17 |
 | `migration-tabs.js` | coordonne les onglets ouverts : un seul onglet par jeu, quota de requêtes partagé | 17 |
 | `tab-storage.js` | l'onglet [Stockage]{.ui} : répartition du volume et table par jeu | 14 |
 | `tab-dataset-integrity.js` | l'onglet [Intégrité des données]{.ui} : contrôle en lecture seule | 14, 17 |
@@ -127,8 +128,9 @@ Un worker est un employé d'arrière-plan : il travaille sans bloquer l'écran (
 | `tab-branding.js`, `tab-appearance.js`, `theme-contrast.js`, `tab-legal.js` | [Identité]{.ui}, [Apparence]{.ui} (avec la couleur de bouton lisible du thème), [Mentions légales]{.ui} | 16 |
 | `tab-pages.js` + `pages-controls.js`, `pages-translate.js`, `pages-variables.js` | l'éditeur de pages et ses panneaux | 16 |
 | `tab-pages-io.js`, `pages-io-api.js`, `pages-versions.js` | [Import / export de pages]{.ui} : les versions de chaque page, la vérification de l'import, l'export | 14, 16 |
-| `tab-plugins.js`, `tab-marketplace.js`, `plugin-update.js` | [Plugins]{.ui}, [Catalogue]{.ui} et la règle commune de mise à jour des plugins | 15 |
+| `tab-plugins.js`, `plugin-market.js`, `plugin-update.js` | l'onglet [Plugins]{.ui} (liste et page de chaque plugin), sa marketplace, et la règle commune de mise à jour des plugins | 15 |
 | `tab-updates.js`, `tab-changelog.js`, `markdown.js` | [Mises à jour]{.ui}, la page des notes de version, le lecteur de Markdown | 18 |
+| `update-channel.js` | la carte [Source des mises à jour]{.ui} : analyser un fork, basculer, revenir | 18 |
 | `stale-code.js` | transforme la réponse du serveur en bandeau « ancien code du serveur » et son remède | 18 |
 | `tab-pipeline.js`, `tab-docs.js`, `tab-security.js`, `tab-stats.js` | [Pipeline]{.ui}, [Documentation]{.ui}, [Sécurité]{.ui}, [Statistiques]{.ui} | 14 |
 
@@ -139,6 +141,8 @@ Un worker est un employé d'arrière-plan : il travaille sans bloquer l'écran (
 | `dev_server.py` | le serveur Python : sert les pages et fait aussi le travail de l'administration | 2, 18 |
 | `api/*.php` et `router.php` | le serveur jumeau en PHP, pour les hébergements sans Python | 2, 18 |
 | `api/_bootstrap.php` | chargé en premier par chaque point d'entrée PHP : en cas de panne interne, une courte réponse JSON au lieu d'une erreur PHP brute | 18, 19 |
+| `api/_host_functions.php` | remplaçants des fonctions PHP qu'un hébergeur a désactivées | 18 |
+| `api/migrations-cron.php` | l'entrée de la tâche planifiée : fait avancer les conversions en arrière-plan | 17, 18 |
 | `api/page-versions.php` | l'historique des versions de chaque page, gardé dans le dossier privé `api/page-versions/` (une session d'administration est exigée, même pour lire) | 16 |
 | `api/tiff-index.php` | public, ne lit que les en-têtes : la table des pages et des bandes d'un TIFF d'origine de `download/`, pour que le Studio avancé ne télécharge que les coupes dont il a besoin | 13A, 18 |
 | `404.html` | la page affichée pour une adresse qui n'existe pas | 18 |
@@ -148,14 +152,16 @@ Un worker est un employé d'arrière-plan : il travaille sans bloquer l'écran (
 | `format5.py` | le moteur partagé des formats 5 et 6 (niveaux, compressions, mosaïques, paquets, copies de coupe), utilisé par les migrations et par le pipeline | 7, 17 |
 | `dataset_integrity.py` | le contrôle en lecture seule de l'onglet Intégrité des données (aussi `api/integrity.php` et `api/_integrity_lib.php`) | 14, 17 |
 | `tools/convert_dataset.py` | convertir un jeu au dernier format sur son propre ordinateur | 17 |
+| `update_channel.py` | la source des mises à jour (officielle ou fork), les éditions et le cœur gelé | 18 |
+| `FORK-RULES.md` | les règles que doit suivre l'auteur d'un fork | 18 |
 | `ed25519_pure.py` | vérificateur de signatures Ed25519, en Python pur | 19 |
 | `js/migrations/` | les conversions `m002` à `m006` côté navigateur, et un bloc de test de vitesse | 17 |
 | `js/modules/` | les plugins : `tools/` (barre d'outils), `channels/` (panneau des canaux), `shaders/` (modes de rendu), `studio/` (vues du Studio) | 12, 15 |
 | `js/modules/tools/graphs/` | l'outil **Graphiques** : une table des données à l'écran, une question (X, Y, comment résumer), un tracé ; ses calculs tournent dans son propre worker | 12, 13 |
-| `js/modules/studio/advanced-studio/` | le **Studio avancé** (plugin **Advanced Studio** du catalogue) : commandes ImageJ et Fiji, piles, macros, et son propre worker de calcul. Tout vit dans ce dossier : retirer le plugin retire tout | 13A, 13B |
+| `js/modules/studio/advanced-studio/` | le **Studio avancé** (plugin **Advanced Studio** de la marketplace) : commandes ImageJ et Fiji, piles, macros, et son propre worker de calcul. Tout vit dans ce dossier : retirer le plugin retire tout | 13A, 13B |
 | `js/vendor/` | les bibliothèques tierces, hébergées sur place (Three.js, Lucide, Plotly) | 2 |
 | `preprocess/` | le pipeline de préparation, en Python | 4 à 8 |
-| `tests/`, `tools/` | la suite de tests (683 fichiers) et les outils de publication | 18 |
+| `tests/`, `tools/` | la suite de tests (707 fichiers) et les outils de publication | 18 |
 
 ## 20.B Mémoires du navigateur et paramètres d'adresse {.page}
 
@@ -180,7 +186,7 @@ Tout accès à ces tiroirs est protégé : en navigation privée, ou si le stock
 | `iribhm-gallery-dock` | l'état de la galerie : ouverte, large ou réduite en pastille |
 | `lumen3d.gpuContextLosses` | les dates des dernières pertes de contexte graphique (8 au plus) : chaque perte de la semaine divise le budget par deux |
 | `lumen3d.renderScale` | une échelle imposée pour la première passe du rendu Fluorescence, lue quand l'adresse ne porte pas `?renderScale=` (§ B.3) ; absente = automatique |
-| `lumen3d.ij.prefs` | les choix mémorisés du Studio avancé (par exemple le type de projection de [Projection Z…]{.ui} et [Traiter les canaux séparément]{.ui}) et le texte de l'éditeur de macros |
+| `lumen3d.ij.prefs` | les choix mémorisés du Studio avancé (par exemple le type de projection de [Projection Z…]{.ui}) et le texte de l'éditeur de macros |
 | `lumen3d.ij.measurements` | les colonnes choisies dans [Analyse › Définir les mesures…]{.ui} du Studio avancé |
 | `lumen3d.ij.win.<id>` | la position de chaque fenêtre du Studio avancé |
 | `lumen3d.studio.macroPrefs` | les préférences qu'une macro écrit avec `call("ij.Prefs.set", …)` : 256 au plus, 8 192 caractères chacune, 65 536 caractères en tout (noms compris) |
@@ -373,11 +379,16 @@ Toutes les constantes importantes, regroupées. La dernière colonne dit où l'i
 | Briques lues par requête | 128 | 17 |
 | Corps d'une unité de conversion | 32 Mio au plus, et moins si `post_max_size` est plus petit (hôtes PHP) | 17, 18 |
 | Unité de conversion | une couche de 64 plans × un canal × une tuile de 512² (8 × 8 briques) ; m006 : un super-bloc 4 × 4 × 4 | 17 |
+| Conversion en arrière-plan (PHP) | passage du cron : environ 9 minutes, à lancer toutes les 10 ; appel de l'adresse : 25 s au plus, toutes les 5 minutes ; considérée comme active si un passage a eu lieu dans les 20 dernières minutes ; 2 arrêts forcés de suite mettent un jeu de côté | 17, 18 |
+| Analyse des jeux de données | 1 à 16 jeux par requête | 17 |
 | Calcul de l'état du stockage | gardé 600 s (10 minutes) | 14, 18 |
 | Sonde de santé après mise à jour (Python) | environ 30 s | 18 |
-| Plugins au catalogue signé | 30 (24 outils, 2 réglages de canal, 3 modes de rendu, 1 vue du Studio) | 15 |
+| Plugins de la marketplace officielle | 30 (24 outils, 2 réglages de canal, 3 modes de rendu, 1 vue du Studio) | 15 |
+| Marketplaces ajoutées | 20 au plus | 15 |
+| Paquet d'un plugin | 8 Mio au plus, 500 fichiers et 24 Mio une fois décompressé | 15 |
+| Présentation d'un plugin | 12 images de 512 Kio, un logo de 128 Kio, 12 sections de 2 400 caractères | 15 |
 | Versions gardées par page | 50 | 16 |
-| Fichiers de tests | 683 (un processus par fichier) | 18 |
+| Fichiers de tests | 707 (un processus par fichier) | 18 |
 
 ### D.7 Outils d'analyse
 
@@ -402,7 +413,7 @@ La version de la plateforme n'existe que dans le **nom du dernier fichier de not
 ::::
 :::: col
 ::: remember
-Version actuelle de ce document : plateforme **1.96.1**, pipeline **0.23.3**, format de données **6**.
+Version actuelle de ce document : plateforme **1.101.3**, pipeline **0.23.3**, format de données **6**.
 :::
 ::::
 :::::
@@ -454,7 +465,12 @@ Version actuelle de ce document : plateforme **1.96.1**, pipeline **0.23.3**, fo
 | **1.89 – 1.91** | **Macros** ImageJ : le langage (1.89), vos propres fichiers par des dossiers accordés (1.90), l'enregistreur, les paramètres `#@`, les macros installées, le traitement par lot et Math (1.91) |
 | **1.92** | La **plage temporelle visible** d'un timelapse, et une frise plus grande |
 | 1.93 | Version de stabilité après un audit complet : 367 corrections, aucune fonction nouvelle |
-| 1.94 – 1.96 | Tout le langage de macros (1.94) ; les commandes ImageJ et Fiji qui manquaient, sauf deux : filtres 3D, Vues orthogonales, tables de couleurs de Fiji, Correction du photoblanchiment… (1.95) ; version de stabilité du Studio avancé (1.96.0) ; [Traiter les canaux séparément]{.ui} dans [Projection Z…]{.ui} (1.96.1) |
+| 1.94 – 1.96 | Tout le langage de macros (1.94) ; les commandes ImageJ et Fiji qui manquaient, sauf deux : filtres 3D, Vues orthogonales, tables de couleurs de Fiji, Correction du photoblanchiment… (1.95) ; version de stabilité du Studio avancé (1.96.0) ; une image qui se charge a sa propre fenêtre et sa propre barre, plusieurs à la fois (1.96.2) |
+| **1.97** | **Un seul onglet [Plugins]{.ui}** : une page par plugin, la marketplace, d'autres marketplaces, l'envoi d'un `.zip`, les notes de version de chaque plugin |
+| **1.98** | **Source des mises à jour** : suivre un fork de la plateforme, l'analyser avant de basculer, revenir à l'officiel ; éditions de plugins (1.98.0) ; la mise à jour en un clic des serveurs Python, en panne depuis la 1.42.5, est réparée (1.98.2) |
+| 1.99 | Chaque plugin se présente : logo, captures légendées, bloc [Description]{.ui} |
+| 1.100 | L'analyse des jeux de données est visible et progressive (1.100.0) ; une conversion coupée en plein échange est de nouveau proposée, l'intégrité nomme ses dossiers (1.100.1) ; [Historique des versions]{.ui} dans la marketplace (1.100.2) |
+| **1.101** | Un hébergement PHP convertit lui-même aux formats 5 et 6, et les conversions peuvent continuer **page fermée** (1.101.0) ; échecs expliqués, avec [Détails techniques]{.ui} (1.101.1 – 1.101.2) ; hébergeurs qui désactivent des fonctions PHP (1.101.3) |
 
 ### E.2 Pipeline de préparation
 

@@ -467,7 +467,7 @@ def f_installation():
     steps = [L("Mot de passe\nadmin re-saisi", "Admin password\nre-entered"),
              L("Catalogue lu,\nsignature Ed25519\nvérifiée", "Catalogue read,\nEd25519 signature\nverified"),
              L("Serial ≥ le plus\nhaut déjà vu", "Serial ≥ highest\nalready seen"),
-             L("Entrée trouvée,\nplatformCompat\nsatisfait", "Entry found,\nplatformCompat\nsatisfied"),
+             L("Entrée trouvée,\nplatformCompat et\nédition satisfaits", "Entry found,\nplatformCompat and\nedition satisfied"),
              L("Zip téléchargé\n(≤ 8 Mio)", "Zip downloaded\n(≤ 8 MiB)"),
              L("sha256 du zip =\nsha256 du\ncatalogue signé", "zip sha256 =\nsigned catalogue\nsha256"),
              L("Extraction\ndurcie (≤ 500\nentrées, 24 Mio)", "Hardened\nextraction (≤ 500\nentries, 24 MiB)"),

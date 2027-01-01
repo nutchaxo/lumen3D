@@ -138,7 +138,7 @@ langues : anglais, français, espagnol, néerlandais
 plugins au catalogue signé
 :::
 ::: keynum
-**≈ 92 000**
+**≈ 94 000**
 lignes de JavaScript, hors bibliothèques et tests ; + ≈ 93 000 dans le Studio avancé
 :::
 ::: keynum
@@ -146,14 +146,14 @@ lignes de JavaScript, hors bibliothèques et tests ; + ≈ 93 000 dans le Studio
 les repères de résolution du menu
 :::
 ::: keynum
-**683**
+**707**
 fichiers de tests automatiques
 :::
 ::::
 
 Quelques repères de version, valables à la date de ce document :
 
-- plateforme web **1.96.1** ; pipeline de préparation **0.23.3** ;
+- plateforme web **1.101.3** ; pipeline de préparation **0.23.3** ;
 - format de données courant : [format 6]{.pill .green} (les formats 1 à 5 sont convertis en place, voir chapitre 17) ;
 - chaque version est vérifiée par les tests automatiques avant d'être publiée.
 
@@ -171,7 +171,7 @@ Ce document compte **21 chapitres**, plus les chapitres **13A et 13B** sur le St
 | 12 – 13 | Les outils un par un, puis sous le capot | biologiste |
 | 13A – 13B | Le Studio avancé : outils de type ImageJ, piles, macros | biologiste |
 | 14 | Le panneau d'administration en bref | administrateur |
-| 15 | Les plugins, la confiance et le catalogue signé | administrateur |
+| 15 | Les plugins, la confiance et la marketplace | administrateur |
 | 16 | Personnaliser et traduire | administrateur |
 | 17 | Les données en profondeur : fichiers, formats, migrations, import | administrateur, technicien |
 | 18 | Héberger, mettre à jour, publier une version | administrateur système |

@@ -207,8 +207,8 @@ L'administration vit dans `admpan.html` et demande un mot de passe. Elle n'est p
 |--|----------------------|
 | 1 | La famille **Données** du menu : jeux de données, import, mises à jour des données, intégrité, types, statistiques, stockage. |
 | 2 | La famille **Site public**, dont [Import / export de pages]{.ui}. |
-| 3 | La famille **Extensions** : plugins et catalogue. |
-| 4 | La famille **Système** : mises à jour, pipeline, sécurité, documentation. Le menu compte **18 onglets** en tout. |
+| 3 | La famille **Extensions** : un seul onglet, [Plugins]{.ui}, qui ouvre aussi la marketplace. |
+| 4 | La famille **Système** : mises à jour, pipeline, sécurité, documentation. Le menu compte **17 onglets** en tout. |
 | 5 | Où vous êtes : famille › onglet. |
 | 6 | Le thème clair / sombre. |
 | 7 | La langue. |

@@ -47,39 +47,51 @@
 <text x="70.0" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.65</text>
 <text x="70.0" y="269" text-anchor="middle" font-size="11" fill="#1c2333">format 5</text>
 <text x="70.0" y="282" text-anchor="middle" font-size="11" fill="#1c2333">partout</text>
-<circle cx="143.33333333333331" cy="312" r="7" fill="#7048e8"/>
-<text x="143.33333333333331" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.70</text>
-<text x="143.33333333333331" y="354" text-anchor="middle" font-size="11" fill="#1c2333">format 6</text>
-<text x="143.33333333333331" y="367" text-anchor="middle" font-size="11" fill="#1c2333">(WebP Q30)</text>
-<circle cx="216.66666666666666" cy="312" r="7" fill="#7048e8"/>
-<text x="216.66666666666666" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.80</text>
-<text x="216.66666666666666" y="282" text-anchor="middle" font-size="11" fill="#1c2333">Graphiques</text>
+<circle cx="125.0" cy="312" r="7" fill="#7048e8"/>
+<text x="125.0" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.70</text>
+<text x="125.0" y="354" text-anchor="middle" font-size="11" fill="#1c2333">format 6</text>
+<text x="125.0" y="367" text-anchor="middle" font-size="11" fill="#1c2333">(WebP Q30)</text>
+<circle cx="180.0" cy="312" r="7" fill="#7048e8"/>
+<text x="180.0" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.80</text>
+<text x="180.0" y="282" text-anchor="middle" font-size="11" fill="#1c2333">Graphiques</text>
+<circle cx="235.0" cy="312" r="7" fill="#7048e8"/>
+<text x="235.0" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.83</text>
+<text x="235.0" y="354" text-anchor="middle" font-size="11" fill="#1c2333">Studio avancé</text>
+<text x="235.0" y="367" text-anchor="middle" font-size="11" fill="#1c2333">(ImageJ)</text>
 <circle cx="290.0" cy="312" r="7" fill="#7048e8"/>
-<text x="290.0" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.83</text>
-<text x="290.0" y="354" text-anchor="middle" font-size="11" fill="#1c2333">Studio avancé</text>
-<text x="290.0" y="367" text-anchor="middle" font-size="11" fill="#1c2333">(ImageJ)</text>
-<circle cx="363.3333333333333" cy="312" r="7" fill="#7048e8"/>
-<text x="363.3333333333333" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.87</text>
-<text x="363.3333333333333" y="269" text-anchor="middle" font-size="11" fill="#1c2333">versions</text>
-<text x="363.3333333333333" y="282" text-anchor="middle" font-size="11" fill="#1c2333">des pages</text>
-<circle cx="436.6666666666667" cy="312" r="7" fill="#7048e8"/>
-<text x="436.6666666666667" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.88</text>
-<text x="436.6666666666667" y="354" text-anchor="middle" font-size="11" fill="#1c2333">piles C × Z × T</text>
+<text x="290.0" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.87</text>
+<text x="290.0" y="269" text-anchor="middle" font-size="11" fill="#1c2333">versions</text>
+<text x="290.0" y="282" text-anchor="middle" font-size="11" fill="#1c2333">des pages</text>
+<circle cx="345.0" cy="312" r="7" fill="#7048e8"/>
+<text x="345.0" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.88</text>
+<text x="345.0" y="354" text-anchor="middle" font-size="11" fill="#1c2333">piles C × Z × T</text>
+<circle cx="400.0" cy="312" r="7" fill="#7048e8"/>
+<text x="400.0" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.89–1.91</text>
+<text x="400.0" y="282" text-anchor="middle" font-size="11" fill="#1c2333">macros ImageJ</text>
+<circle cx="455.0" cy="312" r="7" fill="#7048e8"/>
+<text x="455.0" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.92</text>
+<text x="455.0" y="354" text-anchor="middle" font-size="11" fill="#1c2333">plage temporelle</text>
+<text x="455.0" y="367" text-anchor="middle" font-size="11" fill="#1c2333">visible</text>
 <circle cx="510.0" cy="312" r="7" fill="#7048e8"/>
-<text x="510.0" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.89–1.91</text>
-<text x="510.0" y="282" text-anchor="middle" font-size="11" fill="#1c2333">macros ImageJ</text>
-<circle cx="583.3333333333334" cy="312" r="7" fill="#7048e8"/>
-<text x="583.3333333333334" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.92</text>
-<text x="583.3333333333334" y="354" text-anchor="middle" font-size="11" fill="#1c2333">plage temporelle</text>
-<text x="583.3333333333334" y="367" text-anchor="middle" font-size="11" fill="#1c2333">visible</text>
-<circle cx="656.6666666666666" cy="312" r="7" fill="#7048e8"/>
-<text x="656.6666666666666" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.95</text>
-<text x="656.6666666666666" y="269" text-anchor="middle" font-size="11" fill="#1c2333">commandes</text>
-<text x="656.6666666666666" y="282" text-anchor="middle" font-size="11" fill="#1c2333">Fiji, filtres 3D</text>
+<text x="510.0" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.95</text>
+<text x="510.0" y="269" text-anchor="middle" font-size="11" fill="#1c2333">commandes</text>
+<text x="510.0" y="282" text-anchor="middle" font-size="11" fill="#1c2333">Fiji, filtres 3D</text>
+<circle cx="565.0" cy="312" r="7" fill="#7048e8"/>
+<text x="565.0" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.96</text>
+<text x="565.0" y="354" text-anchor="middle" font-size="11" fill="#1c2333">stabilité du</text>
+<text x="565.0" y="367" text-anchor="middle" font-size="11" fill="#1c2333">Studio avancé</text>
+<circle cx="620.0" cy="312" r="7" fill="#7048e8"/>
+<text x="620.0" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.97</text>
+<text x="620.0" y="269" text-anchor="middle" font-size="11" fill="#1c2333">un onglet Plugins,</text>
+<text x="620.0" y="282" text-anchor="middle" font-size="11" fill="#1c2333">marketplaces</text>
+<circle cx="675.0" cy="312" r="7" fill="#7048e8"/>
+<text x="675.0" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.98</text>
+<text x="675.0" y="354" text-anchor="middle" font-size="11" fill="#1c2333">source de mise</text>
+<text x="675.0" y="367" text-anchor="middle" font-size="11" fill="#1c2333">à jour (forks)</text>
 <circle cx="730.0" cy="312" r="7" fill="#7048e8"/>
-<text x="730.0" y="339" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.96</text>
-<text x="730.0" y="354" text-anchor="middle" font-size="11" fill="#1c2333">stabilité du</text>
-<text x="730.0" y="367" text-anchor="middle" font-size="11" fill="#1c2333">Studio avancé</text>
+<text x="730.0" y="297" text-anchor="middle" font-size="13" font-weight="800" fill="#7048e8">1.101</text>
+<text x="730.0" y="269" text-anchor="middle" font-size="11" fill="#1c2333">PHP convertit,</text>
+<text x="730.0" y="282" text-anchor="middle" font-size="11" fill="#1c2333">en arrière-plan</text>
 <text x="30" y="422" font-size="13" font-weight="800" fill="#2b8a3e">Pipeline de préparation</text>
 <line x1="40" y1="492" x2="760" y2="492" stroke="#2b8a3e" stroke-width="3"/>
 <circle cx="70.0" cy="492" r="7" fill="#2b8a3e"/>
@@ -116,5 +128,5 @@
 <text x="730.0" y="477" text-anchor="middle" font-size="13" font-weight="800" fill="#2b8a3e">0.23</text>
 <text x="730.0" y="449" text-anchor="middle" font-size="11" fill="#1c2333">format 6</text>
 <text x="730.0" y="462" text-anchor="middle" font-size="11" fill="#1c2333">par défaut</text>
-<text x="400" y="606" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1c2333">aujourd'hui : web 1.96.1 · pipeline 0.23.3 · format de données 6</text>
+<text x="400" y="606" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1c2333">aujourd'hui : web 1.101.3 · pipeline 0.23.3 · format de données 6</text>
 </svg>

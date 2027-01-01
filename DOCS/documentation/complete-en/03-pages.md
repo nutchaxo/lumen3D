@@ -205,8 +205,8 @@ The administration lives in `admpan.html` and asks for a password. It is not in 
 |--|----------------------|
 | 1 | The **Data** family of the menu: datasets, import, data updates, integrity, types, statistics, storage. |
 | 2 | The **Public site** family, including [Page import / export]{.ui}. |
-| 3 | The **Extensions** family: plugins and the catalogue. |
-| 4 | The **System** family: updates, pipeline, security, documentation. The menu holds **18 tabs** in all. |
+| 3 | The **Extensions** family: a single [Plugins]{.ui} tab, which also opens the marketplace. |
+| 4 | The **System** family: updates, pipeline, security, documentation. The menu holds **17 tabs** in all. |
 | 5 | Where you are: family › tab. |
 | 6 | The light / dark theme. |
 | 7 | The language. |

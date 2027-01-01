@@ -3,7 +3,7 @@
 ::: chapter-intro
 - Lumen3D protège le panneau d'administration, le code exécuté dans les pages et les fichiers déposés. Chaque protection a une **raison simple**.
 - Aucune donnée d'étude n'est envoyée à un tiers et la plateforme fonctionne **hors ligne**.
-- La fiabilité repose sur des publications **tout ou rien** et sur une suite de **683 fichiers de tests** qui bloque toute version défectueuse.
+- La fiabilité repose sur des publications **tout ou rien** et sur une suite de **707 fichiers de tests** qui bloque toute version défectueuse.
 - Un tableau unique, « **Que se passe-t-il si… ?** » (sections 19.8 à 19.12), liste chaque panne prévue et le repli qui l'attend.
 :::
 
@@ -49,7 +49,21 @@ Un plugin est du code. Le laisser entrer sans contrôle serait comme donner un d
 :::
 
 - Votre approbation est liée au **contenu exact** du plugin (empreinte) : modifié, il perd sa confiance.
-- Un plugin déclare aussi avec quelles versions de la plateforme il est compatible : en cas de doute, il est écarté.
+- Un plugin déclare aussi avec quelles versions de la plateforme il est compatible, et pour quelle **édition** il a été conçu (l'officielle ou un fork, chapitre 15) : en cas de doute, il est écarté.
+
+### D'où vient le plugin ?
+
+| Provenance | Ce que la plateforme vérifie | Approuvé d'office ? |
+|---|---|---|
+| La marketplace **officielle** | signature du catalogue, empreinte du paquet | oui, après votre mot de passe |
+| Une marketplace que **vous avez ajoutée** | empreinte du paquet ; signature du catalogue si vous avez donné sa clé | **jamais** |
+| Un fichier **`.zip`** envoyé depuis l'administration | contenu de l'archive | **jamais** |
+| Un dossier déposé par **FTP** | rien à l'arrivée | **jamais** |
+
+- **« Jamais » veut dire** : le plugin est posé sur le serveur mais ne s'exécute pas. C'est vous qui l'approuvez, à la main, avec votre mot de passe.
+- **La même extraction pour tous** : un `.zip` envoyé passe par les mêmes contrôles qu'un paquet de la marketplace (aucun chemin remontant, aucun script serveur, aucun fichier caché, taille limitée).
+- **Des adresses publiques seulement** : l'adresse d'une marketplace doit être en `https` et mener à un serveur public ; les redirections ne sont pas suivies. Sans cette règle, une adresse piégée pourrait faire visiter à votre serveur le réseau interne de l'institut.
+- **Les images** d'un catalogue passent par votre serveur, qui contrôle leur empreinte et leur vrai type : votre navigateur ne contacte jamais le site d'un tiers.
 
 ## 19.5 Versions et catalogue signés
 
@@ -62,11 +76,12 @@ Un plugin est du code. Le laisser entrer sans contrôle serait comme donner un d
 - La signature est une **Ed25519**. La clé publique est **intégrée au code** du serveur : une clé fournie avec le téléchargement ne serait pas fiable.
 - Une version sans signature valable est **refusée** : le programme de mise à jour n'applique que l'archive nommée d'après la version et listée dans la liste signée.
 - Le catalogue de plugins a **sa propre clé** et un numéro de série croissant, pour qu'on ne puisse pas réinstaller une ancienne version corrigée depuis.
+- Suivre un **fork** (chapitre 18, section 18.21) change l'éditeur à qui vous faites confiance : ses versions sont vérifiées avec **sa** clé, celle dont vous avez comparé l'empreinte au moment de basculer. Son code s'exécute avec tous les droits du serveur.
 
 ## 19.6 Vos données restent chez vous
 
 - **Aucune donnée d'étude** n'est envoyée à un tiers.
-- **Hors ligne** : tout le code est hébergé sur le serveur. Seules les polices Google Fonts sont chargées à distance. GitHub n'est contacté que par l'administrateur, pour vérifier les mises à jour.
+- **Hors ligne** : tout le code est hébergé sur le serveur. Seules les polices Google Fonts sont chargées à distance. GitHub n'est contacté que par l'administrateur, pour vérifier les mises à jour et lire la marketplace ; les marketplaces que vous ajoutez sont lues par votre serveur, jamais par un visiteur.
 - Les **macros** du Studio avancé (chapitre 13B) ne font **aucune requête réseau** et ne peuvent ouvrir ni les jeux de données du site ni les fichiers du serveur. Elles ne lisent et n'écrivent que dans les dossiers de **votre** ordinateur que vous leur accordez, un par un ; vos fichiers ne le quittent jamais.
 - Les statistiques sont de simples compteurs (visites, vues, téléchargements). Ce qui est **conservé** : un total global, un total par jour et un total par jeu de données (avec la date de dernière vue), dans `api/stats.json`. Rien n'y est lié à une personne.
 - L'adresse du visiteur ne sert qu'**en mémoire**, pour limiter le débit : elle est réduite à l'un de 4 096 emplacements d'une table de « jetons » (60 comptages en rafale par adresse, puis 1 par seconde ; 600 en rafale pour tout le site, puis 20 par seconde). Elle n'est écrite nulle part.
@@ -80,7 +95,7 @@ Un plugin est du code. Le laisser entrer sans contrôle serait comme donner un d
 | Une publication s'interrompt | **tout ou rien** : le pipeline construit tout à l'écart et publie par un renommage ; une interruption est rattrapée au lancement suivant |
 | Une coupure réseau pendant un import | reprise au bloc près |
 | Une brique corrompue | signalée et ignorée, jamais envoyée à la carte graphique |
-| Une régression dans le code | les **683 fichiers de tests** doivent passer avant chaque version |
+| Une régression dans le code | les **707 fichiers de tests** doivent passer avant chaque version |
 
 ::: remember
 Chaque version est **testée en entier** avant d'être signée et publiée. Une version qui échoue aux tests ne peut tout simplement pas sortir.
@@ -212,6 +227,8 @@ Un import de plusieurs gigaoctets dure des heures : la coupure est la règle, pa
 | Un **manifeste** annonce une brique ≠ 64 ou des niveaux dans le désordre | Refusé à l'import, par les deux serveurs | Refaites passer le pipeline |
 | Le dataset source **change pendant une conversion** | Le travail est invalidé (`source_changed`) plutôt que de mélanger deux versions | Relancez la conversion |
 | Une conversion est **interrompue** (onglet fermé, serveur redémarré) | Le journal et le stock de tuiles sont communs au navigateur et au serveur : reprise au même point, même avec l'autre exécutant | Rouvrez l'onglet [Mises à jour des données]{.ui} |
+| Une conversion **en arrière-plan** échoue | Ce jeu est mis de côté avec sa raison, les autres continuent. Si l'hébergeur a tué le processus (mémoire, temps), le jeu est retenté **une fois** avant d'être mis de côté | [Conversion en arrière-plan arrêtée]{.ui}, avec des [Détails techniques]{.ui} à copier, puis [Réessayer en arrière-plan]{.ui} |
+| La mise à jour s'arrête **entre les deux renommages** de l'échange final (le jeu n'a plus de `bricks/`) | L'état est reconnu : le jeu est listé de nouveau, et la mise à jour se termine là où elle s'était arrêtée | [Mettre à jour]{.ui} ou [Reprendre]{.ui} ; [Intégrité des données]{.ui} nomme les dossiers concernés |
 | La **finalisation** d'une conversion est interrompue | Elle est reprenable (`complete:false` tant qu'elle n'est pas finie), puis remplace l'ancien contenu d'un seul geste | Relancez : elle se termine |
 | Une **unité tue deux fois la requête** (hôte à temps limité) | Réponse `unit_timeout` : cette conversion bascule sur le navigateur ; les autres unités gardent leur progrès | Rien : le travail continue |
 | L'**hôte ne répond plus** ou refuse (429, 503) | Le régulateur de requêtes divise son rythme et fait une pause (5 s, doublée jusqu'à 60 s) | Une conversion plus lente, jamais d'inondation |
@@ -243,15 +260,19 @@ Un import de plusieurs gigaoctets dure des heures : la coupure est la règle, pa
 | L'archive contient **une autre version** que celle annoncée (hébergement PHP) | Refusée avant de toucher le moindre fichier (`version_mismatch`) | Ne forcez rien ; prévenez l'éditeur |
 | Un fichier neuf **ne peut pas remplacer** l'ancien (hébergement PHP) | L'ancien est remis en place, le neuf attend en `.lumen-new` et se termine à une requête ultérieure : jamais de fichier manquant | Rien |
 | Après une mise à jour, le serveur **exécute encore l'ancien code** (opcache, ou fichier non écrit) | Détecté en comparant la version inscrite dans le code avec les fichiers ; un hôte PHP tente d'abord de se réparer ; les installations de plugins sont refusées entre-temps (`stale_server_code`) | Une carte d'avertissement en haut de l'onglet Mises à jour, avec le remède et, sur PHP, [Essayer de corriger automatiquement]{.ui} (chapitre 18) |
-| Une **opération sur les plugins** est lancée dans l'onglet Catalogue pendant qu'une autre tourne dans l'onglet Plugins | La seconde est refusée | [Une opération sur les plugins est déjà en cours.]{.ui} |
+| Une **opération sur les plugins** est lancée pendant qu'une autre tourne (deux fenêtres, ou l'onglet Mises à jour et l'onglet Plugins) | La seconde est refusée | [Une opération sur les plugins est déjà en cours.]{.ui} |
 | Le **catalogue de plugins est plus ancien** que le dernier vu | Refusé (numéro de série décroissant : `catalog_rollback`) | Aucun plugin n'est installé depuis ce catalogue |
+| L'adresse d'une **marketplace ajoutée** n'est pas en `https`, mène à un réseau privé ou redirige ailleurs | Refusée avant toute lecture du catalogue | La raison, par exemple [Cette adresse mène au réseau de ce serveur, pas à un site public : elle est refusée.]{.ui} |
+| Un plugin a été conçu pour une **autre édition** (officielle ou fork) | Il n'est pas chargé ; vous pouvez le forcer, pour ses fichiers actuels seulement | Une étiquette permanente [non supporté (forcé)]{.ui} (chapitre 15) |
+| Une **bascule vers un fork** ne va pas au bout | Le code installé reste l'ancien ; la carte propose de recommencer ou, si aucun fichier n'a encore été remplacé, d'annuler | [Bascule en attente]{.ui}, avec [Réinstaller maintenant]{.ui} et [Annuler la bascule]{.ui} |
 | Un **plugin devient incompatible** après une mise à jour | Il est mis de côté et réactivé quand une version compatible existe | Voir l'onglet Plugins |
 | Vous tapez **dix mauvais mots de passe** | Blocage de 15 minutes pour cette adresse ; les échecs sont comptés avant la vérification | Attendez, ou utilisez le bon mot de passe |
 | Votre **session d'administration expire** (8 h) | Les modifications non enregistrées du formulaire sont **conservées** à l'écran | Reconnectez-vous, puis enregistrez |
 | Un compteur de visite est **inondé** de requêtes | Deux seaux de jetons (par adresse et global) ignorent l'excédent ; un GET ne compte pas | Rien |
 | Un fichier de `download/` est **téléchargé en boucle** | Le compteur de téléchargements a ses propres seaux (mêmes chiffres) : l'excédent n'est pas compté, le fichier est toujours servi | Rien |
-| L'hébergement **limite le temps ou la mémoire** de PHP | Chaque étape de conversion règle son délai ; les grosses unités sont coupées en 8 octants ; les corps de requête sont plafonnés (32 Mio par unité) | Une conversion plus lente, jamais corrompue |
-| **Pas d'Internet** | Tout fonctionne : les bibliothèques sont locales ; seules les polices (repli sur celles du système) et les contrôles GitHub de l'administrateur en ont besoin | Mises à jour et catalogue indisponibles |
+| L'hébergement **limite le temps ou la mémoire** de PHP | Chaque étape de conversion règle son délai ; les grosses unités sont faites par morceaux, gardés d'une requête à l'autre ; les corps de requête sont plafonnés (32 Mio par unité) | Une conversion plus lente, jamais corrompue |
+| L'hébergement **désactive des fonctions PHP** (`link`, `chmod`, `set_time_limit`…) | La plateforme se passe de chacune : une copie au lieu d'un lien, les réglages de l'hébergeur au lieu des siens (chapitre 18, section 18.20) | Rien |
+| **Pas d'Internet** | Tout fonctionne : les bibliothèques sont locales ; seules les polices (repli sur celles du système) et les contrôles GitHub de l'administrateur en ont besoin | Mises à jour et marketplace indisponibles |
 
 ::: warning
 Les replis **protègent**, ils ne **réparent** pas tout. Un pack effacé du disque, une base de métadonnées modifiée à la main, ou un hébergement sans espace libre demandent une action humaine : la plateforme refuse proprement et vous dit pourquoi, c'est tout.

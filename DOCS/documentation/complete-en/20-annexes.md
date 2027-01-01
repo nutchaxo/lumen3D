@@ -110,22 +110,23 @@ A worker is a background employee: it works without blocking the screen (chapter
 | `not-found.js` | the "page not found" page (`404.html`), in the site's colours and language | 18 |
 | `admpan.js` | the administration page (starts the `shell` module) | 14 |
 
-### The administration: `js/pages/admin/` (38 files)
+### The administration: `js/pages/admin/` (40 files)
 
 | File | What it does, in plain words | Ch. |
 |---|---|---|
 | `shell.js` / `shared.js` / `bus.js` | the frame (menu, theme, login), the common tools (requests, messages) and the messaging between tabs | 14 |
 | `tab-datasets.js`, `dataset-trash.js` | the [Datasets]{.ui} tab: list, editor, orientation, gallery, and the 60-day trash | 14 |
 | `tab-upload.js`, `upload-manager.js`, `upload-dock.js` | the [Import]{.ui} tab, its orchestrator and the floating badge | 17 |
-| `tab-dataset-updates.js`, `migration-runner.js`, `migration-tabs.js` | [Data updates]{.ui} and its engine (the request governor, the automatic restart), and the coordination between the tabs of one browser | 17 |
+| `tab-dataset-updates.js`, `dupd-scan.js`, `migration-runner.js`, `migration-tabs.js` | [Data updates]{.ui}, its scan, its engine (the request governor, the automatic restart), and the coordination between the tabs of one browser | 17 |
 | `tab-dataset-integrity.js` | [Data integrity]{.ui}: the read-only check of every dataset | 14 |
 | `tab-storage.js` | [Storage]{.ui}: the capacity bar, the cards and the per-dataset table | 14 |
 | `tab-dataset-types.js` | [Data types]{.ui}: rename 3d, 2d, live | 16 |
 | `tab-branding.js`, `tab-appearance.js`, `theme-contrast.js`, `tab-legal.js` | [Identity]{.ui}, [Appearance]{.ui} (with the readable button colour of the theme), [Legal]{.ui} | 16 |
 | `tab-pages.js` + `pages-controls.js`, `pages-translate.js`, `pages-variables.js` | the page editor and its panels | 16 |
 | `tab-pages-io.js`, `pages-io-api.js`, `pages-versions.js`, `pages-transfer.js`, `pages-transfer-ui.js` | [Page import / export]{.ui}: the versions of each page, the import check, the export | 14, 16 |
-| `tab-plugins.js`, `tab-marketplace.js`, `plugin-update.js` | [Plugins]{.ui}, [Catalog]{.ui} and the common plugin update rule | 15 |
+| `tab-plugins.js`, `plugin-market.js`, `plugin-update.js` | [Plugins]{.ui}: the list and the page of each plugin; the marketplaces; what both share (updates, sending a `.zip`, release notes) | 15 |
 | `tab-updates.js`, `tab-changelog.js`, `markdown.js` | [Updates]{.ui}, the release-notes page, the Markdown reader | 18 |
+| `update-channel.js` | the [Update source]{.ui} card: official repository or a fork | 18 |
 | `stale-code.js` | turns the server's answer into the "old server code" banner and its remedy | 18 |
 | `tab-pipeline.js`, `tab-docs.js`, `tab-security.js`, `tab-stats.js` | [Pipeline]{.ui}, [Documentation]{.ui}, [Security]{.ui}, [Statistics]{.ui} | 14 |
 
@@ -136,6 +137,8 @@ A worker is a background employee: it works without blocking the screen (chapter
 | `dev_server.py` | the Python server: serves the pages and also does the administration work | 2, 18 |
 | `api/*.php` and `router.php` | the twin server in PHP, for hosting without Python | 2, 18 |
 | `api/_bootstrap.php` | loaded first by every PHP entry point: on an internal failure, a short JSON answer instead of a raw PHP error | 18, 19 |
+| `api/_host_functions.php` | stands in for the PHP functions a host has disabled (`link`, `chmod`, `set_time_limit`…) | 18 |
+| `api/migrations-cron.php` | what a scheduled task calls to convert datasets with no page open | 17, 18 |
 | `api/page-versions.php` | the version history of each page, kept in the private folder `api/page-versions/` (an administration session is required, even to read) | 16 |
 | `api/tiff-index.php` | public, reads only the headers: the table of pages and strips of an original TIFF in `download/`, so the Advanced Studio downloads only the slices it needs | 13A, 18 |
 | `404.html` | the page shown for an address that does not exist | 18 |
@@ -145,6 +148,7 @@ A worker is a background employee: it works without blocking the screen (chapter
 | `format5.py` | the shared engine of formats 5 and 6 (levels, compressions, mosaics, packs, cut copies), used by the migrations and by the pipeline | 7, 17 |
 | `dataset_integrity.py` / `api/integrity.php` | the read-only check of every dataset (Data integrity tab), on both servers | 14 |
 | `tools/convert_dataset.py` | convert a dataset to the latest format on your own computer | 17 |
+| `update_channel.py` | the update source and the edition: official or a fork, and the list of what a fork must not modify | 18 |
 | `ed25519_pure.py` | Ed25519 signature verifier, in pure Python | 19 |
 | `js/migrations/` | the five conversions (`m002` to `m006`) on the browser side, and the speed-test block | 17 |
 | `js/modules/` | the plugins: `tools/` (toolbar), `channels/` (channel panel), `shaders/` (render modes), `studio/` (views of the Studio) | 12, 15 |
@@ -152,7 +156,7 @@ A worker is a background employee: it works without blocking the screen (chapter
 | `js/modules/studio/advanced-studio/` | the **Advanced Studio**: ImageJ and Fiji commands, stacks, macros, and its own calculation worker. All of it lives in this folder: removing the plugin removes it | 13A, 13B |
 | `js/vendor/` | the third-party libraries, hosted locally (Three.js, Lucide, Plotly) | 2 |
 | `preprocess/` | the preparation pipeline, in Python | 4 to 8 |
-| `tests/`, `tools/` | the test suite (683 files) and the publishing tools | 18 |
+| `tests/`, `tools/` | the test suite (707 files) and the publishing tools | 18 |
 
 ## 20.B Browser memories and address parameters
 
@@ -180,7 +184,7 @@ Every access to these drawers is protected: in private browsing, or if storage i
 | `lumen3d.gpuCompressionFailed` | remembers a recent failure of graphics compression, so it is not tried again at every opening |
 | `lumen3d.brickTreeHandoff` | remembers the switch to the brick tree a conversion kept (`bricks.previous`, chapter 17) |
 | `lumen3d.renderScale` | a forced scale for the Fluorescence render's first pass, read when the address carries no `?renderScale=` (§ B.3); absent = automatic |
-| `lumen3d.ij.prefs` | the Advanced Studio's remembered choices (for example the projection type of [Z Project]{.ui} and [Process channels separately]{.ui}) and the text of the Macro Editor |
+| `lumen3d.ij.prefs` | the Advanced Studio's remembered choices (for example the projection type of [Z Project]{.ui}) and the text of the Macro Editor |
 | `lumen3d.ij.measurements` | the columns chosen in the Advanced Studio's [Analyze › Set Measurements…]{.ui} |
 | `lumen3d.ij.win.<id>` | the position of each Advanced Studio window |
 | `lumen3d.studio.macroPrefs` | the preferences a macro writes with `call("ij.Prefs.set", …)`: 256 at most, 8,192 characters each, 65,536 characters in all (names included) |
@@ -369,9 +373,14 @@ All the important constants, gathered. The last column says where the idea is ex
 | Conversion workers (browser) | up to 4; 2 below 8 GB of device memory; never more than half the processor cores; 2 units per worker | 17 |
 | Automatic restart of a failed job | after 10 s, 30 s, 1 min, 2 min, 5 min; stops after 5 failures in a row with no new unit | 17 |
 | Health probe after update (Python) | about 30 s | 18 |
-| Plugins in the signed catalogue | 30 (24 tools, 2 channel controls, 3 render modes, 1 Studio view) | 15 |
+| Plugins in the official marketplace | 30 (24 tools, 2 channel controls, 3 render modes, 1 Studio view) | 15 |
+| Marketplaces | the official one and up to 20 added | 15 |
+| Plugin package (marketplace or `.zip` sent) | 8 MiB at most; 500 files and 24 MiB once unpacked | 15 |
+| Pictures of a plugin | 12 of 512 KiB at most, a logo of 128 KiB at most, 12 Description sections | 15 |
+| Background conversion | a visit in the last 20 minutes = active; 9 minutes per cron visit, 25 s per call of the address; set aside after 2 kills in a row; listed for 7 days once finished | 17, 18 |
+| Scan of the Data updates tab | 1 to 16 datasets per request | 17 |
 | Versions kept per page | 50 | 16 |
-| Test files | 683 (one process per file) | 18 |
+| Test files | 707 (one process per file) | 18 |
 
 ### D.7 Analysis tools
 
@@ -397,7 +406,7 @@ The platform version exists only in the **name of the latest notes file**: to mo
 ::::
 :::: col
 ::: remember
-Current version of this document: platform **1.96.1**, pipeline **0.23.3**, data format **6**.
+Current version of this document: platform **1.101.3**, pipeline **0.23.3**, data format **6**.
 :::
 ::::
 :::::
@@ -441,7 +450,12 @@ Current version of this document: platform **1.96.1**, pipeline **0.23.3**, data
 | **1.89 – 1.91** | ImageJ **macros**: the language (1.89), your own files through granted folders (1.90), the Recorder, `#@` parameters, installed macros, Batch and Math (1.91) |
 | **1.92** | The **visible time range** of a timelapse, and a larger timeline |
 | 1.93 | Stability release after a full audit: 367 fixes, no new feature |
-| 1.94 – 1.96 | The whole macro language (1.94); the missing ImageJ and Fiji commands but two: 3D filters, Orthogonal Views, Fiji lookup tables, Bleach Correction… (1.95); stability release of the Advanced Studio (1.96.0); [Process channels separately]{.ui} in [Z Project]{.ui} (1.96.1) |
+| 1.94 – 1.96 | The whole macro language (1.94); the missing ImageJ and Fiji commands but two: 3D filters, Orthogonal Views, Fiji lookup tables, Bleach Correction… (1.95); stability release of the Advanced Studio (1.96.0); each image loads in its own window, several at once (1.96.2) |
+| **1.97** | A single [Plugins]{.ui} tab: a page per plugin, the **marketplace** inside it, other marketplaces, sending a custom `.zip`, release notes of each plugin |
+| **1.98** | **Update source**: follow a fork, analysed first, and come back to the official platform; editions of the platform and of plugins |
+| 1.99 | Plugins present themselves: logo, captioned pictures, Description |
+| 1.100 | The Data updates tab scans in front of you, with a real progress bar (1.100.0); interrupted updates named and resumed (1.100.1); the version history of every plugin (1.100.2) |
+| **1.101** | A PHP host converts to formats 5 and 6 itself, and any server can convert **in the background** (1.101.0); every failure is explained (1.101.1 – 1.101.2); hosts that disable PHP functions (1.101.3) |
 
 ### E.2 Preparation pipeline
 

@@ -611,9 +611,9 @@ def fig_i18n_ou():
     s = Svg("i18n-ou.svg", 460, L("Où vit chaque texte du site ?", "Where does each text of the site live?"))
     rows = [
         ("lang/<code>.json", L("l'interface (boutons, messages, panneau d'admin)", "the interface (buttons, messages, admin panel)"),
-         L("2 649 clés × 4 langues, parité testée", "2,649 keys × 4 languages, parity tested"), "blue"),
+         L("2 922 clés × 4 langues, parité testée", "2,922 keys × 4 languages, parity tested"), "blue"),
         ("plugins/…/lang/<code>.json", L("les mots de chaque outil", "each tool's own words"),
-         L("30 dictionnaires (2 983 clés) ; manque → anglais", "30 dictionaries (2,983 keys); missing → English"), "violet"),
+         L("30 dictionnaires (2 981 clés) ; manque → anglais", "30 dictionaries (2,981 keys); missing → English"), "violet"),
         ("config/instance.json", L("nom, accroche, spécimen, pied de page, SEO, types", "name, tagline, specimen, footer, SEO, types"),
          L("valeurs « par langue » : { en, fr, es, nl }", "“per-language” values: { en, fr, es, nl }"), "green"),
         ("config/pages/<slug>.json", L("le texte des pages que vous construisez", "the text of the pages you build"),

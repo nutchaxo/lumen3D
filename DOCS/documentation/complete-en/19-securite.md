@@ -3,7 +3,7 @@
 ::: chapter-intro
 - Lumen3D protects the administration panel, the code that runs in the pages and the files that are uploaded. Each protection has a **simple reason**.
 - No study data is ever sent to a third party, and the platform works **offline**.
-- Reliability rests on **all-or-nothing** publishing and on a suite of **683 test files** that blocks any faulty release.
+- Reliability rests on **all-or-nothing** publishing and on a suite of **707 test files** that blocks any faulty release.
 - A single table, "**What happens if…?**" (sections 19.8 to 19.12), lists every foreseen failure and the fallback waiting for it.
 :::
 
@@ -49,9 +49,12 @@ A plugin is code. Letting it in unchecked would be like giving a stranger a copy
 :::
 
 - Your approval is tied to the plugin's **exact content** (fingerprint): if it is modified, it loses its trust.
-- A plugin also declares which platform versions it is compatible with: when in doubt, it is set aside.
+- A plugin also declares which platform versions, and which **edition** (official or a fork), it is compatible with: when in doubt, it is set aside. You can force a plugin of another edition; it then keeps a visible [unsupported (forced)]{.ui} badge.
+- Only the **official marketplace** is approved for you. A plugin from a marketplace you added, sent as a `.zip` or copied by FTP installs **inactive** and waits for your approval, one plugin at a time, with your password.
+- A `.zip` you send goes through the same checks as a marketplace package: no server script, no hidden file, no path that leaves the folder, a limited size.
+- The address of an added marketplace must be `https` and lead to a **public** site; redirects are not followed. It cannot be used to reach your internal network (chapter 15).
 
-## 19.5 Signed versions and catalogue
+## 19.5 Signed versions and marketplace
 
 ::: analogy
 **A wax seal.** Only the publisher holds the seal (the private key). Anyone can check that a letter bears it (public key), but nobody can make a fake one.
@@ -62,6 +65,8 @@ A plugin is code. Letting it in unchecked would be like giving a stranger a copy
 - The signature is an **Ed25519** one. The public key is **built into the server's code**: a key supplied with the download could not be trusted.
 - A version without a valid signature is **refused**: the updater applies only the archive named after the version and listed in the signed list.
 - The plugin catalogue has **its own key** and an increasing serial number, so that nobody can reinstall an older version that has since been fixed.
+- If you follow a **fork**, its releases are checked against **its own** keys, the ones you confirmed when you switched. The signature proves who published the code, not that it is harmless: the choice of the author is yours (chapter 18).
+- The **secret address** of background conversion can only advance the queue you filled. The server keeps its fingerprint, not the secret, and its answers show no folder name.
 
 ## 19.6 Your data stays with you
 
@@ -80,7 +85,7 @@ A plugin is code. Letting it in unchecked would be like giving a stranger a copy
 | A publication is interrupted | **all or nothing**: the pipeline builds everything aside and publishes by a rename; an interruption is picked up at the next launch |
 | A network outage during an import | resume to the nearest block |
 | A corrupt brick | reported and ignored, never sent to the graphics card |
-| A regression in the code | **683 test files** must pass before each release |
+| A regression in the code | **707 test files** must pass before each release |
 
 ::: remember
 Each version is **tested in full** before being signed and published. A version that fails the tests simply cannot be released.
@@ -211,7 +216,8 @@ An import of several gigabytes takes hours: an interruption is the rule, not the
 | `metadata.json` is **missing, unreadable or invalid** | Publication refused with the list of errors (`missing_metadata`, `metadata_no_dimensions`, `metadata_bad_dimensions`…) | Fix it in the dataset editor |
 | A **manifest** announces a brick other than 64 or levels out of order | Refused at import, by both servers | Run the pipeline again |
 | The source dataset **changes during a conversion** | The job is invalidated (`source_changed`) rather than mixing two versions | Start the conversion again |
-| A conversion is **interrupted** (tab closed, server restarted) | The journal and the tile store are shared by the browser and the server: it resumes at the same point, even with the other executor | Reopen the [Data updates]{.ui} tab |
+| The host **kills a background conversion** (memory, time) | The finished work is kept and the dataset is tried once more; a second time in a row, it is set aside and the others go on | The reason and [Technical details]{.ui} in the [Data updates]{.ui} tab; [Retry in the background]{.ui} |
+| A conversion is **interrupted** (tab closed, server restarted) | The journal and the tile store are shared by the browser and the server: it resumes at the same point, even with the other executor | Reopen the [Data updates]{.ui} tab (nothing to do for a dataset sent to the background) |
 | The **finalisation** of a conversion is interrupted | It can be resumed (`complete:false` until it is done), then replaces the old content in a single move | Run it again: it finishes |
 | A **unit kills the request twice** (time-limited host) | Answer `unit_timeout`: that conversion switches to the browser; the other units keep their progress | Nothing: the work carries on |
 | The **host stops answering** or refuses (429, 503) | The request governor halves its pace and pauses (5 s, doubled up to 60 s) | A slower conversion, never a flood |
@@ -243,8 +249,11 @@ An import of several gigabytes takes hours: an interruption is the rule, not the
 | The archive holds **another version** than the one announced (PHP hosting) | Refused before any file is touched (`version_mismatch`) | Force nothing; tell the publisher |
 | A new file **cannot replace** the old one (PHP hosting) | The old file is put back, the new one waits as `.lumen-new` and is finished at a later request: never a missing file | Nothing |
 | After an update, the server **still runs the old code** (opcache, or a file not written) | Detected by comparing the version stamped in the code with the files; a PHP host first tries to repair itself; plugin installs are refused meanwhile (`stale_server_code`) | A warning card at the top of the Updates tab, with the remedy and, on PHP, [Try to fix automatically]{.ui} (chapter 18) |
-| A **plugin operation** is started in the Catalog tab while one runs in the Plugins tab | The second is refused | [A plugin operation is already in progress.]{.ui} |
+| A **plugin operation** is started in one tab ([Plugins]{.ui}, [Updates]{.ui}) while another one runs | The second is refused | [A plugin operation is already in progress.]{.ui} |
 | The **plugin catalogue is older** than the last one seen | Refused (decreasing serial number: `catalog_rollback`) | No plugin is installed from that catalogue |
+| The **reinstall that follows a change of source** stops halfway | The card shows [Switch pending]{.ui}; the reinstall can be run again safely | [Reinstall now]{.ui} |
+| A **fork hides a change** to its frozen core | The files received are measured again: refused before anything is replaced | Do not insist; tell its author |
+| The host **disables PHP functions** (`link`, `set_time_limit`…) | Each one has a replacement: a copy, the host's own limits | Nothing (chapter 18) |
 | A **plugin becomes incompatible** after an update | It is set aside and re-enabled when a compatible version exists | See the Plugins tab |
 | You type **ten wrong passwords** | 15-minute block for that address; failures are counted before the check | Wait, or use the right password |
 | Your **administration session expires** (8 h) | The form's unsaved changes are **kept** on screen | Sign in again, then save |

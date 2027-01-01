@@ -2,7 +2,7 @@
 
 ::: chapter-intro
 - Le panneau d'administration est la **salle des machines** de Lumen3D : c'est là que l'on met des données en ligne, que l'on vérifie leur état, que l'on règle l'apparence du site et que l'on met la plateforme à jour.
-- Il compte **18 onglets en 4 groupes**. Vous n'en utiliserez que quelques-uns au quotidien.
+- Il compte **17 onglets en 4 groupes**. Vous n'en utiliserez que quelques-uns au quotidien.
 - Ce chapitre est un **survol**. Le mode d'emploi pas à pas est le « **Guide de l'administrateur** », publié dans l'onglet [Documentation]{.ui} du panneau lui-même.
 :::
 
@@ -20,7 +20,7 @@ Le site public est la vitrine : les visiteurs regardent des embryons. Le panneau
 Le panneau n'a **aucun lien public**. On l'ouvre en tapant l'adresse `admpan.html` à la suite de celle du site (par exemple `https://votre-site/admpan.html`). Il demande un identifiant et un mot de passe. Le mot de passe est créé lors de la toute première visite, grâce à un assistant en 5 étapes (compte, identité, thème, textes, plugins).
 :::
 
-## 14.2 Les 18 onglets, en 4 groupes
+## 14.2 Les 17 onglets, en 4 groupes
 
 La barre latérale de gauche range les onglets en quatre groupes. Le fil d'Ariane en haut rappelle où vous êtes (par exemple [Données › Datasets]{.ui}).
 
@@ -41,8 +41,7 @@ La barre latérale de gauche range les onglets en quatre groupes. Le fil d'Arian
 | [Import / export de pages]{.ui} | Déplacer des pages d'un site à l'autre, garder jusqu'à 50 versions de chaque page | parfois |
 | [Mentions légales]{.ui} | Textes légaux, par langue | une fois |
 | **Extensions** | | |
-| [Plugins]{.ui} | Activer, approuver | parfois |
-| [Catalogue]{.ui} | Installer des plugins signés | parfois |
+| [Plugins]{.ui} | Installer depuis la marketplace, activer, approuver, mettre à jour | parfois |
 | **Système** | | |
 | [Mises à jour]{.ui} | Mettre la plateforme à jour | régulièrement |
 | [Pipeline]{.ui} | Télécharger le pack (ch. 4 à 8) | à chaque nouveau pack |
@@ -56,7 +55,7 @@ La barre latérale de gauche range les onglets en quatre groupes. Le fil d'Arian
 |---|---|
 | 1 | Groupe [Données]{.ui} : les jeux de données, leur contrôle et leur stockage |
 | 2 | Groupe [Site public]{.ui} : apparence, textes et pages vus par les visiteurs, y compris [Import / export de pages]{.ui} |
-| 3 | Groupe [Extensions]{.ui} : les plugins |
+| 3 | Groupe [Extensions]{.ui} : un seul onglet, [Plugins]{.ui} |
 | 4 | Groupe [Système]{.ui} : mises à jour, sécurité, documentation |
 | 5 | Fil d'Ariane : groupe puis onglet courant |
 | 6 | Thème clair / sombre du panneau |
@@ -174,21 +173,36 @@ Le niveau natif est conservé voxel pour voxel dans la version sans perte : rien
 
 - Un dataset produit par le pipeline **0.23.0 ou une version plus récente** est déjà au format 6 : cette page ne lui propose rien.
 - Un dataset au format 4 ou 5 est converti **étape par étape** jusqu'au format 6 (la carte indique « étape 2 sur 3 », par exemple).
-- Sur un hébergement PHP, les étapes 4 → 5 et 5 → 6 se font **dans le navigateur** : le serveur PHP n'a pas de convertisseur pour elles.
+- Sur un hébergement PHP, les étapes 4 → 5 et 5 → 6 se font **par défaut dans le navigateur**, plus rapide. Le serveur PHP sait aussi les faire : choisissez [Le serveur]{.ui} sur la carte du dataset.
 
-![L'onglet Mises à jour des données pendant une conversion (capture antérieure à la version 1.73, jeu de démonstration).](../admin-guide/img/dupd-running.png){.shot width=65%}
+![L'onglet Mises à jour des données pendant une conversion (jeu de démonstration).](img/ch14/dupd-running.png){.shot width=65%}
 
-[1]{.callout-num} [Pause]{.ui} · [2]{.callout-num} Les deux files : ce navigateur et le serveur, chacune avec son dataset en cours · [3]{.callout-num} La carte d'un dataset, avec son chemin de formats et ses étapes · [4]{.callout-num} Choix de l'exécutant, dataset par dataset (verrouillé pendant l'exécution) · [5]{.callout-num} La progression · [6]{.callout-num} Annuler. Le détail est dans le *Guide de l'administrateur*, chapitre 5.
+::: legend
+| n | ce que c'est |
+|---|---|
+| 1 | [Pause]{.ui} |
+| 2 | Les deux files : ce navigateur et le serveur, chacune avec son dataset en cours |
+| 3 | La carte d'un dataset, avec son chemin de formats et ses étapes |
+| 4 | Le choix de l'exécutant, dataset par dataset (verrouillé pendant l'exécution) |
+| 5 | La progression |
+| 6 | [Annuler]{.ui} (la croix) |
+:::
+
+Le détail est dans le *Guide de l'administrateur*, chapitre 5.
 
 ### Ce que vous voyez dans l'onglet
 
 | Élément | Ce qu'il fait |
 |---|---|
-| [Tout mettre à jour]{.ui} | lance toutes les mises à jour en attente, en file |
-| [Test de vitesse]{.ui} | 5 s : les deux exécutants convertissent le même bloc de test (une brique 64³ synthétique) en même temps. Le plus rapide est proposé par défaut (★) |
+| [Analyse des jeux de données]{.ui} | à l'ouverture, l'onglet lit les datasets un à un : barre de progression, dataset en cours, temps restant. Les listes se remplissent au fur et à mesure et les premières lignes sont déjà utilisables |
+| [Actualiser]{.ui} / [Arrêter]{.ui} | relance l'analyse, ou l'interrompt |
+| [À vérifier]{.ui} | les datasets qui ont un problème et rien à convertir, chacun avec sa raison en une phrase |
+| [Tout mettre à jour]{.ui} | lance toutes les mises à jour en attente, en file ; disponible une fois l'analyse terminée |
+| [Test de vitesse]{.ui} | 5 s : les deux exécutants convertissent le même bloc de test (une brique 64³ synthétique) en même temps. Le plus rapide est proposé par défaut (★). Il attend la fin de l'analyse |
 | [Ce navigateur]{.ui} / [Le serveur]{.ui} | le choix d'exécutant de **chaque** dataset ; deux datasets sur des exécutants différents avancent en même temps |
 | [Pause]{.ui} / [Reprendre]{.ui} | arrête ou relance la file, sans rien perdre |
 | [Mettre à jour]{.ui}, [Reprendre]{.ui}, [Réessayer]{.ui}, [Réparer]{.ui} | le bouton de la carte selon l'état du dataset |
+| [En arrière-plan]{.ui} | confie le dataset au serveur, qui le convertit même page fermée (voir plus bas) |
 | [Annuler]{.ui} (croix) | abandonne la progression ; le dataset reste tel quel |
 | [Historique]{.ui} | le journal des mises à jour et des redémarrages |
 
@@ -210,8 +224,17 @@ Un échec (un worker qui plante, une unité qui échoue encore et encore, un lie
 :::
 
 ::: warning
-**Gardez l'onglet ouvert** pendant une mise à jour. Le quitter la met en pause ; rien n'est perdu, vous reprenez plus tard. Un autre onglet du même navigateur ne peut pas mettre le **même** dataset à jour : il affiche « Dans un autre onglet ». N'ouvrez pas non plus plusieurs onglets pour accélérer : un hébergeur a déjà bloqué l'adresse d'un opérateur qui lançait trop de requêtes.
+**Gardez l'onglet ouvert** pendant une mise à jour lancée avec [Mettre à jour]{.ui}. Le quitter la met en pause ; rien n'est perdu, vous reprenez plus tard. Un autre onglet du même navigateur ne peut pas mettre le **même** dataset à jour : il affiche « Dans un autre onglet ». N'ouvrez pas non plus plusieurs onglets pour accélérer : un hébergeur a déjà bloqué l'adresse d'un opérateur qui lançait trop de requêtes.
 :::
+
+### Convertir avec la page fermée
+
+Le bouton [En arrière-plan]{.ui} d'un dataset le confie au serveur, qui avance seul, étape par étape. L'encadré de l'onglet dit où vous en êtes :
+
+- [La conversion en arrière-plan est active]{.ui} : vous pouvez fermer la page. C'est toujours le cas sur un serveur Python.
+- [Pas encore de conversion en arrière-plan]{.ui} : sur un hébergement PHP, il faut d'abord programmer une **tâche planifiée**. L'encadré donne la ligne à copier ; le chapitre 18 (section 18.19) explique comment faire.
+
+Un dataset envoyé en arrière-plan n'est plus piloté par la page : il sort de [Tout mettre à jour]{.ui}. [Retirer de l’arrière-plan]{.ui} vous le rend. En cas d'échec, [Détails techniques]{.ui} contient ce que le serveur a répondu, avec un bouton [Copier]{.ui} pour l'envoyer à la personne qui maintient la plateforme. → chapitre 17, section 17.19.
 
 ### Conserver la version précédente
 
@@ -221,14 +244,21 @@ Une case à cocher (replier la liste « Conserver la version précédente ») ga
 Ces mises à jour ne sont **pas obligatoires**. Un ancien dataset reste lisible par le viewer ; la mise à jour améliore l'affichage et accélère certaines opérations du Studio. Les datasets **en cours d'import** n'apparaissent pas ici : leur contrôle est dans [Intégrité des données]{.ui}.
 :::
 
-## 14.6 Plugins et catalogue signé
+## 14.6 Plugins : un onglet, une marketplace
 
-Les plugins sont les outils du viewer (chapitre 12). Ils **ne sont pas livrés avec la plateforme** : on les installe à la demande depuis le [Catalogue]{.ui}, comme dans une boutique d'applications.
+Les plugins sont les outils du viewer (chapitre 12). Ils **ne sont pas livrés avec la plateforme** : on les installe à la demande, comme dans une boutique d'applications. Tout se passe dans l'onglet [Plugins]{.ui}.
 
-- Le catalogue est **signé** : un plugin non vérifié n'est jamais installé (chapitre 19).
-- L'installation demande votre **mot de passe**, puis le plugin est installé et approuvé.
-- L'onglet [Plugins]{.ui} affiche quatre cartes (Outils, Canaux, Modes de rendu, [Vues du Studio]{.ui}) : un interrupteur par plugin et une étiquette de confiance (`intégré`, `approuvé`, `sandbox`, `non fiable`…).
-- Le catalogue compte **30 plugins**. Deux se distinguent : **Graphs** (graphiques du dataset affiché, aussi dans la page Comparer) et **Advanced Studio**, la seule vue du Studio (traitement de style ImageJ d'une figure du Studio, chapitre 13A ; il exige la plateforme 1.88.0 ou plus récente).
+| Où | Ce que vous y faites |
+|---|---|
+| **La liste** | quatre cartes (Outils, Canaux, Modes de rendu, [Vues du Studio]{.ui}) ; par plugin : logo, description, interrupteur, étiquette de confiance (`intégré`, `approuvé`, `sandbox`, `non fiable`…) |
+| **La page d'un plugin** (cliquez son nom) | sa description illustrée, sa version, sa source, sa compatibilité, ses [Notes de version]{.ui} ; approuver, mettre à jour, [Désinstaller]{.ui} |
+| [Marketplace]{.ui} | parcourir, chercher et installer des plugins ; ajouter une autre marketplace |
+| [Télécharger un plugin custom]{.ui} | **envoyer** au serveur le `.zip` d'un plugin, sans passer par FTP |
+
+- La marketplace officielle est **signée** : un plugin non vérifié n'est jamais installé (chapitre 19). L'installation demande votre **mot de passe**, puis le plugin est installé et approuvé.
+- Un plugin venu d'**ailleurs** (une autre marketplace, un `.zip`) arrive **inactif** : vous l'approuvez à la main.
+- Avant une mise à jour, [Nouveautés]{.ui} liste ce que change chaque version.
+- La marketplace officielle compte **30 plugins**. Deux se distinguent : **Graphs** (graphiques du dataset affiché, aussi dans la page Comparer) et **Advanced Studio**, la seule vue du Studio (traitement de style ImageJ d'une figure du Studio, chapitre 13A ; il exige la plateforme 1.88.0 ou plus récente).
 - Certains plugins n'apparaissent pas dans l'aperçu de l'onglet Datasets, ni dans la page Comparer : ils ne se déclarent compatibles qu'avec la page complète. Advanced Studio en fait partie. Ce n'est pas une panne.
 - Une seule opération sur les plugins à la fois : pendant une installation ou une mise à jour, une seconde est refusée avec « Une opération sur les plugins est déjà en cours. » (chapitre 15).
 
@@ -243,6 +273,7 @@ Depuis [Système › Mises à jour]{.ui}, un bouton lance la mise à jour. Ce qu
 **Le déménagement bleu-vert.** On monte le nouvel appartement à côté de l'ancien, on vérifie que l'eau et l'électricité marchent, et seulement alors on y emménage. Si quelque chose cloche, on retourne dans l'ancien, resté intact.
 :::
 
+- La carte [Source des mises à jour]{.ui} dit **d'où** viennent les versions : le dépôt officiel, ou un **fork** (une variante de la plateforme publiée par quelqu'un d'autre) que vous avez choisi de suivre. Laissez-la sur [Officiel]{.ui} sauf raison précise. → chapitre 18, section 18.21.
 - L'onglet affiche les **notes de version** de chaque version qui sera installée, et vérifie vos plugins avant : ceux qui seraient incompatibles sont mis de côté, puis réactivés plus tard.
 
 ::: warning
@@ -294,6 +325,8 @@ Un dataset est « en erreur » dès qu'un de ses constats est une erreur ; les s
 
 Une case [Seulement les datasets avec des constats]{.ui} masque les datasets sains.
 
+Si vous convertissez des datasets puis revenez sur l'onglet, il relit de lui-même les seules lignes qu'une mise à jour a pu changer. L'heure du diagnostic est affichée ([Vérifié à …]{.ui}).
+
 ### Ce qui est vérifié
 
 | Famille | Exemples de constats |
@@ -302,7 +335,7 @@ Une case [Seulement les datasets avec des constats]{.ui} masque les datasets sai
 | Images | `thumbnail.webp` absent ; `image.webp` ou `preview.webp` absent (photographies 2D) |
 | Briques | manifest absent ; un pack nommé par le manifest est absent ou plus court ; un index ne correspond pas à son empreinte |
 | Galerie et suivi | image de galerie listée et absente ; fichier de galerie non listé ; fichier de suivi cellulaire absent |
-| Restes | une mise à jour interrompue ; un ancien arbre de briques conservé ; des fichiers que l'import n'accepterait pas |
+| Restes | une mise à jour des données arrêtée avant la fin (une **erreur** si le dataset ne peut plus s'ouvrir) ou encore en cours (simple information) ; un ancien arbre de briques conservé ; des fichiers que l'import n'accepterait pas |
 | Format | pas au dernier format (conversion en attente) ; une structure à réparer |
 | Import en cours | fichiers pas entièrement reçus ; fichiers jamais prévus ; un dataset publié du même nom existe déjà |
 

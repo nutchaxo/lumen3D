@@ -7,7 +7,7 @@
 :::
 
 ::: note
-La vue Avancé est un plugin, **Advanced Studio** (nom du catalogue, version 1.8.2 au moment de la rédaction). L'administrateur l'installe depuis l'onglet [Catalogue]{.ui} ; il demande la plateforme web 1.88.0 ou plus récente. Sans lui, le Studio n'offre que sa vue Simple (chapitre 12). Les macros, l'autre moitié de ce plugin, ont leur propre chapitre (13B).
+La vue Avancé est un plugin, **Advanced Studio** (son nom dans la marketplace, version 1.8.6 au moment de la rédaction). L'administrateur l'installe depuis l'onglet [Plugins]{.ui}, bouton [Marketplace]{.ui} ; il demande la plateforme web 1.88.0 ou plus récente. Sans lui, le Studio n'offre que sa vue Simple (chapitre 12). Les macros, l'autre moitié de ce plugin, ont leur propre chapitre (13B).
 :::
 
 ## 13A.1 Deux vues d'un même Studio
@@ -82,7 +82,7 @@ La vue Avancé n'existe que dans le viewer de volumes, sur les jeux de données 
 
 La figure que vous avez amenée du viewer est une **tranche** de coupes (pour l'explorateur Z-Stack, les coupes sous sa barre). La boîte Projection Z la transforme en image ImageJ, exactement comme le fait la commande [Image › Piles › Projection Z…]{.ui} d'ImageJ.
 
-![La boîte Projection Z, deux cas : à gauche l'embryon de démonstration (ligne Résolution), à droite la série temporelle de démonstration, qui a un TIFF d'origine (ligne Source). Une même boîte montre l'une ou l'autre ligne, jamais les deux.](img/ch13a/z-project.png){.shot width=74%}
+![La boîte Projection Z, deux cas : à gauche l'embryon de démonstration (ligne Résolution), à droite un jeu de données de démonstration, qui a un TIFF d'origine (ligne Source). Une même boîte montre l'une ou l'autre ligne, jamais les deux.](img/ch13a/z-project.png){.shot width=74%}
 
 ::: legend
 | n | ce que c'est |
@@ -91,16 +91,35 @@ La figure que vous avez amenée du viewer est une **tranche** de coupes (pour l'
 | 2 | [Type de projection]{.ui} |
 | 3 | [Résolution]{.ui} (à gauche) : une ligne par niveau du jeu de données, avec sa mémoire à 8 et 32 bits |
 | 4 | [Source]{.ui} (à droite) : TIFF d'origine ou volume traité, affiché seulement quand le jeu de données a un TIFF |
-| 5 | [Traiter les canaux séparément]{.ui} |
 :::
 
 - **Type de projection** : [Intensité moyenne]{.ui} (par défaut la première fois), [Intensité maximale]{.ui}, [Intensité minimale]{.ui}, [Somme des coupes]{.ui}, [Écart type]{.ui}, [Médiane]{.ui}, ou [Pile (sans projection)]{.ui}, qui garde toutes les coupes comme une vraie pile en z (§ 13A.5). La méthode choisie est mémorisée pour la fois suivante (sauf *Pile (sans projection)*).
 - **Résolution** : chaque ligne indique la taille, le nombre de canaux et la mémoire à 8 et à 32 bits, par exemple `1946 × 1946 px, 3 c — 11 Mo (8 bits) / 43 Mo (32 bits)`. Une ligne n'est proposée que si le résultat **et une copie d'annulation** tiennent dans la mémoire de la vue ; un niveau qui ne tient pas est marqué *trop grand pour cet appareil* (§ 13A.12).
-- **Traiter les canaux séparément** (affiché quand la figure a plusieurs canaux) : après le chargement, le Studio ouvre aussi **une image par canal** à côté du composite, dans une même grille (comme [Image › Couleur › Séparer les canaux]{.ui}). Votre réponse est mémorisée.
+- **Les canaux** : le résultat est toujours **une seule** image composite, avec un élément par canal (le curseur `c` les parcourt). Pour obtenir une image par canal, utilisez ensuite [Image › Couleur › Séparer les canaux]{.ui}.
 - Une figure qui est un **plan unique** n'a pas de champs de coupes : la boîte dit *La figure est un plan unique : elle s’ouvre telle qu’elle est stockée.*
 - Sur une série temporelle, l'image est prise dans **l'image de la figure**.
 
-Pendant le chargement, la barre d'état montre la bande, les plans et les voxels lus (`Chargement 40 % — bande 2/5, plans 1–72 — …`), avec un bouton [Annuler]{.ui}. Le résultat est une nouvelle image nommée d'après le jeu de données, l'axe, les coupes et la méthode.
+Le résultat est une nouvelle image nommée d'après le jeu de données, l'axe, les coupes et la méthode.
+
+### Pendant le chargement
+
+La fenêtre de l'image s'ouvre **tout de suite**, avec une carte de chargement en son centre.
+
+![Deux images se chargent en même temps : chaque fenêtre a sa barre et son bouton Annuler.](img/ch13a/chargements.png){.shot width=88%}
+
+::: legend
+| n | ce que c'est |
+|--|--------------|
+| 1 | La fenêtre de l'image en cours de chargement, déjà à son nom |
+| 2 | Ce qui est lu : bande, plans et voxels (`Chargement 40 % — bande 2/5, plans 1–72 — …`) |
+| 3 | La barre de progression de **cette** image |
+| 4 | [Annuler]{.ui} : n'arrête que ce chargement |
+| 5 | Une deuxième image, avec sa propre barre |
+:::
+
+- **Plusieurs à la fois** : pendant qu'une image arrive, vous pouvez en ouvrir une autre ou travailler sur une image déjà ouverte.
+- **Fermer la fenêtre** revient à cliquer sur [Annuler]{.ui}. Les autres chargements continuent.
+- Une image terminée passe au premier plan, sauf si vous travaillez déjà sur une autre.
 
 ::: example
 **La tranche de démonstration.** L'embryon de démonstration fait 1946 × 1946 pixels, 72 coupes, 3 canaux. Une intensité maximale des 72 coupes en pleine résolution lit 72 × 1946² × 3 ≈ 818 millions de voxels et donne **une** image de 1946² × 3 octets = **11 Mo**. *Pile (sans projection)* garde les 72 coupes : environ **780 Mio** à 8 bits, plus autant pour l'annulation. Cela ne tient que dans le plus grand budget de mémoire (2 Gio) ; avec un budget plus petit, choisissez moins de coupes ou une résolution plus grossière.
@@ -164,7 +183,7 @@ Chaque image ouverte a un **onglet**. Vous les disposez comme les fenêtres d'un
 - faites glisser un séparateur pour redimensionner ; double-cliquez sur un séparateur pour égaliser les panneaux ; double-cliquez sur un onglet pour donner toute la zone à son groupe ;
 - [Fenêtre › Mosaïque]{.ui} et [Fenêtre › Cascade]{.ui} réorganisent tout ; la disposition revient après un rechargement.
 
-![Projection Z avec *Traiter les canaux séparément* : le composite et ses vues par canal dans une même grille, un canal réduit dans le dock, pendant qu'un onglet est glissé.](img/ch13a/canaux-separes.png){.shot width=78%}
+![Après *Image › Couleur › Séparer les canaux* : le composite et ses vues par canal dans une même grille, un canal réduit dans le dock, pendant qu'un onglet est glissé.](img/ch13a/canaux-separes.png){.shot width=78%}
 
 ::: legend
 | n | ce que c'est |
@@ -430,7 +449,7 @@ Le texte dessiné dans une image (étiquettes, barre d'étalonnage, titres de gr
 1. Choisissez un jeu de données à gauche (recherche, filtre par type).
 2. À droite, choisissez **Pile en z (projection)** (première et dernière coupe, type de projection, *Pile (sans projection)* compris, résolution, et le point temporel d'une série temporelle) ou **Plan oblique** (lacet, tangage, roulis, position, épaisseur de la tranche). Une photographie s'ouvre telle quelle.
 3. Lisez la ligne **Résultat** : taille, canaux, profondeur en bits et mémoire, et pour un TIFF la quantité qui sera téléchargée.
-4. [Ouvrir]{.ui}. La barre d'état montre la progression ; [Annuler]{.ui} l'arrête et aucune image n'est ouverte.
+4. [Ouvrir]{.ui}. Une pile ou une projection s'ouvre dans sa propre fenêtre, avec sa barre de progression ; [Annuler]{.ui} l'arrête et aucune image n'est ouverte.
 :::
 
 - Une fiche marquée **TIFF** (cliquez sur une fiche pour voir si elle porte le badge) lit ses piles en z depuis le **TIFF d'origine** : intensités brutes à la profondeur propre du TIFF (le 16 bits reste 16 bits), seules les coupes de votre plage étant téléchargées. Tous les autres jeux de données s'ouvrent depuis le volume traité (fond soustrait, 8 bits).

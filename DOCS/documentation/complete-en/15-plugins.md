@@ -1,9 +1,10 @@
-# 15. Plugins, trust and the signed catalogue
+# 15. Plugins, trust and the marketplaces
 
 ::: chapter-intro
 - Almost everything you do in the viewer (measuring, capturing, adjusting a histogram, choosing a render mode) is provided by a **plugin**: a small folder that the platform discovers, checks and then plugs in.
 - A plugin is **third-party code**. Lumen3D treats it like a phone app: its **identity is checked at installation**, it is given **precise permissions**, and it can be **locked in a box**.
 - This chapter explains both sides of the system: **how a plugin works** (§15.1 to §15.11) and **why it can be trusted** (§15.12 to §15.19).
+- Plugins come from the **official marketplace**, from **other marketplaces** you add, or from a **`.zip`** you send. Only the official one is approved for you (§15.22).
 :::
 
 ::: analogy
@@ -24,9 +25,11 @@ A plugin is a **folder** stored in `js/modules/<placement>/<id>/`. It contains t
 | `index.js` | What I do (calls `PluginRegistry.implement`) | The know-how |
 | `lang/<code>.json` | My texts in French, English, Spanish, Dutch… | The translated manual |
 
+Two optional extras: `CHANGELOG.md` (what each version changed) and a folder of pictures (the logo, the screenshots of the Description).
+
 The **parent folder** decides what the plugin becomes. This is its **placement**.
 
-| Placement | What the visitor sees | Number in the catalogue |
+| Placement | What the visitor sees | Number in the official marketplace |
 |---|---|---|
 | `tools` | A toolbar button (or an exclusive tool) | 24 |
 | `channels` | A setting under each fluorescence channel | 2 |
@@ -41,17 +44,20 @@ Total: **30 plugins**, exactly the 30 entries of the signed catalogue (§15.17).
 
 ## 15.2 The identity card: `plugin.json`, field by field
 
-Here is the real `plugin.json` of the measurement tool (its fields are explained in the next table).
+Here is the `plugin.json` of the measurement tool, with its long texts shortened (the fields are explained in the next table).
 
 ```json
 {
-  "id": "measure-distance",   "name": "Measure Distance",   "version": "1.1.4",
+  "id": "measure-distance",   "name": "Measure Distance",   "version": "1.1.9",
   "platformCompat": ">=1.53.0",
   "dataTypes": ["3d", "live", "2d"],   "contexts": ["page", "panel"],
-  "creator": "IRIBHM",   "placement": "tools",
+  "creator": "Morgan CLIMENT",   "placement": "tools",
   "group": "tools",   "subtype": "tool",   "icon": "ruler",   "order": 20,
   "tool": "measure",   "shortcut": "m",
-  "description": "Pick two 3D surface points to measure calibrated physical distance in µm.",
+  "description": "Pick two points on the visible surface of a volume and read their calibrated distance…",
+  "logo": "assets/logo.png",
+  "images": [ { "path": "assets/shot-1.webp", "caption": "Two points picked on the surface…" } ],
+  "sections": [ { "title": "What it does", "text": "Measure the straight-line distance…", "image": 0 } ],
   "i18nTitle": "title",   "i18nLanguages": ["en", "fr", "es", "nl"]
 }
 ```
@@ -61,10 +67,14 @@ The loader only **requires** the `id` (and that it equals the folder name). Ever
 | Field | What it says | Values and rules |
 |---|---|---|
 | `id` | Unique identity | **Equal to the folder name** (`[A-Za-z0-9_][A-Za-z0-9._-]*`), otherwise quarantine |
-| `name`, `creator`, `description` | Display text (catalogue card, Plugins tab) | Free |
+| `name`, `creator`, `description` | Display text (marketplace card, Plugins tab) | Free |
+| `logo` | The plugin's mark in the list, on its card and on its page | A small picture of the folder, 128 KiB at most to be published; absent = the `icon` |
+| `images` | Pictures, each a path or `{path, caption}` | **12** at most, PNG, JPEG, WebP or GIF, 512 KiB each to be published |
+| `sections` | The **Description** of the plugin's page: `{title, text, image}` | **12** at most, 2,400 characters each; `image` is the number of a picture (0 = the first); bullets, `**bold**`, `*italic*` and code are the only formatting |
 | `version` | **The plugin's** version (SemVer) | The catalogue compares it to offer an update |
 | `placement` | Where it goes | `tools`, `channels`, `shaders` or `studio`; must **equal the parent folder** |
 | `platformCompat` | Accepted platform versions | Range or list (§15.15); absent = compatible |
+| `edition` | The platform it was built for | `official` (or absent), or `fork_<name>` (§15.15) |
 | `dataTypes` | Data types covered | `3d`, `2d`, `live`; **absent** = old volume-viewer plugin |
 | `contexts` | Where it can live | `page` (full page), `panel` (embedded page), `compare` (the Compare page itself); **absent** = `page` only |
 | `requires` | Sources it needs | `bricks`, `webstack`, `tracking`; the button stays **hidden** while they are missing |
@@ -96,7 +106,7 @@ The page asks `PluginRegistry.discover()` for the list. There are three sources;
 2. **The file `js/modules/manifest.json`**: only `{path, placement, id}` triplets. The server **rewrites** it at every discovery, so that a purely static host inherits an up-to-date list.
 3. **The list built into the code**: 17 paths of the historical core. It is a safety net: even if everything else fails, the viewer starts.
 
-The server **filters** before answering: it removes plugins disabled by the administrator, **incompatible** plugins and **untrusted** plugins. An untrusted plugin is therefore not even a candidate for loading.
+The server **filters** before answering: it removes plugins disabled by the administrator, **incompatible** plugins (version or edition) and **untrusted** plugins. An untrusted plugin is therefore not even a candidate for loading.
 
 ::: note
 **The Studio views wait for the Studio.** Plugins of the `studio` placement are not fetched, checked or run when the page starts.
@@ -339,7 +349,7 @@ Each plugin's `getState()` is gathered into the **same object** as the camera an
 
 An embedded page has no visible toolbar. It therefore **describes** what it offers: `describeToolbar()` lists the exclusive tools and the toggles (with their current state) of only those plugins that accept the `panel` context. The host (the Compare page) **draws its own buttons** from this description, then sends `PLUGIN_ACTIVATE` or `SET_TOOL`; the state comes back through `syncToolbarButton`. The protocol is detailed in chapter 13.
 
-## 15.10 The 30 plugins of the catalogue
+## 15.10 The 30 plugins of the official marketplace
 
 **Render modes** (placement `shaders`, loaded everywhere).
 
@@ -411,7 +421,8 @@ An embedded page has no visible toolbar. It therefore **describes** what it offe
 2. Write `plugin.json` (at least `id`, `placement`, `group`, `subtype`, `icon`, `order`).
 3. Write `index.js` with `PluginRegistry.implement('my-plugin', { … })`.
 4. Add `lang/en.json` (mandatory as the fallback), then the other languages.
-5. Reload the page: the button appears. On a production site, it first carries the **untrusted** label: approve it (§15.12).
+5. Reload the page: the button appears. On a production site, it first carries the **untrusted** label: approve it (§15.14).
+6. To present it well, add a `logo`, `images` and `sections` to `plugin.json`, and a `CHANGELOG.md` with one `## <version>` section per version.
 :::
 
 A complete example: a button that shows the dataset's name.
@@ -513,7 +524,7 @@ Three special cases, for honesty. (1) On an **insecure** address (HTTP on a loca
 
 ### Approving: tying a YES to precise content
 
-When a plugin is dropped in by hand (by FTP, for example), it is `untrusted`. The administrator approves it in the [Plugins]{.ui} tab (chapter 14): [Approve (sandboxed)]{.ui} or [Approve (in-page)]{.ui}.
+A plugin dropped in by hand (by FTP, for example), sent as a `.zip` or installed from a marketplace you added is `untrusted`. The administrator approves it in the [Plugins]{.ui} tab (chapter 14): [Approve (sandboxed)]{.ui} or [Approve (in-page)]{.ui}.
 
 The approval is **pinned**:
 
@@ -615,6 +626,18 @@ Rules: a string separated by spaces is an **AND**; an array is an **OR** ("bare"
 **Three twins, one behaviour**: `js/core/compat.js` (browser), `dev_server.py` (`_compat_satisfies`), `api/_admin_lib.php` (`admin_compat_satisfies`). They are all validated against `tests/compat-vector.json` (44 cases); any change of semantics must pass all three. The platform version is read from `version.json` (releases), otherwise from `api/health` (development server).
 :::
 
+### The edition: official or a fork
+
+A **fork** is a version of Lumen3D published by someone else (section 18.21). The platform installed on your server therefore has an **edition**: `official`, or `fork_<name>`. A plugin says which one it was built for.
+
+- Same edition: nothing changes for you.
+- **Another edition**: the plugin is incompatible, and is not loaded. This is what happens to official plugins on a fork, and to a fork's plugins on the official platform.
+- You may insist: [Force on this platform (unsupported)]{.ui} on the plugin's page, or [Force install (unsupported)]{.ui} in the marketplace. It then carries the badge [unsupported (forced)]{.ui} for good.
+
+::: note
+Forcing holds only for the plugin's **present files**, on **this** edition: if either changes, you decide again. It does not replace the approval, and it never lifts a `platformCompat` refusal.
+:::
+
 ## 15.16 Updating the platform: reversible erasure
 
 ![Before, after, later: an incompatible plugin is never deleted.](img-en/ch15/mise-a-jour.svg){width=100%}
@@ -631,42 +654,75 @@ After the switch, nothing is deleted. Discovery **re-filters on every request**:
 Official plugins do **not travel** with the platform: a fresh install starts with no plugin and installs them from the catalogue (§15.17). Compatibility is what keeps this separation safe.
 :::
 
-## 15.17 The signed catalogue: the official store {.page}
+## 15.17 The Plugins tab and the official marketplace {.page}
 
-The **catalogue** is the list of plugins the platform offers to install, from the [Catalog]{.ui} tab or from the first-install wizard (the "recommended" plugins are pre-ticked there). It is **curated**: only the platform's publisher publishes to it.
+Everything about plugins is in **one tab**, [Extensions › Plugins]{.ui}. It has three views: the list of what is installed, a page per plugin, and the marketplace.
 
-![The administration Plugins tab: four cards (tools, channels, render modes, Studio views), a switch and a trust level for each plugin ("dev" on this demonstration machine).](img-en/ch15/admin-plugins.png){.shot width=45%}
+### The list
+
+![The Plugins tab: the installed plugins, in four cards.](img-en/ch15/admin-plugins.png){.shot width=66%}
 
 ::: legend
 | n | what it is |
 |---|---|
-| 1 | The four cards: [Tools (toolbar)]{.ui}, [Channels (per-channel)]{.ui}, [Render modes (shaders)]{.ui}, [Studio views]{.ui} |
-| 2 | Plugins enabled out of the card's total (24/24) |
-| 3 | One row per plugin (here Download Center) |
-| 4 | Its name and its trust level (dev on this machine) |
+| 1 | [Marketplace]{.ui}: open the store |
+| 2 | [Upload a custom plugin]{.ui}: send a `.zip` (§15.22) |
+| 3 | A card per kind: [Tools (toolbar)]{.ui}, [Channels (per-channel)]{.ui}, [Render modes (shaders)]{.ui}, [Studio views]{.ui}, with the number enabled |
+| 4 | One plugin: logo, name, trust level, what it does. Click it to open its page |
 | 5 | The on/off switch |
 | 6 | [Revoke]{.ui}: withdraw an approval |
 :::
 
-![The Catalog tab: one card per plugin, with its placement, version and mode ("full trust" or "sandbox"), and an [Uninstall]{.ui} button once installed.](img-en/ch15/admin-catalogue.png){.shot width=66%}
+### A plugin's page
+
+![The page of an installed plugin.](img-en/ch15/plugin-page.png){.shot width=66%}
 
 ::: legend
 | n | what it is |
 |---|---|
-| 1 | The Advanced Studio card: IRIBHM · studio · v1.8.2 |
-| 2 | The Graphs card: IRIBHM · tools · v1.1.1 |
-| 3 | Its mode: [full trust]{.ui} |
-| 4 | [Uninstall]{.ui} (the same button on the Graphs card) |
+| 1 | [Back to plugins]{.ui} |
+| 2 | Logo, name, version, author, trust level |
+| 3 | The switch, [Revoke]{.ui} and [Uninstall]{.ui} |
+| 4 | [Description]{.ui}: short texts with their pictures |
+| 5 | The facts: dates, source, compatibility, data types, execution, fingerprint |
+| 6 | [Release notes]{.ui}: what each version changed |
+:::
+
+When a newer version exists, the row and the page show both numbers, [Update]{.ui}, and a [What's new]{.ui} block: every version between yours and the latest.
+
+### The marketplace
+
+![The official marketplace: one card per plugin.](img-en/ch15/marketplace.png){.shot width=80%}
+
+::: legend
+| n | what it is |
+|---|---|
+| 1 | The marketplace on screen (here [Official]{.ui}); those you add appear beside it |
+| 2 | [Add a marketplace]{.ui} (§15.22) |
+| 3 | [signature verified]{.ui}: the catalogue carries the publisher's signature |
+| 4 | Search, and a filter per kind of plugin |
+| 5 | A card: logo, version, author, date, how it runs ([sandbox]{.ui} or [full trust]{.ui}), compatibility |
+| 6 | [Install]{.ui}, [Update]{.ui} or [Installed]{.ui} |
+:::
+
+A click on a card opens the plugin's page in the marketplace, with its pictures, its [Description]{.ui} and its [Version history]{.ui}. You uninstall a plugin from its page in the list, not from the marketplace.
+
+The official marketplace is **curated**: only the platform's publisher publishes to it. The first-install wizard offers the same plugins, with the "recommended" ones pre-ticked.
+
+::: tech
+The pictures pass through your own server, which checks their fingerprint against the catalogue and their real file type. Your browser never contacts the marketplace.
 :::
 
 ### What the catalogue contains
 
-A file `marketplace-catalog.json`, signed by `marketplace-catalog.json.sig`. It carries `version`, a **serial number** (`serial`), the issue date (`issuedAt`) and one entry per plugin:
+The list of plugins of a marketplace is its **catalogue**: a file `marketplace-catalog.json`, signed by `marketplace-catalog.json.sig`. It carries `version`, a **serial number** (`serial`), the issue date (`issuedAt`) and one entry per plugin:
 
 | Entry field | Role |
 |---|---|
 | `id`, `name`, `placement`, `subtype`, `description`, `creator` | The card displayed |
-| `latestVersion`, `platformCompat` | Latest version, compatibility |
+| `latestVersion`, `platformCompat`, `edition` | Latest version, compatibility |
+| `publishedAt`, `changelog` | Publication date of that version; its latest release notes (10 versions at most) |
+| `logo`, `images`, `sections` | What the plugin's page shows, each picture with its fingerprint |
 | `sandboxCapabilities`, `recommended` | Capabilities requested; pre-ticked or not at first install |
 | `assetUrl`, `sumsUrl`, `sigUrl` | Where to find the zip, its fingerprints and their signature |
 | `sha256` | The **zip's** fingerprint (authenticated by the catalogue's signature) |
@@ -693,17 +749,17 @@ A stale but still **validly signed** catalogue could be used to reinstall a vers
 The administrator then sees "Catalogue refused: it is older…": there is nothing to do on their side.
 
 ::: example
-At the time of writing, the repository's catalogue is at `serial` 42. A server that has accepted 42 will refuse a catalogue with serial 41, even if its signature is perfectly valid.
+At the time of writing, the repository's catalogue is at `serial` 133. A server that has accepted 133 will refuse a catalogue with serial 132, even if its signature is perfectly valid.
 :::
 
 ## 15.18 Installing, updating, uninstalling
 
-Installation is started **by the operator** (password re-entered), never automatically. The steps, in the order of the code:
+Installation is started **by the operator** (password re-entered), never automatically. The steps for the **official** marketplace, in the order of the code:
 
 1. password verified;
 2. the catalogue is downloaded (1 MiB at most) and its **signature** verified;
 3. its **serial** is compared with the highest already seen;
-4. the entry is found, `platformCompat` is compared with the platform version ("incompatible" otherwise);
+4. the entry is found, `platformCompat` and `edition` are compared with the platform ("incompatible" otherwise);
 5. the zip is downloaded, **8 MiB at most**;
 6. its SHA-256 must equal that in the **signed catalogue**; without a key, it is compared with `SHA256SUMS` (itself verified);
 7. **hardened extraction**: no more than 500 entries or 24 MiB, no absolute path, none with `..`, backslash or drive letter; only plugin file extensions are accepted (never `.php`, `.py`, or a hidden file: the folder is served to the web);
@@ -715,7 +771,9 @@ Installation is started **by the operator** (password re-entered), never automat
 
 If **any** step fails, the `js/modules/` folder is put back **exactly** in its initial state, including the old version in the case of an update.
 
-**Uninstalling** deletes the folder **and** the approval. The operation is idempotent, and refuses to remove the **last active render mode**.
+A plugin is updated **only from where it came from**: the server remembers the source of each one (`api/plugin-sources.json`). To change source, uninstall it first.
+
+**Uninstalling** (button on the plugin's page) deletes the folder **and** the approval. The operation is idempotent, and refuses to remove the **last active render mode**.
 
 Some refusals come before the steps above, or report a failure the operator must know about:
 
@@ -724,11 +782,13 @@ Some refusals come before the steps above, or report a failure the operator must
 | `plugin_busy` | Another plugin operation is running (one at a time) | "A plugin operation is already in progress." |
 | `stale_server_code` | The server runs older code than its files (chapter 18): checked first | Both versions, and "Restart it, or ask the host to clear opcache, before installing plugins." |
 | `unsupported_placement` | The catalogue entry targets a placement this platform does not host | The placement is named; its [Install]{.ui} button is disabled |
+| `other_source` | The plugin installed here came from another marketplace | "This plugin was installed from another source: uninstall it first." |
+| `edition_mismatch` | The plugin was built for another edition of the platform (§15.15) | [Force install (unsupported)]{.ui} instead of [Install]{.ui} |
 | `trust_write_failed` | The approval could not be written to `api/plugin-trust.json` (on PHP during an uninstall: `uninstall_failed`, the folder is put back) | "The plugin approval could not be saved…" |
 | `uninstall_incomplete` | The plugin folder could not be moved out of the served tree (file locked, permissions): nothing was removed | "Uninstall failed."; the plugin stays installed and approved |
 
 ::: warning
-A "full trust" plugin installed from the catalogue **runs in the page**. It is approved because **the publisher signed it and the server verified the signature**, not because it would be harmless. This is also why the catalogue is never opened to third parties.
+A "full trust" plugin installed from the official marketplace **runs in the page**. It is approved because **the publisher signed it and the server verified the signature**, not because it would be harmless. This is also why the official marketplace is never opened to third parties, and why the plugins of any other one wait for your own approval.
 :::
 
 ## 15.19 Publishing a plugin (publisher side)
@@ -739,11 +799,15 @@ A single command prepares and publishes:
 python tools/publish_plugin.py path/to/my-plugin --push
 ```
 
-It packages and signs the plugin, adds its entry to the catalogue, **increases the `serial`**, **re-signs** the catalogue and then, with `--push`, commits only the `marketplace/` folder. A plugin is **online** only when these files are on the `main` branch (the catalogue is served from GitHub, `main` branch). The tool refuses a seed whose public key is not the one pinned in the code, because every server would reject the catalogue.
+It packages and signs the plugin, adds its entry to the catalogue, **increases the `serial`**, **re-signs** the catalogue and then, with `--push`, commits only the `marketplace/` folder. A plugin is **online** only when these files are on the `main` branch (the catalogue is served from GitHub, `main` branch). The tool refuses:
+
+- a seed whose public key is not the one pinned in the code, because every server would reject the catalogue;
+- a version with **no section in the plugin's `CHANGELOG.md`**, or an empty one: these notes are what the operator reads before updating;
+- **different content under a version already published**: no installed copy would ever update to it (`--allow-same-version` overrides this).
 
 Other options: `--recommended false` (published but not pre-ticked), `--remove <id>` (unpublish), `--resign` (reissue the catalogue under the next serial).
 
-To change a plugin that is already published: **raise `version`** (and raise `platformCompat` if the plugin uses a recent core function with no fallback). Republishing unchanged content produces nothing.
+To change a plugin that is already published: **raise `version`**, add its `CHANGELOG.md` section (and raise `platformCompat` if the plugin uses a recent core function with no fallback). Republishing unchanged content produces nothing.
 
 ## 15.20 The core modules that make all this work
 
@@ -762,18 +826,69 @@ None of these files is a plugin: they **run** the plugins.
 | `js/components/channel-panel.js` | Host of channel plugins (`getChannelUI`, `bindChannelUI`) |
 | `js/pages/viewer.js`, `js/pages/2d.js` | Build the `ctx` and call the registry in the order of §15.3 |
 
-On the server side: `dev_server.py` (`_list_plugins`, `_classify_plugin`, `_approve_plugin`, `_marketplace_*`, `_install_marketplace_plugin`) and their PHP twins in `api/_admin_lib.php` and `api/plugins.php`. The **list** of utility modules unrelated to plugins (`Utils`, `Catalog`…) is in the appendix, chapter 20.
+On the server side: `dev_server.py` (`_list_plugins`, `_classify_plugin`, `_approve_plugin`, `_marketplace_*`, `_install_marketplace_plugin`, `_install_source_plugin`, `_upload_plugin`) and their PHP twins in `api/_admin_lib.php` and `api/plugins.php`. The **list** of utility modules unrelated to plugins (`Utils`, `Catalog`…) is in the appendix, chapter 20.
 
 ## 15.21 A plugin does not show up: what to check?
 
 ::: steps
 1. Open the browser **console**: every quarantine writes `[PluginRegistry] Quarantined "tools/…" (reason): detail` there.
-2. Reason `untrusted`: [Plugins]{.ui} tab, approve it (or it has changed since its approval).
-3. Reason `incompatible`: compare its `platformCompat` with your version (§15.15).
+2. Reason `untrusted`: [Plugins]{.ui} tab, approve it (or it has changed since its approval). A plugin sent as a `.zip` or taken from a marketplace you added always starts this way.
+3. Reason `incompatible`: compare its `platformCompat` with your version, and its edition with your platform's (§15.15).
 4. No quarantine message, or the button is missing: the plugin does not target this page (`dataTypes`, `contexts`, §15.5), or a `requires` is unsatisfied (no tracking, no bricks), or its `group` has no cluster.
 5. Missing from the Plugins tab: the folder is badly named, or its `plugin.json` is unreadable or contradicts the parent folder.
 6. Reason `init-failed` with "did not settle within 15 s": its `init()` never finished; the other plugins were loaded without waiting for it.
 7. No [Advanced]{.ui} entry in the Studio: Advanced Studio is not installed or not enabled, the platform is older than 1.88.0, or the page is not a 3D or live viewer in full page (it is absent from the 2D page, from Compare and from embedded panels). Wait for [Loading…]{.ui} to end the first time.
+:::
+
+## 15.22 Other marketplaces and custom plugins
+
+The official marketplace is not the only way in. Two others exist, and they share one rule.
+
+::: remember
+**A plugin that does not come from the official marketplace is never approved for you.** It installs **inactive**. It runs only after you approve that exact content, in the list, with your password (§15.14).
+:::
+
+### Adding a marketplace
+
+![The form to add a marketplace.](img-en/ch15/marketplace-ajout.png){.shot width=74%}
+
+::: legend
+| n | what it is |
+|---|---|
+| 1 | [Catalog address (https://…)]{.ui} |
+| 2 | [Name (optional)]{.ui} |
+| 3 | The author's public key, if the catalogue is signed |
+| 4 | [Add]{.ui}: your password is asked, then the catalogue is checked |
+:::
+
+::: steps
+1. [Plugins]{.ui} › [Marketplace]{.ui} › [Add a marketplace]{.ui}.
+2. Paste the address of the catalogue. If its author gives a public key, paste it too: the signature is then **required** at every reading.
+3. Click [Add]{.ui} and type your password. The catalogue is downloaded and checked **before** it is saved.
+4. Install a plugin from it, then approve it in the list.
+:::
+
+| Rule | Why |
+|---|---|
+| The address starts with `https://` and leads to a **public** site | an address must not become a way into your own network |
+| Redirects are never followed | the site checked is the site read |
+| The package must match the fingerprint its catalogue declares | a package changed on the way is refused |
+| **20** marketplaces at most; [Remove this marketplace]{.ui} leaves the installed plugins in place | |
+
+::: tech
+For a catalogue on your own network, start the server with `LUMEN_MARKETPLACE_ALLOW_PRIVATE=1`: plain `http` and private addresses are then accepted. The list is kept in `api/marketplace-sources.json`, which an update never touches.
+:::
+
+### Sending a custom plugin
+
+[Upload a custom plugin]{.ui} takes the `.zip` of a plugin, with `plugin.json` at its root. It replaces the copy by FTP.
+
+- The archive goes through the same extraction checks as a marketplace package (§15.18, step 7), **8 MiB** at most.
+- If the plugin already exists, the panel asks before replacing it, naming both versions. The old copy is put back if anything fails, and the new content must be approved again.
+- A plugin that ships with the platform (`bundled`) cannot be replaced this way.
+
+::: warning
+[Approve (in-page)]{.ui} gives the plugin the **full powers of the page**. Do it only for code you have read, or whose author you know. When the plugin allows it, prefer [Approve (sandboxed)]{.ui}.
 :::
 
 ::: remember
@@ -782,5 +897,6 @@ On the server side: `dev_server.py` (`_list_plugins`, `_classify_plugin`, `_appr
 - **Default refusal**: a plugin is run only if it is `bundled`, approved, or developer mode is on.
 - Approval is **tied to the exact content** (fingerprint) and to the capabilities; what is checked is what is run.
 - The **sandbox** locks in action and toggle tools; channels, render modes and Studio views stay in full trust.
-- The **catalogue** is signed by **its own key**, protected against rollback (serial), and installed **all or nothing**.
+- The **official marketplace** is signed by **its own key**, protected against rollback (serial), and its plugins install **all or nothing**.
+- **Any other source** (added marketplace, `.zip`, FTP) gives an inactive plugin: you approve it yourself.
 :::

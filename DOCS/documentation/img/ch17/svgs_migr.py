@@ -14,37 +14,38 @@ def real_run():
 
 # ── Les quatre formats ─────────────────────────────────────────────────────────
 def formats_escalier():
-    b = [title(tr("Les cinq formats de données", "The five data formats"),
+    b = [title(tr("Les six formats de données", "The six data formats"),
                tr("Chaque marche ajoute une structure à côté des briques ; une migration sait y monter.",
                   "Each step adds a structure beside the bricks; a migration knows how to climb to it."))]
     steps = [
-        ("grey", "1", tr("briques v2", "v2 bricks"), [tr("64³ sans bordure", "64³, no border"), tr("manifeste JSON", "JSON manifest"), tr("avant la 1.58.0", "before 1.58.0")], tr("(point de départ)", "(starting point)")),
+        ("grey", "1", tr("briques v2", "v2 bricks"), [tr("64³ sans bordure", "64³, no border"), tr("manifeste JSON", "JSON manifest"), tr("avant la 1.58.0", "before 1.58.0")], tr("(départ)", "(start)")),
         ("amber", "2", "planes/", [tr("un fichier par plan Z", "one file per Z plane"), tr("PNG 512² sans perte", "lossless 512² PNG"), tr("coupes XY rapides", "fast XY cuts")], "m002-planes"),
-        ("teal", "3", "mips/", [tr("MIP par couche de 64", "MIP per 64-plane layer"), tr("rangé comme planes/", "laid out as planes/"), tr("z-stack rapides", "fast z-stack")], "m003-layer-mips"),
-        ("green", "4", tr("briques v3", "v3 bricks"), [tr("briques 66³", "66³ bricks"), tr("bordure, Z réduit", "border, Z reduced"), tr("index.bin, détail local", "index.bin, local detail")], "m004-bricks-v3"),
+        ("teal", "3", "mips/", [tr("MIP par 64 plans", "MIP per 64 planes"), tr("rangé comme planes/", "laid out as planes/"), tr("z-stack rapides", "fast z-stack")], "m003-layer-mips"),
+        ("green", "4", tr("briques v3", "v3 bricks"), [tr("briques 66³", "66³ bricks"), tr("bordure, Z réduit", "border, Z reduced"), tr("index binaire", "binary index")], "m004-bricks-v3"),
         ("blue", "5", tr("matrice", "matrix"), [tr("niveaux 256·2ᵏ, tout Z", "levels 256·2ᵏ, all Z"), tr("5 compressions", "5 compressions"), tr("copies de coupe", "cut copies")], "m005-matrix"),
+        ("violet", "6", "Q30", [tr("copies ll + q30", "ll + q30 copies"), tr("affichage WebP Q30", "WebP Q30 display"), tr("sans perte à l'export", "lossless on export")], "m006-q30"),
     ]
-    x0, w = 24, 141
+    x0, w = 24, 118
     for i, (col, num, hd, lines, mig) in enumerate(steps):
-        x = x0 + i * (w + 12)
-        top = 215 - i * 32
+        x = x0 + i * (w + 12.8)
+        top = 215 - i * 26
         s, soft = P[col]
         b.append(R(x, top, w, 330 - top + 24, soft, s, 12, 1.8))
         b.append(CIRC(x + 24, top + 26, 15, s))
         b.append(T(x + 24, top + 32, num, 17, 800, "#fff", "middle"))
-        b.append(T(x + 48, top + 32, hd, 15, 800, s, maxw=w - 58))
+        b.append(T(x + 48, top + 32, hd, 13, 800, s, maxw=w - 54))
         for j, ln in enumerate(lines):
-            b.append(T(x + 14, top + 62 + j * 18, ln, 11.5, 400, INK, maxw=w - 22))
+            b.append(T(x + 10, top + 62 + j * 18, ln, 10.5, 400, INK, maxw=w - 16))
         b.append(R(x + 10, 322, w - 20, 22, "#fff", s, 11, 1.3))
-        b.append(T(x + w / 2, 337, mig, 11.5, 700, s, "middle", mono=True, maxw=w - 24))
+        b.append(T(x + w / 2, 337, mig, 10, 700, s, "middle", mono=True, maxw=w - 20))
         if i:
             b.append(L(x - 12, top + 60, x, top + 60, s, 2.4, arrow=True))
     b.append(R(24, 372, 752, 70, "#fff", LINE, 12))
     b.append(T(40, 396, tr("À retenir", "To remember"), 13.5, 800))
-    b.append(T(40, 416, tr("• le viewer sait lire les formats 1 à 5 ; les marches 2 à 5 ne servent qu'à aller plus vite et plus beau ;",
-                           "• the viewer reads formats 1 to 5; steps 2 to 5 only make things faster and nicer;"), 12, 400, INK2, maxw=725))
-    b.append(T(40, 434, tr("• le pipeline 0.22.0 écrit le format 4 (le 5 avec --format 5) ; l'onglet Mises à jour des données monte au 5.",
-                           "• pipeline 0.22.0 writes format 4 (5 with --format 5); the Data updates tab climbs to 5."), 12, 400, INK2, maxw=725))
+    b.append(T(40, 416, tr("• le viewer sait lire les formats 1 à 6 ; les marches 2 à 6 ne servent qu'à aller plus vite et plus beau ;",
+                           "• the viewer reads formats 1 to 6; steps 2 to 6 only make things faster and nicer;"), 12, 400, INK2, maxw=725))
+    b.append(T(40, 434, tr("• le pipeline 0.23.3 écrit le format 6 par défaut ; l'onglet Mises à jour des données monte un jeu jusqu'au 6.",
+                           "• pipeline 0.23.3 writes format 6 by default; the Data updates tab climbs a dataset up to 6."), 12, 400, INK2, maxw=725))
     save("formats-escalier.svg", 458, b)
 
 
@@ -222,7 +223,7 @@ def deux_voies():
     b.append(T(626, 272, tr("Pillow (Python) ou GD (PHP)", "Pillow (Python) or GD (PHP)"), 11.8, 700, P["amber"][0], "middle"))
     b.append(T(626, 290, tr("décodage + encodage WebP sans perte", "lossless WebP decode + encode"), 11, 400, INK2, "middle"))
     b.append(T(626, 330, tr("L'onglet boucle, mais ne calcule rien", "The tab loops, but computes nothing"), 11.8, 700, P["red"][0], "middle", maxw=270))
-    b.append(T(626, 348, tr("(hébergements sans processus de fond)", "(hosts without background processes)"), 11, 400, INK2, "middle", maxw=270))
+    b.append(T(626, 348, tr("(sauf si une tâche planifiée le fait, 17.19)", "(unless a scheduled task does, 17.19)"), 11, 400, INK2, "middle", maxw=270))
     # journal au centre
     b.append(R(338, 110, 124, 160, P["green"][1], P["green"][0], 12, 2))
     b.append(T(400, 134, tr("Journal", "Journal"), 14, 800, P["green"][0], "middle"))

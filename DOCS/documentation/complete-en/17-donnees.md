@@ -2,13 +2,13 @@
 
 ::: chapter-intro
 - A dataset is **a folder**: every file has an author (the pipeline, the operator or the platform), a reason to exist and, most of the time, a fingerprint that lets you check it.
-- There are **six data formats**; the current one is **format 6**. A data update moves a dataset from one to the next **in place**, in small units recorded in a journal, with a final atomic swap.
+- There are **six data formats**; the current one is **format 6**. A data update moves a dataset from one to the next **in place**, in small units recorded in a journal, with a final atomic swap. It can run in your browser, on the server, or in the background with the page closed (section 17.19).
 - The browser import sends a folder **block by block**, verified and resumable, into a private area; the files that make the dataset openable go first.
 :::
 
 Chapters 7 and 8 showed **what** bricks, `planes/`, `mips/` and `metadata.json` look like. Chapter 14 showed **where to click** in the administration panel. This chapter lifts the bonnet: it says **exactly** what each file contains, who writes it, how it changes format and how it reaches the server.
 
-![The chapter map: three parts, eighteen sections.](img-en/ch17/carte-chapitre.svg){width=100%}
+![The chapter map: three parts. Section 17.19, on conversion in the background, completes the second one.](img-en/ch17/carte-chapitre.svg){width=100%}
 
 ::: note
 Every worked number comes from the **demonstration datasets** (synthetic, produced by the real pipeline) or from **real trials** run on test datasets in a temporary folder. No laboratory data is shown.
@@ -68,7 +68,7 @@ The pipeline writes everything that can be **measured** in the acquisition: dime
 
 ### The operator tunes
 
-The administration editor (chapter 14, section 14.4) sends the fields it modifies. The server **merges** them into the existing file, under a lock, then imposes `id`, `type`, `folderName`, `configured` and `lastModified` itself. The gallery is **reconciled** with the `gallery/` folder: the submission decides the order and the captions, the folder decides which files exist.
+The administration editor (chapter 14, section 14.4) sends the fields it modifies. The server **merges** them into the existing file, under a lock, then imposes `id`, `type`, `folderName`, `configured` and `lastModified` itself. It also keeps its own `formatVersion`, whatever the editor sends: only the pipeline and the data updates write it. The gallery is **reconciled** with the `gallery/` folder: the submission decides the order and the captions, the folder decides which files exist.
 
 A save is refused rather than written in the wrong place:
 
@@ -124,7 +124,7 @@ The tables below give, for each field, **what it means** (with the real value fr
 | `description` | starting sentence, for example "Confocal imaging stack: E9.5 fixed embryo, 112 slices, 3 channels." | pipeline; operator |
 | `created`, `lastModified` | ISO dates; `created` is protected; `lastModified` is refreshed at every save | pipeline; platform |
 | `configured` | `true`; decides whether the dataset enters the catalogue (section 17.5) | pipeline; imposed |
-| `formatVersion` | `6` for a current dataset (the pipeline writes it since version 0.23.0); absent = 1 | pipeline, or the end of a migration |
+| `formatVersion` | `6` for a current dataset (the pipeline writes it since version 0.23.0); absent = 1 | pipeline, or the end of a migration; **imposed**: a save in the editor never changes it |
 | `hidden` | `true` = invisible to the public, visible in the administration panel | operator; **the import always publishes hidden** |
 
 ### Geometry and calibration
@@ -378,7 +378,7 @@ The gallery **does not travel** with the import (no rule of the allowlist accept
 
 A published dataset carries a **format** number (`formatVersion`). The visitor has nothing to do: the viewer reads all six formats. But the recent formats open possibilities the old ones lack.
 
-![Five steps: each adds a structure; a migration knows how to climb to it.](img-en/ch17/formats-escalier.svg){width=100%}
+![Six steps: each adds a structure; a migration knows how to climb to it.](img-en/ch17/formats-escalier.svg){width=100%}
 
 What each step unlocks:
 
@@ -440,10 +440,31 @@ For each **published** `3d` or `live` dataset (2D photographs are always "up to 
 | the version announces a structure that is absent or invalid (`planes/` missing, `mips/` damaged…) | a **repair**: the migration that produces that structure is redone |
 | version 4 but damaged v3 bricks | a **problem** (`bricks_v3_invalid`), not a repair: the old tree no longer exists |
 | version 5 but damaged v5 tree | a **problem** (`bricks_v5_invalid`), for the same reason |
-| unreadable or missing manifest (`manifest_invalid`, `no_manifest`) | a problem flagged on the dataset's row |
+| a swap of m004 or m005 cut **between its two renames** (no `bricks/` folder any more) | that same migration, with [Resume]{.ui}: it finishes the swap; the ones after it follow |
+| unreadable or missing manifest otherwise (`manifest_invalid`, `no_manifest`) | a problem: the dataset goes to the [To check]{.ui} list, with a sentence that says why |
 | a series whose frames do not all have the same dimensions | refusal (`trees_differ`): m004 cannot convert it |
 
 Before starting, the server **refuses a job the disk cannot hold** (error 507, like the import): it estimates the space needed for the result — about 1.3 times the native level for `planes/`, 5 % of the size of `planes/` for `mips/`, about 1.3 times the old pyramid for v3 bricks — and requires it to fit both in the working store and next to the dataset (twice on a single disk), with a 512 MiB reserve.
+
+### How the tab reads them: the scan
+
+On opening, and on [Refresh]{.ui}, the tab first asks for the **list** of datasets, then reads them a few at a time (1 to 16 per request) and fills its lists as the answers arrive.
+
+![The scan in progress: how far it is, the dataset being read, and the lists filling in.](img-en/ch17/dupd-scan.png){.shot width=80%}
+
+::: legend
+| n | what it is |
+|---|---|
+| 1 | Datasets read out of datasets found, and the percentage |
+| 2 | The dataset being read |
+| 3 | What has been found so far: to update, up to date, to check |
+| 4 | [Stop]{.ui} |
+| 5 | The datasets to update, usable before the end |
+:::
+
+- The number read per request adapts to the host, so that an answer takes about a second: a fast host is not flooded with requests, a slow one is not kept waiting.
+- A dataset that cannot be read is named and does not stop the others. Two unreadable ones in a row end the scan early.
+- A scan that ended early never says that everything is up to date.
 
 ### A real end-to-end trial
 
@@ -579,7 +600,7 @@ The tab starts **up to four workers, two units each**: four on a machine with at
 The tab calls `unit_run` **in a loop**; each call lasts at most 20 seconds (less on a host that limits time) and processes as many units as it can. The server itself reads the bricks and writes into the store. A 120-second "lease" prevents two calls from taking the same unit.
 
 ::: why
-**Why a loop driven by the browser?** Shared hosts have no background task: every computation must fit **inside one request**. It is the open tab that restarts it, hence the instruction not to close it.
+**Why a loop driven by the browser?** On a shared host, every computation must fit **inside one request**. It is the open tab that restarts it, hence the instruction not to close it. The other way is a scheduled task that restarts it in your place (section 17.19).
 :::
 
 ### The case of formats 5 and 6
@@ -587,7 +608,8 @@ The tab calls `unit_run` **in a loop**; each call lasts at most 20 seconds (less
 - **The browser** does not plan an m005 unit itself: it asks the server **what to read** (`unit_inputs`), reads those bytes in grouped requests, computes the unit with the **same arithmetic** as the Python engine, and sends it. Its lossless images decode to **exactly** the same voxels as the server's; its lossy images stay within the same bounds.
 - **The Python server** converts several units at once (in threads).
 - **Request size on a PHP host.** PHP silently drops a request body larger than its `post_max_size` and still answers 200. The platform therefore caps a body at the smaller of 32 MiB and `post_max_size` minus 64 KiB; a larger unit result is sent in **pieces** and assembled by the server.
-- **A PHP host** has **no m005 executor**: the tab shows "on this server, this update runs in the browser", and [This browser]{.ui} does the work. The PHP server prepares each unit's inputs, checks what it receives and assembles the final tree, byte for byte as Python would.
+- **A PHP host** converts too (since 1.101.0), **one unit at a time**, with the same arithmetic. A unit takes longer than a shared host allows for one request, so it is made in **pieces** (a brick, a level, 32 planes of a band), each stored as soon as it is done. The next request resumes at the first missing piece.
+- **PHP is slower**: about 3 to 4 times slower than the Python server on the same machine (19.3 s against 5.2 s for m005 on the test dataset). The browser therefore stays the default there for formats 5 and 6.
 - The browser probe also checks that it can encode **lossy WebP** (otherwise: "this browser cannot encode lossy WebP images").
 
 ### Converting on your own computer
@@ -609,6 +631,8 @@ An executor is offered only if it **knows how** to do the step. The capability i
 | this browser has no compression streams | `no_compression_stream` | `DecompressionStream` |
 | this browser does not round-trip PNG tiles exactly | `no_png_codec` | |
 | this browser cannot encode lossless WebP images | `no_webp_lossless_encode` | |
+| this browser cannot encode lossy WebP images | `no_webp_lossy_encode` | formats 5 and 6; the server's probe uses the same code (GD without lossy WebP) |
+| on this server, this update runs in the browser | `browser_only` | the server's own converter is not installed (incomplete update) |
 
 The server's probe decodes a tiny **built-in** WebP and compares every pixel value; the m004 one encodes a test brick, then decodes it and compares **every voxel**. The browser's probe, for m004, checks that an `OffscreenCanvas` really produces **lossless** WebP (by reading it back).
 
@@ -617,7 +641,7 @@ The server's probe decodes a tiny **built-in** WebP and compares every pixel val
 The choice is made **per dataset**, before the start, and it is **locked** while the job runs. The order of decision:
 
 1. the operator's manual choice (remembered in this browser);
-2. otherwise the **speed-test winner**;
+2. otherwise the **speed-test winner**, except on a PHP host for formats 5 and 6, where the browser comes first (the test converts a format 2 block and does not see that gap);
 3. otherwise the browser;
 4. otherwise the server.
 
@@ -635,7 +659,8 @@ All of them require the administration session; those that modify something also
 
 | Action | Role |
 |---|---|
-| `status` | the whole state: registry, datasets, server capabilities |
+| `status` | the whole state in one answer: registry, datasets, server capabilities |
+| `scan_list`, `scan_rows` | the same, step by step: the list of datasets, then the state of 1 to 16 of them (what the scan uses) |
 | `plan` | creates or resumes a job; returns the runnable units |
 | `unit_put` | receives the result of a unit done by the browser |
 | `unit_run` | does units on the server side, in a bounded time |
@@ -646,6 +671,8 @@ All of them require the administration session; those that modify something also
 | `read_ranges` | returns up to 1,024 byte ranges (32 MiB) of packs, in one answer |
 | `store_get_many` | returns up to 128 v3 bricks from the store, in one answer |
 | `unit_inputs`, `store_get` | lists a unit's inputs; reads one stored brick |
+| `bg_add`, `bg_remove` | puts a dataset in the background queue, takes it out |
+| `bg_token`, `bg_token_clear` | makes, or forgets, the secret address of section 17.19 |
 
 ## 17.11 `finalize`: the swap and the version change
 
@@ -722,6 +749,8 @@ Before each step, the server calls `set_time_limit()`; `status.server.limits.res
 2. for m004, a unit can be done in **8 octants** (2 × 2 × 2 bricks of the super-block), each stored and noted (`partial[unit]`) before the next: the unit is ticked when all are in. It does this automatically as long as no whole unit of the level has been timed, when the slowest (+ 25 %) would not fit in the remaining time, or after a request death;
 3. a unit whose steps have killed the request **twice** gets the answer **409 `unit_timeout`**. The journal stays `running`, **nothing is lost**, and the tab hands this migration to the browser, which has no such ceiling.
 
+For m005 and m006, the pieces are smaller still (section 17.10): a request killed by the host loses at most the piece it was making.
+
 ### Automatic restart
 
 A job that fails (a worker out of memory, a unit that keeps failing, a lost link) starts again by itself, after **10 s, 30 s, 1 min, 2 min, then 5 min**. The journal keeps every finished unit, so a restart only redoes what was lost. The counter goes back to zero each time a new unit finishes; **five failures in a row without a new unit** stop the job. Some failures are final and are never retried: a unit that killed the request twice (`unit_timeout`), a missing executor, a job cancelled by you, and an expired session.
@@ -744,6 +773,10 @@ A job that fails (a worker out of memory, a unit that keeps failing, a lost link
 | `lock_unavailable` | the server cannot lock this update's journal file; check the permissions of the uploads/migrations folder (503: the step is refused rather than run without a lock, also when a folder sits where the lock file should be) |
 | `unit_over_memory` | a converted unit is larger than this server's memory allows; raise memory_limit in the PHP settings (PHP, refused on its first piece) |
 | `body_too_large` | a converted unit is larger than the server accepts in one request ({limit}); raise post_max_size in the PHP settings |
+| `out_of_memory` | the server ran out of memory (on PHP: its memory_limit) |
+| `time_limit` | the server stopped the request at its time limit (on PHP: max_execution_time) |
+| `killed` | the host ended the server process without a word (a limit of the hosting: memory, time) |
+| `internal_error` | an unexpected error on the server; [Technical details]{.ui} gives the server's own words |
 | `no_job` | (no sentence of its own) a unit computed for a job that was cancelled or replaced meanwhile: it is refused, never credited to the new job |
 | `finalize_in_progress` | (no sentence of its own) cancel or discard asked after the final swap: refused, see section 17.11 |
 
@@ -950,6 +983,17 @@ Since version 1.72.1 the viewer can show such a dataset while it is still import
 
 The validators of this section are also run on **every** dataset, published or not, by the [Data integrity]{.ui} tab (chapter 14, section 14.6). That tab is read-only: it reports the same codes, with what to do about each one, and it never repairs anything.
 
+It also names the folders of a data update that did not finish:
+
+| Finding | What it means | What to do |
+|---|---|---|
+| [A data update stopped before it finished.]{.ui} | an **error** if the live folder is missing (the dataset cannot open), a **warning** if only an old copy was left behind | open [Data updates]{.ui} and resume it; if the dataset is up to date and opens, the folders listed can be deleted |
+| [A data update is working on this dataset.]{.ui} | information: nothing is wrong | wait for its end |
+| [The data updates cannot read this dataset: bricks/manifest.json is missing.]{.ui} | the bricks cannot be read | resume the interrupted update if there is one, otherwise import again |
+| [The dataset folder is a link to a place outside its type folder: the data updates cannot read it.]{.ui} | the folder is a link | put the real folder in its place |
+
+When you come back to the tab, the rows a data update may have changed are read again, one request each: the format shown is never the one from before the conversion.
+
 ## 17.18 Validate, publish, replace
 
 ### Validate
@@ -1009,11 +1053,86 @@ If the server stops **between the two renames**, at the next start-up `recover_p
 The interface does **not resend** a folder whose name already exists in `DATA_WEB/`: it treats it as "already published" rather than resending gigabytes. Replacement is offered at the moment of [Publish]{.ui}, when the server reports that the name exists.
 :::
 
+## 17.19 Converting in the background {.page}
+
+Normally the open page drives the conversion: close it, and the work pauses. A dataset can also be handed to the **server**, which goes on alone.
+
+::: analogy
+**The night shift.** During the day you stand beside the machine and press the button for each part. In the background, a night worker comes by every few minutes, makes as many parts as time allows, and notes where the next one must start.
+:::
+
+### Sending a dataset
+
+::: steps
+1. In [Data updates]{.ui}, click [In the background]{.ui} on the dataset's row. The button is there only if the **server** can do every step that remains.
+2. The row shows [Waiting for the background]{.ui}, then [Converting in the background]{.ui} with its progress.
+3. Look at the box at the top of the list: it says whether you may close the page.
+:::
+
+While it is there, the page leaves the dataset alone: no [Update]{.ui} button, and [Update all]{.ui} skips it. [Take out of the background]{.ui} gives it back, with the work already done.
+
+### Who does the work
+
+| Server | Who comes by | How often | What you set up |
+|---|---|---|---|
+| **Python** | the server itself | as long as the queue holds something | nothing |
+| **PHP**, with scheduled tasks | your host's **cron** (a clock that starts a command) | every 10 minutes | the command shown in the box, pasted into the host's control panel |
+| **PHP**, without them | an **online cron service** that calls an address of your site | every 5 minutes | the secret address made by [Create the address]{.ui} |
+
+![The background box on a PHP host where no scheduled task has come by yet.](img-en/ch17/dupd-background.png){.shot width=80%}
+
+::: legend
+| n | what it is |
+|---|---|
+| 1 | The state: [No background conversion yet]{.ui}, or [Background conversion is on]{.ui} |
+| 2 | The command for the host's cron, with [Copy]{.ui} |
+| 3 | [Create the address]{.ui}, for an online cron service |
+| 4 | [In the background]{.ui}, on a dataset's row |
+:::
+
+The command looks like this (the box gives the exact path on your host):
+
+```text
+php "/home/my-site/www/api/migrations-cron.php"
+```
+
+::: warning
+**The secret address is shown only once.** Copy it at once. Whoever has it can make your server convert the datasets you queued, and nothing else. The server keeps only its fingerprint. [Create a new address]{.ui} replaces it, [Forget the address]{.ui} removes it.
+:::
+
+### How the tab knows that it works
+
+PHP cannot tell whether a host runs scheduled tasks. So each visit leaves a **trace** (date and result).
+
+- A visit in the last **20 minutes**: [Background conversion is on]{.ui}. You may close the page.
+- No visit, or an older one: the box says so. Keep the page open while a dataset converts.
+
+After the setup, wait a few minutes: the box changes by itself once a visit has come by.
+
+### When something goes wrong
+
+A problem stops **one** dataset, never the others.
+
+| What happened | What the server does |
+|---|---|
+| A step fails with an error | the dataset is **set aside**, with the reason |
+| The host kills the request (memory, time) | the dataset is **tried once more** at the next visit; a second time in a row, it is set aside |
+| Two visits overlap | the second one leaves at once: only one works at a time |
+
+- [Retry in the background]{.ui} puts the dataset back in the queue. The finished units are kept.
+- [Technical details]{.ui} unfolds what the server said, and [Copy]{.ui} takes it: send it to the person who maintains the platform. You need neither SFTP nor the PHP error log.
+- A finished or failed dataset stays listed for a week, unless you remove it.
+
+::: tech
+A cron visit works for up to 540 s, a call to the address for at most 25 s, or less if PHP's own limit is lower. The queue and the trace are in `uploads/migrations/.background.json`, never served. If the address itself fails, its answer gives the reason in JSON, without any folder name of the server: read it in the log of the cron service. The code `not_installed` (503) means that an update of the platform is not complete.
+:::
+
 ### What to take away
 
 ::: remember
 - A **closed allowlist**: whatever is not anticipated is refused before the first byte; the landing area is **never served**.
 - **Tiers**: the files that make the dataset openable go first, and an edited dataset keeps its `metadata.json`.
+- A conversion can run **in the background**: a Python server does it alone, a PHP host needs a scheduled task.
 - **Hashed blocks** and an **append-only journal**: a cut costs at worst one block, and the import resumes under either server.
 - An **"all or nothing" publication**, hidden by default, which carries over the operator's work and the gallery.
 :::

@@ -3,7 +3,8 @@
 ::: chapter-intro
 - Lumen3D se sert depuis **trois sortes de serveurs** (Python, PHP, ou simples fichiers). Ce chapitre dit ce que chacun sait faire, comment il répond au navigateur et pourquoi les pages restent rapides.
 - Une **mise à jour** est un colis **signé** : la plateforme refuse tout ce qu'elle ne peut pas prouver authentique, puis bascule en gardant un chemin de retour (sur Python).
-- Chaque version est **testée en entier** (683 fichiers de tests), signée, puis publiée d'un coup. La plateforme marche **sans Internet**.
+- Chaque version est **testée en entier** (707 fichiers de tests), signée, puis publiée d'un coup. La plateforme marche **sans Internet**.
+- Trois réglages facultatifs ferment le chapitre : une **tâche planifiée** pour convertir page fermée (§18.19), les hébergeurs qui **désactivent des fonctions PHP** (§18.20), la **source des mises à jour** (§18.21).
 :::
 
 Ce chapitre s'adresse à la personne qui **installe et entretient** le site : l'administrateur, ou la personne du service informatique qui l'aide. Les chapitres 9 à 12 expliquent ce que voit le visiteur ; celui-ci explique **la machine derrière**.
@@ -11,7 +12,7 @@ Ce chapitre s'adresse à la personne qui **installe et entretient** le site : l'
 Rien ici n'oblige à écrire du code. Mais comprendre ces mécanismes permet de **diagnostiquer** un site lent, une mise à jour refusée ou un hébergeur capricieux.
 
 ::: note
-Les numéros de version cités sont ceux de ce document : plateforme web **1.96.1**, pipeline **0.23.3**, format de données **6** (le plus récent ; le pipeline écrit le format 6 par défaut). Le panneau d'administration en bref est au chapitre 14 ; la sécurité en général au chapitre 19.
+Les numéros de version cités sont ceux de ce document : plateforme web **1.101.3**, pipeline **0.23.3**, format de données **6** (le plus récent ; le pipeline écrit le format 6 par défaut). Le panneau d'administration en bref est au chapitre 14 ; la sécurité en général au chapitre 19.
 :::
 
 ## 18.1 Trois façons de servir Lumen3D
@@ -74,7 +75,7 @@ L'adresse `DATA_WEB/catalog.json` **n'existe pas sur le disque**. Le serveur la 
 
 ### La sonde de santé
 
-L'adresse `/api/health` répond une ligne de JSON minimale : `{ok, web, server, trustEpoch}` (et `lastUpdate` juste après une mise à jour). Elle est **publique** et ne dit que ce qui l'est déjà (la version sur GitHub).
+L'adresse `/api/health` répond une ligne de JSON minimale : `{ok, web, server, edition, version, trustEpoch}` (et `lastUpdate` juste après une mise à jour). Elle est **publique** et ne dit que ce qui l'est déjà (la version sur GitHub). `edition` vaut `official`, ou `fork_<nom>` si l'hébergement suit un fork (§18.21).
 
 Elle sert à deux choses : le superviseur de mise à jour (§18.11) l'interroge pour savoir si la version neuve vit, et vous pouvez la confier à un outil de supervision. **Les hôtes PHP n'ont pas cette sonde.**
 
@@ -324,22 +325,23 @@ Une mise à jour se déclenche depuis [Système › Mises à jour]{.ui}. L'admin
 |---|---|
 | 1 | [Vérifier]{.ui} : redemande l'état à GitHub |
 | 2 | les versions installées : plateforme web et pipeline de préprocessing |
-| 3 | [Vous êtes à jour.]{.ui}, ou la mise à jour disponible |
-| 4 | l'état des plugins ([Tous les plugins installés sont à jour.]{.ui}) |
-| 5 | le pack de traitement ([Le pack de traitement est à jour.]{.ui}) |
+| 3 | [Source des mises à jour]{.ui} : le dépôt officiel, ou un fork (§18.21) |
+| 4 | [Vous êtes à jour.]{.ui}, ou la mise à jour disponible |
+| 5 | l'état des plugins ([Tous les plugins installés sont à jour.]{.ui}) |
+| 6 | le pack de traitement ([Le pack de traitement est à jour.]{.ui}) |
 :::
 
 ### Quatre numéros, quatre rôles
 
 ![Les numéros de version que l'on croise.](img/ch18/versions.svg){width=100%}
 
-- La **plateforme** n'a **pas** de constante de version : c'est le **nom du fichier de changelog le plus récent** (`changelog_1.96.1.md`). Publier = créer ce fichier. La fabrication de la version **inscrit** aussi ce numéro dans le code du serveur (`dev_server.py`, `api/_admin_lib.php`), ce qui permet au serveur de remarquer qu'il exécute un code plus ancien que ses fichiers (§18.12).
+- La **plateforme** n'a **pas** de constante de version : c'est le **nom du fichier de changelog le plus récent** (`changelog_1.101.3.md`). Publier = créer ce fichier. La fabrication de la version **inscrit** aussi ce numéro dans le code du serveur (`dev_server.py`, `api/_admin_lib.php`), ce qui permet au serveur de remarquer qu'il exécute un code plus ancien que ses fichiers (§18.12).
 - Le **serveur Python** a sa propre version (`0.16.0`, `dev_server.py`), qui **dérive volontairement** : elle suit l'outil serveur, pas la plateforme.
 - Le **pipeline** (0.23.3) est un autre logiciel, qui s'installe sur le poste de traitement.
 
 ### Comment la plateforme apprend qu'une version existe
 
-1. Elle interroge GitHub : `releases/latest` du dépôt de la plateforme (écrit en dur dans le code, jamais saisi par l'utilisateur). La réponse est **gardée 5 minutes**.
+1. Elle interroge GitHub : `releases/latest` du dépôt de la plateforme. Son adresse est écrite en dur dans le code ; seule la carte [Source des mises à jour]{.ui} permet d'en suivre un autre, après analyse et confirmation (§18.21). La réponse est **gardée 5 minutes**.
 2. Elle compare avec sa version. Si la plus récente est strictement plus grande, une mise à jour est **disponible**.
 3. Elle cherche **exactement** les éléments nécessaires dans la version GitHub.
 
@@ -433,6 +435,10 @@ Le serveur qui a préparé la mise à jour ne peut pas se remplacer lui-même : 
 4. Il **lance le serveur neuf**.
 5. Il **interroge `/api/health`** toutes les demi-secondes pendant 30 s. Succès = la sonde répond avec **la version cible**.
 
+::: warning
+**Un serveur Python entre la 1.42.5 et la 1.98.1 ne peut pas se mettre à jour seul.** Son superviseur ne démarrait pas : le serveur s'arrêtait et ne revenait pas. Relancez `dev_server.py` à la main, puis déposez **une fois** la dernière version à la main, par-dessus l'ancienne, sans toucher aux dossiers du §18.13. Depuis la 1.98.2, chaque mise à jour se refait en un clic.
+:::
+
 ### Si la sonde échoue
 
 Le superviseur arrête le serveur neuf, marque le journal « rolling_back » **avant** d'agir, applique les renommages **à l'envers**, relance l'ancien serveur et le sonde à son tour. Le panneau affiche alors : « La nouvelle version n'a pas démarré — restauration automatique effectuée. L'ancienne version fonctionne. »
@@ -475,7 +481,8 @@ Un hôte PHP **se met aussi à jour**, mais autrement : PHP n'a pas de serveur q
 
 - **Fichier occupé** (Windows) : le fichier neuf est parqué en `.lumen-new` et terminé à une requête ultérieure. Si le fichier neuf ne peut pas prendre la place de l'ancien, celui-ci est **remis en place** d'abord : le site n'est jamais laissé avec un fichier manquant.
 - **`.htaccess` racine** : le bloc `LUMEN3D` est **réécrit**, mais **vos lignes** (`AddHandler`, `RewriteBase`, `php_value`…) sont gardées, et une copie `.lumen-backup` est conservée. Sans cela, une mise à jour pouvait faire servir le PHP **comme du texte**.
-- **Fichiers retirés** : sur PHP, seule une courte liste est supprimée (`api/config.php`, un ancien fichier qui contenait une empreinte de mot de passe). Il n'y a pas de comparaison des `version.json`.
+- **Fichiers retirés** : comme sur Python, un fichier que l'ancienne version livrait et que la nouvelle ne contient plus est supprimé (depuis la 1.98.0). Les chemins protégés et les plugins ne sont jamais touchés.
+- **Copie interrompue** : la liste des fichiers de l'ancienne version est gardée (`api/.update-partial.json`) jusqu'à la fin de la copie. Relancer la mise à jour termine donc aussi ce ménage.
 
 ::: tech
 Le temps d'exécution est étendu à 600 s. Les fichiers propres à Python (`dev_server.py`, `fast_server.py`, `ed25519_pure.py`, `start.bat`) sont **sautés** sur un hôte PHP. Le dossier `js/modules/` n'est jamais écrasé (un plugin installé n'est pas dans la version).
@@ -519,8 +526,9 @@ Une version **remplace le code**, jamais **vos données ni votre travail**.
 - La liste des chemins protégés est dans `_UPDATE_PROTECT` (Python) et `admin_update_protected()` (PHP). Les deux sont des **jumeaux**.
 - Dans `config/`, seuls les fichiers que l'opérateur modifie sont protégés ; `config/defaults/` fait partie de la version et **reste** mis à jour.
 - Dans `api/`, les brouillons de pages (`api/page-drafts/`) et les **historiques de pages** (`api/page-versions/`) sont protégés : une mise à jour n'efface jamais une version enregistrée, même celle d'une page supprimée.
+- Sont protégés aussi vos **choix sur les plugins et la source** : les marketplaces ajoutées et la provenance de chaque plugin (`api/marketplace-sources.json`, `api/plugin-sources.json`), la source des mises à jour (`api/update-channel.json`), les plugins forcés (`api/plugin-edition-overrides.json`).
 - La version, en revanche, **apporte** `api/code-manifest.json` (les empreintes de ses fichiers PHP, utilisées par le contrôle de code périmé du §18.12) : il est remplacé à chaque mise à jour comme le code qu'il décrit.
-- Les **suppressions** sont calculées sur Python par différence entre les deux `version.json` (l'ancien et le neuf) : un fichier livré avant mais plus maintenant est supprimé ; **un fichier inconnu des deux** (que vous avez ajouté) n'est jamais touché.
+- Les **suppressions** sont calculées, sur Python comme sur PHP, par différence entre les deux `version.json` (l'ancien et le neuf) : un fichier livré avant mais plus maintenant est supprimé ; **un fichier inconnu des deux** (que vous avez ajouté) n'est jamais touché.
 
 ### Les plugins pendant une mise à jour
 
@@ -569,6 +577,7 @@ Cette section décrit la chaîne côté **éditeur** : la personne qui fait évo
 - **Packs de traitement** : le pack complet est fabriqué **avant** le zip, pour que son empreinte figure dans la liste signée. Le pack léger est copié depuis l'arbre.
 - **Zip « curé »** : fabriqué depuis une **liste blanche** de fichiers (tout ce qui n'y est pas est exclu, donc la documentation, les outils ou les données ne fuient jamais par accident). Chaque entrée porte la **date du commit de la version** (depuis la 1.84.3 ; avant, 1980) : deux fabrications d'un même commit donnent les mêmes octets, et un hôte PHP voit que ses fichiers ont changé (§18.12). Le zip contient aussi `api/code-manifest.json`.
 - **Signature** de `SHA256SUMS`, puis **re-vérification** contre la clé épinglée du code : on refuse une version que les serveurs refuseraient.
+- **Cœur gelé** : la version publie les empreintes des parties qu'un fork n'a pas le droit de modifier (`lumen3d-frozen-<version>.json`, §18.21).
 - **Publication en trois temps** : la version est créée en **brouillon**, reçoit **tous** ses fichiers, **puis** est publiée. Un site qui interroge « la dernière version » ne voit donc jamais une version sans son zip.
 
 ::: why
@@ -579,10 +588,10 @@ Cette section décrit la chaîne côté **éditeur** : la personne qui fait évo
 
 | | Plateforme | Plugin de la plateforme | Plugin tiers |
 |---|---|---|---|
-| Version | nouveau `changelog_X.Y.Z.md` | `plugin.json` → `version` | idem (indicatif) |
-| Publier | `make_release.py` → CI | `publish_plugin.py <dossier> --push` | déposer le dossier |
-| Appliquer | admin → Mises à jour | admin → Catalogue | approuver (empreinte) |
-| Signature | Ed25519 de la version | Ed25519 du catalogue (autre clé) | hors périmètre |
+| Version | nouveau `changelog_X.Y.Z.md` | `plugin.json` → `version`, plus une section de son `CHANGELOG.md` | idem (indicatif) |
+| Publier | `make_release.py` → CI | `publish_plugin.py <dossier> --push` | envoyer le `.zip`, déposer le dossier, ou publier sa propre marketplace |
+| Appliquer | admin → Mises à jour | admin → Plugins, ou Mises à jour | approuver (empreinte) |
+| Signature | Ed25519 de la version | Ed25519 du catalogue (autre clé) | celle de sa marketplace, s'il en a une |
 
 Les plugins de la plateforme ne **partent pas** avec la version : ils sont publiés dans le **catalogue signé** et installés à la demande (chapitre 15). Leur publication est effective au passage de `dev` à `main`, car le catalogue est lu sur `main`. L'outil d'emballage (`tools/build_plugin_release.py`) signe par défaut avec la clé du **catalogue**, la compare à la clé épinglée dans le serveur, et refuse un colis de plus de **8 Mio**, le maximum qu'un hébergeur télécharge pour un plugin.
 
@@ -592,19 +601,19 @@ Une version n'est signée **que si** la suite de tests est entièrement verte. C
 
 ::::: keynums
 ::: keynum
-**683**
+**707**
 fichiers de tests
 :::
 ::: keynum
-**495**
+**502**
 Node (viewer, workers, plugins, protocoles)
 :::
 ::: keynum
-**133**
+**146**
 Python (serveur, pipeline, import)
 :::
 ::: keynum
-**55**
+**59**
 PHP (serveur jumeau)
 :::
 :::::
@@ -646,7 +655,7 @@ Lumen3D a été conçu pour un **réseau fermé**. Tout ce dont le **visiteur** 
 - Chaque bibliothèque est vérifiée par une **empreinte d'intégrité (SRI)** : si un octet change, le navigateur la refuse. Le dossier `js/vendor/` est protégé des conversions de fin de ligne pour que l'empreinte reste valable.
 - La politique de sécurité n'autorise **aucun script étranger** : ajouter une balise `<script src="https://…">` casserait la page, et l'intégration continue le refuse.
 - **Seule exception côté visiteur** : les polices (Google Fonts). Elles sont déclarées pour se charger **en arrière-plan** : sur un réseau qui les filtre, la page s'affiche aussitôt avec les polices du système.
-- **Côté administrateur** : GitHub n'est contacté que pour chercher une version, la télécharger et lire le catalogue de plugins. **Un visiteur ne contacte jamais GitHub.**
+- **Côté administrateur** : GitHub n'est contacté que pour chercher une version, la télécharger, analyser un fork et lire la marketplace (plus les sites des marketplaces que vous avez ajoutées). **Un visiteur ne contacte jamais GitHub.**
 
 ::: example
 **Un réseau d'institut sans sortie.** Le viewer, l'Explorateur, l'import et les mises à jour de **données** marchent. Seul l'onglet *Mises à jour* de l'administration affichera « injoignable » ; pour mettre à jour, déposez la version à la main (ou faites-le depuis un poste connecté).
@@ -658,9 +667,11 @@ Lumen3D a été conçu pour un **réseau fermé**. Tout ce dont le **visiteur** 
 |---|---|---|
 | Mise à jour refusée : « Cette version ne peut pas être vérifiée » | archive absente de `SHA256SUMS`, ou signature invalide | ne rien forcer ; prévenir l'éditeur |
 | Mise à jour « restauration automatique effectuée » | la version neuve n'a pas répondu à `/api/health` en 30 s | lire `logs/update-pivot-*.log` |
+| Sur Python, le site ne revient pas après une mise à jour lancée depuis une version **antérieure à la 1.98.2** | le superviseur de ces versions ne démarrait pas | relancer le serveur, puis déposer une fois la version à la main (§18.11) |
 | « Le serveur ne répond plus » après une mise à jour | basculement long ou crash | vérifier `logs/`, puis recharger ; le serveur réconcilie seul au démarrage |
 | Après une mise à jour PHP, une page est cassée | copie interrompue | **relancer** la mise à jour (idempotente) |
 | Un plugin a disparu après une mise à jour | son `platformCompat` ne couvre plus la version | onglet *Plugins* : mise à jour du plugin |
+| Plus aucun plugin officiel ne se charge | l'hébergement suit un fork : les plugins officiels sont d'une autre édition | plugins du fork, ou forcer, ou revenir au dépôt officiel (§18.21) |
 | Erreur 429 sur le viewer | l'hébergeur limite les requêtes par adresse | vérifier que les adresses `?v=` des scripts **et des fichiers de plugin** sont servies (cache, §18.3) |
 | Votre adresse est bannie à l'ouverture du viewer | un site en 1.87.0 lançait environ 250 requêtes d'un coup | passer en 1.87.1 ou plus (§18.3) |
 | Avertissement « Le serveur exécute un code plus ancien que ses fichiers » en haut de l'onglet Mises à jour | l'opcache a gardé l'ancien code, ou un fichier n'a pas été écrit | suivre le remède de la carte, ou [Essayer de corriger automatiquement]{.ui} sur PHP (§18.12) |
@@ -670,20 +681,171 @@ Lumen3D a été conçu pour un **réseau fermé**. Tout ce dont le **visiteur** 
 | Sans HTTPS, l'import refuse de démarrer | le navigateur exige un contexte sûr pour le calcul d'empreintes | HTTPS, ou `localhost` |
 | Un nouveau jeu n'apparaît pas | fiche masquée, ou ni configurée ni vignette | éditer la fiche (chapitre 14) |
 | Une mise à jour de données affiche « Échec » | un worker planté, une unité en échec, une liaison coupée | la reprise est automatique (10 s à 5 min, cinq échecs au plus) ; garder l'onglet ouvert, chapitre 17 |
+| Une conversion s'arrête à sa **dernière étape** avec « Call to undefined function link() » | l'hébergeur désactive `link()`, et la plateforme est antérieure à la 1.101.3 | mettre à jour la plateforme, puis relancer : le travail fait est gardé (§18.20) |
+| L'encadré dit toujours [Pas encore de conversion en arrière-plan]{.ui} | la tâche planifiée ne passe pas | tester la ligne ou l'adresse (§18.19) |
 | Un envoi de bloc est refusé sur PHP | `post_max_size` trop petit pour le bloc | l'import réduit la taille du bloc et propose de relancer le dossier (§18.6) |
+
+## 18.19 Une tâche planifiée pour convertir page fermée {.page}
+
+Mettre un gros jeu au dernier format peut prendre des heures. Sur un hébergement PHP, une **tâche planifiée** permet de fermer la page pendant ce temps (principe : chapitre 17, section 17.19).
+
+::: note
+**Serveur Python : rien à faire.** Il convertit lui-même les jeux envoyés en arrière-plan.
+:::
+
+Tout part de l'onglet [Mises à jour des données]{.ui}, encadré [Convertir sans garder cette page ouverte]{.ui}. Deux façons, au choix.
+
+:::: {.cards .two}
+::: card
+#### Le cron de l'hébergeur
+
+Le meilleur choix s'il existe : un passage peut travailler environ **9 minutes**.
+:::
+::: card
+#### Un service de cron en ligne
+
+Pour un hébergeur sans tâches planifiées : un site extérieur appelle une adresse. Chaque appel travaille **25 secondes** au plus.
+:::
+::::
+
+### Avec le cron de l'hébergeur
+
+::: steps
+1. Copiez la ligne affichée dans l'encadré. Elle ressemble à `php "/chemin/du/site/api/migrations-cron.php"`.
+2. Dans le panneau de contrôle de l'hébergeur, ouvrez les **tâches planifiées** (ou *cron*).
+3. Créez une tâche qui lance cette ligne **toutes les 10 minutes**.
+4. Attendez un passage, puis cliquez sur [Actualiser]{.ui} : l'encadré doit dire [La conversion en arrière-plan est active]{.ui}.
+:::
+
+::: tip
+Si l'hébergeur propose plusieurs versions de PHP, choisissez pour la tâche **la même que celle du site** : la conversion a besoin des mêmes extensions (`gd` avec WebP, PHP 8.1 ou plus).
+:::
+
+### Avec un service de cron en ligne
+
+::: steps
+1. Cliquez sur [Créer l’adresse]{.ui}, puis copiez-la **tout de suite** : elle n'est affichée qu'une fois.
+2. Chez le service (cron-job.org, par exemple), créez une tâche qui appelle cette adresse **toutes les 5 minutes**.
+3. Attendez un passage, puis vérifiez l'encadré.
+:::
+
+- **L'adresse est un secret**, mais un secret limité : qui la possède peut faire avancer les conversions que vous avez mises en file, rien d'autre.
+- Le serveur n'en garde qu'une **empreinte**. Adresse perdue ou partagée par erreur : [Créer une nouvelle adresse]{.ui} remplace l'ancienne, [Oublier l’adresse]{.ui} la supprime.
+
+### Lire la réponse de l'adresse
+
+Le journal du service de cron montre ce que l'adresse répond.
+
+| Réponse | Ce que cela veut dire | Que faire |
+|---|---|---|
+| `"ok":true` | le passage a eu lieu (`steps` vide : rien à convertir) | rien |
+| `"busy":true` | un autre passage travaille encore | rien |
+| 403 `bad_token` | l'adresse a été remplacée ou oubliée | recopier la nouvelle |
+| 500 `run_failed` | le passage s'est arrêté ; `reason` dit pourquoi, `fate` si le jeu sera retenté (`retry`) ou mis de côté (`failed`) | lire l'encadré de l'onglet |
+| 500 `internal_error` | une panne avant la conversion ; `reason` dit laquelle | la transmettre à la personne qui maintient la plateforme |
+| 503 `not_installed` | la mise à jour de la plateforme est incomplète | relancer la mise à jour |
+
+::: tech
+L'adresse est publique : ses réponses ne contiennent jamais les dossiers du serveur, seulement des noms de fichiers. En ligne de commande, `--seconds=<n>` change la durée d'un passage (540 par défaut) et le code de sortie est différent de 0 en cas d'échec.
+:::
+
+## 18.20 Un hébergeur qui désactive des fonctions PHP
+
+Certains hébergeurs mutualisés interdisent des fonctions de PHP (réglage `disable_functions`). Depuis PHP 8, une fonction interdite **n'existe plus** : l'appeler arrête tout. La plateforme prévoit le cas et s'en passe.
+
+| Fonction interdite | Ce que fait la plateforme |
+|---|---|
+| `link`, `symlink` | elle **copie** le fichier au lieu de le lier : plus de place occupée, même résultat |
+| `chmod` | elle garde les permissions choisies par l'hébergeur |
+| `set_time_limit`, `ini_set` | elle travaille dans les limites de l'hébergeur, sans commencer une étape de conversion en arrière-plan qui ne tiendrait pas |
+| `disk_free_space`, `disk_total_space` | la taille du disque est inconnue |
+| `curl_exec`, recherche de noms (DNS) | l'accès à d'autres sites peut être refusé : mises à jour et marketplaces concernées |
+
+Vous n'avez **rien à régler**. Avant la 1.101.3, un hébergeur qui interdit `link()` arrêtait la conversion au format 5 à sa toute dernière étape ; après la mise à jour de la plateforme, relancez-la : elle reprend où elle s'était arrêtée.
+
+::: tech
+Le fichier `api/_host_functions.php`, chargé en premier, déclare un remplaçant pour chaque fonction retirée. Il répond toujours « refusé », jamais « réussi ». `install.php`, qui tourne seul, a ses propres précautions.
+:::
+
+## 18.21 La source des mises à jour : officielle ou fork {.page}
+
+Un **fork** est une copie du dépôt de la plateforme sur GitHub, que quelqu'un d'autre fait évoluer : un laboratoire qui a besoin d'une fonction à lui, par exemple. Un hébergement suit **une seule source** à la fois : le dépôt officiel (par défaut) ou un fork.
+
+::: analogy
+**Changer d'éditeur, pas de livre.** Votre bibliothèque reçoit chaque nouvelle édition d'un manuel chez son éditeur d'origine. Vous pouvez choisir la version adaptée par un autre éditeur : les prochaines éditions viendront de lui, avec son sceau. Vos notes en marge restent à vous.
+:::
+
+::: warning
+**Le code d'un fork s'exécute sur votre serveur avec tous les droits.** Ne basculez que vers un fork dont vous connaissez et croyez l'auteur. Si personne ne vous l'a demandé, laissez cette carte sur [Officiel]{.ui}.
+:::
+
+### Ce qui change quand on suit un fork
+
+| | Dépôt officiel | Fork `monlab` |
+|---|---|---|
+| Version affichée | `1.101.3` | `1.101.3-fork_monlab` |
+| Mises à jour | signées par l'éditeur officiel | signées par l'auteur du fork ; les officielles ne sont plus reçues |
+| Marketplace [Officiel]{.ui} | le catalogue officiel | le catalogue du fork |
+| Plugins officiels | normaux | incompatibles, sauf si vous les **forcez** (chapitre 15, §15.15) |
+| Vos données, pages et mots de passe | inchangés | inchangés |
+
+Le suffixe compte : le même numéro sur deux dépôts désigne **deux programmes différents**.
+
+### Basculer, en deux temps
+
+**1. Analyser, sans rien changer.** Dans [Système › Mises à jour]{.ui}, carte [Source des mises à jour]{.ui}, cliquez sur [Mettre à jour depuis un fork…]{.ui}, collez l'adresse GitHub du fork, puis [Analyser]{.ui}. Rien n'est installé.
+
+![Le rapport d'analyse d'un fork, avant toute bascule.](img/ch18/maj-fork-rapport.png){.shot width=80%}
+
+::: legend
+| n | ce que c'est |
+|---|---|
+| 1 | Le nom du fork, son dépôt, et s'il est bien un fork GitHub du dépôt officiel |
+| 2 | La version à installer, celle installée, la version officielle de base, et l'état du [Cœur gelé]{.ui} |
+| 3 | Les empreintes des deux clés, à **comparer** avec celles que l'auteur a publiées |
+| 4 | Les avertissements, dont la liste des plugins qui ne se chargeraient plus |
+| 5 | Le nom du fork à retaper, et votre mot de passe |
+| 6 | [Basculer vers ce fork et réinstaller]{.ui} |
+:::
+
+- **Le cœur gelé** est la partie qu'un fork n'a pas le droit de modifier : mises à jour, signatures, contrôle des plugins, politique de sécurité. Si le rapport le dit **modifié**, il nomme les éléments en rouge : renoncez, ou demandez pourquoi à l'auteur.
+- **La case [Garder les plugins installés actifs quand même (forcés, non supportés par le fork)]{.ui}** évite de perdre vos outils d'un coup, sans garantie qu'ils fonctionnent.
+- **Une version plus ancienne** que la vôtre est signalée : des jeux déjà convertis pourraient ne plus s'ouvrir.
+
+**2. Confirmer.** Tapez le nom du fork et votre mot de passe. La réinstallation est **complète** : tous les fichiers de la plateforme sont remplacés, même si le numéro de version est identique, et ceux que le fork n'a pas sont retirés. Les chemins protégés (§18.13) ne bougent pas.
+
+### Si la bascule ne va pas au bout
+
+La carte affiche [Bascule en attente]{.ui} : le code installé est toujours l'ancien.
+
+- [Réinstaller maintenant]{.ui} recommence.
+- [Annuler la bascule]{.ui} revient à la source précédente. Ce bouton disparaît si une partie des fichiers a déjà été remplacée : il faut alors terminer.
+
+### Revenir au dépôt officiel
+
+[Revenir au dépôt officiel…]{.ui} est disponible à tout moment. La confirmation liste les plugins qui cesseront de se charger ; tapez `official` et votre mot de passe. La dernière version officielle est installée **quel que soit son numéro**, et les fichiers du fork sont retirés. Les plugins officiels fonctionnent de nouveau.
+
+::: tech
+**Comment un fork prouve son identité.** Il publie un fichier `fork.json` (nom, dépôt, version officielle de base, 1.98.0 au moins, et ses deux clés publiques), couvert par la signature de sa version. Votre serveur garde cette identité au moment de la bascule : une version suivante qui porterait un autre nom ou d'autres clés est refusée (`fork_identity_changed`). Les empreintes du cœur gelé sont recalculées sur le code reçu ; un manifeste qui cache une modification est refusé (`frozen_manifest_false`). Le choix est écrit dans `api/update-channel.json`.
+
+**Vous voulez créer un fork ?** Les règles sont dans `FORK-RULES.md`, à la racine du dépôt.
+:::
 
 ::: remember
 - Trois serveurs : **Python** (tout), **PHP** (tout, sans retour arrière auto), **fichiers** (lecture seule).
 - Un **`?v=`** dit au navigateur « cette adresse ne change jamais » : paquets 1 an, scripts et fichiers de plugin 7 jours ; tout le reste se **revalide** (304).
-- Une version se **prouve** (signature Ed25519 épinglée + SHA-256), se **teste** (683 fichiers) et se **bascule** avec filet de sécurité.
+- Une version se **prouve** (signature Ed25519 épinglée + SHA-256), se **teste** (707 fichiers) et se **bascule** avec filet de sécurité.
 - Si le serveur continue d'exécuter l'ancien code après une mise à jour, une **carte d'avertissement** de l'onglet Mises à jour le dit et propose le remède.
 - Vos **données, mots de passe et personnalisations** ne sont jamais touchés par une mise à jour.
+- Sur PHP, une **tâche planifiée** convertit les jeux page fermée ; sur Python, c'est d'office.
+- La **source des mises à jour** est le dépôt officiel ; suivre un fork est un choix de confiance, réversible.
 :::
 
 ::: see
 - Chapitre 10 : le chargeur de briques, les plages d'octets en pratique et le `?v=` des paquets.
 - Chapitre 14 : l'onglet *Import*, l'édition d'un jeu et les écrans de l'administration.
-- Chapitre 15 : plugins, confiance, bac à sable et catalogue signé.
+- Chapitre 15 : plugins, confiance, bac à sable et marketplace.
+- Chapitre 17 : les mises à jour de données, exécutants et arrière-plan.
 - Chapitre 19 : mot de passe, politique de sécurité (nonce) et fiabilité.
 - Détails de conception : `DOCS/update-system/` (technique, publication, cheminement).
 :::

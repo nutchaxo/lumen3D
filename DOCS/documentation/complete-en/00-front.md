@@ -2,7 +2,7 @@
 title: "Lumen3D from A to Z"
 subtitle: "The complete documentation of the platform"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Web platform 1.96.1 · Pipeline 0.23.3 · Data format 6"
+version: "Web platform 1.101.3 · Pipeline 0.23.3 · Data format 6"
 date: "December 2026"
 abstract: "How an Imaris file of several gigabytes becomes an embryo you can spin around in a browser — and everything around that journey: the languages and pages, image cleaning, compression, bricks, 3D rendering, streaming, histograms, every tool and how it works inside, graphs, the Advanced Studio (ImageJ tools and macros), plugins, customisation and languages, data formats, import, hosting, updates and security. 21 chapters, plus chapters 13A and 13B on the Advanced Studio, written for biologists and illustrated on every page."
 lang: en
@@ -74,4 +74,4 @@ Technical detail: skippable.
 | [3]{.callout-num} | numbered marker 3 on the screenshot above |
 | `metadata.json` | a file name or a technical value; “→ chapter 7” = explained elsewhere |
 
-<small>Images: synthetic demonstration embryos, not laboratory data. Numbers read from the code (platform 1.96.1, pipeline 0.23.3). Short version (about 25 pages): "The Essentials", in the administration panel.</small>
+<small>Images: synthetic demonstration embryos, not laboratory data. Numbers read from the code (platform 1.101.3, pipeline 0.23.3). Short version (about 25 pages): "The Essentials", in the administration panel.</small>

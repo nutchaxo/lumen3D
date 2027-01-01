@@ -2,7 +2,7 @@
 title: "Administrator's guide"
 subtitle: "The Lumen3D admin panel, tab by tab"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Web platform 1.96.1"
+version: "Web platform 1.101.3"
 date: "December 2026"
 abstract: "Everything you can do from the site's admin panel: manage and import datasets, bring them to the current format, customise the public site, install features, update the platform. Written for someone who has never seen this panel and cannot code."
 lang: en
@@ -27,14 +27,14 @@ It is written for someone who has **never seen this panel** and who **cannot cod
 
 ## The panel in four groups
 
-The left-hand menu arranges the 18 tabs into **four groups**, according to what you are doing. This guide follows the same order.
+The left-hand menu arranges the 17 tabs into **four groups**, according to what you are doing. This guide follows the same order.
 
 | Group | Tabs | Chapters |
 |---|---|---|
 | **Getting started** | Signing in, tour of the panel | 1 – 2 |
 | **Data** | Datasets · Import · Data updates · Data integrity · Data types · Statistics · Storage | 3 – 7 |
 | **Public site** | Identity · Appearance · Pages · Page import / export · Legal | 8 – 11 |
-| **Extensions** | Plugins · Catalog | 12 – 13 |
+| **Extensions** | Plugins (the list, then its *Marketplace* view) | 12 – 13 |
 | **System** | Updates (and the *Release notes* page) · Pipeline · Security · Documentation | 14 – 17 |
 | **Appendices** | First-time setup · When something goes wrong · Glossary | A – C |
 
@@ -123,7 +123,7 @@ So a correct password is no use until the message is "Incorrect credentials.": f
 ## 1.4. Repeated attempts and session length
 
 ::: warning
-**The panel protects itself against repeated attempts.** Each failure is counted **before** the password is checked, per address: after **10 failures in 15 minutes**, access is blocked for **15 minutes** ("Too many attempts. Try again in N min.", in the panel's language; the same message applies to the password change, plugin approval and installing from the Catalog). A site-wide ceiling of 200 attempts per 15 minutes also protects the site against an attack coming from several addresses.
+**The panel protects itself against repeated attempts.** Each failure is counted **before** the password is checked, per address: after **10 failures in 15 minutes**, access is blocked for **15 minutes** ("Too many attempts. Try again in N min.", in the panel's language; the same message applies to the password change, plugin approval and installing from the marketplace). A site-wide ceiling of 200 attempts per 15 minutes also protects the site against an attack coming from several addresses.
 :::
 
 - A wrong user name costs **the same time** as a wrong password: nobody can guess which accounts exist.
@@ -158,7 +158,7 @@ Once you are signed in, the screen is split into three areas that never change: 
 |-|----------------------|
 | 1 | **Data** group: Datasets, Import, Data updates, Data integrity, Data types, Statistics, Storage. |
 | 2 | **Public site** group: Identity, Appearance, Pages, Page import / export, Legal. |
-| 3 | **Extensions** group: Plugins, Catalog. |
+| 3 | **Extensions** group: Plugins. |
 | 4 | **System** group: Updates, Pipeline, Security, Documentation. |
 | 5 | **Breadcrumb**: the open "group › tab". |
 | 6 | Light / dark **theme** of the panel (your display only). |
@@ -228,8 +228,7 @@ While an **import is running**, signing out and links that leave the panel ask f
 | **Pages** | Edit the content of pages (home, about…) | Frequent |
 | **Page import / export** | Move pages between sites, keep several versions of each page | Occasional |
 | **Legal** | Legal text | Rare |
-| **Plugins** | Enable, disable, approve the viewer's features | Rare |
-| **Catalog** | Install, update, uninstall features | Rare |
+| **Plugins** | Install, enable, approve, update, uninstall the viewer's features | Rare |
 | **Updates** | Update the **platform**, plugins and the Pipeline pack | Occasional |
 | **Pipeline** | Download the tool that prepares new data | Rare |
 | **Security** | Password and permissions | Rare |
@@ -900,6 +899,7 @@ This message appears when you click **sign out** or a link that leaves the panel
 - A published dataset has a **format** (1 to 6). The current format is **6**.
 - This tab upgrades them **in place**, like a software update.
 - You choose **who does the work**: this browser or the server. Nothing is mandatory.
+- A dataset can also be converted **in the background**, with the page closed (§5.11).
 :::
 
 ::: analogy
@@ -936,6 +936,51 @@ They follow one another in order: a dataset in format 1 receives all five.
 
 ## 5.3. Overview of the tab
 
+### The scan on opening
+
+When the tab opens, and each time you click [Refresh]{.ui}, the panel reads the datasets **a small group at a time**, showing where it is.
+
+![The scan under way: the bar moves, the lists fill up below it.](img-en/tab-dataupdates-scan.png){.shot width=88%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | The **Scanning the datasets** card and its counter: read / found, percentage. |
+| 2 | [Stop]{.ui}: ends the scan right away. |
+| 3 | The **progress bar**. |
+| 4 | "Now reading …": the dataset being read ("+ n more" when they are read as a group). |
+| 5 | The running count: "n to update", "n up to date", "n to check". |
+| 6 | The **Datasets to update** list, which fills up as the scan goes. |
+:::
+
+- A row that has been read is **usable at once**: no need to wait for the end to click [Update]{.ui}.
+- [Update all]{.ui}, [Refresh]{.ui} and the **speed test** wait for the scan to finish ("Available once the scan is done.").
+- At the end, the card shrinks to one line: "34 datasets read in 6 s", with the final count.
+- If you come back to the tab while a conversion is running, the scan is not started again.
+
+::: warning
+**A stopped scan has not read everything.** After [Stop]{.ui}, an expired session or a host that no longer answers, the card says "Scan stopped after 12 of 34 datasets. Refresh to read the rest.". [Update all]{.ui} then stays greyed out. An unreadable dataset is named: "A dataset could not be read (…). Refresh to try again.".
+:::
+
+### The three lists
+
+| List | What it holds |
+|---|---|
+| **Datasets to update** | Those with at least one step to do, or a repair. |
+| **To check (n)** | Those with a **problem** and nothing to convert, with the reason in plain words. |
+| **Up to date (n)** | Those in the latest format (a collapsible section, open during the scan). |
+
+The possible reasons in **To check**:
+
+| Message | What to do |
+|---|---|
+| the dataset has no brick manifest | Import it again (chapter 4). |
+| the brick manifest of the dataset is not valid · the brick files of the dataset are inconsistent | Run **Data integrity** (§7.3) for the detail; import again, or restore a backup. |
+| the folder of this dataset leads outside the data folder | The folder is a link: put the real folder in its place. |
+| this dataset could not be read | [Refresh]{.ui}; if it persists, look at the server's log. |
+
+### During a conversion
+
 ![The tab during a conversion: one dataset on this browser, the other on the server.](img-en/dupd-running.png){.shot width=88%}
 
 ::: legend
@@ -949,7 +994,9 @@ They follow one another in order: a dataset in format 1 receives all five.
 | 6 | The cross: **cancel**: "Discard the progress of this update? The dataset stays as it was." |
 :::
 
-From top to bottom: the header and its buttons, the **Speed test** card, the **Datasets to update** card, then three collapsible sections: **Up to date**, **Data formats**, **History**. [Update all]{.ui} processes every ready dataset, one per executor at a time.
+From top to bottom: the header and its buttons, the scan line, the **Datasets to update** card (with the background box, §5.11, and the lists), the **Speed test** card, then two sections: **Data formats** and **History**.
+
+[Update all]{.ui} processes every ready dataset, one per executor at a time. It leaves out those that are **In another tab** (§5.7) and those handed to the **background** (§5.11).
 
 Each dataset's progress starts at **0 %**. Units that hold no data are counted as done and listed beside the bar ("{n} without data, already done"), so the percentage reflects real work. A dataset keeps its size on its row while it runs ("({mb} left)").
 
@@ -964,13 +1011,14 @@ Two "executors" can do the work:
 | Executor | Who computes | What is needed |
 |---|---|---|
 | **This browser** | Your browser downloads the bricks, reassembles them (Web Workers) and sends the result back **unit by unit**. | A browser that can compress, re-read PNGs identically and encode lossless WebP. |
-| **The server** | The server converts by itself, in small time-bounded requests. Suited to shared hosting. | Lossless WebP decoding (and, for the 3 → 4 step, encoding) (PHP's GD or Python's Pillow), zlib, NumPy on the Python side, at least 128 MiB per request and 10 s of execution. On a PHP host the **4 → 5** and **5 → 6** steps run only in this browser (see the note below). |
+| **The server** | The server converts by itself, in small time-bounded requests. Suited to shared hosting. | Reading and writing WebP (PHP's GD or Python's Pillow): lossless from the 3 → 4 step on, lossy for 4 → 5 and 5 → 6. Also zlib, NumPy on the Python side, at least 128 MiB per request and 10 s of execution. |
 
 - The choice is made **per dataset**, **before** starting; it is **locked while running**, and can be changed between runs.
 - An executor that cannot do the job is **greyed out**, with a tooltip saying why (for example "the server cannot decode lossless WebP images").
 - Each executor has **its own queue**: one dataset on the browser and another on the server convert **at the same time**.
 - A step the chosen executor cannot do is handed to the other. If neither can: "no executor" in red.
 - The **★** badge marks the executor that was **fastest in the speed test**.
+- **All on:** [This browser]{.ui} / [The server]{.ui}, at the top of the card, sets every dataset at once.
 - Both write to **the same journal** on the server: you can switch executor and resume.
 
 ::: tip
@@ -978,7 +1026,17 @@ On shared hosting where the [The server]{.ui} option is greyed out, **[This brow
 :::
 
 ::: note
-**The 4 → 5 and 5 → 6 steps on a PHP host.** A PHP server cannot do these steps itself: the tooltip of [The server]{.ui} says "on this server, this update runs in the browser". The browser asks the server what to read, computes and sends back each unit; the server checks everything and assembles the result. It needs a browser that can encode **lossy** WebP (otherwise: "this browser cannot encode lossy WebP images"). Measured on the demonstration dataset E8 (an old format 1): the 4 → 5 step took **339 units and 4 minutes** in the browser.
+**The 4 → 5 and 5 → 6 steps on a PHP host.** Since version **1.101.0**, a PHP server does **every** step itself. Yet [This browser]{.ui} is still proposed by default for these two steps, even when the speed test names the server the winner: the test converts a simple block and does not see this gap.
+:::
+
+| On PHP, steps 4 → 5 and 5 → 6 | This browser | The server |
+|---|---|---|
+| **Speed** | The fastest: several workers at once | One unit at a time; about **3 to 4 times slower** than a Python server |
+| **Page closed** | The conversion pauses | It can go on in the **background** (§5.11) |
+| **When to choose it** | You are in front of the screen | A big volume to convert overnight, a modest computer |
+
+::: tech
+One unit of the 4 → 5 step can need about a minute of PHP, more than shared hosting grants one request. The server therefore does it **in pieces**, saved one by one: a cut request loses only the piece in progress. The two executors can take turns on the same dataset. On the demonstration dataset E8 (an old format 1), the 4 → 5 step took **339 units and 4 minutes** in the browser.
 :::
 
 ## 5.5. The speed test
@@ -996,7 +1054,7 @@ A single button: [Run the test (5 s)]{.ui} (then [Run again]{.ui}). For 5 second
 | 4 | The **verdict**: "The server is 1.2× faster: it is proposed by default for every dataset." |
 :::
 
-If both are equally fast: "Both executors are as fast: pick either.". A side that cannot be used shows **its reason** instead of a score. The result is kept in this browser ("Tested on …"). The test is unavailable while an update is running.
+If both are equally fast: "Both executors are as fast: pick either.". A side that cannot be used shows **its reason** instead of a score. The result is kept in this browser ("Tested on …"). The test is unavailable while an update is running and while the datasets are being scanned.
 
 ## 5.6. Running an update, step by step
 
@@ -1004,7 +1062,7 @@ If both are equally fast: "Both executors are as fast: pick either.". A side tha
 1. (Optional) Run the **speed test**.
 2. For each dataset, choose the **executor** (the ★ one is suggested by default).
 3. Click [Update]{.ui}, or [Update all (n)]{.ui}.
-4. **Keep the tab open** until the end: "closing it or leaving it pauses the updates".
+4. **Keep the tab open** until the end: "closing it or leaving it pauses the updates". To be able to close it, use the background (§5.11).
 5. A toast "{name} updated to format {v}" confirms each finished dataset.
 :::
 
@@ -1012,16 +1070,17 @@ The main button is called [Repair]{.ui} if the dataset says it is up to date but
 
 ## 5.7. During the conversion
 
-![The Data updates tab at rest: the speed test, and for each dataset its format, its number of units and its size.](img-en/tab-dataupdates.png){.shot width=88%}
+![The Data updates tab at rest: the scan done, and for each dataset its format, its number of units and its size.](img-en/tab-dataupdates.png){.shot width=88%}
 
 ::: legend
 | n | what it is |
 |-|----------------------|
-| 1 | [Update all]{.ui} (19) button |
-| 2 | [Run the test]{.ui} (5 s) button, the speed test |
-| 3 | “Keep the previous version” checkbox |
-| 4 | Dataset row: format 5 → 6, 177 units, 125 MB (size kept on the row) |
-| 5 | Executor choice: This browser / The server |
+| 1 | [Update all (n)]{.ui} button. |
+| 2 | The line of the **finished scan** and its count. |
+| 3 | [Keep the previous version]{.ui} checkbox. |
+| 4 | Dataset row: format 5 → 6, number of units, size. |
+| 5 | Executor choice: [This browser]{.ui} / [The server]{.ui}. |
+| 6 | [In the background]{.ui} (§5.11) and [Update]{.ui}. |
 :::
 
 States shown: **Waiting for its turn** ("next on the server"), **Running**, **Pausing…**, **Paused** (with the cause: tab left, page closed, session expired, server unreachable), **Assembling** ("Assembling planes x/y", "assembling and publishing…"), **Failed** (with the cause).
@@ -1043,12 +1102,12 @@ States shown: **Waiting for its turn** ("next on the server"), **Running**, **Pa
 ::: legend
 | n | what it is |
 |-|----------------------|
-| 1 | **Data formats**: the most recent format and the list of updates ("1 → 2"…). The screenshot dates from format 5 and shows four; today the section announces format **6** and five updates. |
-| 2 | **History**: the last 20 operations, remembered in this browser. |
+| 1 | **Data formats**: the most recent format and the list of the five updates ("1 → 2"… "5 → 6"). |
+| 2 | **History**: the latest operations (1,000 at most), remembered in this browser. |
 | 3 | [Clear]{.ui}: empties the history. |
 :::
 
-A history row reads "format {v} · {n} units · {duration} · {executor}", or shows the **reason for the failure**. The **Up to date (n)** section lists the datasets already in the right format. The three sections keep their open or closed state while the tab refreshes.
+A history row reads "format {v} · {n} units · {duration} · {executor}", or shows the **reason for the failure**. Conversions done in the background are not listed there: they have their own box (§5.11). The sections keep their open or closed state while the tab refreshes.
 
 The **Previous versions kept (n)** section lists the datasets whose replaced bricks are still on disk (see the *Keep the previous version* box in § 5.2), with their size and two buttons: [Open the previous version]{.ui} and [Delete]{.ui}. Deleting asks for confirmation and leaves the dataset as it is.
 
@@ -1061,6 +1120,9 @@ The **Previous versions kept (n)** section lists the datasets whose replaced bri
 - **Size of uploads (PHP host)**: a request never exceeds the smaller of **32 MiB** and `post_max_size` − 64 KiB (at least 1 MiB). A larger result is sent **in pieces** and put back together by the server; an assembled unit can weigh up to **256 MiB**. This also holds for the 1 → 2 and 3 → 4 steps done in the browser: a format-1 or format-3 dataset converts even with a small `post_max_size`.
 - **Lock**: each update works under a lock file in `uploads/migrations/`. If the server cannot take it (no write permission, or a **folder** sitting where the file should be), the step is refused instead of running unlocked.
 - **Interrupted after the final switch**: once the new format is in place, [Retry]{.ui} finishes the job, and the cross (cancel) is refused ("Could not discard the job.") so that the converted tree is never erased. Click [Retry]{.ui}.
+- **Host that disables PHP functions** (`link`, `chmod`, `set_time_limit`…): the conversion now runs to the end (since **1.101.3**). When `link` is missing, lossless files are **copied** instead of linked: allow a little more room during the 4 → 5 step.
+- **Interrupted switch**: if the server was cut during the final swap of folders, the dataset **stays listed** with [Resume]{.ui}; one click finishes the swap.
+- **Protected format**: saving a dataset in the Datasets tab never changes its format any more. A dataset that went back to its old number by mistake (before 1.100.1) is listed here again; its update takes only **a few seconds**, with nothing reconverted.
 
 | Message | What to do |
 |---|---|
@@ -1085,6 +1147,91 @@ For a very large dataset, or a host that is too slow, the conversion can run **o
 2. Run `python tools/convert_dataset.py DATA_WEB/3d/<folder>`. `--list` only shows the pending steps; `--keep-previous` keeps the old tree.
 3. An interrupted conversion **resumes** where it stopped if you run the command again.
 4. Drag the converted folder into the **Import** tab (chapter 4): it accepts a format-5 or format-6 dataset and checks it whole before letting you publish it.
+:::
+
+## 5.11. Converting in the background, page closed
+
+::: tldr
+- [In the background]{.ui}, on a dataset's row, hands its whole conversion **to the server**.
+- On a **Python server**, there is nothing to set up. On a **PHP host**, you need a **scheduled task**.
+- The tab tells you whether the page **can be closed**, or not yet.
+:::
+
+::: analogy
+**A night watchman.** Normally your open page tells the server "keep going". In the background, a watchman comes by every few minutes, moves the work forward, notes the time of the visit, then leaves. With no watchman, the work waits.
+:::
+
+![The background box on a PHP host, with one dataset under way.](img-en/tab-dataupdates-background.png){.shot width=88%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | The **state**: "Background conversion is on" or "No background conversion yet". |
+| 2 | The **last visit**: "A scheduled task came by … ago". |
+| 3 | The **Convert without keeping this page open** section: the setup. |
+| 4 | The **command line** for the host's cron, with [Copy]{.ui}. |
+| 5 | [Create the address]{.ui}: the secret address for an online cron service. |
+| 6 | A dataset "Converting in the background", its progress and [Take out of the background]{.ui}. |
+:::
+
+### Setting up the task (PHP host)
+
+One of the two methods is enough:
+
+| Method | How often | What to do |
+|---|---|---|
+| **The host's cron** (in its control panel) | Every **10 minutes** | Copy the command shown, of the form `php "/…/api/migrations-cron.php"`. |
+| **An online cron service** (cron-job.org, for example) | Every **5 minutes** | Click [Create the address]{.ui}, copy it, give it to the service. |
+
+::: tip
+**Prefer the host's cron if there is one**: each visit works for up to **9 minutes**. A call of the secret address works for **25 seconds** at most.
+:::
+
+::: warning
+**The address is shown only once**: copy it at once. Whoever has it can only make the queued conversions move forward, nothing else. [Create a new address]{.ui} replaces the old one; [Forget the address]{.ui} deletes it.
+:::
+
+### Knowing whether the page can be closed
+
+PHP cannot tell whether a host offers scheduled tasks. Each visit therefore leaves a **timestamped trace**, and the box reads it:
+
+| What the box says | Can you close the page? |
+|---|---|
+| "This server converts the datasets sent to the background itself, whether this page is open or not." (Python server) | **Yes.** |
+| "A scheduled task came by … ago: the datasets sent to the background go on when this page is closed." (a visit in the **last 20 minutes**) | **Yes.** |
+| "No scheduled task has come by on this host. …" | **Not yet.** Set the task up. |
+| "The last scheduled task came by … ago." | **No**: the task has stopped. Check it at the host or the cron service. |
+
+As long as no task comes by, a dataset sent to the background **waits**: "n dataset(s) wait for the next scheduled run.".
+
+### Sending a dataset, taking it back
+
+::: steps
+1. First tick [Keep the previous version]{.ui} if you want it: the choice is taken when the dataset is sent.
+2. Click [In the background]{.ui} on the dataset's row: "{name} will be converted in the background.".
+3. Its state goes from "Waiting for the background" to "Converting in the background". The tab, if open, refreshes every 30 seconds.
+4. At the end, the box says "converted in the background (format 6)". The line goes away after **7 days**, or with the cross.
+:::
+
+- Datasets go **one after the other**, all their steps in a row.
+- The button appears only if the server can do **all** the dataset's steps, and if it is not already running in the page.
+- [Take out of the background]{.ui} gives control back to you. **Nothing is lost**: [Resume]{.ui} goes on from the same place, in the page.
+
+### When a visit stops
+
+- An error stops **only the dataset concerned**; the others go on.
+- If the host cuts the work (memory, time), the dataset is **tried once more** at the next visit. At the second cut in a row, it is **set aside** with its reason.
+- [Retry in the background]{.ui} puts it back in the queue and keeps the units already done.
+
+| Reason shown | What to do |
+|---|---|
+| the server ran out of memory (on PHP: its memory_limit) | Ask the host to raise `memory_limit`, or convert in [This browser]{.ui}. |
+| the server stopped the request at its time limit (on PHP: max_execution_time) | Try again; otherwise raise that limit, or use [This browser]{.ui}. |
+| the host ended the server process without a word… | A limit of the hosting: use [This browser]{.ui}. |
+| an unexpected error on the server | Open **Technical details** (below). |
+
+::: tip
+**Technical details**, a folded section under the message, shows what the server answered. [Copy]{.ui} puts that text on the clipboard: send it to whoever maintains the platform. Neither SFTP nor the PHP log is needed.
 :::
 
 # 6. Data types — the public name of each category
@@ -1220,6 +1367,7 @@ The count is kept in memory by the Python server, and in a `storage-scan.json` f
 - A **check-up** of every dataset, published or still importing: is anything missing, is anything extra, is it in the latest format?
 - It **reports** and tells you how to fix each finding. It does not repair anything by itself.
 - Nothing runs on its own: you start it with [Run the check-up]{.ui}.
+- The card says **when** the check ran: "Checked at 14:32".
 :::
 
 ::: analogy
@@ -1235,6 +1383,7 @@ The count is kept in memory by the Python server, and in a `storage-scan.json` f
 | 2 | Checkbox “Only datasets with findings” |
 | 3 | Status pill “1 finding(s)” (warning) |
 | 4 | [Recheck]{.ui} button (one dataset) |
+| 5 | The time of the check: "Checked at …" |
 :::
 
 ### What is checked
@@ -1243,7 +1392,8 @@ The count is kept in memory by the Python server, and in a `storage-scan.json` f
 - **Thumbnail**: `thumbnail.webp` is there.
 - **Format**: the dataset is in the latest format (6), or the format it is in.
 - **Bricks** (formats 4 to 6): the brick manifest and its index files exist, and every pack the manifest names is present and not shorter than the manifest says.
-- **Extra files**: files that no import would accept, and the leftovers of an interrupted update.
+- **Extra files**: files that no import would accept, and the leftovers of an interrupted swap (`*.pre-swap`).
+- **Data updates**: an update that stopped before the end, one that is working on the dataset right now, or a dataset the data updates cannot read (see below).
 - **Gallery**: the images listed in `metadata.json` exist, and no image in the folder is left unlisted.
 - **Cell tracking**: the tracking files named in the metadata exist.
 - **Imports still arriving**: checked as far as they have been received, with the same validation as [Check]{.ui} in the Import tab (chapter 4).
@@ -1268,11 +1418,11 @@ If the list of datasets itself cannot load, a red alert says so under the button
 | Status | When | What you do |
 |---|---|---|
 | **OK** | Nothing to report. | Nothing. |
-| **Warning** | Something is missing or unusual, but the dataset can still open: thumbnail missing, not in the latest format, repair pending, leftovers of an interrupted update, unexpected files, gallery images not listed, or, for an import, a published dataset with the same name. | Follow the fix. |
-| **Error** | Something the dataset needs is missing or damaged: `metadata.json` missing or invalid, a brick pack missing, a gallery image listed but missing, a tracking file missing, a check that could not finish, an import whose journal has gone, an import that fails validation. | Fix it before you rely on the dataset. |
+| **Warning** | Something is missing or unusual, but the dataset can still open: thumbnail missing, not in the latest format, repair pending, leftovers of an interrupted swap, a data update stopped before the end (when the folder in service is still there), unexpected files, gallery images not listed, or, for an import, a published dataset with the same name. | Follow the fix. |
+| **Error** | Something the dataset needs is missing or damaged: `metadata.json` missing or invalid, a brick pack missing, a gallery image listed but missing, a tracking file missing, a data update stopped while the folder in service is missing (the dataset does not open), a dataset the data updates cannot read, a check that could not finish, an import whose journal has gone, an import that fails validation. | Fix it before you rely on the dataset. |
 
 ::: note
-Two findings are information only and never make a row warn: a **previous brick tree kept** (§ 5.8) and an **import still running**.
+Three findings are information only and never make a row warn: a **previous brick tree kept** (§ 5.8), a **data update working on the dataset** and an **import still running**.
 :::
 
 ### How a finding is fixed
@@ -1287,8 +1437,21 @@ Each finding says what is wrong and what to do, in the panel's language. The mai
 | Metadata type or identifier disagrees with the folder | In Datasets, edit and save again: the save rewrites type and identifier from the folder. |
 | Missing or truncated pack | Re-import the dataset: only the missing or damaged files are sent again (chapter 4). |
 | Gallery image missing, or file not listed | In Datasets, Gallery: remove the missing entries, or save to reconcile the list. |
-| Leftovers of an interrupted update | Run the conversion again from Data updates. Delete the `*.pre-swap` leftovers only once the dataset opens correctly. |
+| Leftovers of an interrupted swap | Run the conversion again from Data updates. Delete the `*.pre-swap` leftovers only once the dataset opens correctly. |
 | Unexpected files | Delete them over SFTP, if you did not put them there on purpose. |
+
+### The findings tied to data updates
+
+| Finding shown | What to do |
+|---|---|
+| "A data update stopped before it finished." (with the folder names) | Open **Data updates**. If the dataset is listed there, resume its update. If it is up to date and opens fine, those folders are leftovers: they can be deleted. |
+| "A data update is working on this dataset." | Nothing: wait for it to finish. |
+| "The data updates cannot read this dataset: bricks/manifest.json is missing." | Resume an interrupted update if there is one; otherwise import the dataset again. |
+| "The dataset folder is a link to a place outside its type folder: …" | Put the folder itself in its type folder, instead of a link. |
+
+::: note
+**When you come back to this tab**, the rows that an update may have changed (old format, update running or interrupted) are **re-read by themselves**: the format shown is the right one. The other rows keep the result of the last check; [Run again]{.ui} re-reads everything.
+:::
 
 ### Rechecking one dataset
 
@@ -1739,7 +1902,7 @@ This tab of the **Public site** group keeps the **history** of each page and mov
 | 2 | [Refresh]{.ui}: reads the pages and their versions again. |
 | 3 | [Import a file…]{.ui} (§ 10.12). |
 | 4 | [Export…]{.ui} (§ 10.11). |
-| 5 | The version of this site: "This site: v1.96.1". |
+| 5 | The version of this site: "This site: v1.101.3". |
 | 6 | The **drop zone**: drop a page file, or click to choose one. |
 | 7 | A card "In sync with “…”": the live page is identical to this version. |
 | 8 | A card "Modified since “…”": the page has changed since this version. |
@@ -1901,7 +2064,7 @@ A simple editor, with a fixed layout, for the legal text. Sections are displayed
 ::: chapter-intro
 - Almost everything a visitor can do is provided by a **plugin**, a small independent module.
 - **By default, a plugin is not allowed to run**: you are the one who authorises it.
-- You can **remove** what is not useful, and **add** more later.
+- Everything happens in **one tab**: the list, each plugin's page and the **Marketplace** view (chapter 13).
 :::
 
 This is the most technical chapter, but also the one that gives the most control. Take the time to read §12.1: the rest follows from it.
@@ -1923,32 +2086,23 @@ Each plugin occupies one of **four slots**:
 
 ## 12.2. The screen
 
-![The Plugins tab: 30 plugins installed, all "dev" on this demonstration machine.](img-en/tab-plugins.png){.shot width=46%}
+![The top of the Plugins tab: the two buttons, then one row per plugin.](img-en/tab-plugins.png){.shot width=88%}
 
 ::: legend
 | n | what it is |
 |-|----------------------|
-| 1 | One **card per slot**, four in all: "Tools (toolbar)", "Channels (per-channel)", "Render modes (shaders)", "Studio views". |
-| 2 | The card's `active / total` counter. |
-| 3 | One **row per plugin**. |
-| 4 | The **name** and the **trust level**. |
-| 5 | The active / inactive **switch**. |
-| 6 | **Revoke** (on a plugin you approved). |
+| 1 | [Marketplace]{.ui}: opens the view where new plugins are installed (chapter 13). |
+| 2 | [Upload a custom plugin]{.ui}: **sends** a `.zip` plugin from your computer (§12.10). |
+| 3 | One **card per slot**, with its `active / total` counter. |
+| 4 | The **logo**, the **name** and the **trust level** (§12.4). |
+| 5 | Version · author · folder · code **fingerprint**, then the **description** on two lines. |
+| 6 | The active / inactive **switch**. |
+| 7 | [Revoke]{.ui}: withdraws the authorisation (§12.5). Absent on a `bundled` or `dev` plugin. |
 :::
 
-![Close-up on a plugin row.](img-en/plugins-row.png){.shot width=88%}
+The four cards: "Tools (toolbar)", "Channels (per-channel)", "Render modes (shaders)", "Studio views". **Click a row** to open the plugin's page (§12.9).
 
-::: legend
-| n | what it is |
-|-|----------------------|
-| 1 | The plugin's **name**. |
-| 2 | Its **trust level**. |
-| 3 | Version · author · folder · code **fingerprint**. |
-| 4 | The switch that **enables or disables**. |
-| 5 | [Revoke]{.ui}: withdraws the authorisation (§12.5). Absent on a `bundled` plugin. |
-:::
-
-Empty list: "No plugin installed — Plugins are installed on demand from the catalog." with an [Open the catalog]{.ui} button. If the list does not load: "Could not load the plugin list." and [Retry]{.ui}.
+Empty list: "No plugins installed — Plugins are installed on demand from the marketplace.": click [Marketplace]{.ui}, at the top. If the list does not load: "Could not load the plugin list." and [Retry]{.ui}.
 
 ## 12.3. Enabling or disabling a plugin
 
@@ -1962,7 +2116,7 @@ Flip the switch. The change is saved immediately and takes effect **the next tim
 **One safeguard only**: there must always be **at least one active render mode**. If you try to disable the last one: "At least one render mode must stay active.".
 :::
 
-**One operation at a time.** While a plugin installation, update or uninstall is running (in Plugins, Catalog or Updates), a second one is refused: "A plugin operation is already in progress.". Wait for the first to finish.
+**One operation at a time.** While a plugin installation, update or uninstall is running (in Plugins, its Marketplace view or Updates), a second one is refused: "A plugin operation is already in progress.". Wait for the first to finish.
 
 ## 12.4. Trust levels — why they exist
 
@@ -1978,19 +2132,25 @@ A plugin is **real code** that runs in the visitors' browsers. A malicious plugi
 | **`protected`** | The last active render mode | The switch is greyed out. |
 | **`incompatible`** | It requires another version of the platform | Greyed out; see chapter 14. |
 | **`update available`** | A newer, compatible version exists | See §12.6. |
+| **`unsupported (forced)`** | Built for another edition of the platform; you chose to run it anyway | See §14.7. |
 
 **The fingerprint** (a code such as `#06c7945439b8`, under each name) signs the exact content of the files. Your authorisation is **tied to that exact fingerprint**: if someone changes a single character of the plugin, the fingerprint changes, the authorisation lapses and the plugin goes back to **untrusted**. An approved plugin therefore cannot be swapped behind your back.
 
 ## 12.5. Approving an untrusted plugin
 
-You will meet this case if someone drops a plugin on the server (by FTP) instead of going through the Catalog.
+You will meet this case for any plugin that does not come from the official marketplace:
+
+- a plugin you **uploaded as a `.zip`** (§12.10);
+- a plugin from a **marketplace you added** (§13.5);
+- a plugin **dropped on the server** by FTP;
+- an approved plugin **whose files have changed**.
 
 ![An unapproved plugin.](img-en/plugins-untrusted.png){.shot width=88%}
 
 ::: legend
 | n | what it is |
 |-|----------------------|
-| 1 | The red **UNTRUSTED** label: the plugin is not loaded. |
+| 1 | The red **untrusted** label: the plugin is not loaded. |
 | 2 | [Approve (sandboxed)]{.ui}: the plugin runs isolated. **Recommended choice.** |
 | 3 | [Approve (in-page)]{.ui}: the plugin runs with the full powers of the page. |
 :::
@@ -2016,19 +2176,26 @@ If the server cannot write its register of authorisations: "The plugin approval 
 
 ## 12.6. Updating a plugin
 
-![The update from the Plugins tab.](img-en/plugins-update.png){.shot width=88%}
+![The update from the Plugins tab, with the news unfolded.](img-en/plugins-update.png){.shot width=88%}
 
 ::: legend
 | n | what it is |
 |-|----------------------|
 | 1 | The **banner** counts the plugins concerned. |
 | 2 | [Update all]{.ui}: from two plugins on; **a single password** for the batch. |
-| 3 | The row: **update available** label, the `v1.0.0 → v1.1.0` path, button. |
+| 3 | The row: **update available** label, the `v1.0.0 → v1.1.0` path, [Update]{.ui}. |
+| 4 | **What's new (n)**: what each version between yours and the latest brings. |
 :::
 
-The button appears only if **a newer version exists AND it declares itself compatible** with your platform. Otherwise the reason is shown: update the platform first (chapter 14).
+**Read What's new before you click**: one foldable line per version, the latest one open. The same block exists in the marketplace and in **Updates**. Plugin notes are written in English.
 
-The copy that works is **set aside, not deleted**: if anything fails afterwards, it is put back. This is also the case when the approval of the new version cannot be saved: the old version comes back and the update is reported as failed. The same action exists in the **Catalog** and in **Updates**: the three tabs read the same source.
+- The button appears only if **a newer version exists AND it declares itself compatible** with your platform. Otherwise: "Requires a newer platform"; update the platform first (chapter 14).
+- The copy that works is **set aside, not deleted**: if anything fails afterwards, it is put back.
+- This is also the case when the approval of the new version cannot be saved: the old version comes back and the update is reported as failed.
+
+::: note
+**A plugin is updated only from the source it came from.** A plugin from the official marketplace comes back approved. A plugin from a third-party marketplace comes back **untrusted**: its content has changed, approve it again (§12.5). A plugin uploaded as a `.zip` is updated by uploading the new file.
+:::
 
 An [Update all]{.ui} batch stops with a clear sentence after a wrong password, a block for repeated attempts or a refused catalog (§13.1).
 
@@ -2044,7 +2211,7 @@ A plugin can also be **limited to data types**: the five 2D plugins load only on
 
 ## 12.8. The 30 plugins of the catalog
 
-The catalog has **30**: 24 tools, 2 channel settings, 3 render modes and 1 Studio view. A fresh installation has **none**: they are installed on demand, by the wizard (step 5) or from the Catalog tab. The wizard ticks the **23** plugins marked "recommended" for you; the **7** others (Calibrated Grid, Chunk Debug, Display Adjustments, Figure Panel Builder, Orientation 2D, Screenshot (sandboxed), Split View) are ticked by hand.
+The catalog has **30**: 24 tools, 2 channel settings, 3 render modes and 1 Studio view. A fresh installation has **none**: they are installed on demand, by the wizard (step 5) or from the Marketplace view. The wizard ticks the **23** plugins marked "recommended" for you; the **7** others (Calibrated Grid, Chunk Debug, Display Adjustments, Figure Panel Builder, Orientation 2D, Screenshot (sandboxed), Split View) are ticked by hand.
 
 **Render modes**
 
@@ -2117,46 +2284,114 @@ The catalog has **30**: 24 tools, 2 channel settings, 3 render modes and 1 Studi
 **Advanced Studio costs nothing when the page loads.** Its files are requested only the first time a visitor opens the Studio. It works on a **copy** in the visitor's browser: the server's data is never modified. It reads a dataset's **original TIFF** when its `download/` folder holds one (§15.3). Its usage guide is in the full documentation, chapters 13A and 13B.
 :::
 
-# 13. Catalog — installing new plugins
+## 12.9. A plugin's page {.page}
 
-::: chapter-intro
-- The Catalog works like an **app store**: official, signed plugins.
-- Installing = one click + your **password**; the plugin is verified, installed and **approved**.
-- An installation is **cancelled** at the slightest difference from what the catalog announces.
-:::
+Click a plugin in the list: its page says everything the panel knows about it.
 
-![The Catalog tab (30 plugins installed), on the Advanced Studio and Graphs cards.](img-en/tab-marketplace.png){.shot width=54%}
+![The page of an installed plugin (Graphs).](img-en/plugin-page.png){.shot width=80%}
 
 ::: legend
 | n | what it is |
 |-|----------------------|
-| 1 | The **Advanced Studio card**: author, `studio` slot, version 1.8.2, description. |
-| 2 | The **Graphs card**: `tools` slot (toolbar), version 1.1.1. |
-| 3 | The `full trust` **trust label** of Advanced Studio; Graphs has `sandbox` (§13.3). |
-| 4 | [Uninstall]{.ui} (next to it, [Update]{.ui} when a newer version exists). |
+| 1 | [Back to plugins]{.ui}. |
+| 2 | The logo, the name, the version, the author, the slot and the labels. |
+| 3 | The **actions**: switch, [Revoke]{.ui} (or the two approval buttons), [Uninstall]{.ui}. |
+| 4 | **Description**: what the plugin does, how to use it, with captioned pictures. |
+| 5 | The **identity card** (table below). |
+| 6 | **Release notes**: one foldable entry per version, with its date. |
 :::
 
-At the top of the page, the **signature verified** label and the [Refresh]{.ui} button. Plugins are split into sections: **To update** (first, if there are any), **Installed**, **Available**, possibly **Incompatible**. During the first read: "Loading the catalog…"; if it fails: "The catalog could not be loaded. Try again." and [Refresh]{.ui}.
+| Card field | What it says |
+|---|---|
+| **Version**, **Published on**, **Installed on** | The version in place, its publication date, the installation date |
+| **Author**, **Placement** | Who wrote it, and where it appears (§12.1) |
+| **Source** | "Official marketplace", "Marketplace "…"", "Custom plugin (sent as a .zip)" or "Dropped by hand on the server" |
+| **Compatibility** | The platform versions accepted, and `compatible` or the reason for the refusal |
+| **Data types**, **Contexts** | On which datasets and in which pages it loads (§12.7) |
+| **Execution** | "Sandbox (isolated)", "In-page (full trust)" or "Not approved yet: it does not run" |
+| **Capabilities** | What a sandboxed plugin asks to be able to do |
+| **Fingerprint** | The signature of its exact content (§12.4) |
+
+A field with no information is not shown. Descriptions and notes are written by the plugin's author, in English for the project's own.
+
+### Uninstalling
+
+[Uninstall]{.ui} is **on the plugin's page**. The panel asks "Uninstall "{name}"? Its folder is deleted from the server.", then confirms: "Plugin uninstalled.". You can reinstall it afterwards.
+
+- **One refusal only**: the **last render mode** ("Cannot: last render mode.").
+- A `bundled` plugin has no such button.
+- If the server cannot remove the folder (access rights): "Uninstall failed.". Run **Security › [Repair permissions]{.ui}** (§16.3), then try again.
+
+## 12.10. Adding a custom plugin (.zip)
+
+A colleague gave you a plugin as a `.zip`? No FTP needed: upload it from the tab.
+
+::: steps
+1. Click [Upload a custom plugin]{.ui} and choose the `.zip` file (it holds `plugin.json` at its root).
+2. The server checks the archive, then: "Plugin "{name}" v{version} added. Approve it in the list to activate it.".
+3. The plugin is there, but **untrusted**: it does not run.
+4. Check where it comes from, then approve it (§12.5).
+:::
+
+::: warning
+**Despite its name, this button saves nothing to your computer**: it *sends* a file to the site.
+:::
+
+**The plugin already exists?** The panel asks: ""{path}" is already installed (v1.0.0). Replace it with v1.1.0? The new content will have to be approved again.". If the replacement fails, the old copy is put back.
+
+| Refusal | What it means |
+|---|---|
+| "This file is not a valid .zip archive." · "The file is empty." | The file is damaged, or is not a `.zip`. |
+| "This file is too large (… MB at most)." | The limit is **8 MB**, or less if the host accepts less per request. |
+| "The package is refused: …" | The archive holds a forbidden file (a server script, a hidden file, a path leaving the folder) or an incorrect `plugin.json`. |
+| "Unsupported plugin placement…" | The plugin aims at a slot your version does not know. |
+| "This plugin ships with the platform: it cannot be replaced by a file." | A `bundled` plugin is not replaced this way. |
+
+# 13. Marketplace — installing new plugins
+
+::: chapter-intro
+- The **Marketplace** is a view of the **Plugins** tab: it works like an **app store**.
+- An official plugin: one click + your **password**, and it is verified, installed and **approved**.
+- You can **add other marketplaces**; their plugins are **never** approved for you.
+:::
+
+To open it: **Plugins** tab, [Marketplace]{.ui} button. [Back to plugins]{.ui} returns to the list.
+
+![The Marketplace view: the sources, the filters and one card per plugin.](img-en/plugin-market.png){.shot width=88%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | The **sources**: [Official]{.ui}, then the marketplaces you added. |
+| 2 | [Add a marketplace]{.ui} (§13.5). |
+| 3 | The **signature verified** (or **unsigned**) label of the chosen source. |
+| 4 | The **search** and the filters by slot. |
+| 5 | A **card**: logo, name, version, author, publication date, description. |
+| 6 | The card's **labels** (§13.3). |
+| 7 | Its state or button: [Install]{.ui}, [Update]{.ui}, or "Installed". |
+:::
+
+Plugins are arranged by slot: tools, channels, render modes, Studio views. **Click a card** to open the plugin's page (§13.4). [Refresh]{.ui} reads the catalog again.
 
 ## 13.1. Installing a plugin
 
 ::: steps
-1. Find the plugin's card in **Available**.
-2. Click [⬇ Install]{.ui}.
+1. Find the plugin's card (search or filters).
+2. Click [Install]{.ui}.
 3. "Install this plugin? Confirm with your admin password:".
 4. "Installing (download + verification)…" then "Plugin installed and approved ✓".
 :::
 
-The server checks that the file matches **bit for bit** what the catalog announces. At the slightest difference, the installation is **cancelled** ("Install failed (verification failed)."). Other messages: "Wrong password.", "Already installed.".
+The server checks that the file matches **bit for bit** what the catalog announces. At the slightest difference, the installation is **cancelled**: "Update failed (verification failed)." (the message is the same for an installation).
 
 | Refusal | What it means |
 |---|---|
+| "Wrong password." · "Already installed." | Try again, or nothing to do. |
 | "The server still runs the code of version … while its files are version …. Restart it, or ask the host to clear opcache, before installing plugins." | The server is running older code than its files: nothing is installed until this is sorted out. See §14.6. |
-| "This plugin targets the placement \"…\", which this platform does not support." | The plugin aims at a slot your version does not know: its [Install]{.ui} button is greyed out. Update the platform (chapter 14). |
+| "This plugin targets the placement \"…\", which this platform does not support." | Your version does not know this slot; the button is normally already greyed out. Update the platform (chapter 14). |
 | "The plugin approval could not be saved…" | The plugin could not be approved: see §12.5. |
-| "A plugin operation is already in progress." | Another installation or update is running (here or in the Plugins tab): wait for it to finish. |
-
-At the top of the page, **"signature verified"** (catalog authenticated) or **"unsigned"** (no key configured: only the sha256 fingerprint is checked).
+| "This plugin was installed from another source: uninstall it first." | A copy from elsewhere is in place (§12.9 to uninstall it). |
+| "A plugin operation is already in progress." | Another installation or update is running: wait for it to finish. |
 
 ::: why
 **Older catalog refused (anti-rollback).** Each signed catalog carries an **increasing serial number**. The server refuses a catalog older than one it has already accepted: "Catalog refused: it is older (no. … ) than a catalog this server already accepted. It could reinstall plugin versions that have since been fixed.". There is **nothing to do** on your side, and this message cannot be bypassed.
@@ -2164,26 +2399,83 @@ At the top of the page, **"signature verified"** (catalog authenticated) or **"u
 
 ## 13.2. Updating, uninstalling
 
-An installed plugin for which a newer **and** compatible version exists moves to **To update**: its card shows `v1.0.0 → v1.1.0` and an [Update]{.ui} button next to [Uninstall]{.ui} (check which one you click). [Update all]{.ui} handles the batch with a single password.
-
-[🗑 Uninstall]{.ui} asks "Uninstall this plugin?" then "Plugin uninstalled."; the files are removed from the server and you can reinstall afterwards. **One refusal only**: the **last render mode** ("Cannot: last render mode.").
-
-If the server cannot remove the plugin's whole folder (access rights, for example), it does not pretend it succeeded: "Uninstall failed.". The plugin then keeps its approval. Run **Security › [Repair permissions]{.ui}** (§16.3), then try again.
+- **Update**: an installed plugin's card shows [Update]{.ui} as soon as a newer **and** compatible version exists. To do everything at once, use [Update all]{.ui} in the plugin list (§12.6).
+- **Uninstall**: no longer here, but on the plugin's page, in the list of installed plugins (§12.9).
 
 ## 13.3. The card labels
 
 | Label | Meaning |
 |---|---|
-| **`sandbox`** | "Runs isolated (sandbox)": the case of toolbar plugins, Graphs included. |
-| **`full trust`** | The plugin runs in the page, with all its rights: unavoidable for render modes and channel settings, which drive the graphics card, and for Studio views (Advanced Studio), which take over the whole Studio. |
-| **`update available`** | A newer, compatible version exists. |
-| **`incompatible`** | Appears only on a plugin that is **not installed**: it requires another version of the platform. The install button is greyed out: update the platform (chapter 14). |
+| **`sandbox`** | Shown on **all** toolbar plugins. How a plugin really runs is read on its page, **Execution** line (§12.9): Screenshot (sandboxed) runs isolated; the others, Graphs included, run in the page. |
+| **`full trust`** | The plugin runs in the page, with all its rights: unavoidable for render modes and channels, which drive the graphics card, and for Studio views. |
+| **`compatible`** | The version offered works with your platform. |
+| **`incompatible`** | The version offered requires another version, or another edition, of the platform. |
+| **`Installed`** | Already in place, at the latest version. |
+| **`installed from another source`** | A copy from another marketplace, or from a `.zip`, is in place. |
 
 ::: note
-A plugin that is **already installed** never carries the `incompatible` label: the one running on your site works; only its next version may have to wait. A package's compatibility is set by its `platformCompat` field (a range of platform versions): a site outside that range shows "incompatible" on that package.
+**An installed plugin can carry `incompatible`**: it is its **next** version that waits for a newer platform ("Requires a newer platform"). The one running on your site keeps working.
 :::
 
-Catalog states: "Catalog unavailable", "Catalog unreachable.", "No plugins in the catalog.", "No catalog source configured…".
+Possible messages: "The catalog could not be loaded. Try again.", "Catalog unavailable: …" with the reason, "No plugin in this marketplace.", "No plugin matches this search.".
+
+## 13.4. A plugin's page, before installing it
+
+![A plugin's page in the marketplace.](img-en/plugin-market-page.png){.shot width=80%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | [Back to the marketplace]{.ui}. |
+| 2 | The chosen **picture**, and the thumbnails of the others. |
+| 3 | [Install]{.ui}, [Update]{.ui} or "Installed". |
+| 4 | The **card**: version, date, author, slot, compatibility, source. |
+| 5 | **Description**: short, illustrated sections. |
+| 6 | **Version history**: what each version changed. |
+:::
+
+If the plugin is installed and a newer version exists, a **What's new** block is added: only the versions you do not have yet.
+
+## 13.5. Adding another marketplace
+
+Another laboratory can publish its own plugin catalog. Add its address: its plugins appear next to the official ones.
+
+![The "Add a marketplace" form.](img-en/plugin-market-add.png){.shot width=88%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | **Catalog address**: it starts with `https://`. |
+| 2 | **Name** (optional): the one shown in the list of sources. |
+| 3 | **Ed25519 public key** (optional): fill it in if the author signs the catalog and gives you the key. |
+| 4 | [Add]{.ui}: asks for your password. |
+:::
+
+::: steps
+1. Click [Add a marketplace]{.ui}, paste the address, then [Add]{.ui}.
+2. Type your password. The catalog is read and checked **before** it is kept.
+3. "Marketplace "{name}" added ({n} plugin(s))." — it becomes the source shown.
+4. Install a plugin: it arrives **inactive**.
+5. The panel takes you back to the list: approve it by hand (§12.5).
+:::
+
+::: warning
+**The panel never approves a third-party plugin for you.** It checks that the file is the one the catalog announces, not that its code is harmless. Add only the marketplace of someone you trust, and prefer [Approve (sandboxed)]{.ui}.
+:::
+
+- **With a key**, the catalog's signature is required on every read. **Without a key**, it carries the **unsigned** label: "This catalog is not signed: its content is not guaranteed. Every plugin will have to be approved by hand.".
+- A plugin remembers its source and **is updated only from it**.
+- [Remove this marketplace]{.ui} takes it off the list; "Plugins already installed stay in place.".
+- The list (20 marketplaces at most) is kept through platform updates.
+
+| Refusal | What it means |
+|---|---|
+| "The address must start with https://." | An `http://` address is not accepted. |
+| "This address leads to this server's own network, not to a public site: it is refused." | A catalog on your internal network needs a server setting (the `LUMEN_MARKETPLACE_ALLOW_PRIVATE=1` variable). |
+| "The server answered with an error (…) (redirections are not followed)." | Give the file's final address, not a shortcut. |
+| "This file is not a plugin catalog." | The address leads to a page, not to the catalog file. |
+| "The catalog's signature does not match the given key." | Check the key with the author. |
+| "This catalog does not give the package's fingerprint: installation refused." | The catalog is incomplete: report it to its author. |
 
 # 14. Updates — moving the site forward
 
@@ -2191,6 +2483,7 @@ Catalog states: "Catalog unavailable", "Catalog unreachable.", "No plugins in th
 - This tab updates **the software**: the platform, the plugins, and flags the **Pipeline pack**.
 - Before installing, a **check report** says what will be affected.
 - A version that does not start is **automatically replaced** by the old one.
+- The site follows a **source**: the official repository, or a *fork* you choose (§14.7).
 :::
 
 ::: warning
@@ -2202,20 +2495,21 @@ Catalog states: "Catalog unavailable", "Catalog unreachable.", "No plugins in th
 ::: legend
 | n | what it is |
 |-|----------------------|
-| 1 | [Check]{.ui}: reruns the three checks. |
+| 1 | [Check]{.ui}: reruns all the checks. |
 | 2 | **Installed versions**: Web Platform and Preprocessing pipeline. |
-| 3 | **GitHub update**: "You are up to date." or "Update available: vX". |
-| 4 | **Plugin updates**. |
-| 5 | **Processing pack**: is the Pipeline pack up to date? |
+| 3 | **Update source**: where the versions come from (§14.7). |
+| 4 | **GitHub update**: "You are up to date." or "Update available: vX". |
+| 5 | **Plugin updates**. |
+| 6 | **Processing pack**: is the Pipeline pack up to date? |
 :::
 
-Two version numbers are shown, for two independent components: **Web Platform** (the site: **this is the one that counts**) and **Preprocessing pipeline** (the tool of chapter 15, which evolves at its own pace). An unknown value is not displayed.
+Two version numbers are shown, for two independent components: **Web Platform** (the site: **this is the one that counts**) and **Preprocessing pipeline** (the tool of chapter 15, which evolves at its own pace). An unknown value is not displayed. On a fork, the version carries its name (`1.101.3-fork_mylab`) and the **Installed edition** is added.
 
 ## 14.1. Starting a platform update
 
 When a new version exists, its **release notes** are displayed. Read them: they describe what changes.
 
-![An available update: the notes of each skipped version (example: a site left on 1.57.0).](img-en/updates-release-notes.png){.shot width=88%}
+![An available update: the notes of each skipped version (example: a site left on 1.100.0).](img-en/updates-release-notes.png){.shot width=88%}
 
 ::: legend
 | n | what it is |
@@ -2258,6 +2552,7 @@ The steps that scroll by: **Checks → Backup → Download → Integrity → Sta
 - **The downloaded file is verified**, and this is **mandatory**: only the archive named after the version, listed in the signed `SHA256SUMS` (Ed25519 signature, pinned key), is applied. Never GitHub's "source" zip. Otherwise: "This release cannot be verified (no checksum for its archive) and was not applied." with the reason.
 - **The new version is tested before it goes live.** If it does not start: "automatic rollback done": the site still works, nothing to repair.
 - **Your data is preserved**: `DATA_WEB`, credentials, statistics, Identity / Pages / Appearance settings. No re-processing of datasets is required.
+- **Abandoned files are cleaned up**: those the old version supplied and the new one no longer contains are deleted. Your plugins and your data are never touched.
 - **Every published version has passed the whole test suite** before being built.
 
 ::: tech
@@ -2311,6 +2606,8 @@ If you are up to date: "Nothing to install: you are up to date.". Each version, 
 
 A **Plugin updates** card answers the same question for modules: "{n} plugin(s) to update", with [Update all]{.ui} (a single password). A plugin whose new version requires a newer platform appears in a second list, **"Updates waiting on the platform"**, with the reason: it is not hidden away. This is the case for **Advanced Studio** on a site older than 1.88.0: update the platform first, then the plugin.
 
+Under each plugin, **What's new (n)** unfolds: read what the update brings before you start it. This card handles only the official marketplace's plugins; those from another marketplace are updated in the **Plugins** tab (§12.6).
+
 ![Plugin updates.](img-en/updates-plugins.png){.shot width=88%}
 
 ::: legend
@@ -2319,6 +2616,7 @@ A **Plugin updates** card answers the same question for modules: "{n} plugin(s) 
 | 1 | The **number** of plugins to handle. |
 | 2 | For each: the installed version and the version it would go to. |
 | 3 | [Update all]{.ui}: a single password for the batch. |
+| 4 | **What's new (n)**: the notes of the versions to come. |
 :::
 
 ## 14.5. The processing pack
@@ -2346,7 +2644,7 @@ After an update or a file upload by SFTP, the server sometimes keeps **the old c
 | 4 | [Re-check]{.ui}. |
 :::
 
-The banner says, for example: "The server still runs the code of version 1.95.0 while its files are version 1.96.1. Plugin installs are refused until this is fixed.". On a PHP host, a line "Details for your host: …" adds the raw facts to pass on to it. The banner disappears during an update and is recomputed at every [Check]{.ui}.
+The banner says, for example: "The server still runs the code of version 1.95.0 while its files are version 1.101.3. Plugin installs are refused until this is fixed.". On a PHP host, a line "Details for your host: …" adds the raw facts to pass on to it. The banner disappears during an update and is recomputed at every [Check]{.ui}.
 
 ### What to do, depending on the server {.page}
 
@@ -2374,6 +2672,99 @@ The banner says, for example: "The server still runs the code of version 1.95.0 
 ::: note
 **A site left on a version older than 1.84.1 cannot detect this by itself**: the check did not exist yet. If such a site seems to ignore an update, upload the new version's `api/` folder **once** by hand (dates not preserved), or ask the host to clear the opcache. After that, every update is one click.
 :::
+
+## 14.7. The update source: official repository or fork
+
+::: tldr
+- By default, the site follows the **official repository**. **If nobody asked you to change it, leave it so.**
+- A **fork** is a version of the platform modified and published by someone else.
+- [Analyse]{.ui} changes nothing; **switching** reinstalls everything and asks for the fork's name and your password.
+:::
+
+::: analogy
+**Changing garage.** The official repository is the manufacturer's garage. A fork is another garage, starting from the same model and adding its own parts. You may go there, but it will overhaul **the whole** car its own way.
+:::
+
+The **Update source** card shows **Official** or **Fork**, the repository followed and the fingerprint of its key.
+
+### Analysing a fork
+
+::: steps
+1. Click [Update from a fork…]{.ui}.
+2. Paste the **Address of the fork on GitHub**.
+3. Click [Analyse]{.ui} and read the report. **Nothing is installed.**
+:::
+
+![The analysis report of a fork, before the switch (fictitious example).](img-en/tab-updates-source.png){.shot width=88%}
+
+::: legend
+| n | what it is |
+|-|----------------------|
+| 1 | The fork's name, its repository, and the "GitHub fork of the official repository" label if GitHub confirms it. |
+| 2 | **Release to install**, **Installed now**, **Based on official**, **Frozen core**. |
+| 3 | The **key fingerprints**: compare them with the ones the fork's author published. |
+| 4 | The **warnings**, in red. |
+| 5 | The confirmation: the fork's name and the **Admin password**. |
+| 6 | [Switch to this fork and reinstall]{.ui}. |
+:::
+
+What the analysis checks:
+
+| Check | Why it matters |
+|---|---|
+| The release's **signature**, with the key the fork announces | Proves the files really come from their author. Without a valid signature, the switch is impossible. |
+| **Frozen core**: "identical to the official release", "n unit(s) modified" or "not comparable" | The frozen core groups the updater, signature checks, plugin checks and the security policy. A fork should not touch it. |
+| **Version number** | A fork **older** than your site might no longer open datasets converted since. |
+| **Installed plugins** | The list of those that will no longer load, and an alert if no render mode remains. |
+
+::: warning
+**The fork's code runs on your server with full rights.** The analysis proves *who* published that code, not that it is harmless. Switch only to a fork whose author you know.
+:::
+
+### Switching
+
+Type the fork's name and your password, then click [Switch to this fork and reinstall]{.ui}. The reinstall is **forced**: every file is replaced, even if the version number is the same. Your data, your settings and your password are kept.
+
+- The version is then shown with the fork's name: `1.101.3-fork_mylab`.
+- **Official updates stop**; versions and plugins come from the fork.
+- The [Keep the installed plugins running anyway (forced, unsupported by the fork)]{.ui} box, present when plugins are concerned, stops you losing them at the switch.
+- If the fork republishes a version with other files, the **GitHub update** card says so and offers [Reinstall every file now]{.ui}.
+
+**The reinstall did not finish?** The card shows **Switch pending**:
+
+| Button | Effect |
+|---|---|
+| [Reinstall now]{.ui} | Starts the reinstall again. |
+| [Cancel the switch]{.ui} | Goes back to the previous source. Impossible if part of the files has already been replaced: run the reinstall again then. |
+
+### Plugins of another edition
+
+Each plugin is built for an **edition**: the official one, or a fork's. Elsewhere, it is `incompatible` and does not load. You can override this, plugin by plugin:
+
+- on the **plugin's page**: [Force on this platform (unsupported)]{.ui}, then [Stop forcing]{.ui} to go back;
+- in the **marketplace**: [Force install (unsupported)]{.ui}.
+
+The **`unsupported (forced)`** label keeps reminding you. Forcing holds only for the plugin's **current files**: if they change, it lapses. A plugin that asks for another platform *version* cannot be forced.
+
+### Going back to the official repository
+
+::: steps
+1. Click [Back to the official repository…]{.ui}.
+2. Read the list of plugins **that will no longer load**, and the alert, if any, that no render mode would remain.
+3. Type `official`, then your password.
+4. Click [Return to the official repository and reinstall]{.ui}.
+:::
+
+The latest official release is installed **whatever its number**. Official plugins work again.
+
+| Card message | What to do |
+|---|---|
+| "Not a GitHub repository address (https://github.com/owner/repository)." · "Repository not found on GitHub (private, renamed or deleted)." | Check the address. |
+| "Its latest release carries no fork.json: it is not a Lumen3D fork release." | That repository is not meant to be followed. |
+| "Its release is not signed (no SHA256SUMS.sig)." · "Its release signature does not match the key its fork.json declares." | Do not insist: tell the fork's author. |
+| "The fork changed since the analysis: analyse it again." | Click [Analyse]{.ui} and read the report again. |
+| "Another fork with the same name is installed here: go back to the official repository first." | Go through the official repository, then switch. |
+| "This PHP server cannot check signatures (the sodium extension is missing): ask the host to enable it." | Ask the host to enable the `sodium` extension. |
 
 # 15. Pipeline — preparing new data
 
@@ -2577,7 +2968,7 @@ Reserved for the person who manages the repository, but good to know so you can 
 - The password from step 1 also authorises the plugin installations of step 5.
 :::
 
-When no administrator account exists, opening `admpan.html` triggers the **Guided setup**. A 5-segment bar shows progress; at the bottom: [Back]{.ui} (from step 3), [Skip]{.ui}, [Next]{.ui} (then [Finish]{.ui}). If you click [Skip]{.ui}, the wizard ends immediately: values already entered are kept, **the following steps are not done** (so **no plugin is installed** if you skip before step 5: do it in Catalog).
+When no administrator account exists, opening `admpan.html` triggers the **Guided setup**. A 5-segment bar shows progress; at the bottom: [Back]{.ui} (from step 3), [Skip]{.ui}, [Next]{.ui} (then [Finish]{.ui}). If you click [Skip]{.ui}, the wizard ends immediately: values already entered are kept, **the following steps are not done** (so **no plugin is installed** if you skip before step 5: do it in Plugins › Marketplace).
 
 ## Step 1 — Admin account
 
@@ -2637,7 +3028,7 @@ The **tagline** and the **footer line**. Editable afterwards in **Identity**.
 | 6 | [Finish]{.ui}. |
 :::
 
-The list, grouped **Rendering / Channels / Tools / Studio**, comes from the signed catalog ("Loading the catalog…"). Recommended plugins are **already ticked**; untick what you do not need. An incompatible plugin is greyed out "(incompatible)". If the catalog is unreachable: "Catalog unavailable — you can install plugins later from the Catalog tab.".
+The list, grouped **Rendering / Channels / Tools / Studio**, comes from the signed catalog ("Loading the catalog…"). Recommended plugins are **already ticked**; untick what you do not need. An incompatible plugin is greyed out "(incompatible)". If the catalog is unreachable: "Catalog unavailable — you can install plugins later from the Catalog tab."; today that means the **Plugins** tab, [Marketplace]{.ui} button.
 
 [Finish]{.ui} installs the selection ("Installing plugins… (i/n)", "{n} plugin(s) installed.") and opens the panel. **The step 1 password authorises these installations**: nothing is asked twice.
 
@@ -2705,7 +3096,33 @@ On a PHP host, if the tab is entirely empty, the list's answer could not be read
 
 ### "The Server option is greyed out in Data updates"
 
-The host cannot decode (or encode) lossless WebP, lacks NumPy or zlib, or limits memory or time too much. The tooltip gives the reason. **Use [This browser]{.ui}**: it works everywhere.
+The host cannot read or write WebP, lacks NumPy (Python server) or zlib, or limits memory or time too much. The tooltip gives the reason. **Use [This browser]{.ui}**: it does not depend on the server's abilities.
+
+A **PHP** host also does every step since **1.101.0**. If the tooltip says "on this server, this update runs in the browser", the platform is incomplete or old: update it (chapter 14).
+
+### "No background conversion yet"
+
+**Cause:** no scheduled task has come by on this host for 20 minutes. **Solution:** set it up (§5.11). If it already exists, look at what the address answers in the cron service's log:
+
+| Answer | What it means | What to do |
+|---|---|---|
+| `"ok":true` | The visit took place (`"busy":true`: another visit was already working). | Nothing: the box will say so. |
+| `403` · `bad_token` | The address was replaced or forgotten, or copied wrongly. | Create a new address. |
+| `503` · `not_installed` | The platform update is incomplete, or PHP keeps the old code. | Run the update again, or see §14.6. |
+| `500` · `run_failed` | The visit was cut. `reason` says why; `fate` says whether the dataset will be tried again (`retry`) or set aside (`failed`). | Read the tab's box (§5.11). |
+| `500` · `internal_error` | An error before the work. `reason` gives the server's own words. | Pass `reason` on to whoever maintains the platform. |
+
+### "Background conversion stopped": a dataset set aside
+
+**Cause:** an error, or two cuts in a row by the host (memory, time). The other datasets go on. **Solution:** read the reason, then [Retry in the background]{.ui}. If it comes back, convert that dataset in [This browser]{.ui}: the units already done are kept. To ask for help, attach the **Technical details** text (§5.11).
+
+### "Call to undefined function link()" (or another function)
+
+**Cause:** some hosts disable PHP functions (`link`, `chmod`, `set_time_limit`…). Before **1.101.3**, the conversion stopped at its last step. **Solution:** update the platform (chapter 14), then [Retry in the background]{.ui} or [Update]{.ui}: only the last step is redone.
+
+### Data integrity says "v4", but nothing is offered in Data updates
+
+**Cause:** most often, the result shown predates the conversion. **Solution:** come back to the tab, the row is re-read by itself (§7.3), or click [Run again]{.ui}. If the dataset is in **To check** (§5.3), it has a problem: the reason is written beside it.
 
 ### "My address was blocked by the host during a data update"
 
@@ -2725,7 +3142,7 @@ Look at the **Plugins** tab: the plugin is probably disabled, or went to **untru
 
 ### "The Advanced view does not appear in the Studio"
 
-**Possible causes:** the **Advanced Studio** plugin is not installed or is disabled (Catalog and Plugins tabs); the platform is older than **1.88.0** (the Catalog marks it `incompatible`); the Studio is open on a **2D photograph**, in a *Compare* panel or in the Datasets preview, where this plugin does not load (§12.7). **[Advanced]{.ui} button present but greyed out:** the figure is not an axis-aligned slice (oblique plane), it is a *Compare* figure, or it is a slice of a stabilised series; a tooltip gives the reason. **Solution:** install or enable the plugin, update the platform, or open the figure from the viewer on the full page, with an XY, XZ or YZ slice or the Z-stack browser.
+**Possible causes:** the **Advanced Studio** plugin is not installed or is disabled (Plugins tab); the platform is older than **1.88.0** (the marketplace marks it `incompatible`); the Studio is open on a **2D photograph**, in a *Compare* panel or in the Datasets preview, where this plugin does not load (§12.7). **[Advanced]{.ui} button present but greyed out:** the figure is not an axis-aligned slice (oblique plane), it is a *Compare* figure, or it is a slice of a stabilised series; a tooltip gives the reason. **Solution:** install or enable the plugin, update the platform, or open the figure from the viewer on the full page, with an XY, XZ or YZ slice or the Z-stack browser.
 
 ### "This file cannot be imported. Nothing was written." (Page import / export)
 
@@ -2734,6 +3151,18 @@ Look at the **Plugins** tab: the plugin is probably disabled, or went to **untru
 ### "A save fails without a clear message"
 
 Try **Security › [Repair permissions]{.ui}** (§16.3): it is the most frequent cause on shared hosts.
+
+### "My plugin uploaded as a .zip, or from another marketplace, does nothing"
+
+**Cause:** it is waiting for your approval: it carries the **untrusted** label. **Solution:** approve it in the **Plugins** tab (§12.5), then reload the viewer.
+
+### "Switch pending" in Updates
+
+**Cause:** the site changed source, but the reinstall did not finish. **Solution:** [Reinstall now]{.ui}, or [Cancel the switch]{.ui} if the button is offered (§14.7).
+
+### "The Python server stopped during the update"
+
+**Cause:** on a **Python** server left on a version from 1.42.5 to 1.98.1, the one-click update could not complete: the server stopped, or came back on the old version. **Solution:** restart `dev_server.py`, then have the files of a version 1.98.2 or later installed **once by hand**. After that, every update is one click. PHP hosts are not concerned.
 
 ### "The update failed"
 
@@ -2809,6 +3238,8 @@ Do a **hard reload**: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> (Windows
 |---|---|
 | **Staging / pending import** | The private area where an import's files arrive, never served by URL, before you click [Publish]{.ui}. |
 | **Executor** | Who does the computing for a data update: **this browser** or **the server**. Each has its own queue. |
+| **Background** | The queue of datasets the server converts on its own, with the page closed (§5.11). |
+| **Scheduled task (cron)** | A regular appointment: the host, or an online service, triggers an action every few minutes. |
 | **Network governor** | The safeguard that limits the number of requests sent to the host (6 in flight, 4 to 6 per second) so that it does not block your address. |
 | **In another tab** | A dataset that another tab of the same browser is updating: its row has no buttons and waits for that tab. |
 | **Journal** | The notebook kept by the server of what has already arrived or been converted: it lets you **resume** in the right place. |
@@ -2818,6 +3249,10 @@ Do a **hard reload**: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> (Windows
 | Term | What it means here |
 |---|---|
 | **Plugin** | A module that adds a feature to the viewer (§12.1). |
+| **Marketplace** | The plugin store, in the Plugins tab. The official one is signed; you can add others (chapter 13). |
+| **Fork** | A version of the platform modified and published by someone else, which the site can follow instead of the official repository (§14.7). |
+| **Edition** | The family of a version or a plugin: official, or a fork's (§14.7). |
+| **Frozen core** | The parts of the platform a fork must not modify: updates, signatures, plugin checks, security. |
 | **Sandbox** | An isolated way of running: the plugin works, but cannot reach the rest of the page. |
 | **Studio view** (`studio` slot) | The fourth plugin slot: one more view in the figure Studio. For now just one, the Advanced view of Advanced Studio (§12.8). |
 | **Advanced view** | The Studio's ImageJ / Fiji-style view, provided by Advanced Studio. It works on a copy in the visitor's browser. |
@@ -2834,4 +3269,4 @@ Do a **hard reload**: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> (Windows
 
 ---
 
-*Document written for version **1.96.1** of the platform (pipeline 0.23.3, data format 6). Screenshots show a demonstration dataset (synthetic embryos); colours may differ if the theme has been modified.*
+*Document written for version **1.101.3** of the platform (pipeline 0.23.3, data format 6). Screenshots show a demonstration dataset (synthetic embryos); colours may differ if the theme has been modified.*

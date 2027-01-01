@@ -5,7 +5,7 @@
     FIG_LANG=en IMG_DIR=DOCS/documentation/img-en/ch20 python3 make_figures.py
 
 Writes carte-modules.svg, memoires.svg, limites.svg and chronologie.svg.
-Facts as of web platform 1.96.1, pipeline 0.23.3.
+Facts as of web platform 1.101.3, pipeline 0.23.3.
 """
 import os
 from xml.sax.saxutils import escape
@@ -90,6 +90,9 @@ TX = {
             ("1.92", "plage temporelle\nvisible"),
             ("1.95", "commandes\nFiji, filtres 3D"),
             ("1.96", "stabilité du\nStudio avancé"),
+            ("1.97", "un onglet Plugins,\nmarketplaces"),
+            ("1.98", "source de mise\nà jour (forks)"),
+            ("1.101", "PHP convertit,\nen arrière-plan"),
         ],
         "t_p": [
             ("0.12", "fond par percentile\ndes coins"),
@@ -102,7 +105,7 @@ TX = {
             ("0.22", "format 5\nsur demande"),
             ("0.23", "format 6\npar défaut"),
         ],
-        "t_now": "aujourd'hui : web 1.96.1 · pipeline 0.23.3 · format de données 6",
+        "t_now": "aujourd'hui : web 1.101.3 · pipeline 0.23.3 · format de données 6",
     },
     "en": {
         "m_title": "Module map: who relies on whom?",
@@ -172,6 +175,9 @@ TX = {
             ("1.92", "visible time\nrange"),
             ("1.95", "Fiji commands,\n3D filters"),
             ("1.96", "Advanced Studio\nstability"),
+            ("1.97", "one Plugins tab,\nmarketplaces"),
+            ("1.98", "update source\n(forks)"),
+            ("1.101", "PHP converts,\nbackground"),
         ],
         "t_p": [
             ("0.12", "background from\ncorner percentile"),
@@ -184,7 +190,7 @@ TX = {
             ("0.22", "format 5\non request"),
             ("0.23", "format 6\nby default"),
         ],
-        "t_now": "today: web 1.96.1 · pipeline 0.23.3 · data format 6",
+        "t_now": "today: web 1.101.3 · pipeline 0.23.3 · data format 6",
     },
 }[LANG]
 

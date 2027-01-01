@@ -2,7 +2,7 @@
 title: "Guía del administrador"
 subtitle: "El panel de administración de Lumen3D, pestaña por pestaña"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Plataforma web 1.96.1"
+version: "Plataforma web 1.101.3"
 date: "Diciembre de 2026"
 abstract: "Todo lo que se puede hacer desde el panel de administración del sitio: gestionar e importar los conjuntos de datos, llevarlos al formato actual, personalizar el sitio público, instalar funciones y actualizar la plataforma. Escrita para quien nunca ha visto este panel y no sabe programar."
 lang: es
@@ -27,14 +27,14 @@ Está escrito para alguien que **nunca ha visto este panel** y que **no sabe pro
 
 ## El panel en cuatro grupos
 
-El menú de la izquierda reparte las 18 pestañas en **cuatro grupos**, según lo que esté haciendo. Esta guía sigue el mismo orden.
+El menú de la izquierda reparte las 17 pestañas en **cuatro grupos**, según lo que esté haciendo. Esta guía sigue el mismo orden.
 
 | Grupo | Pestañas | Capítulos |
 |---|---|---|
 | **Primeros pasos** | Conexión, recorrido del panel | 1 – 2 |
 | **Datos** | Datasets · Importar · Actualizaciones de datos · Integridad de datos · Tipos de datos · Estadísticas · Almacenamiento | 3 – 7 |
 | **Sitio público** | Identidad · Apariencia · Páginas · Importar / exportar páginas · Aviso legal | 8 – 11 |
-| **Extensiones** | Plugins · Catálogo | 12 – 13 |
+| **Extensiones** | Plugins (la lista y su vista *Marketplace*) | 12 – 13 |
 | **Sistema** | Actualizaciones (y página *Notas de versión*) · Pipeline · Seguridad · Documentación | 14 – 17 |
 | **Anexos** | Primera instalación · Si algo va mal · Glosario | A – C |
 
@@ -123,7 +123,7 @@ Una contraseña correcta no sirve, por tanto, mientras el mensaje no sea «Crede
 ## 1.4. Intentos repetidos y duración de la sesión
 
 ::: warning
-**El panel se protege de los intentos repetidos.** Cada fallo se cuenta **antes** de comprobar la contraseña, por dirección: tras **10 fallos en 15 minutos**, el acceso queda bloqueado durante **15 minutos** («Demasiados intentos. Vuelva a intentarlo en N min.», en el idioma del panel; el mismo mensaje vale para el cambio de contraseña, la aprobación de un plugin y la instalación desde el Catálogo). Un tope global de 200 intentos por 15 minutos protege además el sitio contra un ataque procedente de varias direcciones.
+**El panel se protege de los intentos repetidos.** Cada fallo se cuenta **antes** de comprobar la contraseña, por dirección: tras **10 fallos en 15 minutos**, el acceso queda bloqueado durante **15 minutos** («Demasiados intentos. Vuelva a intentarlo en N min.», en el idioma del panel; el mismo mensaje vale para el cambio de contraseña, la aprobación de un plugin y la instalación desde el marketplace). Un tope global de 200 intentos por 15 minutos protege además el sitio contra un ataque procedente de varias direcciones.
 :::
 
 - Un usuario incorrecto cuesta **el mismo tiempo** que una contraseña incorrecta: no se puede adivinar qué cuentas existen.
@@ -158,7 +158,7 @@ Una vez conectado, la pantalla se divide en tres zonas que nunca cambian: el **m
 |-|----------------------|
 | 1 | Grupo **Datos**: Datasets, Importar, Actualizaciones de datos, Integridad de datos, Tipos de datos, Estadísticas, Almacenamiento. |
 | 2 | Grupo **Sitio público**: Identidad, Apariencia, Páginas, Importar / exportar páginas, Aviso legal. |
-| 3 | Grupo **Extensiones**: Plugins, Catálogo. |
+| 3 | Grupo **Extensiones**: Plugins. |
 | 4 | Grupo **Sistema**: Actualizaciones, Pipeline, Seguridad, Documentación. |
 | 5 | **Ruta de navegación**: «grupo › pestaña» abierta. |
 | 6 | **Tema** claro / oscuro del panel (solo su pantalla). |
@@ -228,8 +228,7 @@ Cuando hay una **importación en curso**, cerrar la sesión y los enlaces que sa
 | **Páginas** | Modificar el contenido de las páginas (inicio, acerca de…) | Habitual |
 | **Importar / exportar páginas** | Trasladar páginas entre sitios, conservar varias versiones de cada página | Ocasional |
 | **Aviso legal** | Texto legal | Raro |
-| **Plugins** | Activar, desactivar y aprobar las funciones del visor | Raro |
-| **Catálogo** | Instalar, actualizar y desinstalar funciones | Raro |
+| **Plugins** | Instalar, activar, aprobar, actualizar y desinstalar las funciones del visor | Raro |
 | **Actualizaciones** | Actualizar la **plataforma**, los plugins y el paquete Pipeline | Ocasional |
 | **Pipeline** | Descargar la herramienta que prepara los datos nuevos | Raro |
 | **Seguridad** | Contraseña y permisos | Raro |
@@ -939,6 +938,7 @@ Este mensaje aparece cuando hace clic en **cerrar sesión** o en un enlace que s
 - Un conjunto de datos publicado tiene un **formato** (1 a 6). El formato actual es el **6**.
 - Esta pestaña los lleva al día **en el sitio**, como una actualización de software.
 - Usted elige **quién trabaja**: este navegador o el servidor. Nada es obligatorio.
+- Un dataset también puede convertirse **en segundo plano**, con la página cerrada (§5.11).
 :::
 
 ::: analogy
@@ -975,6 +975,51 @@ Se encadenan en orden: un dataset en formato 1 recibe los cinco.
 
 ## 5.3. Vista general de la pestaña
 
+### El análisis al abrir
+
+Al abrir la pestaña, y en cada clic en [Actualizar]{.ui}, el panel lee los conjuntos de datos **en pequeños grupos, uno tras otro**, mostrando por dónde va.
+
+![El análisis en curso: la barra avanza y las listas se rellenan debajo.](img-es/tab-dataupdates-scan.png){.shot width=88%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | La tarjeta **Análisis de los conjuntos de datos** y su contador: leídos / encontrados, porcentaje. |
+| 2 | [Detener]{.ui}: termina el análisis de inmediato. |
+| 3 | La **barra de progreso**. |
+| 4 | «Leyendo …»: el conjunto de datos que se está leyendo («+ n más» cuando se leen en grupo). |
+| 5 | El recuento provisional: «n por actualizar», «n al día», «n por revisar». |
+| 6 | La lista **Datasets por actualizar**, que se rellena sobre la marcha. |
+:::
+
+- Una fila ya leída se **puede usar de inmediato**: no hace falta esperar al final para pulsar [Actualizar]{.ui}.
+- [Actualizar todo]{.ui}, [Actualizar]{.ui} (la relectura) y la **prueba de velocidad** esperan al final del análisis («Disponible cuando termine el análisis.»).
+- Al terminar, la tarjeta se reduce a una línea: «34 conjuntos de datos leídos en 6 s», con el recuento final.
+- Si vuelve a la pestaña mientras una conversión está en curso, el análisis no se relanza.
+
+::: warning
+**Un análisis detenido no ha leído todo.** Tras [Detener]{.ui}, una sesión caducada o un alojamiento que ya no responde, la tarjeta dice «Análisis interrumpido tras 12 de 34 conjuntos de datos. Actualice para leer el resto.». [Actualizar todo]{.ui} queda entonces en gris. Un conjunto de datos ilegible se nombra: «No se pudo leer un conjunto de datos (…). Actualice para volver a intentarlo.».
+:::
+
+### Las tres listas
+
+| Lista | Qué contiene |
+|---|---|
+| **Datasets por actualizar** | Los que tienen al menos un paso por hacer, o una reparación. |
+| **Por revisar (n)** | Los que tienen un **problema** y nada que convertir, con el motivo en claro. |
+| **Al día (n)** | Los que están en el último formato (panel plegable, abierto durante el análisis). |
+
+Los motivos posibles en **Por revisar**:
+
+| Mensaje | Qué hacer |
+|---|---|
+| el conjunto de datos no tiene manifiesto de bloques | Vuelva a importarlo (capítulo 4). |
+| el manifiesto de bloques del conjunto de datos no es válido · los archivos de bloques del conjunto de datos son incoherentes | Ejecute **Integridad de datos** (§7.3) para ver el detalle; vuelva a importar, o restaure una copia de seguridad. |
+| la carpeta de este conjunto de datos conduce fuera de la carpeta de datos | La carpeta es un enlace: coloque la carpeta real en su lugar. |
+| no se pudo leer este conjunto de datos | [Actualizar]{.ui}; si persiste, consulte el registro del servidor. |
+
+### Durante una conversión
+
 ![La pestaña durante una conversión: un dataset en este navegador, el otro en el servidor.](img-es/dupd-running.png){.shot width=88%}
 
 ::: legend
@@ -982,13 +1027,15 @@ Se encadenan en orden: un dataset en formato 1 recibe los cinco.
 |-|----------------------|
 | 1 | [Pausa]{.ui} (o [Reanudar]{.ui}); al lado [Actualizar]{.ui} y [Actualizar todo]{.ui}. |
 | 2 | La **banda de las dos colas**: una pastilla por ejecutor, con su estado. |
-| 3 | La **tarjeta de un dataset**: nombre, tipo, «formato 1 → 5», unidades y tamaño estimados, **pasos** numerados. |
+| 3 | La **tarjeta de un dataset**: nombre, tipo, «formato 4 → 6», unidades y tamaño estimados, **pasos** numerados. |
 | 4 | El **selector de ejecutor**: [Este navegador]{.ui} o [El servidor]{.ui}. |
 | 5 | La zona de **progreso**: «paso i de n», barra, porcentaje, unidades hechas, **tiempo restante**, unidades por minuto. |
 | 6 | La cruz: **cancelar**: «¿Descartar el progreso de esta actualización? El conjunto de datos queda como estaba.» |
 :::
 
-De arriba abajo: el encabezado y sus botones, la tarjeta **Prueba de velocidad**, la tarjeta **Datasets por actualizar** y tres paneles plegables: **Al día**, **Formatos de datos** e **Historial**. [Actualizar todo]{.ui} procesa todos los datasets listos, uno por ejecutor a la vez.
+De arriba abajo: el encabezado y sus botones, la línea del análisis, la tarjeta **Datasets por actualizar** (con el recuadro del segundo plano, §5.11, y las listas), la tarjeta **Prueba de velocidad** y dos paneles: **Formatos de datos** e **Historial**.
+
+[Actualizar todo]{.ui} procesa todos los datasets listos, uno por ejecutor a la vez. Deja de lado los que están **En otra pestaña** (§5.7) y los confiados al **segundo plano** (§5.11).
 
 Todo al día: «Todos los datasets están en el formato más reciente.». Ningún volumen publicado: «Ningún conjunto de datos volumétrico publicado.».
 
@@ -999,13 +1046,14 @@ Dos «ejecutores» pueden hacer el trabajo:
 | Ejecutor | Quién calcula | Qué hace falta |
 |---|---|---|
 | **Este navegador** | Su navegador descarga los ladrillos, los recompone (Web Workers) y devuelve el resultado **unidad por unidad**. | Un navegador que sepa comprimir, releer los PNG de forma idéntica y codificar WebP sin pérdida. |
-| **El servidor** | El servidor convierte por sí mismo, con pequeñas peticiones limitadas en el tiempo. Adaptado a los alojamientos compartidos. | Decodificación (y, para el paso 3 → 4, codificación) de WebP sin pérdida (GD de PHP o Pillow de Python), zlib, NumPy en el lado de Python, al menos 128 MiB por petición y 10 s de ejecución. **Pasos 4 → 5 y 5 → 6: solo servidor Python.** |
+| **El servidor** | El servidor convierte por sí mismo, con pequeñas peticiones limitadas en el tiempo. Adaptado a los alojamientos compartidos. | Leer y escribir WebP (GD de PHP, o Pillow de Python): sin pérdida desde el paso 3 → 4, con pérdida para 4 → 5 y 5 → 6. También zlib, NumPy en el lado de Python, al menos 128 MiB por petición y 10 s de ejecución. |
 
 - La elección se hace **por dataset**, **antes** de empezar; queda **bloqueada durante la ejecución** y se puede modificar entre dos ejecuciones.
 - Un ejecutor incapaz aparece **en gris**, con una información emergente que dice por qué (por ejemplo «el servidor no puede decodificar imágenes WebP sin pérdida»).
 - Cada ejecutor tiene **su propia cola**: un dataset en el navegador y otro en el servidor se convierten **al mismo tiempo**.
 - Un paso que el ejecutor elegido no sabe hacer se confía al otro. Si ninguno puede: «sin ejecutor» en rojo.
 - La pastilla **★** marca el ejecutor **más rápido en la prueba de velocidad**.
+- **Todo en:** [Este navegador]{.ui} / [El servidor]{.ui}, al principio de la tarjeta, ajusta todos los datasets a la vez.
 - En **este navegador**, la actualización usa **hasta cuatro trabajadores** (Web Workers) en paralelo: dos si el equipo tiene menos de 8 GB de memoria, y nunca más de la mitad de sus núcleos de procesador.
 - Ambos escriben en **el mismo registro** del servidor: se puede cambiar de ejecutor y reanudar.
 
@@ -1014,7 +1062,17 @@ En un alojamiento compartido donde la opción [El servidor]{.ui} aparece en gris
 :::
 
 ::: note
-**Los pasos 4 → 5 y 5 → 6 en un alojamiento PHP.** Un servidor PHP no puede hacer estos pasos por sí mismo: la información emergente de [El servidor]{.ui} dice «en este servidor, esta actualización se ejecuta en el navegador». El navegador pregunta al servidor qué leer, calcula y devuelve cada unidad; el servidor lo comprueba todo y ensambla el resultado. Hace falta un navegador que sepa codificar WebP **con** pérdida (si no: «este navegador no puede codificar imágenes WebP con pérdida»). Medido en el dataset de demostración E8 (un antiguo formato 1): el paso 4 → 5 tardó **339 unidades y 4 minutos** en el navegador.
+**Los pasos 4 → 5 y 5 → 6 en un alojamiento PHP.** Desde la versión **1.101.0**, un servidor PHP hace **todos** los pasos por sí mismo. [Este navegador]{.ui} sigue, sin embargo, propuesto de oficio para esos dos pasos, aunque la prueba de velocidad dé ganador al servidor: la prueba convierte un bloque sencillo y no ve esa diferencia.
+:::
+
+| En PHP, pasos 4 → 5 y 5 → 6 | Este navegador | El servidor |
+|---|---|---|
+| **Velocidad** | La más rápida: varios trabajadores a la vez | Una unidad a la vez; unas **3 a 4 veces más lento** que un servidor Python |
+| **Página cerrada** | La conversión se pone en pausa | Puede continuar en **segundo plano** (§5.11) |
+| **Cuándo elegirlo** | Usted está delante de la pantalla | Gran volumen que convertir por la noche, ordenador modesto |
+
+::: tech
+Una unidad del paso 4 → 5 puede requerir cerca de un minuto de PHP, más de lo que un alojamiento compartido deja a una petición. El servidor la hace entonces **por trozos** que se guardan uno a uno: una petición cortada solo pierde el trozo en curso. Los dos ejecutores pueden turnarse sobre el mismo dataset. En el dataset de demostración E8 (un antiguo formato 1), el paso 4 → 5 tardó **339 unidades y 4 minutos** en el navegador.
 :::
 
 ## 5.5. La prueba de velocidad
@@ -1032,7 +1090,7 @@ Un solo botón: [Lanzar la prueba (5 s)]{.ui} (y luego [Repetir]{.ui}). Durante 
 | 4 | El **veredicto**: «El servidor es 1,2× más rápido: se propone por defecto para cada dataset.» |
 :::
 
-Si ambos son igual de rápidos: «Ambos ejecutores son igual de rápidos: elija cualquiera.». Un lado inutilizable muestra **su motivo** en lugar de una puntuación. El resultado se conserva en este navegador («Probado el …»). La prueba no está disponible durante una actualización.
+Si ambos son igual de rápidos: «Ambos ejecutores son igual de rápidos: elija cualquiera.». Un lado inutilizable muestra **su motivo** en lugar de una puntuación. El resultado se conserva en este navegador («Probado el …»). La prueba no está disponible durante una actualización ni durante el análisis de los conjuntos de datos.
 
 ## 5.6. Lanzar una actualización, paso a paso
 
@@ -1040,7 +1098,7 @@ Si ambos son igual de rápidos: «Ambos ejecutores son igual de rápidos: elija 
 1. (Opcional) Lance la **prueba de velocidad**.
 2. Para cada dataset, elija el **ejecutor** (la ★ se propone de oficio).
 3. Haga clic en [Actualizar]{.ui}, o en [Actualizar todo ({n})]{.ui}.
-4. **Mantenga la pestaña abierta** hasta el final: «Mantenga esta pestaña abierta: cerrarla o salir de ella pausa las actualizaciones.»
+4. **Mantenga la pestaña abierta** hasta el final: «Mantenga esta pestaña abierta: cerrarla o salir de ella pausa las actualizaciones.» Para poder cerrarla, pase por el segundo plano (§5.11).
 5. Un aviso «{nombre} actualizado al formato {v}» confirma cada dataset terminado.
 :::
 
@@ -1048,16 +1106,17 @@ El botón principal se llama [Reparar]{.ui} si el dataset se declara al día per
 
 ## 5.7. Durante la conversión
 
-![La pestaña Actualizaciones de datos en reposo: la prueba de velocidad y, por dataset, su formato, su número de unidades y su tamaño.](img-es/tab-dataupdates.png){.shot width=88%}
+![La pestaña Actualizaciones de datos en reposo: el análisis terminado y, por dataset, su formato, su número de unidades y su tamaño.](img-es/tab-dataupdates.png){.shot width=88%}
 
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | Botón [Actualizar todo]{.ui} (19) |
-| 2 | Botón [Lanzar la prueba]{.ui} (5 s), la prueba de velocidad |
-| 3 | Casilla «Conservar la versión anterior» |
-| 4 | Fila de dataset: formato 5 → 6, 177 unidades, 125 MB (tamaño conservado en la fila) |
-| 5 | Ejecutor: Este navegador / El servidor |
+| 1 | Botón [Actualizar todo ({n})]{.ui}. |
+| 2 | La línea del **análisis terminado** y su recuento. |
+| 3 | Casilla [Conservar la versión anterior]{.ui}. |
+| 4 | Fila de dataset: formato 5 → 6, número de unidades, tamaño. |
+| 5 | Ejecutor: [Este navegador]{.ui} / [El servidor]{.ui}. |
+| 6 | [En segundo plano]{.ui} (§5.11) y [Actualizar]{.ui}. |
 :::
 
 Estados mostrados: **Esperando su turno** («siguiente en el servidor»), **En curso**, **Pausando…**, **En pausa** (con la causa: pestaña abandonada, página cerrada, sesión caducada, servidor inalcanzable), **Ensamblando** («Ensamblando planos x/y», «ensamblando y publicando…»), **Error** (con la causa) y **En otra pestaña** (otra pestaña de este navegador actualiza el dataset).
@@ -1080,12 +1139,12 @@ Estados mostrados: **Esperando su turno** («siguiente en el servidor»), **En c
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | **Formatos de datos**: el formato más reciente y la lista de las actualizaciones («1 → 2»…). La captura es de la época del formato 5 y muestra cuatro; hoy el panel anuncia el formato **6** y cinco actualizaciones. |
-| 2 | **Historial**: las últimas operaciones (hasta 1000), guardadas en este navegador. |
+| 1 | **Formatos de datos**: el formato más reciente y la lista de las cinco actualizaciones («1 → 2»… «5 → 6»). |
+| 2 | **Historial**: las últimas operaciones (1000 como máximo), guardadas en este navegador. |
 | 3 | [Borrar]{.ui}: vacía el historial. |
 :::
 
-Una línea del historial indica «formato {v} · {n} unidades · {duración} · {ejecutor}», o el **motivo del fallo**. El panel **Al día (n)** enumera los datasets que ya tienen el formato correcto. Los tres paneles conservan su estado abierto o cerrado mientras la pestaña se actualiza.
+Una línea del historial indica «formato {v} · {n} unidades · {duración} · {ejecutor}», o el **motivo del fallo**. Las conversiones hechas en segundo plano no figuran ahí: se enumeran en su propio recuadro (§5.11). Los paneles conservan su estado abierto o cerrado mientras la pestaña se actualiza.
 
 ## 5.9. Salvaguardas y errores
 
@@ -1096,6 +1155,9 @@ Una línea del historial indica «formato {v} · {n} unidades · {duración} · 
 - **Límite de tamaño por petición**: una unidad más grande de lo que admite una petición de ese alojamiento (`post_max_size` en PHP) se envía en trozos; el panel lee ese límite del propio servidor. Esto vale también para los pasos 1 → 2 y 3 → 4 hechos en el navegador: un dataset en formato 1 o 3 se convierte incluso con un `post_max_size` pequeño.
 - **Bloqueo**: cada actualización trabaja bajo un archivo de bloqueo en `uploads/migrations/`. Si el servidor no puede crearlo (permisos de escritura, o una **carpeta** colocada en lugar del archivo), el paso se rechaza en vez de ejecutarse sin bloqueo.
 - **Interrumpida tras el cambio final**: una vez colocado el nuevo formato, [Reintentar]{.ui} termina el trabajo, y la cruz (cancelar) se rechaza («No se pudo descartar la tarea.») para no borrar nunca el árbol convertido. Pulse [Reintentar]{.ui}.
+- **Alojamiento que desactiva funciones de PHP** (`link`, `chmod`, `set_time_limit`…): la conversión llega hasta el final desde la **1.101.3**. Cuando falta `link`, los archivos sin pérdida se **copian** en lugar de enlazarse: prevea un poco más de espacio durante el paso 4 → 5.
+- **Cambio interrumpido**: si el servidor se cortó durante el intercambio final de carpetas, el dataset **sigue en la lista** con [Reanudar]{.ui}; un clic termina el intercambio.
+- **Formato protegido**: guardar un dataset en la pestaña Datasets ya no cambia nunca su formato. Un dataset que volvió por error a su antiguo número (antes de la 1.100.1) vuelve a aparecer aquí; su actualización lleva **unos segundos**, sin reconvertir nada.
 
 | Mensaje | Qué hacer |
 |---|---|
@@ -1118,6 +1180,91 @@ Para un dataset muy grande, o un alojamiento demasiado lento, la conversión pue
 2. Ejecute `python tools/convert_dataset.py DATA_WEB/3d/<carpeta>`. `--list` solo muestra los pasos pendientes; `--keep-previous` conserva el árbol antiguo.
 3. Una conversión interrumpida **se reanuda** donde se paró si vuelve a ejecutar la orden.
 4. Arrastre la carpeta convertida a la pestaña **Importar** (capítulo 4): acepta un dataset en formato 5 o 6 y lo verifica entero antes de dejarle publicarlo.
+:::
+
+## 5.11. Convertir en segundo plano, con la página cerrada
+
+::: tldr
+- [En segundo plano]{.ui}, en la fila de un dataset, confía toda su conversión **al servidor**.
+- En un **servidor Python** no hay nada que ajustar. En un **alojamiento PHP** hace falta una **tarea programada**.
+- La pestaña le dice si la página **se puede cerrar**, o todavía no.
+:::
+
+::: analogy
+**Un vigilante nocturno.** Normalmente, su página abierta le dice al servidor «sigue». En segundo plano, un vigilante pasa cada pocos minutos, avanza el trabajo, anota la hora de su paso y se va. Sin vigilante, el trabajo espera.
+:::
+
+![El recuadro del segundo plano en un alojamiento PHP, con un dataset en curso.](img-es/tab-dataupdates-background.png){.shot width=88%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | El **estado**: «La conversión en segundo plano está activa» o «Aún no hay conversión en segundo plano». |
+| 2 | El **último paso**: «Una tarea programada pasó hace …». |
+| 3 | El panel **Convertir sin dejar esta página abierta**: la puesta en marcha. |
+| 4 | La **línea de comandos** para el cron del alojamiento, con [Copiar]{.ui}. |
+| 5 | [Crear la dirección]{.ui}: la dirección secreta para un servicio de cron en línea. |
+| 6 | Un dataset «Convirtiendo en segundo plano», su progreso y [Quitar del segundo plano]{.ui}. |
+:::
+
+### Poner en marcha la tarea (alojamiento PHP)
+
+Basta uno de los dos métodos:
+
+| Método | Frecuencia | Qué hacer |
+|---|---|---|
+| **El cron del alojamiento** (en su panel de control) | Cada **10 minutos** | Copie el comando mostrado, del tipo `php "/…/api/migrations-cron.php"`. |
+| **Un servicio de cron en línea** (cron-job.org, por ejemplo) | Cada **5 minutos** | Pulse [Crear la dirección]{.ui}, cópiela y désela al servicio. |
+
+::: tip
+**Prefiera el cron del alojamiento si existe**: cada paso trabaja hasta **9 minutos**. Una llamada a la dirección secreta trabaja **25 segundos** como máximo.
+:::
+
+::: warning
+**La dirección solo se muestra una vez**: cópiela enseguida. Quien la tenga solo puede hacer avanzar las conversiones en espera, nada más. [Crear una nueva dirección]{.ui} sustituye a la anterior; [Olvidar la dirección]{.ui} la elimina.
+:::
+
+### Saber si la página se puede cerrar
+
+PHP no sabe decir si un alojamiento ofrece tareas programadas. Cada paso deja entonces un **rastro con fecha y hora**, y el recuadro lo lee:
+
+| Qué dice el recuadro | ¿Puede cerrar la página? |
+|---|---|
+| «Este servidor convierte él mismo los datasets enviados a segundo plano, esté esta página abierta o no.» (servidor Python) | **Sí.** |
+| «Una tarea programada pasó hace …: los datasets enviados a segundo plano siguen cuando esta página se cierra.» (un paso en los **últimos 20 minutos**) | **Sí.** |
+| «Ninguna tarea programada ha pasado aún en este alojamiento. …» | **Todavía no.** Ponga en marcha la tarea. |
+| «La última tarea programada pasó hace …» | **No**: la tarea se detuvo. Compruébela en el alojamiento o en el servicio de cron. |
+
+Mientras no pase ninguna tarea, un dataset enviado a segundo plano **espera**: «n dataset(s) esperan el próximo paso de la tarea programada.».
+
+### Enviar un dataset, recuperarlo
+
+::: steps
+1. Marque antes [Conservar la versión anterior]{.ui} si la quiere: la elección se toma al enviar.
+2. Pulse [En segundo plano]{.ui} en la fila del dataset: «{nombre} se convertirá en segundo plano.».
+3. Su estado pasa de «Esperando al segundo plano» a «Convirtiendo en segundo plano». La pestaña, si está abierta, se actualiza cada 30 segundos.
+4. Al terminar, el recuadro indica «convertido en segundo plano (formato 6)». La mención desaparece a los **7 días**, o con la cruz.
+:::
+
+- Los datasets pasan **uno tras otro**, con todos sus pasos seguidos.
+- El botón solo aparece si el servidor sabe hacer **todos** los pasos del dataset y si no está ya en curso en la página.
+- [Quitar del segundo plano]{.ui} le devuelve el control. **No se pierde nada**: [Reanudar]{.ui} continúa en el mismo punto, en la página.
+
+### Cuando un paso se detiene
+
+- Un error detiene **solo el dataset afectado**; los demás continúan.
+- Si el alojamiento corta el trabajo (memoria, tiempo), el dataset se **reintenta una vez** en el paso siguiente. Al segundo corte seguido, se **aparta** con su motivo («Conversión en segundo plano detenida»).
+- [Reintentar en segundo plano]{.ui} lo devuelve a la cola y conserva las unidades ya hechas.
+
+| Motivo mostrado | Qué hacer |
+|---|---|
+| el servidor se quedó sin memoria (en PHP: su memory_limit) | Pida al alojamiento que aumente `memory_limit`, o convierta en [Este navegador]{.ui}. |
+| el servidor detuvo la petición en su límite de tiempo (en PHP: max_execution_time) | Inténtelo de nuevo; si no, aumente ese límite, o use [Este navegador]{.ui}. |
+| el alojamiento terminó el proceso del servidor sin aviso (un límite del hosting: memoria, tiempo) | Un límite del alojamiento: use [Este navegador]{.ui}. |
+| un error inesperado en el servidor | Abra **Detalles técnicos** (más abajo). |
+
+::: tip
+**Detalles técnicos**, un panel plegado bajo el mensaje, muestra lo que respondió el servidor. [Copiar]{.ui} pone ese texto en el portapapeles: envíelo a quien mantiene la plataforma. No hacen falta ni SFTP ni el registro de PHP.
 :::
 
 # 6. Tipos de datos — el nombre público de cada categoría
@@ -1251,6 +1398,7 @@ Un dataset que ocupa mucho suele deber su peso a `download/` (los originales que
 - Comprueba **cada dataset**, publicado o en importación, **sin modificar nada**.
 - Señala **lo que falta**, **lo que sobra** y si el dataset está en el **último formato**.
 - Cada hallazgo indica **cómo corregirlo**.
+- La tarjeta dice **cuándo** se hizo la comprobación: «Comprobado a las 14:32».
 :::
 
 Esta pestaña responde a una pregunta: ¿está este dataset completo y utilizable? Se lanza a petición suya y no toca ningún archivo.
@@ -1264,6 +1412,7 @@ Esta pestaña responde a una pregunta: ¿está este dataset completo y utilizabl
 | 2 | Casilla «Solo datasets con hallazgos» |
 | 3 | Pastilla de estado «1 hallazgo(s)» (aviso) |
 | 4 | Botón [Volver a comprobar]{.ui} (un dataset) |
+| 5 | La hora de la comprobación: «Comprobado a las …» |
 :::
 
 ### Qué se comprueba
@@ -1271,8 +1420,8 @@ Esta pestaña responde a una pregunta: ¿está este dataset completo y utilizabl
 | Comprobación | Ejemplos de lo que señala |
 |---|---|
 | Lo que **falta** | `metadata.json`, la miniatura, el manifiesto de bloques y su índice, **cada paquete** que nombra el manifiesto, las imágenes de galería o los archivos de seguimiento que los metadatos declaran |
-| Lo que **sobra** | Archivos que ninguna importación aceptaría, restos de una actualización interrumpida, imágenes de galería que los metadatos no listan, un árbol de bloques anterior conservado |
-| El **formato** | Una conversión pendiente, una reparación pendiente, un árbol de bloques dañado |
+| Lo que **sobra** | Archivos que ninguna importación aceptaría, restos de un intercambio interrumpido (`*.pre-swap`), carpetas de trabajo de una actualización de datos que se detuvo, imágenes de galería que los metadatos no listan, un árbol de bloques anterior conservado |
+| El **formato** | Una conversión pendiente, una reparación pendiente, un árbol de bloques dañado, un dataset que las actualizaciones de datos no pueden leer |
 
 ::: note
 Un dataset **en importación** se juzga con la misma validación que usa [Publicar]{.ui}, y se indica como «Importación en curso — comprobado hasta lo recibido.».
@@ -1302,13 +1451,26 @@ Los resultados llegan **dataset por dataset**: la tabla se completa a medida que
 | Faltan imágenes de galería listadas en los metadatos | Datasets › editar › Galería: quite las entradas que faltan o vuelva a subir las imágenes |
 | Archivos de galería no listados en los metadatos | Guarde el dataset para reconciliar la lista, o borre los archivos sobrantes |
 | Se conserva un árbol de bloques anterior | Puede eliminarse cuando el dataset esté correcto: Actualizaciones de datos › eliminar la versión anterior |
-| Restos de una actualización interrumpida | Repita la conversión desde Actualizaciones de datos; borre los restos solo cuando el dataset abra bien |
+| Restos de un intercambio interrumpido (`*.pre-swap`) | Repita la conversión desde Actualizaciones de datos; borre los restos solo cuando el dataset abra bien |
 | Archivos que ninguna importación aceptaría | Bórrelos por SFTP, si no los añadió a propósito |
 | Importación en curso, o archivos aún no recibidos por completo | Abra [Importar]{.ui} y reanude la importación |
 | Ya existe un dataset publicado con el mismo nombre | Publicar reemplazaría el publicado. Descarte la importación si es un duplicado |
 
 ::: tip
 Los textos de cada hallazgo y de cada acción están en los **cuatro idiomas** del panel.
+:::
+
+### Los hallazgos ligados a las actualizaciones de datos
+
+| Hallazgo mostrado | Qué hacer |
+|---|---|
+| «Una actualización de datos se detuvo antes de terminar.» (con el nombre de las carpetas) | Abra **Actualizaciones de datos**. Si el dataset figura allí, reanude su actualización. Si está al día y se abre bien, esas carpetas son restos: se pueden borrar. Es un **error** si falta la carpeta en servicio (el dataset no se abre), si no, un aviso. |
+| «Una actualización de datos está trabajando en este dataset.» (información) | Nada: espere al final. |
+| «Las actualizaciones de datos no pueden leer este dataset: falta bricks/manifest.json.» (error) | Reanude una actualización interrumpida si la hay; si no, vuelva a importar el dataset. |
+| «La carpeta del dataset es un enlace a un lugar fuera de la carpeta de su tipo…» (error) | Coloque la carpeta en sí en su carpeta de tipo, en lugar de un enlace. |
+
+::: note
+**Cuando vuelve a esta pestaña**, las filas que una actualización ha podido cambiar (formato antiguo, actualización en curso o interrumpida) se **releen solas**: su formato mostrado es el bueno. Las demás filas conservan el resultado de la última comprobación; [Repetir]{.ui} lo relee todo.
 :::
 
 ### Volver a comprobar
@@ -1754,7 +1916,7 @@ Esta pestaña del grupo **Sitio público** guarda el **historial** de cada pági
 | 2 | [Actualizar]{.ui}: vuelve a leer las páginas y sus versiones. |
 | 3 | [Importar un archivo…]{.ui} (§10.12). |
 | 4 | [Exportar…]{.ui} (§10.11). |
-| 5 | La versión de este sitio: «Este sitio: v1.96.1». |
+| 5 | La versión de este sitio: «Este sitio: v1.101.3». |
 | 6 | La **zona de depósito**: suelte un archivo de páginas, o haga clic para elegir uno. |
 | 7 | Una tarjeta «Sincronizada con “…”»: la página en línea es idéntica a esa versión. |
 | 8 | Una tarjeta «Modificada desde “…”»: la página ha cambiado desde esa versión. |
@@ -1922,7 +2084,7 @@ Son plantillas genéricas, no asesoramiento jurídico: rellene los corchetes y g
 ::: chapter-intro
 - Casi todo lo que puede hacer un visitante lo proporciona un **plugin**, un pequeño módulo independiente.
 - **Por defecto, un plugin no tiene derecho a ejecutarse**: usted es quien lo autoriza.
-- Puede **quitar** lo que no sirve y **añadir** más adelante.
+- Todo se hace en **una sola pestaña**: la lista, la página de cada plugin y la vista **Marketplace** (capítulo 13).
 :::
 
 Es el capítulo más técnico, pero también el que da más control. Dedique tiempo a leer el §12.1: el resto se deduce de él.
@@ -1944,37 +2106,23 @@ Cada plugin ocupa uno de los **cuatro emplazamientos**:
 
 ## 12.2. La pantalla
 
-:::::: cols-wide-right
-::::: col
-![La pestaña Plugins: 30 plugins instalados, todos «dev» en esta máquina de demostración.](img-es/tab-plugins.png){.shot width=100%}
-:::::
-::::: col
-::: legend
-| n | qué es |
-|-|----------------------|
-| 1 | Una **tarjeta por emplazamiento**, cuatro en total: «Herramientas (barra de herramientas)», «Canales (por canal)», «Modos de renderizado (shaders)», «Vistas del Studio». |
-| 2 | El contador `activos / total` de la tarjeta. |
-| 3 | Una **línea por plugin**. |
-| 4 | El **nombre** y el **nivel de confianza**. |
-| 5 | El **interruptor** activo / inactivo. |
-| 6 | **Revocar** (en un plugin que usted ha aprobado). |
-:::
-:::::
-::::::
-
-![Zoom sobre una línea de plugin.](img-es/plugins-row.png){.shot width=88%}
+![La parte superior de la pestaña Plugins: los dos botones y luego una línea por plugin.](img-es/tab-plugins.png){.shot width=88%}
 
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | El **nombre** del plugin. |
-| 2 | Su **nivel de confianza**. |
-| 3 | Versión · autor · carpeta · **huella** del código. |
-| 4 | El interruptor que **activa o desactiva**. |
-| 5 | [Revocar]{.ui}: retira la autorización (§12.5). Ausente en un plugin `integrado`. |
+| 1 | [Marketplace]{.ui}: abre la vista donde se instalan nuevos plugins (capítulo 13). |
+| 2 | [Subir un plugin personalizado]{.ui}: **envía** un plugin en `.zip` desde su ordenador (§12.10). |
+| 3 | Una **tarjeta por emplazamiento**, con su contador `activos / total`. |
+| 4 | El **logo**, el **nombre** y el **nivel de confianza** (§12.4). |
+| 5 | Versión · autor · carpeta · **huella** del código, y luego la **descripción** en dos líneas. |
+| 6 | El **interruptor** activo / inactivo. |
+| 7 | [Revocar]{.ui}: retira la autorización (§12.5). Ausente en un plugin `integrado` o `dev`. |
 :::
 
-Lista vacía: «Ningún plugin instalado — Los plugins se instalan bajo demanda desde el catálogo.» con un botón [Abrir el catálogo]{.ui}. Si la lista no carga: «No se pudo cargar la lista de plugins.» y [Reintentar]{.ui}.
+Las cuatro tarjetas: «Herramientas (barra de herramientas)», «Canales (por canal)», «Modos de renderizado (shaders)», «Vistas del Studio». **Haga clic en una línea** para abrir la página del plugin (§12.9).
+
+Lista vacía: «Ningún plugin instalado — Los plugins se instalan bajo demanda desde el marketplace.»: pulse [Marketplace]{.ui}, arriba. Si la lista no carga: «No se pudo cargar la lista de plugins.» y [Reintentar]{.ui}.
 
 ## 12.3. Activar o desactivar un plugin
 
@@ -1988,7 +2136,7 @@ Pulse el interruptor. El cambio se guarda de inmediato y surte efecto **en la pr
 **Una sola protección**: siempre debe quedar **al menos un modo de renderizado activo**. Si intenta desactivar el último: «Al menos un modo de renderizado debe permanecer activo.».
 :::
 
-**Una operación a la vez.** Mientras se esté ejecutando una instalación, una actualización o una desinstalación de plugin (en Plugins, Catálogo o Actualizaciones), se rechaza una segunda: «Ya hay una operación de plugins en curso.». Espere a que termine la primera.
+**Una operación a la vez.** Mientras se esté ejecutando una instalación, una actualización o una desinstalación de plugin (en Plugins, su vista Marketplace o Actualizaciones), se rechaza una segunda: «Ya hay una operación de plugins en curso.». Espere a que termine la primera.
 
 ## 12.4. Los niveles de confianza — por qué existen
 
@@ -2004,19 +2152,25 @@ Un plugin es **código de verdad** que se ejecuta en el navegador de los visitan
 | **`protegido`** | El último modo de renderizado activo | El interruptor está en gris. |
 | **`incompatible`** | Pide otra versión de la plataforma | En gris; véase el capítulo 14. |
 | **`actualización disponible`** | Existe una versión más reciente y compatible | Véase §12.6. |
+| **`sin soporte (forzado)`** | Concebido para otra edición de la plataforma; usted eligió ejecutarlo de todos modos | Véase §14.7. |
 
 **La huella** (el código del tipo `#06c7945439b8`, bajo cada nombre) firma el contenido exacto de los archivos. Su autorización está **ligada a esa huella precisa**: si alguien modifica un solo carácter del plugin, la huella cambia, la autorización caduca y el plugin vuelve a ser **no fiable**. Un plugin aprobado no se puede reemplazar a escondidas.
 
 ## 12.5. Aprobar un plugin no fiable
 
-Verá este caso si alguien deposita un plugin en el servidor (por FTP) en lugar de pasar por el Catálogo.
+Verá este caso con todo plugin que no venga del marketplace oficial:
+
+- un plugin que usted ha **enviado en `.zip`** (§12.10);
+- un plugin de un **marketplace añadido** por usted (§13.5);
+- un plugin **depositado en el servidor** por FTP;
+- un plugin ya aprobado cuyo **archivo ha cambiado**.
 
 ![Un plugin no aprobado.](img-es/plugins-untrusted.png){.shot width=88%}
 
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | La etiqueta roja **NO FIABLE**: el plugin no se carga. |
+| 1 | La etiqueta roja **no fiable**: el plugin no se carga. |
 | 2 | [Aprobar (aislado)]{.ui}: el plugin se ejecuta aislado. **Opción recomendada.** |
 | 3 | [Aprobar (en página)]{.ui}: el plugin se ejecuta con todos los poderes de la página. |
 :::
@@ -2042,19 +2196,26 @@ Si el servidor no puede escribir su registro de autorizaciones: «No se pudo gua
 
 ## 12.6. Actualizar un plugin
 
-![La actualización desde la pestaña Plugins.](img-es/plugins-update.png){.shot width=88%}
+![La actualización desde la pestaña Plugins, con las novedades desplegadas.](img-es/plugins-update.png){.shot width=88%}
 
 ::: legend
 | n | qué es |
 |-|----------------------|
 | 1 | El **banner** cuenta los plugins afectados. |
 | 2 | [Actualizar todo]{.ui}: a partir de dos plugins; **una sola contraseña** para el lote. |
-| 3 | La línea: etiqueta **actualización disponible**, recorrido `v1.0.0 → v1.1.0`, botón. |
+| 3 | La línea: etiqueta **actualización disponible**, recorrido `v1.0.0 → v1.1.0`, [Actualizar]{.ui}. |
+| 4 | **Novedades**: lo que aporta cada versión entre la suya y la última. |
 :::
 
-El botón solo aparece si **existe una versión más reciente Y se declara compatible** con su plataforma. Si no, se muestra el motivo: actualice primero la plataforma (capítulo 14).
+**Lea las Novedades antes de pulsar**: una versión por línea plegable, la más reciente abierta. El mismo bloque existe en el marketplace y en **Actualizaciones**. Las notas de los plugins están en inglés.
 
-La copia que funciona se **aparta, no se borra**: si algo falla después, se vuelve a colocar. Ocurre también cuando no se puede guardar la autorización de la nueva versión: vuelve la versión anterior y la actualización se señala como fallida. La misma acción existe en el **Catálogo** y en **Actualizaciones**: las tres pestañas leen la misma fuente.
+- El botón solo aparece si **existe una versión más reciente Y se declara compatible** con su plataforma. Si no: «Requiere una plataforma más reciente»; actualice primero la plataforma (capítulo 14).
+- La copia que funciona se **aparta, no se borra**: si algo falla después, se vuelve a colocar.
+- Ocurre también cuando no se puede guardar la autorización de la nueva versión: vuelve la anterior y la actualización se señala como fallida.
+
+::: note
+**Un plugin solo se actualiza desde su fuente de origen.** Un plugin del marketplace oficial vuelve aprobado. Un plugin de un marketplace de terceros vuelve **no fiable**: su contenido ha cambiado, apruébelo de nuevo (§12.5). Un plugin enviado en `.zip` se actualiza enviando el nuevo archivo.
+:::
 
 Un lote [Actualizar todo]{.ui} se detiene con una frase clara tras una contraseña errónea, un bloqueo por intentos repetidos o un catálogo rechazado (§13.1).
 
@@ -2070,7 +2231,7 @@ Un plugin también puede estar **limitado a ciertos tipos** de datos: los cinco 
 
 ## 12.8. Los 30 plugins del catálogo
 
-El catálogo cuenta con **30**: 24 herramientas, 2 ajustes de canales, 3 modos de renderizado y 1 vista del Studio. Una instalación nueva no contiene **ninguno**: se instalan bajo demanda, con el asistente (paso 5) o desde la pestaña Catálogo. El asistente marca de oficio los **23** plugins señalados como «recomendados»; los **7** restantes (Calibrated Grid, Chunk Debug, Display Adjustments, Figure Panel Builder, Orientation 2D, Screenshot (sandboxed), Split View) se marcan a mano.
+El catálogo cuenta con **30**: 24 herramientas, 2 ajustes de canales, 3 modos de renderizado y 1 vista del Studio. Una instalación nueva no contiene **ninguno**: se instalan bajo demanda, con el asistente (paso 5) o desde la vista Marketplace. El asistente marca de oficio los **23** plugins señalados como «recomendados»; los **7** restantes (Calibrated Grid, Chunk Debug, Display Adjustments, Figure Panel Builder, Orientation 2D, Screenshot (sandboxed), Split View) se marcan a mano.
 
 **Modos de renderizado**
 
@@ -2143,51 +2304,110 @@ El catálogo cuenta con **30**: 24 herramientas, 2 ajustes de canales, 3 modos d
 **Advanced Studio no pesa nada al cargar la página.** Sus archivos solo se piden la primera vez que un visitante abre el Studio. Trabaja sobre una **copia** en el navegador del visitante: los datos del servidor nunca se modifican. Lee el **TIFF original** de un conjunto de datos cuando su carpeta `download/` contiene uno (§15.3). Su manual de uso está en la documentación completa, capítulos 13A y 13B.
 :::
 
-# 13. Catálogo — instalar nuevos plugins
+## 12.9. La página de un plugin {.page}
 
-::: chapter-intro
-- El Catálogo funciona como una **tienda de aplicaciones**: plugins oficiales, firmados.
-- Instalar = un clic + su **contraseña**; el plugin se verifica, se instala y se **aprueba**.
-- Una instalación se **cancela** ante la menor diferencia con lo que anuncia el catálogo.
-:::
+Haga clic en un plugin de la lista: su página dice todo lo que el panel sabe de él.
 
-:::::: cols-wide-right
-::::: col
-![La pestaña Catálogo (30 plugins instalados), sobre las tarjetas de Advanced Studio y de Graphs.](img-es/tab-marketplace.png){.shot width=100%}
-:::::
-::::: col
+![La página de un plugin instalado (Graphs).](img-es/plugin-page.png){.shot width=80%}
+
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | La **tarjeta de Advanced Studio**: autor, emplazamiento `studio`, versión 1.8.2, descripción. |
-| 2 | La **tarjeta de Graphs**: emplazamiento `tools` (barra de herramientas), versión 1.1.1. |
-| 3 | La **etiqueta de confianza** `confianza total` de Advanced Studio; la de Graphs es `sandbox` (§13.3). |
-| 4 | [Desinstalar]{.ui} (al lado, [Actualizar]{.ui} cuando existe una versión más reciente). |
+| 1 | [Volver a los plugins]{.ui}. |
+| 2 | El logo, el nombre, la versión, el autor, el emplazamiento y las etiquetas. |
+| 3 | Las **acciones**: interruptor, [Revocar]{.ui} (o los dos botones de aprobación), [Desinstalar]{.ui}. |
+| 4 | **Descripción**: qué hace el plugin, cómo usarlo, con imágenes con leyenda. |
+| 5 | La **ficha de identidad** (tabla de abajo). |
+| 6 | **Notas de versión**: una entrada plegable por versión, con su fecha. |
 :::
-:::::
-::::::
 
-En la parte superior de la página, la etiqueta **firma verificada** y el botón [Actualizar]{.ui}. Los plugins se reparten en secciones: **Para actualizar** (primero, si los hay), **Instalados**, **Disponibles** y, eventualmente, **Incompatibles**. Durante la primera lectura: «Cargando el catálogo…»; si falla: «No se pudo cargar el catálogo. Inténtelo de nuevo.» y [Actualizar]{.ui}.
+| Campo de la ficha | Qué dice |
+|---|---|
+| **Versión**, **Publicado el**, **Instalado el** | La versión instalada, su fecha de publicación, la fecha de instalación |
+| **Autor**, **Ubicación** | Quién lo escribió y dónde aparece (§12.1) |
+| **Fuente** | «Marketplace oficial», «Marketplace «…»», «Plugin personalizado (enviado como .zip)» o «Depositado a mano en el servidor» |
+| **Compatibilidad** | Las versiones de la plataforma admitidas, y `compatible` o el motivo del rechazo |
+| **Tipos de datos**, **Contextos** | En qué conjuntos de datos y en qué páginas se carga (§12.7) |
+| **Ejecución** | «Sandbox (aislado)», «In-page (confianza total)» o «Aún no aprobado: no se ejecuta» |
+| **Capacidades** | Lo que un plugin en sandbox pide poder hacer |
+| **Huella** | La firma de su contenido exacto (§12.4) |
+
+Un campo sin información no se muestra. Las descripciones y las notas las escribe el autor del plugin, en inglés para los del proyecto.
+
+### Desinstalar
+
+[Desinstalar]{.ui} está **en la página del plugin**. El panel pregunta «¿Desinstalar «{nombre}»? Su carpeta se borra del servidor.» y luego confirma: «Plugin desinstalado.». Podrá reinstalarlo después.
+
+- **Una sola negativa**: el **último modo de renderizado** («No se puede: último modo de render.»).
+- Un plugin `integrado` no tiene este botón.
+- Si el servidor no consigue retirar la carpeta (permisos de acceso): «Error al desinstalar.». Ejecute **Seguridad › [Reparar permisos]{.ui}** (§16.3) y vuelva a intentarlo. El plugin conserva entonces su aprobación.
+
+## 12.10. Añadir un plugin personalizado (.zip)
+
+¿Un colega le ha dado un plugin en `.zip`? Ya no hace falta FTP: envíelo desde la pestaña.
+
+::: steps
+1. Pulse [Subir un plugin personalizado]{.ui} y elija el archivo `.zip` (contiene `plugin.json` en su raíz).
+2. El servidor comprueba el archivo y luego: «Plugin «{nombre}» v{versión} añadido. Apruébelo en la lista para activarlo.».
+3. El plugin está ahí, pero **no fiable**: no se ejecuta.
+4. Compruebe su origen y apruébelo (§12.5).
+:::
+
+**¿El plugin ya existe?** El panel pregunta: ««{ruta}» ya está instalado (v1.0.0). ¿Sustituirlo por la v1.1.0? El nuevo contenido deberá aprobarse de nuevo.». Si la sustitución falla, la copia antigua vuelve a su sitio.
+
+| Rechazo | Qué significa |
+|---|---|
+| «Este archivo no es un .zip válido.» · «El archivo está vacío.» | El archivo está dañado, o no es un `.zip`. |
+| «Este archivo es demasiado grande (… MB como máximo).» | El límite es de **8 MB**, o menos si el alojamiento acepta menos por petición. |
+| «El paquete se rechaza: …» | El archivo contiene un fichero prohibido (un script de servidor, un fichero oculto, una ruta que sale de la carpeta) o un `plugin.json` incorrecto. |
+| «Ubicación de plugin no admitida: …» | El plugin apunta a un emplazamiento que su versión no conoce. |
+| «Este plugin se entrega con la plataforma: no se puede sustituir por un archivo.» | Un plugin `integrado` no se sustituye así. |
+
+# 13. Marketplace — instalar nuevos plugins
+
+::: chapter-intro
+- El **Marketplace** es una vista de la pestaña **Plugins**: funciona como una **tienda de aplicaciones**.
+- Un plugin oficial: un clic + su **contraseña**, y queda verificado, instalado y **aprobado**.
+- Puede **añadir otros marketplaces**; sus plugins **nunca** se aprueban en su lugar.
+:::
+
+Para abrirlo: pestaña **Plugins**, botón [Marketplace]{.ui}. [Volver a los plugins]{.ui} lleva de vuelta a la lista.
+
+![La vista Marketplace: las fuentes, los filtros y una tarjeta por plugin.](img-es/plugin-market.png){.shot width=88%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | Las **fuentes**: [Oficial]{.ui}, y luego los marketplaces que usted ha añadido. |
+| 2 | [Añadir un marketplace]{.ui} (§13.5). |
+| 3 | La etiqueta **firma verificada** (o **sin firmar**) de la fuente elegida. |
+| 4 | La **búsqueda** y los filtros por emplazamiento. |
+| 5 | Una **tarjeta**: logo, nombre, versión, autor, fecha de publicación, descripción. |
+| 6 | Las **etiquetas** de la tarjeta (§13.3). |
+| 7 | Su estado o su botón: [Instalar]{.ui}, [Actualizar]{.ui} o «Instalado». |
+:::
+
+Los plugins se ordenan por emplazamiento: herramientas, canales, modos de renderizado, vistas del Studio. **Haga clic en una tarjeta** para abrir la página del plugin (§13.4). [Actualizar]{.ui} vuelve a leer el catálogo.
 
 ## 13.1. Instalar un plugin
 
 ::: steps
-1. Busque la tarjeta del plugin en **Disponibles**.
-2. Haga clic en [⬇ Instalar]{.ui}.
+1. Busque la tarjeta del plugin (búsqueda o filtros).
+2. Haga clic en [Instalar]{.ui}.
 3. «¿Instalar este plugin? Confirme con su contraseña de administrador:».
 4. «Instalando (descarga + verificación)…» y luego «Plugin instalado y aprobado ✓».
 :::
 
-El servidor comprueba que el archivo coincide **bit a bit** con lo que anuncia el catálogo. Ante la menor diferencia, la instalación se **cancela** («Error de instalación (verificación fallida).»). Otros mensajes: «Contraseña incorrecta.», «Ya instalado.».
+El servidor comprueba que el archivo coincide **bit a bit** con lo que anuncia el catálogo. Ante la menor diferencia, la instalación se **cancela**: «Error en la actualización (verificación fallida).» (el mensaje es el mismo para una instalación).
 
 | Rechazo | Qué significa |
 |---|---|
+| «Contraseña incorrecta.» · «Ya instalado.» | Vuelva a intentarlo, o no hay nada que hacer. |
 | «El servidor sigue ejecutando el código de la versión … mientras que sus archivos son de la versión …. Reinícielo, o pida al proveedor que vacíe opcache, antes de instalar plugins.» | El servidor funciona con un código más antiguo que sus archivos: no se instala nada hasta que se resuelva. Véase §14.6. |
-| «Este plugin apunta a la ubicación «…», que esta plataforma no admite.» | El plugin apunta a un emplazamiento que su versión no conoce: su botón [Instalar]{.ui} está en gris. Actualice la plataforma (capítulo 14). |
+| «Este plugin apunta a la ubicación «…», que esta plataforma no admite.» | Su versión no conoce ese emplazamiento; el botón normalmente ya está en gris. Actualice la plataforma (capítulo 14). |
 | «No se pudo guardar la aprobación del plugin…» | No se pudo aprobar el plugin: véase §12.5. |
-| «Ya hay una operación de plugins en curso.» | Hay otra instalación o actualización en marcha (aquí o en la pestaña Plugins): espere a que termine. |
-
-En la parte superior de la página, **«firma verificada»** (catálogo autenticado) o **«sin firmar»** (ninguna clave configurada: solo se controla la huella sha256).
+| «Este plugin se instaló desde otra fuente: desinstálelo primero.» | Hay en su sitio una copia llegada de otra parte (§12.9 para desinstalarla). |
+| «Ya hay una operación de plugins en curso.» | Hay otra instalación o actualización en marcha: espere a que termine. |
 
 ::: why
 **Catálogo más antiguo rechazado (antirretroceso).** Cada catálogo firmado lleva un **número de serie creciente**. El servidor rechaza un catálogo más antiguo que uno ya aceptado: «Catálogo rechazado: es más antiguo (n.º …) que uno ya aceptado por este servidor (n.º …). Podría reinstalar versiones de plugins corregidas desde entonces.». No hay **nada que hacer** por su parte, y este mensaje no se puede eludir.
@@ -2195,26 +2415,83 @@ En la parte superior de la página, **«firma verificada»** (catálogo autentic
 
 ## 13.2. Actualizar, desinstalar
 
-Un plugin instalado para el que existe una versión más reciente **y** compatible pasa a **Para actualizar**: su tarjeta muestra `v1.0.0 → v1.1.0` y un botón [Actualizar]{.ui} junto a [Desinstalar]{.ui} (compruebe en cuál hace clic). [Actualizar todo]{.ui} procesa el lote con una sola contraseña.
-
-[🗑 Desinstalar]{.ui} pide «¿Desinstalar este plugin?» y luego «Plugin desinstalado.»; los archivos se retiran del servidor y puede reinstalarlo después. **Una sola negativa**: el **último modo de renderizado** («No se puede: último modo de render.»).
-
-Si el servidor no consigue retirar toda la carpeta del plugin (permisos de acceso, por ejemplo), no finge haberlo logrado: «Error al desinstalar.». El plugin conserva entonces su aprobación. Ejecute **Seguridad › [Reparar permisos]{.ui}** (§16.3) y vuelva a intentarlo.
+- **Actualizar**: la tarjeta de un plugin instalado muestra [Actualizar]{.ui} en cuanto existe una versión más reciente **y** compatible. Para hacerlo todo de una vez, use [Actualizar todo]{.ui} en la lista de plugins (§12.6).
+- **Desinstalar**: ya no está aquí, sino en la página del plugin, en la lista de plugins instalados (§12.9).
 
 ## 13.3. Las etiquetas de las tarjetas
 
 | Etiqueta | Significado |
 |---|---|
-| **`sandbox`** | «Se ejecuta aislado (sandbox)»: es el caso de los plugins de la barra de herramientas, Graphs incluido. |
-| **`confianza total`** | El plugin se ejecuta en la página, con todos sus derechos: inevitable para los modos de renderizado y los ajustes de canales, que dirigen la tarjeta gráfica, y para las vistas del Studio (Advanced Studio), que ocupan todo el Studio. |
-| **`actualización disponible`** | Existe una versión más reciente y compatible. |
-| **`incompatible`** | Solo aparece en un plugin **no instalado**: pide otra versión de la plataforma. El botón de instalación está en gris: actualice la plataforma (capítulo 14). |
+| **`sandbox`** | Se muestra en **todos** los plugins de la barra de herramientas. Cómo se ejecuta realmente un plugin se lee en su página, línea **Ejecución** (§12.9): Screenshot (sandboxed) funciona aislado; los demás, Graphs incluido, se ejecutan en la página. |
+| **`confianza total`** | El plugin se ejecuta en la página, con todos sus derechos: inevitable para los modos de renderizado y los canales, que dirigen la tarjeta gráfica, y para las vistas del Studio. |
+| **`compatible`** | La versión propuesta funciona con su plataforma. |
+| **`incompatible`** | La versión propuesta pide otra versión, u otra edición, de la plataforma. |
+| **`Instalado`** | Ya está en su sitio, en la última versión. |
+| **`instalado desde otra fuente`** | Hay en su sitio una copia llegada de otro marketplace, o de un `.zip`. |
 
 ::: note
-Un plugin **ya instalado** nunca lleva la etiqueta `incompatible`: el que funciona en su sitio funciona; solo su versión siguiente puede esperar. La compatibilidad de un paquete depende de su campo `platformCompat` (un rango de versiones de la plataforma): un sitio fuera de ese rango ve «incompatible» en ese paquete.
+**Un plugin instalado puede llevar `incompatible`**: es su **próxima** versión la que espera una plataforma más reciente («Requiere una plataforma más reciente»). La que funciona en su sitio sigue funcionando.
 :::
 
-Estados del catálogo: «Catálogo no disponible: …», «Catálogo inaccesible.», «No hay plugins en el catálogo.», «No hay fuente de catálogo configurada…».
+Mensajes posibles: «No se pudo cargar el catálogo. Inténtelo de nuevo.», «Catálogo no disponible: …» con el motivo, «No hay ningún plugin en este marketplace.», «Ningún plugin coincide con esta búsqueda.».
+
+## 13.4. La página de un plugin, antes de instalarlo
+
+![La página de un plugin en el marketplace.](img-es/plugin-market-page.png){.shot width=80%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | [Volver al marketplace]{.ui}. |
+| 2 | La **imagen** elegida y las miniaturas de las demás. |
+| 3 | [Instalar]{.ui}, [Actualizar]{.ui} o «Instalado». |
+| 4 | La **ficha**: versión, fecha, autor, emplazamiento, compatibilidad, fuente. |
+| 5 | **Descripción**: apartados cortos e ilustrados. |
+| 6 | **Historial de versiones**: lo que cambió cada versión. |
+:::
+
+Si el plugin está instalado y existe una versión más reciente, se añade un bloque **Novedades**: solo las versiones que todavía no tiene.
+
+## 13.5. Añadir otro marketplace
+
+Otro laboratorio puede publicar su propio catálogo de plugins. Añada su dirección: sus plugins aparecen junto a los oficiales.
+
+![El formulario «Añadir un marketplace».](img-es/plugin-market-add.png){.shot width=88%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | **Dirección del catálogo (https://…)**: empieza por `https://`. |
+| 2 | **Nombre (opcional)**: el que se muestra en la lista de fuentes. |
+| 3 | **Clave pública Ed25519 (opcional)**: rellénela si el autor firma su catálogo y le da su clave. |
+| 4 | [Añadir]{.ui}: pide su contraseña. |
+:::
+
+::: steps
+1. Pulse [Añadir un marketplace]{.ui}, pegue la dirección y luego [Añadir]{.ui}.
+2. Escriba su contraseña. El catálogo se lee y se verifica **antes** de conservarlo.
+3. «Marketplace «{nombre}» añadido ({n} plugin(s)).»: pasa a ser la fuente mostrada.
+4. Instale un plugin: llega **inactivo**.
+5. El panel le lleva de vuelta a la lista: apruébelo a mano (§12.5).
+:::
+
+::: warning
+**El panel nunca aprueba un plugin de terceros en su lugar.** Comprueba que el archivo es el que anuncia el catálogo, no que su código sea inofensivo. Añada solo el marketplace de una persona de confianza, y prefiera [Aprobar (aislado)]{.ui}.
+:::
+
+- **Con una clave**, la firma del catálogo se exige en cada lectura. **Sin clave**, lleva la etiqueta **sin firmar**: «Este catálogo no está firmado: su contenido no está garantizado. Cada plugin deberá aprobarse a mano.».
+- Un plugin recuerda su fuente y **solo se actualiza desde ella**.
+- [Quitar este marketplace]{.ui} lo saca de la lista; «Los plugins ya instalados se quedan.».
+- La lista (veinte marketplaces como máximo) se conserva en las actualizaciones de la plataforma.
+
+| Rechazo | Qué significa |
+|---|---|
+| «La dirección debe empezar por https://.» | No se acepta una dirección `http://`. |
+| «Esta dirección lleva a la propia red de este servidor, no a un sitio público: se rechaza.» | Un catálogo en su red interna requiere un ajuste del servidor (variable `LUMEN_MARKETPLACE_ALLOW_PRIVATE=1`). |
+| «El servidor respondió con un error (…) (no se siguen las redirecciones).» | Dé la dirección final del archivo, no un atajo. |
+| «Este archivo no es un catálogo de plugins.» | La dirección lleva a una página, no al archivo del catálogo. |
+| «La firma del catálogo no corresponde a la clave dada.» | Compruebe la clave con el autor. |
+| «Este catálogo no da la huella del paquete: instalación rechazada.» | El catálogo está incompleto: avise a su autor. |
 
 # 14. Actualizaciones — hacer evolucionar el sitio
 
@@ -2222,6 +2499,7 @@ Estados del catálogo: «Catálogo no disponible: …», «Catálogo inaccesible
 - Esta pestaña actualiza **el software**: la plataforma y los plugins, y le señala el **paquete Pipeline**.
 - Antes de la instalación, un **informe de comprobación** dice qué se verá afectado.
 - Una versión que no arranca se **sustituye automáticamente** por la anterior.
+- El sitio sigue un **origen**: el repositorio oficial, o un *fork* que usted elige (§14.7).
 :::
 
 ::: warning
@@ -2233,20 +2511,21 @@ Estados del catálogo: «Catálogo no disponible: …», «Catálogo inaccesible
 ::: legend
 | n | qué es |
 |-|----------------------|
-| 1 | [Comprobar]{.ui}: relanza los tres controles. |
+| 1 | [Comprobar]{.ui}: relanza todos los controles. |
 | 2 | **Versiones instaladas**: Plataforma Web y Pipeline de preprocesamiento. |
-| 3 | **Actualización de GitHub**: «Está actualizado.» o «Actualización disponible: vX». |
-| 4 | **Actualizaciones de complementos**. |
-| 5 | **Paquete de procesamiento**: ¿está al día el paquete Pipeline? |
+| 3 | **Origen de las actualizaciones**: de dónde vienen las versiones (§14.7). |
+| 4 | **Actualización de GitHub**: «Está actualizado.» o «Actualización disponible: vX». |
+| 5 | **Actualizaciones de complementos**. |
+| 6 | **Paquete de procesamiento**: ¿está al día el paquete Pipeline? |
 :::
 
-Se muestran dos números de versión, dos componentes independientes: **Plataforma Web** (el sitio: **es el que cuenta**) y **Pipeline de preprocesamiento** (la herramienta del capítulo 15, que evoluciona a su ritmo). Un valor desconocido no se muestra.
+Se muestran dos números de versión, dos componentes independientes: **Plataforma Web** (el sitio: **es el que cuenta**) y **Pipeline de preprocesamiento** (la herramienta del capítulo 15, que evoluciona a su ritmo). Un valor desconocido no se muestra. En un fork, la versión lleva su nombre (`1.101.3-fork_milab`) y se añade la **Edición instalada**.
 
 ## 14.1. Lanzar una actualización de la plataforma
 
 Cuando existe una nueva versión, se muestran sus **notas de versión**. Léalas: describen lo que cambia.
 
-![Una actualización disponible: las notas de cada versión omitida (ejemplo: un sitio que se quedó en la 1.57.0).](img-es/updates-release-notes.png){.shot width=88%}
+![Una actualización disponible: las notas de cada versión omitida (ejemplo: un sitio que se quedó en la 1.100.0).](img-es/updates-release-notes.png){.shot width=88%}
 
 ::: legend
 | n | qué es |
@@ -2289,6 +2568,7 @@ Las etapas que avanzan: **Comprobaciones → Copia de seguridad → Descarga →
 - **El archivo descargado se verifica**, y es **obligatorio**: solo se aplica el archivo con el nombre de la versión, listado en el `SHA256SUMS` firmado (firma Ed25519, clave fijada). Nunca el zip «source» de GitHub. Si no: «Esta versión no se puede verificar (sin suma de control para su archivo) y no se aplicó.» con el motivo.
 - **La nueva versión se prueba antes de ponerla en servicio.** Si no arranca: «restauración automática realizada»: el sitio sigue funcionando, nada que reparar.
 - **Sus datos se conservan**: `DATA_WEB`, credenciales, estadísticas, ajustes de Identidad / Páginas / Apariencia. No se exige ningún reprocesamiento de los conjuntos de datos.
+- **Los archivos abandonados se limpian**: los que la versión antigua aportaba y la nueva ya no contiene se eliminan. Sus plugins y sus datos nunca se tocan.
 - **Cada versión publicada ha pasado toda la batería de pruebas** antes de construirse.
 
 ::: tech
@@ -2342,6 +2622,8 @@ Si está al día: «Nada que instalar: está al día.». Cada versión, cada sec
 
 Una tarjeta **Actualizaciones de complementos** responde a la misma pregunta para los módulos: «{n} complemento(s) por actualizar», con [Actualizar todo]{.ui} (una sola contraseña). Un plugin cuya nueva versión exige una plataforma más reciente aparece en una segunda lista, **«Actualizaciones a la espera de la plataforma»**, con el motivo: no se oculta. Es el caso de **Advanced Studio** en un sitio anterior a la 1.88.0: actualice primero la plataforma y luego el plugin.
 
+Bajo cada plugin, **Novedades** se despliega: lea lo que aporta la actualización antes de lanzarla. Esta tarjeta solo trata los plugins del marketplace oficial; los de otro marketplace se actualizan en la pestaña **Plugins** (§12.6).
+
 ![Actualizaciones de plugins.](img-es/updates-plugins.png){.shot width=88%}
 
 ::: legend
@@ -2350,6 +2632,7 @@ Una tarjeta **Actualizaciones de complementos** responde a la misma pregunta par
 | 1 | El **número** de plugins que hay que procesar. |
 | 2 | Para cada uno: la versión instalada y la versión a la que se iría. |
 | 3 | [Actualizar todo]{.ui}: una sola contraseña para el lote. |
+| 4 | **Novedades**: las notas de las versiones por venir. |
 :::
 
 ## 14.5. El paquete de procesamiento
@@ -2377,7 +2660,7 @@ Después de una actualización o de un envío de archivos por SFTP, puede ocurri
 | 4 | [Volver a comprobar]{.ui}. |
 :::
 
-El banner dice, por ejemplo: «El servidor sigue ejecutando el código de la versión 1.95.0 mientras que sus archivos son de la versión 1.96.1. Se rechaza la instalación de plugins hasta corregirlo.». En un alojamiento PHP, una línea «Detalles para su proveedor: …» añade los datos en bruto que hay que transmitirle. El banner desaparece durante una actualización y se recalcula en cada [Comprobar]{.ui}.
+El banner dice, por ejemplo: «El servidor sigue ejecutando el código de la versión 1.95.0 mientras que sus archivos son de la versión 1.101.3. Se rechaza la instalación de plugins hasta corregirlo.». En un alojamiento PHP, una línea «Detalles para su proveedor: …» añade los datos en bruto que hay que transmitirle. El banner desaparece durante una actualización y se recalcula en cada [Comprobar]{.ui}.
 
 ### Qué hacer, según el servidor
 
@@ -2405,6 +2688,99 @@ El banner dice, por ejemplo: «El servidor sigue ejecutando el código de la ver
 ::: note
 **Un sitio que se quedó en una versión anterior a la 1.84.1 no puede detectarse a sí mismo**: esa comprobación aún no existía. Si un sitio así parece ignorar una actualización, envíe **una vez** a mano la carpeta `api/` de la nueva versión (sin conservar las fechas), o pida al proveedor que vacíe el opcache. Después, cada actualización se hace con un clic.
 :::
+
+## 14.7. El origen de las actualizaciones: repositorio oficial o fork
+
+::: tldr
+- Por defecto, el sitio sigue el **repositorio oficial**. **Si nadie le ha pedido cambiarlo, déjelo así.**
+- Un **fork** es una versión de la plataforma modificada y publicada por otra persona.
+- [Analizar]{.ui} no cambia nada; **cambiar** reinstala todo y pide el nombre del fork y su contraseña.
+:::
+
+::: analogy
+**Cambiar de taller.** El repositorio oficial es el taller del fabricante. Un fork es otro taller, que parte del mismo modelo y le añade sus propias piezas. Puede ir, pero revisará **todo** el coche a su manera.
+:::
+
+La tarjeta **Origen de las actualizaciones** muestra **Oficial** o **Fork**, el repositorio seguido y la huella de su clave.
+
+### Analizar un fork
+
+::: steps
+1. Pulse [Actualizar desde un fork…]{.ui}.
+2. Pegue la **Dirección del fork en GitHub**.
+3. Pulse [Analizar]{.ui} y lea el informe. **No se instala nada.**
+:::
+
+![El informe de análisis de un fork, antes del cambio (ejemplo ficticio).](img-es/tab-updates-source.png){.shot width=88%}
+
+::: legend
+| n | qué es |
+|-|----------------------|
+| 1 | El nombre del fork, su repositorio, y la etiqueta «Fork de GitHub del repositorio oficial» si GitHub lo confirma. |
+| 2 | **Versión a instalar**, **Instalada ahora**, **Basado en la oficial**, **Núcleo congelado**. |
+| 3 | Las **huellas de las claves**: compárelas con las que el autor del fork ha publicado. |
+| 4 | Los **avisos**, en rojo. |
+| 5 | La confirmación: el nombre del fork y la **Contraseña de administrador**. |
+| 6 | [Cambiar a este fork y reinstalar]{.ui}. |
+:::
+
+Lo que comprueba el análisis:
+
+| Control | Por qué importa |
+|---|---|
+| **Firma** de la versión, con la clave que anuncia el fork | Prueba que los archivos vienen de su autor. Sin firma válida, el cambio es imposible. |
+| **Núcleo congelado**: «idéntico a la versión oficial», «n elemento(s) modificado(s)» o «no comparable» | El núcleo congelado reúne las actualizaciones, la verificación de firmas, el control de plugins y la política de seguridad. Un fork no debería tocarlo. |
+| **Número de versión** | Un fork **más antiguo** que su sitio podría no abrir ya conjuntos de datos convertidos desde entonces. |
+| **Plugins instalados** | La lista de los que ya no se cargarán, y una alerta si no queda ningún modo de renderizado. |
+
+::: warning
+**El código del fork se ejecuta en su servidor con todos los derechos.** El análisis prueba *quién* ha publicado ese código, no que sea inofensivo. Cambie solo a un fork cuyo autor conozca.
+:::
+
+### Cambiar
+
+Escriba el nombre del fork y su contraseña, y pulse [Cambiar a este fork y reinstalar]{.ui}. La reinstalación es **forzada**: se sustituyen todos los archivos, aunque el número de versión sea el mismo. Sus datos, sus ajustes y su contraseña se conservan.
+
+- La versión se muestra después con el nombre del fork: `1.101.3-fork_milab`.
+- Las **actualizaciones oficiales se detienen**; versiones y plugins vienen del fork.
+- La casilla [Mantener activos los plugins instalados de todos modos (forzados, sin soporte del fork)]{.ui}, presente si hay plugins afectados, evita perderlos en el cambio.
+- Si el fork vuelve a publicar una versión con otros archivos, la tarjeta **Actualización de GitHub** lo dice y propone [Reinstalar todos los archivos ahora]{.ui}.
+
+**¿La reinstalación no terminó?** La tarjeta muestra **Cambio pendiente**:
+
+| Botón | Efecto |
+|---|---|
+| [Reinstalar ahora]{.ui} | Relanza la reinstalación. |
+| [Cancelar el cambio]{.ui} | Vuelve al origen anterior. Imposible si ya se ha sustituido parte de los archivos: relance entonces la reinstalación. |
+
+### Los plugins de otra edición
+
+Cada plugin está concebido para una **edición**: la oficial, o la de un fork. En otra, es `incompatible` y no se carga. Puede pasarlo por alto, plugin por plugin:
+
+- en la **página del plugin**: [Forzar en esta plataforma (sin soporte)]{.ui}, y luego [Dejar de forzar]{.ui} para deshacerlo;
+- en el **marketplace**: [Forzar la instalación (sin soporte)]{.ui}.
+
+La etiqueta **`sin soporte (forzado)`** lo recuerda siempre. El forzado solo vale para los **archivos actuales** del plugin: si cambian, deja de valer. Un plugin que pide otra *versión* de la plataforma no se puede forzar.
+
+### Volver al repositorio oficial
+
+::: steps
+1. Pulse [Volver al repositorio oficial…]{.ui}.
+2. Lea la lista de plugins **que ya no se cargarán**, y la alerta eventual si no queda ningún modo de renderizado.
+3. Escriba `official` y luego su contraseña.
+4. Pulse [Volver al repositorio oficial y reinstalar]{.ui}.
+:::
+
+Se instala la última versión oficial **sea cual sea su número**. Los plugins oficiales vuelven a funcionar.
+
+| Mensaje de la tarjeta | Qué hacer |
+|---|---|
+| «No es la dirección de un repositorio de GitHub…» · «Repositorio no encontrado en GitHub (privado, renombrado o eliminado).» | Compruebe la dirección. |
+| «Su última versión no contiene fork.json: no es una versión de fork de Lumen3D.» | Ese repositorio no está pensado para seguirse. |
+| «Su versión no está firmada…» · «La firma de su versión no corresponde a la clave que declara su fork.json.» | No insista: avise al autor del fork. |
+| «El fork cambió desde el análisis: analícelo de nuevo.» | Pulse [Analizar]{.ui} y relea el informe. |
+| «Aquí está instalado otro fork con el mismo nombre: vuelva primero al repositorio oficial.» | Pase por el repositorio oficial y luego cambie. |
+| «Este servidor PHP no puede comprobar firmas (falta la extensión sodium)…» | Pida al proveedor que active la extensión `sodium`. |
 
 # 15. Pipeline — preparar datos nuevos
 
@@ -2608,7 +2984,7 @@ Reservado a la persona que gestiona el repositorio, pero conviene saberlo para p
 - La contraseña del paso 1 sirve también para las instalaciones de plugins del paso 5.
 :::
 
-Cuando no existe ninguna cuenta de administrador, abrir `admpan.html` activa la **Instalación guiada**. Una barra de 5 segmentos muestra el avance; abajo: [Atrás]{.ui}, [Omitir]{.ui}, [Siguiente]{.ui} (y luego [Finalizar]{.ui}). Si hace clic en [Omitir]{.ui}, el asistente termina de inmediato: los valores ya introducidos se conservan, **los pasos siguientes no se hacen** (por tanto, **no se instala ningún plugin** si omite antes del paso 5: hágalo en Catálogo).
+Cuando no existe ninguna cuenta de administrador, abrir `admpan.html` activa la **Instalación guiada**. Una barra de 5 segmentos muestra el avance; abajo: [Atrás]{.ui}, [Omitir]{.ui}, [Siguiente]{.ui} (y luego [Finalizar]{.ui}). Si hace clic en [Omitir]{.ui}, el asistente termina de inmediato: los valores ya introducidos se conservan, **los pasos siguientes no se hacen** (por tanto, **no se instala ningún plugin** si omite antes del paso 5: hágalo en Plugins › Marketplace).
 
 ## Paso 1 — Cuenta de administrador
 
@@ -2673,7 +3049,7 @@ El **lema** y el **pie de página**. Modificables después en **Identidad**.
 :::::
 ::::::
 
-La lista, agrupada en **Renderizado / Canales / Herramientas / Studio**, procede del catálogo firmado («Cargando el catálogo…»). Los plugins recomendados ya están **marcados**; desmarque los que no necesite. Un plugin incompatible aparece en gris «(incompatible)». Si el catálogo es inalcanzable: «Catálogo no disponible — podrá instalar plugins más tarde desde la pestaña Catálogo.».
+La lista, agrupada en **Renderizado / Canales / Herramientas / Studio**, procede del catálogo firmado («Cargando el catálogo…»). Los plugins recomendados ya están **marcados**; desmarque los que no necesite. Un plugin incompatible aparece en gris «(incompatible)». Si el catálogo es inalcanzable: «Catálogo no disponible — podrá instalar plugins más tarde desde la pestaña Catálogo.»; hoy se trata de la pestaña **Plugins**, botón [Marketplace]{.ui}.
 
 [Finalizar]{.ui} instala la selección («Instalando plugins…», «{n} plugin(s) instalado(s).») y abre el panel. **La contraseña del paso 1 autoriza estas instalaciones**: no se pide nada dos veces.
 
@@ -2742,7 +3118,33 @@ En un alojamiento PHP, si la pestaña está totalmente vacía, es que la respues
 
 ### «La opción El servidor está en gris en Actualizaciones de datos»
 
-El alojamiento no sabe decodificar (o codificar) WebP sin pérdida, no tiene NumPy o zlib, o limita demasiado la memoria o el tiempo. La información emergente da el motivo. **Use [Este navegador]{.ui}**: funciona en todas partes.
+El alojamiento no sabe leer o escribir WebP, no tiene NumPy (servidor Python) o zlib, o limita demasiado la memoria o el tiempo. La información emergente da el motivo. **Use [Este navegador]{.ui}**: no depende de las capacidades del servidor.
+
+Un alojamiento **PHP** también hace todos los pasos desde la **1.101.0**. Si la información emergente dice «en este servidor, esta actualización se ejecuta en el navegador», la plataforma está incompleta o es antigua: actualícela (capítulo 14).
+
+### «Aún no hay conversión en segundo plano»
+
+**Causa:** ninguna tarea programada ha pasado por este alojamiento en los últimos 20 minutos. **Solución:** póngala en marcha (§5.11). Si ya existe, mire qué responde la dirección en el registro del servicio de cron:
+
+| Respuesta | Qué significa | Qué hacer |
+|---|---|---|
+| `"ok":true` | El paso se hizo (`"busy":true`: otro paso ya estaba trabajando). | Nada: el recuadro lo dirá. |
+| `403` · `bad_token` | La dirección se sustituyó o se olvidó, o se copió mal. | Cree una nueva dirección. |
+| `503` · `not_installed` | La actualización de la plataforma está incompleta, o PHP conserva el código antiguo. | Vuelva a lanzar la actualización, o vea §14.6. |
+| `500` · `run_failed` | El paso se cortó. `reason` dice por qué; `fate` dice si el dataset se reintentará (`retry`) o se aparta (`failed`). | Lea el recuadro de la pestaña (§5.11). |
+| `500` · `internal_error` | Un error antes del trabajo. `reason` da las palabras del servidor. | Transmita `reason` a quien mantiene la plataforma. |
+
+### «Conversión en segundo plano detenida»: un dataset apartado
+
+**Causa:** un error, o dos cortes seguidos por parte del alojamiento (memoria, tiempo). Los demás datasets continúan. **Solución:** lea el motivo y luego [Reintentar en segundo plano]{.ui}. Si vuelve, convierta ese dataset en [Este navegador]{.ui}: las unidades ya hechas se conservan. Para pedir ayuda, adjunte el texto de **Detalles técnicos** (§5.11).
+
+### «Call to undefined function link()» (u otra función)
+
+**Causa:** algunos alojamientos desactivan funciones de PHP (`link`, `chmod`, `set_time_limit`…). Antes de la **1.101.3**, la conversión se detenía en el último paso. **Solución:** actualice la plataforma (capítulo 14) y luego [Reintentar en segundo plano]{.ui} o [Actualizar]{.ui}: solo se rehace el último paso.
+
+### Integridad de datos dice «v4», pero no se propone nada en Actualizaciones de datos
+
+**Causa:** lo más frecuente, el resultado mostrado es anterior a la conversión. **Solución:** vuelva a la pestaña, la fila se relee sola (§7.3), o pulse [Repetir]{.ui}. Si el dataset figura en **Por revisar** (§5.3), es que tiene un problema: el motivo está escrito al lado.
 
 ### «Mi dirección ha sido bloqueada por el proveedor de alojamiento durante una actualización de datos»
 
@@ -2768,6 +3170,18 @@ Mire la pestaña **Plugins**: lo más probable es que el plugin esté desactivad
 
 Pruebe **Seguridad › [Reparar permisos]{.ui}** (§16.3): es la causa más frecuente en los alojamientos compartidos.
 
+### «Mi plugin enviado en .zip, o de otro marketplace, no hace nada»
+
+**Causa:** espera su aprobación: lleva la etiqueta **no fiable**. **Solución:** apruébelo en la pestaña **Plugins** (§12.5) y recargue el visor.
+
+### «Cambio pendiente» en Actualizaciones
+
+**Causa:** el sitio cambió de origen, pero la reinstalación no terminó. **Solución:** [Reinstalar ahora]{.ui}, o [Cancelar el cambio]{.ui} si se propone el botón (§14.7).
+
+### «El servidor Python se detuvo durante la actualización»
+
+**Causa:** en un servidor **Python** que se quedó en una versión de la 1.42.5 a la 1.98.1, la actualización con un clic no podía terminar: el servidor se detenía, o volvía a la versión antigua. **Solución:** relance `dev_server.py` y luego haga instalar **una vez a mano** los archivos de una versión 1.98.2 o posterior. Después, cada actualización se hace con un clic. Los alojamientos PHP no están afectados.
+
 ### «La actualización ha fallado»
 
 Si el mensaje dice «restauración automática realizada», **no hay nada que hacer**: el sitio ha vuelto a su versión anterior. Inténtelo de nuevo más tarde, o comunique el mensaje de error.
@@ -2778,7 +3192,7 @@ Haga una **recarga forzada**: <kbd>Ctrl</kbd> + <kbd>Mayús</kbd> + <kbd>R</kbd>
 
 ### «La vista Avanzada no aparece en el Studio»
 
-**Causas posibles:** el plugin **Advanced Studio** no está instalado o está desactivado (pestañas Catálogo y Plugins); la plataforma es anterior a la **1.88.0** (el Catálogo lo marca `incompatible`); el Studio está abierto sobre una **fotografía 2D**, en un panel de *Comparar* o en la vista previa de Datasets, donde ese plugin no se carga (§12.7). **Botón [Avanzado]{.ui} presente pero en gris:** la figura no es un corte alineado con un eje (plano oblicuo), es una figura de *Comparar*, o es un corte de una serie estabilizada; una información emergente da el motivo. **Solución:** instale o active el plugin, actualice la plataforma, o abra la figura desde el visor en página completa, con un corte XY, XZ o YZ o el explorador de pila Z.
+**Causas posibles:** el plugin **Advanced Studio** no está instalado o está desactivado (pestaña Plugins); la plataforma es anterior a la **1.88.0** (el marketplace lo marca `incompatible`); el Studio está abierto sobre una **fotografía 2D**, en un panel de *Comparar* o en la vista previa de Datasets, donde ese plugin no se carga (§12.7). **Botón [Avanzado]{.ui} presente pero en gris:** la figura no es un corte alineado con un eje (plano oblicuo), es una figura de *Comparar*, o es un corte de una serie estabilizada; una información emergente da el motivo. **Solución:** instale o active el plugin, actualice la plataforma, o abra la figura desde el visor en página completa, con un corte XY, XZ o YZ o el explorador de pila Z.
 
 ### «Este archivo no se puede importar. No se escribió nada.» (Importar / exportar páginas)
 
@@ -2852,6 +3266,8 @@ Causa: la memoria de la tarjeta gráfica no admite el nivel elegido. El visor mu
 |---|---|
 | **Staging / importación pendiente** | La zona privada donde llegan los archivos de una importación, nunca servida por URL, antes de su clic en [Publicar]{.ui}. |
 | **Ejecutor** | Quien hace el cálculo de una actualización de datos: **este navegador** o **el servidor**. Cada uno tiene su cola. |
+| **Segundo plano** | La cola de datasets que el servidor convierte solo, con la página cerrada (§5.11). |
+| **Tarea programada (cron)** | Una cita regular: el alojamiento, o un servicio en línea, dispara una acción cada pocos minutos. |
 | **Regulador de red** | La salvaguarda que limita el número de peticiones enviadas al proveedor de alojamiento (6 en vuelo, de 4 a 6 por segundo) para evitar que bloquee su dirección. |
 | **Registro** | El cuaderno que lleva el servidor de lo que ya ha llegado o se ha convertido: permite **reanudar** en el punto exacto. |
 
@@ -2869,6 +3285,10 @@ Causa: la memoria de la tarjeta gráfica no admite el nivel elegido. El visor mu
 | Término | Qué significa aquí |
 |---|---|
 | **Plugin** | Un módulo que añade una función al visor (§12.1). |
+| **Marketplace** | La tienda de plugins, en la pestaña Plugins. La oficial está firmada; puede añadir otras (capítulo 13). |
+| **Fork** | Una versión de la plataforma modificada y publicada por otra persona, que el sitio puede seguir en lugar del repositorio oficial (§14.7). |
+| **Edición** | La familia de una versión o de un plugin: oficial, o la de un fork (§14.7). |
+| **Núcleo congelado** | Las partes de la plataforma que un fork no debe modificar: actualizaciones, firmas, control de plugins, seguridad. |
 | **Sandbox (entorno aislado)** | Un modo de ejecución aislado: el plugin funciona, pero no puede acceder al resto de la página. |
 | **Vista del Studio** (emplazamiento `studio`) | El cuarto emplazamiento de plugin: una vista más en el Studio de figura. Hoy solo hay una, la vista Avanzada de Advanced Studio (§12.8). |
 | **Vista Avanzada** | La vista de tipo ImageJ / Fiji del Studio, aportada por Advanced Studio. Trabaja sobre una copia en el navegador del visitante. |
@@ -2885,4 +3305,4 @@ Causa: la memoria de la tarjeta gráfica no admite el nivel elegido. El visor mu
 
 ---
 
-*Documento escrito para la versión **1.96.1** de la plataforma (pipeline 0.23.3, formato de datos 6). Las capturas de pantalla muestran un conjunto de datos de demostración (embriones sintéticos); los colores pueden diferir si se ha modificado el tema.*
+*Documento escrito para la versión **1.101.3** de la plataforma (pipeline 0.23.3, formato de datos 6). Las capturas de pantalla muestran un conjunto de datos de demostración (embriones sintéticos); los colores pueden diferir si se ha modificado el tema.*

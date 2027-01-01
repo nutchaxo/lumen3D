@@ -33,7 +33,7 @@ Fait bouger les choses : clic sur un bouton, téléchargement des briques, calcu
 
 Le « client », c'est votre navigateur. Il reçoit les fichiers HTML, CSS et JavaScript, puis fait tout le travail visible.
 
-- **JavaScript « vanilla »** : du JavaScript pur, organisé en petits modules, sans framework. Environ **92 000 lignes** (mesure du dépôt, hors bibliothèques et tests) ; le plugin Studio avancé (chapitre 13A) en ajoute environ **93 000** qui lui sont propres.
+- **JavaScript « vanilla »** : du JavaScript pur, organisé en petits modules, sans framework. Environ **94 000 lignes** (mesure du dépôt, hors bibliothèques et tests) ; le plugin Studio avancé (chapitre 13A) en ajoute environ **93 000** qui lui sont propres.
 - **Web Workers** : des « employés de l'ombre » du navigateur. Ils décodent les images WebP et font les calculs lourds pour que l'écran ne se fige jamais. Le Studio avancé a son propre worker de calcul : chaque commande ImageJ et chaque macro y est calculée, jamais sur la page.
 - **Bibliothèques** : Three.js (scène 3D), Lucide (icônes), Plotly (graphiques de suivi et outil Graphiques). Elles sont copiées dans le dossier `js/vendor/`.
 

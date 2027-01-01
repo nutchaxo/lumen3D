@@ -220,7 +220,7 @@ Pour une épaisseur quelconque, le Studio combine : les **MIP des couches entiè
 
 ## 7.10 Les formats de données 1 à 5
 
-Au fil des versions, l'organisation des fichiers a évolué. Chaque jeu de données porte un numéro, `formatVersion`, dans son `metadata.json`. Le format **6** est le format actuel (plateforme 1.96.1).
+Au fil des versions, l'organisation des fichiers a évolué. Chaque jeu de données porte un numéro, `formatVersion`, dans son `metadata.json`. Le format **6** est le format actuel (plateforme 1.101.3).
 
 | format | ce qu'il ajoute | migration |
 |---|---|---|
@@ -241,12 +241,12 @@ Comme une mise à jour de logiciel, l'onglet [Mises à jour des données]{.ui} d
 ::: card
 #### Dans ce navigateur
 
-Votre navigateur fait le travail (décodage et encodage WebP) et envoie les fichiers au serveur. Sur un hébergement PHP, c'est **la seule** façon de passer aux formats 5 et 6.
+Votre navigateur fait le travail (décodage et encodage WebP) et envoie les fichiers au serveur. Sur un hébergement PHP, c'est le choix **par défaut** pour passer aux formats 5 et 6, parce que c'est le plus rapide.
 :::
 ::: card
 #### Sur le serveur
 
-Le serveur convertit lui-même, si son hébergement sait le faire (serveur Python, pour les formats 5 et 6).
+Le serveur convertit lui-même, si son hébergement sait le faire : un serveur Python, ou un hébergement PHP (plus lentement). Il peut aussi continuer **page fermée** (chapitre 17, section 17.19).
 :::
 ::: card
 #### Pause et reprise

@@ -334,8 +334,8 @@ def carte_chapitre():
          [tr("17.1  les trois arbres annotés", "17.1  the three annotated trees"), tr("17.2  qui écrit quoi", "17.2  who writes what"), tr("17.3  metadata.json, champ par champ", "17.3  metadata.json, field by field"),
           tr("17.4  manifestes, index, tracks.json", "17.4  manifests, index, tracks.json"), tr("17.5  catalogue et vocabulaire", "17.5  catalogue and vocabulary"), tr("17.6  download/ et gallery/", "17.6  download/ and gallery/")]),
         ("amber", "B", tr("Les formats et les migrations", "Formats and migrations"), tr("Comment un jeu change-t-il de format ?", "How does a dataset change format?"),
-         [tr("17.7  les formats 1 à 4", "17.7  formats 1 to 4"), tr("17.8  trois migrations", "17.8  three migrations"), tr("17.9  unités et journal", "17.9  units and journal"),
-          tr("17.10  deux exécutants", "17.10  two executors"), tr("17.11  finalize", "17.11  finalize"), tr("17.12  régulateur, hébergeurs lents", "17.12  governor, slow hosts")]),
+         [tr("17.7  les formats 1 à 6", "17.7  formats 1 to 6"), tr("17.8  cinq migrations (m002 à m006)", "17.8  five migrations (m002 to m006)"), tr("17.9  unités et journal", "17.9  units and journal"),
+          tr("17.10  deux exécutants", "17.10  two executors"), tr("17.11  finalize", "17.11  finalize"), tr("17.12  régulateur, hébergeurs lents", "17.12  governor, slow hosts"), tr("17.19  conversion en arrière-plan", "17.19  background conversion")]),
         ("green", "C", tr("L'import dans le navigateur", "The browser import"), tr("Comment un jeu arrive-t-il sans SFTP ?", "How does a dataset arrive without SFTP?"),
          [tr("17.13  le parcours", "17.13  the journey"), tr("17.14  la liste blanche", "17.14  the allowlist"), tr("17.15  les paliers", "17.15  the tiers"),
           tr("17.16  blocs et journal", "17.16  chunks and journal"), tr("17.17  états et purge", "17.17  states and purge"), tr("17.18  valider, publier, remplacer", "17.18  validate, publish, replace")]),
@@ -343,16 +343,16 @@ def carte_chapitre():
     for i, (col, letter, hd, q, items) in enumerate(parts):
         x = 24 + i * 254
         s, soft = P[col]
-        b.append(R(x, 78, 244, 258, soft, s, 14, 1.8))
+        b.append(R(x, 78, 244, 284, soft, s, 14, 1.8))
         b.append(CIRC(x + 26, 108, 16, s))
         b.append(T(x + 26, 114, letter, 17, 800, "#fff", "middle"))
-        b.append(T(x + 50, 112, hd, 14, 800, s, maxw=190))
-        b.append(T(x + 14, 148, q, 12, 700, INK, maxw=220))
+        b.append(T(x + 50, 112, hd, 12.5, 800, s, maxw=190))
+        b.append(T(x + 14, 148, q, 11, 700, INK, maxw=220))
         for j, it in enumerate(items):
             b.append(T(x + 14, 180 + j * 24, it, 11.8, 400, INK, maxw=222))
-    b.append(R(24, 350, 752, 44, "#fff", LINE, 10))
-    b.append(T(400, 377, tr("Fil rouge : un jeu de données est un dossier, et chaque fichier a un auteur, une raison d'être et un contrôle d'intégrité.", "Common thread: a dataset is a folder, and every file has an author, a purpose and an integrity check."), 12, 600, INK, "middle", maxw=735))
-    save("carte-chapitre.svg", 410, b)
+    b.append(R(24, 376, 752, 44, "#fff", LINE, 10))
+    b.append(T(400, 403, tr("Fil rouge : un jeu de données est un dossier, et chaque fichier a un auteur, une raison d'être et un contrôle d'intégrité.", "Common thread: a dataset is a folder, and every file has an author, a purpose and an integrity check."), 12, 600, INK, "middle", maxw=735))
+    save("carte-chapitre.svg", 436, b)
 
 
 def pack_planes():

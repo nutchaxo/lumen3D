@@ -47,7 +47,7 @@ Canal
 : Une image du même objet pour une couleur de fluorescence donnée (par exemple DAPI, Pecam1, Sox2). → chapitre 4
 
 Catalogue
-: Deux sens à distinguer : la liste des jeux de données du site, générée à la demande à partir des fichiers, et le catalogue de plugins signé, d'où l'on installe les outils. → chapitres 3 et 15
+: Deux sens à distinguer : la liste des jeux de données du site, générée à la demande à partir des fichiers, et le catalogue signé d'une marketplace, la liste des plugins qu'elle propose. → chapitres 3 et 15
 
 Centre de téléchargement
 : Panneau de chaque jeu qui propose les fichiers à emporter : espace de travail, mesures, exports d'images et, au format 6, le `.q30.zip` et l'export OME-Zarr sans perte. → chapitres 12 et 17
@@ -72,6 +72,9 @@ Contexte (page ou panneau)
 
 Contexte WebGL (perte de)
 : Réinitialisation de la carte graphique par le navigateur ou le pilote : les textures disparaissent. Le viewer recharge la vue avec un budget mémoire réduit. → chapitre 19
+
+Conversion en arrière-plan
+: Mise à jour de données qui avance sans la page d'administration : le serveur Python s'en charge lui-même, un hébergement PHP a besoin d'une tâche planifiée. → chapitres 17 et 18
 
 Copies de coupe
 : En format 5, trois copies du volume recoupées (plans XY, lignes XZ / YZ, petites briques obliques) qui rendent les coupes natives du Studio rapides. → chapitre 7
@@ -106,6 +109,9 @@ Dossier accordé
 Ed25519 (signature)
 : Méthode de signature numérique : un « sceau de cire » que seul l'éditeur peut apposer et que tout le monde peut vérifier. → chapitre 19
 
+Édition
+: La variante de la plateforme installée : `official`, ou `fork_<nom>` quand elle vient d'un fork. Un plugin est conçu pour une édition. → chapitres 15 et 18
+
 Empreinte (hachage, SHA-256)
 : Court code calculé à partir du contenu d'un fichier : si un seul octet change, l'empreinte change. Elle sert à vérifier un téléchargement, un plugin, un morceau d'import. → chapitres 15 et 19
 
@@ -138,6 +144,9 @@ Fluorophore
 
 Fonction de transfert
 : Règle qui convertit une valeur du volume en couleur et en opacité. Dans Lumen3D, c'est la chaîne fenêtre, gamma, opacité et couleur du panneau des canaux ; le chapitre 11 la décrit sans employer ce terme. → chapitre 11
+
+Fork
+: Copie du dépôt de la plateforme que quelqu'un d'autre fait évoluer et publie avec sa propre signature. Un hébergement peut choisir de recevoir ses mises à jour d'un fork au lieu du dépôt officiel. → chapitre 18
 
 Format de données
 : Façon dont un dataset est rangé sur le disque ; numéroté de 1 à 6. Le format courant est le 6 (le pipeline l'écrit par défaut depuis la 0.23.0). Les jeux plus anciens sont convertis en place. → chapitres 7 et 17
@@ -220,6 +229,9 @@ Macro
 Manifeste
 : Fichier qui décrit le contenu d'un dataset (niveaux, briques, packs). → chapitre 7
 
+Marketplace
+: La boutique de plugins de l'onglet [Plugins]{.ui}. L'officielle est signée par l'éditeur ; vous pouvez en ajouter d'autres, dont les plugins ne sont jamais approuvés à votre place. → chapitre 15
+
 Marque blanche
 : Capacité de la plateforme à prendre le nom, les couleurs, les textes et les types de données de l'institution qui l'héberge, sans écrire de code. → chapitre 16
 
@@ -287,7 +299,7 @@ Plans
 : Dossier `planes/` du format 2 : un fichier par plan z du niveau natif, pour lire une coupe XY sans charger 64 plans. → chapitre 7 (et 17)
 
 Plugin
-: Outil optionnel qui s'ajoute à la plateforme (mesure, capture, filtre, graphique…), installé depuis le catalogue signé. Il se place à l'un de quatre endroits : la barre d'outils, le panneau des canaux, la liste des modes de rendu ou le Studio. → chapitres 12 et 15
+: Outil optionnel qui s'ajoute à la plateforme (mesure, capture, filtre, graphique…), installé depuis la marketplace ou ajouté par vous. Il se place à l'un de quatre endroits : la barre d'outils, le panneau des canaux, la liste des modes de rendu ou le Studio. → chapitres 12 et 15
 
 PNG
 : Format d'image sans perte ; les plans du format 2 sont des tuiles PNG de 512×512. → chapitre 7 (et 17)
@@ -353,13 +365,16 @@ Studio
 : Outil de figures : recadrage, annotations, barres d'échelle et export d'images pour publication (sa vue [Simple]{.ui}). Avec le plugin Advanced Studio, il gagne une seconde vue, [Avancé]{.ui}, qui analyse la figure comme ImageJ. → chapitres 12, 13 et 13A
 
 Studio avancé, vue Avancée
-: La seconde vue du Studio ([Avancé]{.ui}, à côté de [Simple]{.ui}), ajoutée par le plugin du catalogue Advanced Studio : des commandes ImageJ et Fiji sur une copie de la figure ou d'un jeu quelconque du site, dans votre navigateur. Les données publiées ne changent jamais. → chapitre 13A
+: La seconde vue du Studio ([Avancé]{.ui}, à côté de [Simple]{.ui}), ajoutée par le plugin Advanced Studio de la marketplace : des commandes ImageJ et Fiji sur une copie de la figure ou d'un jeu quelconque du site, dans votre navigateur. Les données publiées ne changent jamais. → chapitre 13A
 
 Suivi cellulaire
 : Suivi de chaque cellule d'image en image dans un timelapse (trajectoires, lignées, divisions). → chapitre 8
 
 Super-bloc
 : Groupe de 4×4×4 briques voisines qu'un pack range en bloc pour qu'une région se lise d'un seul tenant. → chapitre 7
+
+Tâche planifiée (cron)
+: Commande qu'un hébergeur lance toute seule à intervalle régulier. Lumen3D s'en sert, sur PHP, pour convertir des jeux page fermée. → chapitre 18
 
 Table de pages
 : Tableau qui dit où chaque brique se trouve dans l'atlas, comme un plan de casiers. → chapitre 10

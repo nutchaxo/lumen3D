@@ -3,7 +3,8 @@
 ::: chapter-intro
 - Lumen3D can be served by **three kinds of server** (Python, PHP, or plain files). This chapter says what each can do, how it answers the browser and why the pages stay fast.
 - An **update** is a **signed** package: the platform refuses anything it cannot prove authentic, then switches over while keeping a way back (on Python).
-- Every release is **fully tested** (683 test files), signed, then published in one go. The platform works **without Internet**.
+- Updates come from the **official** repository, or from a **fork** if you choose one (§18.21). Data conversions can go on with no page open (§18.19).
+- Every release is **fully tested** (707 test files), signed, then published in one go. The platform works **without Internet**.
 :::
 
 This chapter is for the person who **installs and maintains** the site: the administrator, or the IT person who helps them. Chapters 9 to 12 explain what the visitor sees; this one explains **the machine behind it**.
@@ -11,7 +12,7 @@ This chapter is for the person who **installs and maintains** the site: the admi
 Nothing here requires writing code. But understanding these mechanisms lets you **diagnose** a slow site, a refused update or a temperamental host.
 
 ::: note
-The version numbers quoted are those of this document: web platform **1.96.1**, pipeline **0.23.3**, data format **6**. The administration panel in brief is in chapter 14; security in general is in chapter 19.
+The version numbers quoted are those of this document: web platform **1.101.3**, pipeline **0.23.3**, data format **6**. The administration panel in brief is in chapter 14; security in general is in chapter 19.
 :::
 
 ## 18.1 Three ways to serve Lumen3D
@@ -144,7 +145,7 @@ Measured: a first visit makes **191** requests, 114 of them plugin files; a seco
 
 ![First visit, then later visits: what is asked again.](img-en/ch18/chargement.svg){width=100%}
 
-Here are answers **actually measured** on the Python server of the 1.96.1 version (a format-6 test dataset):
+Here are answers **actually measured** on the Python server of version 1.96.1 (a format-6 test dataset; the rules are the same today):
 
 | Request | `Cache-Control` | Remark |
 |---|---|---|
@@ -262,6 +263,7 @@ Many institutes put a **reverse proxy** (Nginx, Apache…) in front of the serve
 | Plugin files (viewer, 2D page, Compare) | at most 6 requested at the same time | no burst when the page opens |
 | Advanced Studio, original TIFF | at most 6 requests per second per host (one shared bucket); it matters on a host that refuses multi-range answers, where each page becomes a request | a TIFF of small pages read without a burst |
 | Slice images of an old dataset without bricks (`slices/` folders) | bursts of 8, then 20 per second | same reason |
+| Background conversion address (§18.19) | one run at a time; a second call leaves at once | a public address cannot be used to overload the site |
 | GitHub (admin) | answer cached for 5 minutes | 60 requests/hour per address without an account |
 
 ::: why
@@ -311,22 +313,23 @@ An update is started from [System › Updates]{.ui}. The administrator sees the 
 |---|---|
 | 1 | [Check]{.ui}: asks GitHub for the state again |
 | 2 | the installed versions: web platform and preprocessing pipeline |
-| 3 | [You are up to date.]{.ui}, or the available update |
-| 4 | the plugin state ([All installed plugins are up to date.]{.ui}) |
-| 5 | the processing pack ([The processing pack is up to date.]{.ui}) |
+| 3 | [Update source]{.ui}: the official repository, or a fork (§18.21) |
+| 4 | [You are up to date.]{.ui}, or the available update |
+| 5 | the plugin state ([All installed plugins are up to date.]{.ui}) |
+| 6 | the processing pack ([The processing pack is up to date.]{.ui}) |
 :::
 
 ### Four numbers, four roles
 
 ![The version numbers you will come across.](img-en/ch18/versions.svg){width=100%}
 
-- The **platform** has **no** version constant: it is the **name of the most recent changelog file** (`changelog_1.96.1.md`). Releasing = creating that file. The release build also **stamps** that number into the server code (`dev_server.py`, `api/_admin_lib.php`), which lets the server notice that it runs older code than its files (§18.12).
+- The **platform** has **no** version constant: it is the **name of the most recent changelog file** (`changelog_1.101.3.md`). Releasing = creating that file. The release build also **stamps** that number into the server code (`dev_server.py`, `api/_admin_lib.php`), which lets the server notice that it runs older code than its files (§18.12).
 - The **Python server** has its own version (`0.16.0`), which **deliberately drifts**: it tracks the server tool, not the platform.
 - The **pipeline** (0.23.3) is another piece of software, installed on the processing computer.
 
 ### How the platform learns that a version exists
 
-1. It queries GitHub: `releases/latest` of the platform's repository (hard-coded, never typed in by the user). The answer is **kept for 5 minutes**.
+1. It queries GitHub: `releases/latest` of the repository named in the [Update source]{.ui} card: the official one (hard-coded) unless you switched to a fork (§18.21). The answer is **kept for 5 minutes**.
 2. It compares with its own version. If the most recent is strictly greater, an update is **available**.
 3. It looks for **exactly** the elements it needs in the GitHub release.
 
@@ -462,7 +465,7 @@ A PHP host **also updates itself**, but differently: PHP has no continuously run
 
 - **Busy file** (Windows): the new file is parked as `.lumen-new` and finished in a later request. If the new file cannot take the old one's place, the old one is **put back** first: the site is never left with a missing file.
 - **Root `.htaccess`**: the `LUMEN3D` block is **rewritten**, but **your lines** (`AddHandler`, `RewriteBase`, `php_value`…) are kept, and a `.lumen-backup` copy is preserved. Without this, an update could make PHP be served **as text**.
-- **Removed files**: on PHP, only a short list is deleted (`api/config.php`, an old file that held a password hash). There is no comparison of the `version.json` files.
+- **Removed files**: the files the previous release shipped and the new one no longer contains are deleted, as on Python (since 1.98.0). Protected paths and plugins are never touched. If the copy is interrupted, the list is kept (`api/.update-partial.json`) and the next run finishes the job.
 
 ::: tech
 The execution time is extended to 600 s. The Python-only files (`dev_server.py`, `fast_server.py`, `ed25519_pure.py`, `start.bat`) are **skipped** on a PHP host. The `js/modules/` folder is never overwritten (an installed plugin is not part of the release).
@@ -506,8 +509,9 @@ A release **replaces the code**, never **your data or your work**.
 - The list of protected paths is in `_UPDATE_PROTECT` (Python) and `admin_update_protected()` (PHP). The two are **twins**.
 - In `config/`, only the files the operator edits are protected; `config/defaults/` is part of the release and **stays** updated.
 - In `api/`, the page drafts (`api/page-drafts/`) and the **page histories** (`api/page-versions/`) are protected: an update never erases a saved version, even of a deleted page.
+- Your choices about plugins and sources are protected too: the marketplaces you added, where each plugin came from, the update source, the plugins you forced.
 - The release, on the other hand, **brings** `api/code-manifest.json` (the fingerprints of its PHP files, used by the stale-code check of §18.12): it is replaced at each update like the code it describes.
-- **Deletions** are computed on Python by the difference between the two `version.json` files (old and new): a file shipped before but not any more is deleted; **a file unknown to both** (that you added) is never touched.
+- **Deletions** are computed by the difference between the two `version.json` files (old and new): a file shipped before but not any more is deleted; **a file unknown to both** (that you added) is never touched.
 
 ### Plugins during an update
 
@@ -567,8 +571,8 @@ This section describes the chain on the **publisher's** side: the person who evo
 | | Platform | Platform plugin | Third-party plugin |
 |---|---|---|---|
 | Version | new `changelog_X.Y.Z.md` | `plugin.json` → `version` | same (informative) |
-| Publish | `make_release.py` → CI | `publish_plugin.py <folder> --push` | drop the folder in |
-| Apply | admin → Updates | admin → Catalog | approve (fingerprint) |
+| Publish | `make_release.py` → CI | `publish_plugin.py <folder> --push` | a `.zip`, or a catalogue of its author |
+| Apply | admin → Updates | admin → Plugins → Marketplace | send the `.zip` or add a marketplace, then approve (fingerprint) |
 | Signature | Ed25519 of the release | Ed25519 of the catalogue (another key) | out of scope |
 
 Platform plugins do **not** ship with the release: they are published in the **signed catalogue** and installed on demand (chapter 15). Their publication takes effect when `dev` is merged into `main`, because the catalogue is read from `main`. The packager (`tools/build_plugin_release.py`) signs with the **catalogue** key by default, checks it against the key pinned in the server, and refuses a package over **8 MiB**, the most a host will download for one plugin.
@@ -581,19 +585,19 @@ A release is signed **only if** the test suite is entirely green. This suite is 
 
 ::::: keynums
 ::: keynum
-**683**
+**707**
 test files
 :::
 ::: keynum
-**495**
+**502**
 Node (viewer, workers, plugins, protocols)
 :::
 ::: keynum
-**133**
+**146**
 Python (server, pipeline, import)
 :::
 ::: keynum
-**55**
+**59**
 PHP (twin server)
 :::
 :::::
@@ -635,7 +639,7 @@ Lumen3D was designed for a **closed network**. Everything the **visitor** needs 
 - Each library is checked by an **integrity fingerprint (SRI)**: if a single byte changes, the browser refuses it. The `js/vendor/` folder is protected from line-ending conversions so that the fingerprint stays valid.
 - The security policy allows **no foreign script**: adding a `<script src="https://…">` tag would break the page, and continuous integration refuses it.
 - **The only visitor-side exception**: fonts (Google Fonts). They are declared to load **in the background**: on a network that filters them, the page displays at once with the system fonts.
-- **On the administrator side**: GitHub is contacted only to look for a release, download it and read the plugin catalogue. **A visitor never contacts GitHub.**
+- **On the administrator side**: GitHub is contacted only to look for a release, download it, read the plugin catalogue and, if you ask for it, analyse a fork. A marketplace you added is contacted at its own address. **A visitor never contacts GitHub.**
 
 ::: example
 **An institute network with no way out.** The viewer, the Explorer, the import and the **data** updates work. Only the administration's *Updates* tab will show "unreachable"; to update, drop the release in by hand (or do it from a connected computer).
@@ -656,21 +660,121 @@ Lumen3D was designed for a **closed network**. Everything the **visitor** needs 
 | Plugin install refused: the server still runs older code | same cause | deal with the warning first (§18.12) |
 | Everyone is blocked at login | undeclared proxy (only one address seen) | `--trusted-proxy` (§18.6) |
 | PHP administration is slow | session lock | check that the code is up to date (§18.6) |
+| PHP: "Call to undefined function link()" at the last step of a conversion | the host has disabled this PHP function | update to 1.101.3, then [Retry in the background]{.ui} or [Update]{.ui}: it resumes at that step (§18.20) |
+| The online cron service reports an error | the answer of the address gives the `reason` | read it in the service's log, and in [Technical details]{.ui} of the Data updates tab (§18.19) |
+| An official plugin became "incompatible" | the site runs a fork | install the fork's version, or force it (§15.15) |
+| "Switch pending" in the Update source card | the reinstall that follows a change of source did not finish | [Reinstall now]{.ui}, or [Cancel the switch]{.ui} (§18.21) |
 | Without HTTPS, the import refuses to start | the browser requires a secure context to compute fingerprints | HTTPS, or `localhost` |
 | A new dataset does not appear | card hidden, or neither configured nor thumbnailed | edit the card (chapter 14) |
+
+## 18.19 Scheduled tasks: converting with no page open
+
+On a PHP host, nothing runs between two visits. A data conversion therefore needs an open page, **or a scheduled task** that wakes the server up (section 17.19). A Python server needs nothing.
+
+| Your host offers… | Set up | Frequency |
+|---|---|---|
+| scheduled tasks (**cron**) in its control panel | `php "<path of the site>/api/migrations-cron.php"` | every 10 minutes |
+| no scheduled tasks | an online cron service that opens `https://<your site>/api/migrations-cron.php?token=<secret>` | every 5 minutes |
+
+- Copy both from the [Data updates]{.ui} tab: it writes the exact command, and [Create the address]{.ui} makes the secret one.
+- With cron, one visit works for up to 9 minutes. Through the address, it works for at most 25 seconds. Prefer cron if you have the choice.
+- With nothing to convert, a visit ends at once: you can leave the task in place.
+
+::: note
+The address does one thing: it advances the queue of datasets **you** filled. Its answers never contain a folder name of your server. If the secret leaks, create a new address: the old one stops working.
+:::
+
+## 18.20 Hosts that disable PHP functions
+
+Some shared hosts forbid a few PHP functions (`link`, `chmod`, `set_time_limit`, `ini_set`…). Since 1.101.3 Lumen3D works without them:
+
+| Forbidden function | What Lumen3D does instead |
+|---|---|
+| `link` (one file, two names) | copies the file: a conversion to format 5 then needs more disk space and time |
+| `set_time_limit`, `ini_set`, `ignore_user_abort` | keeps the host's own limits, and starts no background step that would not fit in them |
+| `chmod` | leaves the permissions as they are |
+| `disk_free_space`, `disk_total_space` | the size of the disk is unknown |
+| `gethostbynamel`, `curl_exec` | a download that depends on them is refused, with a message |
+
+There is nothing to set. If your host offers the choice, allowing `set_time_limit` is the most useful one: conversions then make longer steps.
+
+## 18.21 Where updates come from: official or a fork {.page}
+
+A **fork** is a copy of Lumen3D that someone else develops and publishes: another laboratory, for example, with its own tools. Your site follows **one source at a time**. By default it is the official repository, and most sites never change it.
+
+::: analogy
+**Changing garage.** The official repository is the manufacturer's garage. A fork is another garage that modifies the car in its own way. You may change, and come back, but the car then receives the parts of **that** garage, under **its** responsibility.
+:::
+
+The [Update source]{.ui} card (callout 3 of the figure in §18.8) shows the source followed today, its repository and the fingerprint of its [Release key]{.ui}.
+
+### Switching to a fork
+
+::: steps
+1. In [System › Updates]{.ui}, on the [Update source]{.ui} card, click [Update from a fork…]{.ui} and paste its GitHub address.
+2. Click [Analyse]{.ui}. The server **only reads**: nothing is installed.
+3. Read the report, warnings included. Compare the two key fingerprints with those its author published.
+4. Type the fork's name and your password, then click [Switch to this fork and reinstall]{.ui}.
+:::
+
+![The report on a fork, before the switch.](img-en/ch18/maj-fork-rapport.png){.shot width=80%}
+
+::: legend
+| n | what it is |
+|---|---|
+| 1 | The fork: its name, its repository, and whether GitHub knows it as a fork of the official one |
+| 2 | The release to install, the one installed now, the official version it is based on, and the state of its [Frozen core]{.ui} |
+| 3 | The fingerprints of its two keys (releases, plugins) |
+| 4 | The warnings: what stops, which plugins no longer load |
+| 5 | [Keep the installed plugins running anyway (forced, unsupported by the fork)]{.ui}: shown only if the switch disables some |
+| 6 | The confirmation: the fork's name and your password |
+| 7 | [Switch to this fork and reinstall]{.ui} |
+:::
+
+A fork **older** than your version is flagged in the warnings: datasets already converted might no longer open.
+
+The switch is a **full reinstall**: every file is rewritten, even if the version number is the same or lower, and the files the fork does not ship are removed. Your data, settings and password stay (§18.13).
+
+::: warning
+**The code of a fork runs on your server with full rights.** The signature proves **who** published it, not that it is harmless. Switch only to a fork whose author you trust, and look closely at a report that says the frozen core is modified.
+:::
+
+### What changes on a fork
+
+| | Official | Fork |
+|---|---|---|
+| Version shown | `1.101.3` | `1.101.3-fork_<name>` |
+| Updates | official releases | releases of the fork only |
+| Built-in marketplace | the official one | the fork's |
+| Official plugins | work | incompatible, unless you force them (§15.15) |
+
+::: note
+**The frozen core** is the part a fork must not modify: the updater, the signature checks, the barriers in front of plugins, the security policy. Each release publishes the fingerprints of this part. The analysis compares them, and the installation computes them again on the files received: a fork that hides a change is refused.
+:::
+
+### Coming back, or giving up
+
+- [Back to the official repository…]{.ui}: type `official` and your password. The latest official release is installed, whatever its number, and the fork's files are removed. The card first lists the plugins that will stop loading.
+- If a reinstall did not finish, the card shows [Switch pending]{.ui}, with [Reinstall now]{.ui} and [Cancel the switch]{.ui}. Cancelling is no longer possible once some files have been replaced: run the reinstall again.
+
+::: tech
+A fork is accepted only if its release is signed, contains a `fork.json` (name, repository, official version of origin, public keys) and is based on 1.98.0 or later. Its files must be downloads of that very repository. If a fork publishes the same version number again with other files, the tab offers a reinstall. The choice is kept in `api/update-channel.json`. Two forks with the same name cannot follow one another (`edition_in_use`): go back to the official repository first. A new host is always installed with the official `install.php`, then switched.
+:::
 
 ::: remember
 - Three servers: **Python** (everything), **PHP** (everything, no automatic rollback), **files** (read-only).
 - A **`?v=`** tells the browser "this address never changes": packs 1 year, scripts and plugin files 7 days; everything else is **revalidated** (304).
-- A release is **proven** (pinned Ed25519 signature + SHA-256), **tested** (683 files) and **switched** with a safety net.
+- A release is **proven** (pinned Ed25519 signature + SHA-256), **tested** (707 files) and **switched** with a safety net.
 - If the server keeps running old code after an update, a **warning card** in the Updates tab says so and proposes the remedy.
+- Updates come from **one source**: official by default, a fork only if you choose it, and you can come back.
 - Your **data, passwords and customisations** are never touched by an update.
 :::
 
 ::: see
 - Chapter 10: the brick loader, byte ranges in practice and the `?v=` of packs.
 - Chapter 14: the *Import* tab, editing a dataset and the administration screens.
-- Chapter 15: plugins, trust, sandbox and the signed catalogue.
+- Chapter 15: plugins, trust, sandbox and the marketplaces.
+- `FORK-RULES.md`, at the root of the repository: the rules for whoever writes a fork.
 - Chapter 19: password, security policy (nonce) and reliability.
 - Design details: `DOCS/update-system/` (technical, publication, walkthrough).
 :::

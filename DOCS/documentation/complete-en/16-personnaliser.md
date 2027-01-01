@@ -2,7 +2,7 @@
 
 ::: chapter-intro
 - Lumen3D **repaints itself in your colours without a line of code**: name, vocabulary, theme, pages, legal notices. It all fits in a few small JSON files in the `config/` folder.
-- The site speaks **four languages** (English, French, Spanish, Dutch) with **2,649 texts** per language; adding a fifth language means dropping in a file.
+- The site speaks **four languages** (English, French, Spanish, Dutch) with **2,922 texts** per language; adding a fifth language means dropping in a file.
 - The site also looks after its visitors: a **light or dark theme** with no flicker, **colour-blindness simulation**, use on a phone, and **statistics with no personal data**.
 :::
 
@@ -262,7 +262,7 @@ On the very first visit (no password exists), the panel opens a wizard in **five
 2. **Identity**: instance name, organisation, name of the object (singular / plural).
 3. **Theme**: a brand colour from six (green, blue, violet, turquoise, orange, crimson).
 4. **Texts**: tagline and copyright line.
-5. **Plugins**: the signed catalogue (chapter 15).
+5. **Plugins**: the official marketplace, whose catalogue is signed (chapter 15).
 :::
 
 At the end, the wizard writes only what you filled in: `brand` (the monogram takes the first two characters of the name, in capitals), `specimen`, possibly `org.name` and `footer.copyright`, then the colour tokens chosen, in `theme.json`.
@@ -610,21 +610,21 @@ The public site, the viewer, the administration and even the words of each tool 
 | | |
 |---|---|
 | languages shipped | **4**: English, French, Spanish, Dutch |
-| texts per language | **2,649** (counted on the four `lang/*.json` files: one text per key, the same set in all four) |
-| tool dictionaries | **30** files, i.e. **2,983** texts in English, of which **2,567** for the Advanced Studio alone |
+| texts per language | **2,922** (counted on the four `lang/*.json` files: one text per key, the same set in all four) |
+| tool dictionaries | **30** files, i.e. **2,981** texts in English, of which **2,565** for the Advanced Studio alone |
 | fallback language | **English**, always |
 
-The 2,649 texts are distributed as follows (English file):
+The 2,922 texts are distributed as follows (English file):
 
 | Key family | Texts | What it contains |
 |--------|---|------------|
-| `admin` | 587 | the administration panel |
+| `admin` | 788 | the administration panel, plugins and update source included |
 | `pages` | 569 | the page editor |
 | `viewer` | 224 | the viewer |
 | `pagesIo` | 183 | the Page import / export tab |
-| `dupd` | 144 | the Data updates tab |
+| `dupd` | 208 | the Data updates tab |
 | `upl` + `upload` | 104 | the import |
-| `dint` | 96 | the Data integrity tab |
+| `dint` | 104 | the Data integrity tab |
 | `studio`, `compare`, `tips`, `download`… | 742 | the rest |
 
 **Numbers follow the language too.** Decimals take the separator of the page's language (`0.50×` in English, `0,50×` in French), and byte sizes use the French units in French (o, Ko, Mo, Go, To) and B, KB, MB, GB, TB elsewhere: in the viewer's quality guide, the Studio's loading bar and the administration panel.

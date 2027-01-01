@@ -30,8 +30,8 @@
 
     <rect x="408" y="288" width="372" height="130" rx="12" fill="#fff4e6" stroke="#e67700"/>
     <text x="422" y="310" font-size="13.5" font-weight="800" fill="#e67700">Ce qui garantit la qualité</text>
-    <text x="422" y="334" font-family="monospace" font-weight="700">tests/</text><text x="520" y="334" fill="#4a5468">683 fichiers de tests automatiques</text>
-    <text x="422" y="356" font-family="monospace" font-weight="700">changelog/</text><text x="520" y="356" fill="#4a5468">une fiche par version (224)</text>
+    <text x="422" y="334" font-family="monospace" font-weight="700">tests/</text><text x="520" y="334" fill="#4a5468">707 fichiers de tests automatiques</text>
+    <text x="422" y="356" font-family="monospace" font-weight="700">changelog/</text><text x="520" y="356" fill="#4a5468">une fiche par version (238)</text>
     <text x="422" y="378" font-family="monospace" font-weight="700">tools/</text><text x="520" y="378" fill="#4a5468">fabrication des versions signées</text>
     <text x="422" y="400" font-family="monospace" font-weight="700">marketplace/</text><text x="525" y="400" fill="#4a5468">catalogue de plugins signé</text>
 

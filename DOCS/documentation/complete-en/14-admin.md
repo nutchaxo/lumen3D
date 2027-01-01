@@ -2,7 +2,7 @@
 
 ::: chapter-intro
 - The administration panel is Lumen3D's **engine room**: it is where you put data online, set the look of the site and update the platform.
-- It has **18 tabs in 4 groups**. You will only use a few of them day to day.
+- It has **17 tabs in 4 groups**. You will only use a few of them day to day.
 - This chapter is an **overview**. The step-by-step manual is the "**Administrator guide**", published in the panel's own [Documentation]{.ui} tab.
 :::
 
@@ -19,7 +19,7 @@ The public site is the shop window: visitors look at embryos. The administration
 The panel has **no public link**. You open it by typing the address `admpan.html` after the site's address (for example `https://your-site/admpan.html`). It asks for a user name and a password. The password is created on the very first visit, using a 5-step wizard (account, identity, theme, texts, plugins).
 :::
 
-## 14.2 The 18 tabs, in 4 groups
+## 14.2 The 17 tabs, in 4 groups
 
 The left-hand sidebar arranges the tabs into four groups. The breadcrumb at the top tells you where you are (for example [Data › Datasets]{.ui}).
 
@@ -30,7 +30,7 @@ The left-hand sidebar arranges the tabs into four groups. The breadcrumb at the 
 |---|---|
 | 1 | [Data]{.ui} group: the datasets |
 | 2 | [Public site]{.ui} group: appearance, texts and pages seen by visitors, including [Page import / export]{.ui} |
-| 3 | [Extensions]{.ui} group: plugins |
+| 3 | [Extensions]{.ui} group: a single tab, [Plugins]{.ui} |
 | 4 | [System]{.ui} group: updates, security, documentation |
 | 5 | Breadcrumb: group, then current tab |
 | 6 | Light / dark theme of the panel |
@@ -57,10 +57,9 @@ The left-hand sidebar arranges the tabs into four groups. The breadcrumb at the 
 | [Page import / export]{.ui} | Move pages between sites, keep up to 50 versions of each page | sometimes |
 | [Legal]{.ui} | Legal texts, per language | once |
 | **Extensions** | | |
-| [Plugins]{.ui} | Enable, approve | sometimes |
-| [Catalog]{.ui} | Install signed plugins | sometimes |
+| [Plugins]{.ui} | Install from a marketplace, enable, approve, update | sometimes |
 | **System** | | |
-| [Updates]{.ui} | Update the platform | regularly |
+| [Updates]{.ui} | Update the platform, choose where its updates come from | regularly |
 | [Pipeline]{.ui} | Download the pack (ch. 4 to 8) | for every new pack |
 | [Security]{.ui} | Password, permissions | rarely |
 | [Documentation]{.ui} | Read the published guides | on demand |
@@ -159,17 +158,27 @@ Each step adds one structure: `planes/` (format 2, fast native XY slices in the 
 The native level is kept voxel for voxel in every step, and the lossless copy is never removed. The old tree is deleted only after the dataset's version has changed. A dataset produced by pipeline 0.23.0 or later arrives in format 6 directly. Older datasets show only the steps still missing.
 :::
 
+**The scan.** When you open the tab, it reads your datasets one after the other and shows it: a progress bar, the name of the dataset being read, and the running count (for example [3 to update]{.ui}, [30 up to date]{.ui}, [1 to check]{.ui}).
+
+- You can already start an update on a row while the scan goes on. [Update all]{.ui} and the speed test wait for its end.
+- A dataset that has a problem and nothing to convert goes to its own list, [To check]{.ui}, with a sentence that says why.
+- A scan that stops early says so ("Scan stopped after 12 of 34 datasets. Refresh to read the rest.").
+
 ::: note
-**What the tab shows.** Every job starts at **0 %**. Units with no data under them (the empty background around the sample) count as done from the start, and the number is written beside the bar ("n without data, already done"). The size of a dataset stays on its row while its job runs or is paused. A dataset that another tab of the same browser is converting shows [In another tab]{.ui} and has no buttons: one tab converts a dataset at a time. When several tabs of one browser convert at once, a notice says how many share the request quota.
+**What the tab shows during a job.** Every job starts at **0 %**. Units with no data under them (the empty background around the sample) count as done from the start, and the number is written beside the bar ("n without data, already done"). The size of a dataset stays on its row while its job runs or is paused. A dataset that another tab of the same browser is converting shows [In another tab]{.ui} and has no buttons: one tab converts a dataset at a time. When several tabs of one browser convert at once, a notice says how many share the request quota.
 :::
 
-![The Data updates tab during a conversion to format 5 (demonstration dataset).](../admin-guide/img-en/dupd-running.png){.shot width=80%}
+![The Data updates tab during a conversion (demonstration dataset).](img-en/ch14/dupd-running.png){.shot width=80%}
 
 [1]{.callout-num} [Pause]{.ui} · [2]{.callout-num} The two queues: this browser and the server, each with its running dataset · [3]{.callout-num} A dataset card: its format, its steps · [4]{.callout-num} Choice of executor, dataset by dataset (locked while running) · [5]{.callout-num} The progress · [6]{.callout-num} Cancel. The details are in the *Administrator guide*, chapter 5.
 
 ::: warning
-**Keep the tab open** during an update. Leaving it pauses the update; nothing is lost, you resume later. Do not open several tabs at once: a host has already blocked the address of an operator who sent too many requests. The tab's network governor limits the rate to avoid this.
+**Keep the tab open** during an update, unless you sent the dataset to the background (below). Leaving it pauses the update; nothing is lost, you resume later. Do not open several tabs at once: a host has already blocked the address of an operator who sent too many requests. The tab's network governor limits the rate to avoid this.
 :::
+
+**Without keeping the page open.** [In the background]{.ui}, on a dataset's row, hands the conversion to the server, which goes on when the page is closed. A Python server does it by itself; a PHP host needs a scheduled task, which the tab helps you set up. → section 17.19
+
+**Which one converts?** Both the browser and the server can do every step, on Python and on PHP. On a PHP host the browser stays the default for formats 5 and 6: PHP is about 3 to 4 times slower than a Python server on the same machine.
 
 If a job fails, the tab **restarts it by itself** after 10 s, then 30 s, 1 min, 2 min and 5 min. Five failures in a row, with no new unit finished in between, stop it: the job then stays stopped. Work already done is kept, and you can resume the job by hand.
 
@@ -179,8 +188,6 @@ If a job fails, the tab **restarts it by itself** after 10 s, then 30 s, 1 min, 
 
 These updates are **not mandatory**: the viewer reads formats 1 to 6. The newer formats make the Studio and the display faster and give the lossless data its own copy.
 
-<!-- Screenshot pending (DOCS/admin-guide/img-en/tab-dataupdates.png, new layout): replace the figure above when it exists. -->
-
 ## 14.6 Data integrity
 
 The [Data integrity]{.ui} tab is a **read-only** check of every dataset, published or still being imported. Nothing is modified.
@@ -189,6 +196,8 @@ For each dataset it looks for what is **missing** (metadata, thumbnail, brick ma
 
 - [Run the check-up]{.ui} checks everything; the button then reads [Run again]{.ui}.
 - [Recheck]{.ui} on a row with a warning or an error checks only that dataset again.
+- An update that stopped halfway is named: [A data update stopped before it finished.]{.ui} (with the folders concerned), or [A data update is working on this dataset.]{.ui} while it runs.
+- When you come back to the tab, the datasets a data update may have changed are read again by themselves. The card says when the check-up ran (for example [Checked at 14:05]{.ui}).
 - Each finding says **what to do** about it (re-import, [Data updates]{.ui}, edit the gallery, delete the leftovers…), in the four languages of the panel.
 
 ::: note
@@ -208,14 +217,16 @@ The [Storage]{.ui} tab shows where the disk of the platform goes.
 
 <!-- Screenshot pending (DOCS/admin-guide/img-en/tab-integrity.png): add the figure with its callouts when it exists. -->
 
-## 14.8 Plugins and the signed catalogue
+## 14.8 Plugins and the marketplace
 
-Plugins are the viewer's tools (chapter 12). They are **not shipped with the platform**: you install them on demand from the [Catalog]{.ui}, as in an app store.
+Plugins are the viewer's tools (chapter 12). They are **not shipped with the platform**: you install them on demand, as in an app store. Everything happens in **one tab**, [Plugins]{.ui}.
 
-- The catalogue is **signed**: an unverified plugin is never installed (chapter 19).
-- Installation asks for your **password**, then the plugin is installed and approved.
-- The [Plugins]{.ui} tab shows four cards (Tools, Channels, Render modes, [Studio views]{.ui}): one switch per plugin and a trust label (`bundled`, `approved`, `sandbox`, `untrusted`…).
-- The catalogue holds **30 plugins**. Two of them stand out: **Graphs** (plots of the dataset on screen, also in the Compare page) and **Advanced Studio**, the only Studio view (ImageJ-style processing of a Studio figure, chapter 13A; it needs platform 1.88.0 or later).
+- The **list** shows four cards (Tools, Channels, Render modes, [Studio views]{.ui}): for each plugin, its logo, what it does, a switch and a trust label (`bundled`, `approved`, `sandbox`, `untrusted`…).
+- **Click a plugin** to open its page: Description with pictures, version, author, source, compatibility, release notes, and the buttons to update or uninstall it.
+- [Marketplace]{.ui} opens the store. The **official** marketplace is signed: installing from it asks for your **password**, then the plugin is installed and approved.
+- You can [Add a marketplace]{.ui} from someone else, or [Upload a custom plugin]{.ui} (a `.zip`). These plugins **install inactive**: nothing runs until you approve each one yourself.
+- A plugin that has an update shows [What's new]{.ui}, so that you read what changes before you click.
+- The official marketplace holds **30 plugins**. Two of them stand out: **Graphs** (plots of the dataset on screen, also in the Compare page) and **Advanced Studio**, the only Studio view (ImageJ-style processing of a Studio figure, chapter 13A; it needs platform 1.88.0 or later).
 - Some plugins do not appear in the Datasets tab's preview, nor in the Compare page: they declare themselves compatible with the full page only. Advanced Studio is one of them. This is not a fault.
 - One plugin operation runs at a time: while an installation or an update runs, a second one is refused with "A plugin operation is already in progress." (chapter 15).
 
@@ -236,6 +247,7 @@ From [System › Updates]{.ui}, a button starts the update. What happens behind 
 This complete safety net (switch-over checked by a health probe, **automatic return** to the old version) exists on a **Python** server. On **PHP** hosting, the update is done in a single request, with the same SHA-256 and signature checks, but **without automatic rollback**: the files already copied stay in place. → chapter 18.
 :::
 
+- The [Update source]{.ui} card says where the updates come from: the official repository, or a **fork** (a version of Lumen3D published by someone else). Leave it on [Official]{.ui} unless you know the author of the fork. → section 18.21
 - It also shows the version of the **Pipeline pack** ([Pipeline]{.ui} tab): this is a different piece of software, which is installed on the processing workstation, not on the server.
 - A warning card, "The server runs older code than its files", appears when the server still runs the code of an earlier version than the files on its disk (a cache of the host kept the old code). It names both versions and the remedy that fits; plugin installations are refused until it is fixed. → chapter 18 and the *Administrator guide*, §14.6.
 

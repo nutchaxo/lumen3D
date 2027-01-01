@@ -2,7 +2,7 @@
 title: "Lumen3D — l'essentiel"
 subtitle: "Ce que devient votre fichier Imaris, du microscope à l'écran — et comment bien s'en servir"
 eyebrow: "IRIBHM · ULB — Lumen3D"
-version: "Plateforme Web 1.96.1 · Pipeline 0.23.3 · Format de données 6"
+version: "Plateforme Web 1.101.3 · Pipeline 0.23.3 · Format de données 6"
 date: "Décembre 2026"
 abstract: "Le guide du biologiste : préparer son acquisition, la faire traiter, la mettre en ligne, l'explorer en 3D, mesurer, faire des figures, et savoir interpréter ce que l'on voit. Chaque section renvoie au chapitre de la documentation complète (« Lumen3D, de A à Z ») qui donne tous les détails."
 lang: fr
@@ -655,7 +655,10 @@ filtrer, segmenter et mesurer. Elle demande le plugin *Advanced Studio*, install
 - **Aplatir la figure** : à l'entrée, la boîte [Projection Z…]{.ui} s'ouvre aussitôt : choisissez les coupes et la
   projection (maximum, moyenne, somme… ou [Pile (sans projection)]{.ui}). Les voxels sont lus **sans perte**
   (8 bits, tels que traités), ou dans le **TIFF d'origine** des paquets de téléchargement quand ils existent
-  (intensités brutes, sa propre profondeur en bits). [Traiter les canaux séparément]{.ui} ouvre aussi une image par canal.
+  (intensités brutes, sa propre profondeur en bits). Le résultat est **toujours une seule image composite**, avec un
+  élément par canal (curseur de canal). Pour des images séparées, choisissez *Image › Couleur › Séparer les canaux*.
+- **Chargement** : une image en cours de lecture s'ouvre aussitôt dans sa propre fenêtre, avec sa barre de progression et un
+  bouton [Annuler]{.ui} (il n'arrête que cette image). Plusieurs images peuvent se charger en même temps.
 - **Ce que vous pouvez faire** : des piles canaux × coupes × images, le seuillage, [Analyser les particules…]{.ui},
   [Trouver les maxima…]{.ui}, des mesures avec le [Gestionnaire de ROI…]{.ui}, [Colocalisation…]{.ui}, des filtres (3D
   compris), les [Vues orthogonales]{.ui}, et des outils de Fiji comme le [Compteur d'objets 3D]{.ui} et la [Correction du photoblanchiment]{.ui}.

@@ -2,7 +2,7 @@
 
 ::: chapter-intro
 - Lumen3D se **repeint à vos couleurs sans une ligne de code** : nom, vocabulaire, thème, pages, mentions légales. Tout tient dans quelques petits fichiers JSON du dossier `config/`.
-- Le site parle **quatre langues** (anglais, français, espagnol, néerlandais) avec **2 649 textes** par langue ; ajouter une cinquième langue, c'est déposer un fichier.
+- Le site parle **quatre langues** (anglais, français, espagnol, néerlandais) avec **2 922 textes** par langue ; ajouter une cinquième langue, c'est déposer un fichier.
 - Le site respecte aussi les visiteurs : **thème clair ou sombre** sans clignotement, **simulation de daltonisme**, usage sur téléphone, et des **statistiques sans donnée personnelle**.
 :::
 
@@ -610,21 +610,21 @@ Le site public, le viewer, l'administration et même les mots de chaque outil so
 | | |
 |---|---|
 | langues livrées | **4** : anglais, français, espagnol, néerlandais |
-| textes par langue | **2 649** (mesuré sur les quatre fichiers `lang/*.json` : un texte par clé, le même ensemble dans les quatre) |
-| dictionnaires d'outils | **30** fichiers, soit **2 983** textes en anglais, dont **2 567** pour le seul Studio avancé |
+| textes par langue | **2 922** (mesuré sur les quatre fichiers `lang/*.json` : un texte par clé, le même ensemble dans les quatre) |
+| dictionnaires d'outils | **30** fichiers, soit **2 981** textes en anglais, dont **2 565** pour le seul Studio avancé |
 | langues de secours | l'**anglais**, toujours |
 
-Les 2 649 textes se répartissent ainsi :
+Les 2 922 textes se répartissent ainsi :
 
 | Famille de clés | Textes | Ce qu'elle contient |
 |--------|---|------------|
-| `admin` | 587 | le panneau d'administration |
+| `admin` | 788 | le panneau d'administration, dont les plugins et la source des mises à jour |
 | `pages` | 569 | l'éditeur de pages |
 | `viewer` | 224 | le viewer |
 | `pagesIo` | 183 | l'onglet Import / export de pages |
-| `dupd` | 144 | l'onglet Mises à jour des données |
+| `dupd` | 208 | l'onglet Mises à jour des données |
 | `upl` + `upload` | 104 | l'import |
-| `dint` | 96 | l'onglet Intégrité des données |
+| `dint` | 104 | l'onglet Intégrité des données |
 | `studio`, `compare`, `tips`, `download`… | 742 | le reste |
 
 **Les nombres suivent aussi la langue.** Les décimales prennent le séparateur de la langue de la page (`0.50×` en anglais, `0,50×` en français), et les tailles en octets utilisent les unités françaises en français (o, Ko, Mo, Go, To) et B, KB, MB, GB, TB ailleurs : dans le guide de qualité du viewer, la barre de chargement du Studio et le panneau d'administration.

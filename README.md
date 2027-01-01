@@ -19,7 +19,7 @@ A dataset is one of three kinds:
 
 It was designed and built by **Morgan CLIMENT** for the **IRIBHM** lab at the **Université Libre de Bruxelles (ULB)**, which images mouse embryos. It is now a **white-label** product: brand, texts, theme, pages, legal notices and plugins are all set from an admin panel, without code.
 
-> **Current versions** — Web platform `1.100.1` · Pipeline `0.23.3` · Data format `6`.
+> **Current versions** — Web platform `1.101.3` · Pipeline `0.23.3` · Data format `6`.
 > The web version is the newest file in `changelog/` (there is no version constant in the code). The pipeline version is `preprocess/run_preprocess.py:__version__`.
 
 **In short**
@@ -159,6 +159,8 @@ Details: [`preprocess/README.md`](preprocess/README.md).
 - **Visual page editor**: edit the *real* page (nav, footer, theme) with 27 widget types, drafts, autosave, undo/redo. Page **versions** (up to 50 per page), import and export are in their own tab.
 - **Import from the browser**: drag the folder the pipeline produced into **Import**. It uploads in resumable, hash-checked chunks, with no SFTP. A dataset is openable minutes into a long transfer, and nothing is public until you publish.
 - **Data updates**: old datasets are upgraded in place to the latest format, in a browser worker or on the server (chosen after a short speed test). The job is resumable and can be paused. The tab scans the datasets visibly, a few per request, instead of waiting for one long answer.
+  - **PHP hosts convert by themselves**: formats 5 and 6 have a server executor in PHP (in small pieces, so a shared host's time limit is no problem). The browser stays the faster default there.
+  - **Background conversion**: a dataset can be sent to the background and converted with no admin page open, by the host's cron, an online cron service calling a secret address, or the Python server's own thread.
 - **Data integrity**: a read-only check-up of each dataset (missing or extra files, format).
 - **Trash**: a deleted dataset stays 60 days in a trash, and can be restored.
 - **Gallery**: annotated captures can be attached to a dataset.

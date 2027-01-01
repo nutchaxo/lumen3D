@@ -381,7 +381,7 @@ def deux_maj():
         (T("Échange des fichiers", "File swap"), T("renommages journalisés", "journalled renames"), T("ancien fichier parqué, puis nouveau posé", "old file parked, then new one placed")),
         (T("Redémarrage + sonde", "Restart + probe"), T("oui, /api/health", "yes, /api/health"), T("sans objet : PHP repart à chaque requête", "n/a: PHP starts afresh every request")),
         (T("Retour arrière", "Rollback"), T("automatique", "automatic"), T("aucun : on relance (idempotent)", "none: just run again (idempotent)")),
-        (T("Fichiers supprimés", "Removed files"), T("différence des version.json", "diff of the version.json files"), T("liste fixe (api/config.php)", "fixed list (api/config.php)")),
+        (T("Fichiers supprimés", "Removed files"), T("différence des version.json", "diff of the version.json files"), T("différence des version.json", "diff of the version.json files")),
         (T("Signature + SHA-256", "Signature + SHA-256"), T("identiques, fail-closed", "identical, fail-closed"), T("identiques, fail-closed", "identical, fail-closed")),
     ]
     y = 106
@@ -493,7 +493,7 @@ def release_pipeline():
     s.rect(24, 180, 752, 160, ACC["amber"][1], ACC["amber"][0])
     s.text(40, 206, T("4 · Job « test » — rien ne sort s'il échoue", "4 · “test” job — nothing ships if it fails"), 14, 800, ACC["amber"][0])
     tests = [T("étiquette = changelog le plus récent", "tag = newest changelog"), T("dev_server.py --check", "dev_server.py --check"),
-             T("683 fichiers de tests (--strict-skips --check-clean)", "683 test files (--strict-skips --check-clean)"),
+             T("707 fichiers de tests (--strict-skips --check-clean)", "707 test files (--strict-skips --check-clean)"),
              T("pas d'allow-same-origin dans un bac à sable", "no allow-same-origin in a sandbox"),
              T("pas de eval() / new Function() dans le code", "no eval() / new Function() in the code"),
              T("pas de <script src> venu d'Internet", "no <script src> from the Internet")]
@@ -515,15 +515,15 @@ def release_pipeline():
 
 # ---------------------------------------------------------------- 15
 def tests():
-    s = Svg("tests", 480, T("683 fichiers de tests : trois langages, une seule commande", "683 test files: three languages, one command"))
-    bars = [("Node (.mjs, .js)", 495, "blue", T("le viewer, les workers, les plugins, les protocoles", "viewer, workers, plugins, protocols")),
-            ("Python", 133, "green", T("serveur, pipeline, import, migrations", "server, pipeline, import, migrations")),
-            ("PHP", 55, "violet", T("le serveur jumeau", "the twin server"))]
+    s = Svg("tests", 480, T("707 fichiers de tests : trois langages, une seule commande", "707 test files: three languages, one command"))
+    bars = [("Node (.mjs, .js)", 502, "blue", T("le viewer, les workers, les plugins, les protocoles", "viewer, workers, plugins, protocols")),
+            ("Python", 146, "green", T("serveur, pipeline, import, migrations", "server, pipeline, import, migrations")),
+            ("PHP", 59, "violet", T("le serveur jumeau", "the twin server"))]
     y = 70
     for lab, n, acc, note in bars:
         strong, soft = ACC[acc]
         s.text(24, y + 22, lab, 13, 700, INK)
-        w = 400 * n / 495
+        w = 400 * n / 502
         s.rect(160, y, w, 32, strong, strong, rx=8)
         s.text(160 + w + 10, y + 22, str(n), 14, 800, strong)
         s.text(160, y + 52, note, 11.5, 400, INK2)
@@ -583,7 +583,7 @@ def hors_ligne():
 def versions():
     s = Svg("versions", 330, T("Quatre numéros, quatre rôles", "Four numbers, four roles"))
     cards = [
-        (T("Plateforme web", "Web platform"), "1.96.1", T("le plus récent changelog/changelog_X.Y.Z.md", "newest changelog/changelog_X.Y.Z.md"), "blue"),
+        (T("Plateforme web", "Web platform"), "1.101.3", T("le plus récent changelog/changelog_X.Y.Z.md", "newest changelog/changelog_X.Y.Z.md"), "blue"),
         (T("Pipeline", "Pipeline"), "0.23.3", "preprocess/run_preprocess.py", "green"),
         (T("Serveur Python", "Python server"), "0.16.0", T("dev_server.py : suit l'outil, dérive volontairement", "dev_server.py: tracks the tool, drifts on purpose"), "amber"),
         (T("Format des données", "Data format"), "6", T("metadata.json : formatVersion (écrit par le pipeline)", "metadata.json: formatVersion (written by the pipeline)"), "violet"),
